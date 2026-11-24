@@ -100,8 +100,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash")
 	bool bAllowInAir = true;
 
-	/** Charges the player starts a run with. The Dash Charge upgrade adds the ExtraDashCharges attribute on top. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charges", meta = (ClampMin = "1"))
+	/**
+	 * Charges the player starts a run with. The Dash Charge upgrade adds the ExtraDashCharges attribute on top. 0 (the
+	 * asset since Prompt 61d): the dash is earned in a run; with no charge the dash input does nothing.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charges", meta = (ClampMin = "0"))
 	int32 MaxCharges = 2;
 
 	/** Seconds to recharge one charge (charges recharge one after another). */

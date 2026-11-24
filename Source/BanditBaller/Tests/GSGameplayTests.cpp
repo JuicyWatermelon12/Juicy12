@@ -1019,6 +1019,8 @@ bool FGSDashInvulnerabilityTest::RunTest(const FString& Parameters)
 	BeginPIE(this);
 	Step([]()
 	{
+		// Prompt 61d: the dash is earned; one Dash Charge pick gives the charge this test dashes with.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
 		UGSAbilitySystemComponent* ASC = GetPlayerASC();
 		ASC->AbilityInputTagPressed(GSGameplayTags::Ability_Dash);
 		ASC->AbilityInputTagReleased(GSGameplayTags::Ability_Dash);
@@ -4591,6 +4593,24 @@ namespace GSTests
 		const UGSAbilityIconWidget* Icon = GetDashIcon();
 		return Icon ? Icon->GetStatusString() : FString(TEXT("<no dash icon>"));
 	}
+
+	/** Prompt 61d: the dash icon is hidden (fully transparent) while the player has no dash charge at all. */
+	bool IsDashIconShown()
+	{
+		const UGSAbilityIconWidget* Icon = GetDashIcon();
+		return Icon && Icon->IsIconShown() && Icon->GetRenderOpacity() > 0.f;
+	}
+
+	/**
+	 * Prompt 61d: the dash is earned. Tests that use the real dash input give the player a dash charge first (one Common
+	 * Dash Charge pick); before the pick they check the player had none.
+	 */
+	void GrantFirstDashCharge(FAutomationTestBase* Test)
+	{
+		Test->TestEqual(TEXT("No dash charge before the pick (the dash is earned)"), GetDashMaxCharges(), 0);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
+		Test->TestEqual(TEXT("One Dash Charge pick: one dash charge"), GetDashMaxCharges(), 1);
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSDashChargeTest, "BanditBaller.Upgrades.DashCharge", GSTests::TestFlags)
@@ -4604,10 +4624,13 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		double FirstDashTime = 0.0;
 		double FirstChargeBack = 0.0;
 		double SecondChargeBack = 0.0;
+		int32 Failures = 0;
+		bool bFailureHadTags = false;
+		FDelegateHandle FailedHandle;
 	};
 	TSharedRef<FState> S = MakeShared<FState>();
 
-	// Data and the one-charge start. Dashes and recharges run in game time, 4x faster.
+	// Data and the start with no dash (Prompt 61d: the dash is earned). Dashes and recharges run in game time, 4x faster.
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
@@ -4618,9 +4641,9 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		TestEqual(TEXT("DA_DashSettings: the player starts with 1 charge"), Dash->GetSettings()->MaxCharges, 1);
+		TestEqual(TEXT("DA_DashSettings: the player starts with 0 charges (the dash is earned)"), Dash->GetSettings()->MaxCharges, 0);
 		S->RechargeTime = Dash->GetSettings()->RechargeTime;
-		TestTrue(TEXT("Recharge time longer than a few dashes"), S->RechargeTime > 1.5);
+		TestEqual(TEXT("Recharge time 3 s"), S->RechargeTime, 3.0, 0.0001);
 
 		const UGSUpgradeData* Upgrade = GetDashChargeUpgrade();
 		if (TestNotNull(TEXT("DA_Upgrade_DashCharge exists"), Upgrade))
@@ -4631,14 +4654,64 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
 			TestTrue(TEXT("Dash Charge is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+
+			// The card text by picks owned (the Floating Gun's per-owned-picks text): with none it unlocks the dash, after
+			// that it reads as before (the Description).
+			TestEqual(TEXT("Two card texts: before and after the dash is unlocked"), Upgrade->DescriptionsByOwnedStacks.Num(), 2);
+			const FString Unlock = Upgrade->GetFormattedDescription(0).ToString();
+			TestTrue(FString::Printf(TEXT("No dash yet: the card unlocks the dash ('%s')"), *Unlock),
+				Unlock.Contains(TEXT("unlock"), ESearchCase::IgnoreCase) && Unlock.Contains(TEXT("dash"), ESearchCase::IgnoreCase));
+			const FString Usual = Upgrade->GetFormattedDescription(1).ToString();
+			TestEqual(TEXT("One owned: the card reads as before (the Description)"), Usual, Upgrade->Description.ToString());
+			TestEqual(TEXT("Five owned: the same"), Upgrade->GetFormattedDescription(5).ToString(), Usual);
+			TestFalse(TEXT("The unlock text isn't the usual one"), Unlock == Usual);
 		}
 
 		TestEqual(TEXT("ExtraDashCharges starts at 0"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 0.f, 0.001f);
-		TestEqual(TEXT("1 max charge"), GetDashMaxCharges(), 1);
-		TestEqual(TEXT("1 charge ready"), GetDashChargesReady(), 1);
+		TestEqual(TEXT("0 max charges"), GetDashMaxCharges(), 0);
+		TestEqual(TEXT("0 charges ready"), GetDashChargesReady(), 0);
+
+		// Watch for activation failures reported with tags (a cooldown failure would carry the cooldown tag).
+		S->FailedHandle = GetPlayerASC()->AbilityFailedCallbacks.AddLambda([S](const UGameplayAbility*, const FGameplayTagContainer& Tags)
+		{
+			++S->Failures;
+			S->bFailureHadTags |= !Tags.IsEmpty();
+		});
 	});
 	WaitFrames(this, 2);
-	Step([this]() { TestEqual(TEXT("One charge: the icon shows READY"), GetDashIconStatus(), FString(TEXT("READY"))); });
+	Step([this, S]()
+	{
+		TestFalse(TEXT("No dash: the dash icon is hidden"), IsDashIconShown());
+
+		// The dash input does nothing: no dash, no i-frames, no move, no cooldown, nothing reported but a plain refusal.
+		const FVector Before = GetPlayer()->GetActorLocation();
+		TestFalse(TEXT("No dash: the dash input does nothing"), TapDash());
+		TestFalse(TEXT("No dash: not dashing"), GetPlayer()->IsDashing());
+		TestFalse(TEXT("No dash: no i-frames"), GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Invulnerable));
+		TestEqual(TEXT("No dash: no charge used (still 0 of 0)"), GetDashChargesReady(), 0);
+		TestTrue(TEXT("No dash: the player didn't move"), FVector::Dist2D(Before, GetPlayer()->GetActorLocation()) < 1.f);
+		TestFalse(TEXT("No dash: the refusal carries no cooldown or failure tags"), S->bFailureHadTags);
+	});
+	WaitFrames(this, 2);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("No dash: still not dashing a moment later"), IsDashActive());
+		TestFalse(TEXT("No dash: the icon is still hidden"), IsDashIconShown());
+		GetPlayerASC()->AbilityFailedCallbacks.Remove(S->FailedHandle);
+
+		// The first Common pick gives the first charge.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
+		TestEqual(TEXT("First pick: ExtraDashCharges 1"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 1.f, 0.001f);
+		TestEqual(TEXT("First pick: 1 max charge"), GetDashMaxCharges(), 1);
+		TestEqual(TEXT("First pick: 1 charge ready"), GetDashChargesReady(), 1);
+		TestEqual(TEXT("First pick: 1 stack"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 1);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestTrue(TEXT("One charge: the icon is shown"), IsDashIconShown());
+		TestEqual(TEXT("One charge: the icon shows READY"), GetDashIconStatus(), FString(TEXT("READY")));
+	});
 
 	// One dash uses the only charge; a second press during the recharge is refused.
 	Step([this, S]()
@@ -4666,10 +4739,10 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 	Step([this]()
 	{
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
-		TestEqual(TEXT("ExtraDashCharges = 1"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 1.f, 0.001f);
-		TestEqual(TEXT("Max charges = 1 + 1 at once"), GetDashMaxCharges(), 2);
+		TestEqual(TEXT("ExtraDashCharges = 2"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 2.f, 0.001f);
+		TestEqual(TEXT("Max charges = 0 + 2 at once"), GetDashMaxCharges(), 2);
 		TestEqual(TEXT("The new charge is ready at once"), GetDashChargesReady(), 1);
-		TestEqual(TEXT("Stacks tracked"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 1);
+		TestEqual(TEXT("Stacks tracked"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 2);
 	});
 	WaitFrames(this, 1);
 	Step([this]()
@@ -4711,13 +4784,13 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Second charge back one recharge after the first"), Second, S->RechargeTime, 0.25);
 	});
 
-	// gs.Upgrade.Grant DashCharge 2: 3 stacks, 4 charges, all ready. Four dashes in a row, the fifth refused.
+	// gs.Upgrade.Grant DashCharge 2: 4 stacks, 4 charges, all ready. Four dashes in a row, the fifth refused.
 	Step([this]()
 	{
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("2") });
-		TestEqual(TEXT("3 stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 3);
-		TestEqual(TEXT("ExtraDashCharges = 3"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 3.f, 0.001f);
-		TestEqual(TEXT("Max charges = 1 + 3"), GetDashMaxCharges(), 4);
+		TestEqual(TEXT("4 stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 4);
+		TestEqual(TEXT("ExtraDashCharges = 4"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 4.f, 0.001f);
+		TestEqual(TEXT("Max charges = 0 + 4"), GetDashMaxCharges(), 4);
 		TestEqual(TEXT("All 4 ready"), GetDashChargesReady(), 4);
 	});
 	WaitFrames(this, 1);
@@ -4739,13 +4812,47 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("All used: the icon shows 0/4 and the countdown ('%s')"), *Status), Status.StartsWith(TEXT("0/4")));
 	});
 
-	// New run: the stacks are removed and the player is back to one charge.
+	// New run: the stacks are removed and the player has no dash again.
 	Step([this]()
 	{
 		GetGameMode()->RestartRunWithSeed(5);
 		TestEqual(TEXT("New run: ExtraDashCharges 0"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 0.f, 0.001f);
-		TestEqual(TEXT("New run: 1 max charge"), GetDashMaxCharges(), 1);
+		TestEqual(TEXT("New run: 0 max charges"), GetDashMaxCharges(), 0);
 		TestEqual(TEXT("New run: no Dash Charge stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 0);
+	});
+	// The four charges spent before the restart recharge one after another (up to 4 x 3 s); once they are back the new
+	// run still has no dash.
+	WaitWorldSeconds(this, 12.5);
+	Step([this]()
+	{
+		TestEqual(TEXT("New run: still 0 max charges"), GetDashMaxCharges(), 0);
+		TestFalse(TEXT("New run: the dash input does nothing"), TapDash());
+		TestFalse(TEXT("New run: the dash icon is hidden"), IsDashIconShown());
+
+		// An Epic first pick gives 2 charges.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("Epic") });
+		TestEqual(TEXT("Epic first pick: 2 max charges"), GetDashMaxCharges(), 2);
+		TestEqual(TEXT("Epic first pick: both ready"), GetDashChargesReady(), 2);
+		TestEqual(TEXT("Epic first pick: 1 pick"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 1);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestTrue(TEXT("Epic first pick: the icon is shown"), IsDashIconShown());
+		TestEqual(TEXT("Epic first pick: the icon shows 2/2"), GetDashIconStatus(), FString(TEXT("2/2")));
+		TestTrue(TEXT("Epic first pick: it dashes"), TapDash());
+
+		// A Legendary first pick gives 3.
+		GetGameMode()->RestartRunWithSeed(6);
+		TestEqual(TEXT("New run: 0 max charges again"), GetDashMaxCharges(), 0);
+	});
+	WaitUntil(this, TEXT("the Epic dash to end"), []() { return !IsDashActive(); });
+	WaitWorldSeconds(this, 3.5);
+	Step([this]()
+	{
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("Legendary") });
+		TestEqual(TEXT("Legendary first pick: 3 max charges"), GetDashMaxCharges(), 3);
+		TestEqual(TEXT("Legendary first pick: all 3 ready"), GetDashChargesReady(), 3);
 		RestoreWorldSpeed();
 	});
 	EndPIE();
@@ -6375,6 +6482,11 @@ bool FGSHubMapTest::RunTest(const FString& Parameters)
 		const AGSCharacter* Player = GetPlayer();
 		TestEqual(TEXT("No shot fired: ammo unchanged"), Player ? Player->GetWeaponComponent()->GetCurrentAmmo() : -1, *AmmoBefore);
 		TestEqual(TEXT("Still no round loop half a second later"), GetGameState()->GetRoundNumber(), 0);
+
+		// Prompt 61d: no run upgrades in the hub, so no dash: 0 charges, the input does nothing, the icon is hidden.
+		TestEqual(TEXT("Hub: no dash charges"), GetDashMaxCharges(), 0);
+		TestFalse(TEXT("Hub: the dash input does nothing"), TapDash());
+		TestFalse(TEXT("Hub: the dash icon is hidden"), IsDashIconShown());
 	});
 	EndPIE();
 	return true;
@@ -7743,7 +7855,9 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Two shields 180 degrees apart"), Apart, 180.f, 1.f);
 		}
 
-		// Dash invulnerability comes first: the hit is blocked without using a shield.
+		// Dash invulnerability comes first: the hit is blocked without using a shield. (Prompt 61d: the dash is earned; one
+		// Dash Charge pick gives the charge.)
+		GrantFirstDashCharge(this);
 		TapInput(GSGameplayTags::Ability_Dash);
 	});
 	WaitUntil(this, TEXT("dash i-frames"), []() { return GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Invulnerable); });
@@ -10829,7 +10943,7 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 		S->Base = SnapshotPlayerAttributes();
 		S->BaseRerolls = GetPlayerUpgrades()->GetRerollsLeft();
 		S->BaseDashCharges = GetDashMaxCharges();
-		TestEqual(TEXT("A new run starts with 1 dash charge"), S->BaseDashCharges, 1);
+		TestEqual(TEXT("A new run starts with 0 dash charges (the dash is earned, Prompt 61d)"), S->BaseDashCharges, 0);
 
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
 		int32 Granted = 0;
@@ -10886,7 +11000,7 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("New run: no weapons"), Upgrades->GetOwnedWeapons().Num(), 0);
 		TestTrue(TEXT("New run: the first offer's weapon card is pending again"), Upgrades->IsFirstOfferPending());
 		TestEqual(TEXT("New run: level 1"), PS->GetProgressionComponent()->GetLevel(), 1);
-		TestEqual(TEXT("New run: 1 dash charge"), GetDashMaxCharges(), S->BaseDashCharges);
+		TestEqual(TEXT("New run: 0 dash charges"), GetDashMaxCharges(), S->BaseDashCharges);
 		TestEqual(TEXT("New run: no shields"), PS->GetShieldComponent()->GetNumShields(), 0);
 		TestEqual(TEXT("New run: no floating guns"), GetPlayer()->GetFloatingGuns()->GetGuns().Num(), 0);
 		TestFalse(TEXT("New run: no ring"), GetBarbedWire()->IsRingShown());

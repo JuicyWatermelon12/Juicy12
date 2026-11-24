@@ -38,7 +38,9 @@ single-player is finished or nearly finished.
   and gives bonuses for the next playthrough based on the total cash earned in the playthrough. Only prestige
   rewards survive it.
 - **Per-run progression** (reset on death): XP, level, and level-up upgrades. XP comes from pickups enemies drop,
-  not instantly on the kill. Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
+  not instantly on the kill. A run starts with running, the slide and one normal jump; the dash is earned through the
+  Dash Charge upgrade (0 charges to start, its first pick gives the first; Prompt 61d), as air jumps are through Extra
+  Jump. Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - Each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
   - Every upgrade is in one of three categories:
@@ -301,7 +303,8 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 4.5 minutes (281 s for 78 tests in Prompt 61c). The editor console also works:
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 4.5 minutes (285 s for 78 tests in Prompt 61d). Tests that use the
+  real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
   `ObjectTools.get_properties` on `...UEDPIE_0_L_Town_Graybox...:PersistentLevel.BP_GSGameState_C_0` (`RoundPhase`,

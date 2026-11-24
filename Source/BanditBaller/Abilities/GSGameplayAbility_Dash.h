@@ -34,7 +34,7 @@ public:
 	virtual void GetCooldownDisplayInfo(const FGameplayAbilityActorInfo* ActorInfo, float& OutRemaining, float& OutDuration,
 		int32& OutCharges, int32& OutMaxCharges) const override;
 
-	/** DA_DashSettings MaxCharges (at least 1) + the owner's ExtraDashCharges (rounded, never negative). */
+	/** DA_DashSettings MaxCharges (0 since Prompt 61d) + the owner's ExtraDashCharges (rounded, never negative). 0 = no dash. */
 	int32 GetMaxCharges(const FGameplayAbilityActorInfo* ActorInfo) const;
 
 	/** Charges ready to use now: max charges - charges still recharging (never below 0). */

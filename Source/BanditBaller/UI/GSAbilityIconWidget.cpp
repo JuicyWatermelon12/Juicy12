@@ -55,6 +55,15 @@ void UGSAbilityIconWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	int32 MaxCharges = 1;
 	Ability->GetCooldownDisplayInfo(ASC->AbilityActorInfo.Get(), Remaining, Duration, Charges, MaxCharges);
 
+	// No charge at all (the dash before it is earned, Prompt 61d): hidden. Done with opacity, not visibility, because a
+	// hidden or collapsed widget stops ticking and would never come back; the layout keeps its place.
+	bShown = MaxCharges > 0;
+	if (!bShown)
+	{
+		SetRenderOpacity(0.f);
+		return;
+	}
+
 	if (CooldownBar)
 	{
 		CooldownBar->SetPercent(Remaining > 0.f && Duration > 0.f ? 1.f - Remaining / Duration : 1.f);

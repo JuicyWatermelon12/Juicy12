@@ -26,6 +26,9 @@ public:
 	/** The status line as shown ("READY", "0.6s", "1/2  2.1s"); empty without a StatusText. */
 	FString GetStatusString() const;
 
+	/** False while the ability has no charge at all (the dash before its first Dash Charge pick): the icon is hidden. */
+	bool IsIconShown() const { return bShown; }
+
 protected:
 	virtual void NativePreConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -51,4 +54,8 @@ protected:
 	/** "READY", "0.6s", or "1/2  2.1s" for multi-charge abilities. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> StatusText;
+
+private:
+	/** Shown unless the ability reports 0 max charges (Prompt 61d). */
+	bool bShown = true;
 };
