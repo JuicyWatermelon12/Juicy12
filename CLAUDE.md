@@ -20,8 +20,8 @@ single-player is finished or nearly finished.
     steady stream, not a few batches; the round-clear bonus is a small pop-up while play goes on. Every 10 rounds
     there is a 10-second breather (placeholders; a boss goes there later). Level-ups still pause for the card pick.
 - **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
-  Beat Cop (baton, melee) and Patrol Officer (carbine) are built; Rusher, Shield, Grenadier, Heavy, Sniper and Drone
-  come in M2d. Ranged enemies fire visible, dodgeable projectiles (no hit-scan), and at most 40% of a generated wave
+  Beat Cop (baton, melee), Patrol Officer (carbine) and Rusher (fast, weak, packs of 4–6; Prompt 61) are built; Shield,
+  Grenadier, Heavy, Sniper and Drone come in M2d (rules for each: **New enemy types** below). Ranged enemies fire visible, dodgeable projectiles (no hit-scan), and at most 40% of a generated wave
   is ranged. Up to 100 are alive at once, at 60 fps (Prompt 60). Code names: `BeatCop` / `PatrolOfficer`
   (`DA_Enemy_BeatCop`, `gs.Spawn BeatCop`, …; renamed from MeleeBandit / RangedBandit in Prompt 57).
 - **After death:** a run summary, then back to the hub to spend or gamble cash.
@@ -210,11 +210,33 @@ docs/PROGRESS.md  progress log and reference
   example several rounds or loops with a report) are for checkpoint prompts only, like M2's Prompt 28.
 - **Commit after each working slice** (builds + works in editor). Never push without asking.
 
+## New enemy types
+The rules for every new enemy type in M2d (Prompts 61–66: Rusher built; Shield, Heavy, Grenadier, Sniper, Drone next).
+Each type's own prompt adds what is special about it; details in `docs/PROGRESS.md` (Prompt 61).
+- It is a `UGSEnemyData` asset (`DA_Enemy_<Name>`) on `AGSEnemyCharacter`, with its display name, stats, MinRound,
+  SpawnCost, cash and XP in data. Cash and XP are the same in every round.
+- It uses `SK_LowPolyBody` with its own colours (`SlotMaterials`) and its own props made in Blender (`MeshAttachments`),
+  set in `UGSEnemyData` as the other cops do, and today's animations. It must be easy to tell from every other type at
+  25 m. (`MeshScale` can change its build; the Rusher is 85% wide.)
+- It is in the `DA_WaveSettings` pool and appears in generated waves from its MinRound. `gs.Spawn <Name>` spawns it.
+  Packs (`PackMin` / `PackMax`, one arrival in the spawn stream) are available to any type.
+- It is damaged, killed and paid for like any enemy: the rifle and pistol, all seven weapons, Powder Keg, crits, the
+  combo, cash, the XP orb and the health orb chance work on it with no special cases beyond what its own prompt says.
+- It never hurts another enemy.
+- Its attacks on the player go through the usual order: dash invulnerability, a Floating Shield, Health, Second Wind.
+- Every attack has a warning the player can react to (a glow, a ground marker or a sound).
+- A per-type limit on how many can be alive at once (`MaxAliveOfType` in `UGSEnemyData`, 0 = no limit); the wave waits
+  for room, like the alive cap.
+- It keeps the Prompt 60 performance switches on (the `UGSEnemyData` defaults), and its one-shot effects use
+  `GSEffects::SpawnOneShot`. Since Prompt 60 a living enemy is hit on its capsule, not its body mesh, so the capsule has
+  to cover the body.
+- It gets a new test, `Enemies.<Name>`, and a row in the enemy table in `docs/PROGRESS.md` (Tuning values).
+
 ## Conventions
 - C++ classes use the `GS` prefix (`AGSGameMode`, `UGSWaveDirector`); asset prefixes `BP_`, `DA_`, `DT_`, `GA_`,
   `GE_`, `ST_`, `WBP_`, `M_`, `MI_`, `IA_`, `IMC_`.
-- Enemy names: Beat Cop (`BeatCop`) and Patrol Officer (`PatrolOfficer`) in code, assets, commands, logs and tests
-  (`DA_Enemy_BeatCop`, `ST_PatrolOfficer`, `DA_PatrolCarbine`, …). Before Prompt 57 they were MeleeBandit /
+- Enemy names: Beat Cop (`BeatCop`), Patrol Officer (`PatrolOfficer`) and Rusher (`Rusher`) in code, assets,
+  commands, logs and tests (`DA_Enemy_BeatCop`, `ST_PatrolOfficer`, `DA_PatrolCarbine`, `DA_Enemy_Rusher`, …). Before Prompt 57 they were MeleeBandit /
   RangedBandit / BanditCarbine; older PROGRESS.md entries keep those names. Only the project name (BanditBaller, the
   module, `LogBanditBaller`, the `BanditBaller.` test prefix) keeps "Bandit".
 - An enemy's look lives in its `UGSEnemyData`: `Mesh` (`SK_LowPolyBody`), `SlotMaterials` (one `MI_` per body slot,
@@ -270,7 +292,7 @@ docs/PROGRESS.md  progress log and reference
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 3.5 minutes (214 s for 73 tests in Prompt 60). The editor console also works:
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 3.5 minutes (221 s for 74 tests in Prompt 61). The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
   `ObjectTools.get_properties` on `...UEDPIE_0_L_Town_Graybox...:PersistentLevel.BP_GSGameState_C_0` (`RoundPhase`,

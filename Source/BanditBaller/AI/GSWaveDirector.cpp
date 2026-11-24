@@ -15,6 +15,7 @@
 #include "GSSpawnTelegraph.h"
 #include "GSWaveSettings.h"
 #include "HAL/IConsoleManager.h"
+#include "NavigationSystem.h"
 
 namespace
 {
@@ -157,15 +158,20 @@ float UGSWaveDirector::GetRangedShare(const TArray<UGSEnemyData*>& Enemies)
 }
 
 void UGSWaveDirector::PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare)
+	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
 {
-	PurchaseWaveFromStream(UGSRunRandom::GetStream(WorldContextObject), Pool, Budget, Round, MaxCount, OutEnemies, OutBudgetLeft, MaxRangedShare);
+	PurchaseWaveFromStream(UGSRunRandom::GetStream(WorldContextObject), Pool, Budget, Round, MaxCount, OutEnemies, OutBudgetLeft, MaxRangedShare,
+		OutArrivalSizes);
 }
 
 void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare)
+	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
 {
 	OutEnemies.Reset();
+	if (OutArrivalSizes)
+	{
+		OutArrivalSizes->Reset();
+	}
 	int32 RangedBought = 0;
 	TArray<UGSEnemyData*> Unlocked;
 	for (UGSEnemyData* Data : Pool)
@@ -176,18 +182,25 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 		}
 	}
 
+	// Ranged cap: Count more ranged enemies must keep the wave at or under the share (the small margin keeps float noise
+	// such as 0.4 x 5 = 2.0000001 from refusing an exact fit).
+	auto RangedFits = [&](int32 Count)
+	{
+		return MaxRangedShare >= 1.f
+			|| static_cast<float>(RangedBought + Count) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
+	};
+
 	float Left = Budget;
 	TArray<UGSEnemyData*> Affordable;
 	while (OutEnemies.Num() < MaxCount)
 	{
-		// Ranged cap: one more ranged enemy must keep the wave at or under the share (the small margin keeps float noise
-		// such as 0.4 x 5 = 2.0000001 from refusing an exact fit).
-		const bool bRangedAllowed = MaxRangedShare >= 1.f
-			|| static_cast<float>(RangedBought + 1) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + 1) + KINDA_SMALL_NUMBER;
+		const int32 Room = MaxCount - OutEnemies.Num();
 		Affordable.Reset();
 		for (UGSEnemyData* Data : Unlocked)
 		{
-			if (Data->SpawnCost <= Left + KINDA_SMALL_NUMBER && (bRangedAllowed || !Data->bRanged))
+			// A pack needs room and budget for a whole PackMin pack (a single enemy: PackMin 1, as before).
+			const int32 MinCount = Data->GetPackMin();
+			if (MinCount <= Room && Data->GetMinArrivalCost() <= Left + KINDA_SMALL_NUMBER && (!Data->bRanged || RangedFits(MinCount)))
 			{
 				Affordable.Add(Data);
 			}
@@ -197,9 +210,27 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 			break;
 		}
 		UGSEnemyData* Pick = Affordable[Stream.RandRange(0, Affordable.Num() - 1)];
-		OutEnemies.Add(Pick);
-		RangedBought += Pick->bRanged ? 1 : 0;
-		Left -= Pick->SpawnCost;
+		int32 Count = 1;
+		if (Pick->IsPackType())
+		{
+			// The pack's size, rolled on the same stream: as big as PackMax, the room, the budget and the ranged cap allow.
+			int32 MaxSize = FMath::Min3(Pick->GetPackMax(), Room, FMath::FloorToInt((Left + KINDA_SMALL_NUMBER) / Pick->SpawnCost));
+			while (Pick->bRanged && MaxSize > Pick->GetPackMin() && !RangedFits(MaxSize))
+			{
+				--MaxSize;
+			}
+			Count = Stream.RandRange(Pick->GetPackMin(), FMath::Max(Pick->GetPackMin(), MaxSize));
+		}
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			OutEnemies.Add(Pick);
+		}
+		if (OutArrivalSizes)
+		{
+			OutArrivalSizes->Add(Count);
+		}
+		RangedBought += Pick->bRanged ? Count : 0;
+		Left -= Pick->SpawnCost * Count;
 	}
 
 	if (OutBudgetLeft)
@@ -208,18 +239,31 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 	}
 }
 
-void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource) const
+void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource, TArray<int32>* OutArrivalSizes) const
 {
 	OutQueue.Reset();
+	if (OutArrivalSizes)
+	{
+		OutArrivalSizes->Reset();
+	}
 	FRandomStream Stream = UGSRunRandom::MakeRoundStream(this, Round);
 	const UGSWaveSettings& Settings = GetSettings();
+
+	// The wave as arrivals: one enemy, or a pack that arrives together (Prompt 61).
+	TArray<TPair<UGSEnemyData*, int32>> Arrivals;
 	if (const FGSWaveRow* Row = FindWaveRow(Round))
 	{
 		for (const FGSWaveEntry& Entry : Row->Enemies)
 		{
-			for (int32 Index = 0; Entry.EnemyData && Index < Entry.Count; ++Index)
+			if (!Entry.EnemyData)
 			{
-				OutQueue.Add(Entry.EnemyData);
+				continue;
+			}
+			// A pack type's count is split into packs of at most PackMax (a row of 4 Rushers is one pack).
+			const int32 Chunk = Entry.EnemyData->IsPackType() ? Entry.EnemyData->GetPackMax() : 1;
+			for (int32 Left = Entry.Count; Left > 0; Left -= Chunk)
+			{
+				Arrivals.Emplace(Entry.EnemyData, FMath::Min(Chunk, Left));
 			}
 		}
 		if (OutSource)
@@ -233,8 +277,14 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 		const float Budget = Settings.GetBudget(Round);
 		float Left = 0.f;
 		TArray<UGSEnemyData*> Bought;
-		PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Bought, &Left, Settings.MaxRangedShare);
-		OutQueue.Append(Bought);
+		TArray<int32> Sizes;
+		PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Bought, &Left, Settings.MaxRangedShare, &Sizes);
+		int32 Next = 0;
+		for (const int32 Size : Sizes)
+		{
+			Arrivals.Emplace(Bought[Next], Size);
+			Next += Size;
+		}
 		if (OutSource)
 		{
 			*OutSource = FString::Printf(TEXT("generated, budget %.1f, %.1f left, %.0f%% ranged (cap %.0f%%)"), Budget, Left,
@@ -242,10 +292,22 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 		}
 	}
 
-	// Shuffle with the round's stream (Fisher-Yates) so the order is seeded too.
-	for (int32 Index = OutQueue.Num() - 1; Index > 0; --Index)
+	// Shuffle the arrivals with the round's stream (Fisher-Yates) so the order is seeded too; a pack stays together. With
+	// no packs this is the same shuffle (and the same order) as before Prompt 61.
+	for (int32 Index = Arrivals.Num() - 1; Index > 0; --Index)
 	{
-		OutQueue.Swap(Index, Stream.RandRange(0, Index));
+		Arrivals.Swap(Index, Stream.RandRange(0, Index));
+	}
+	for (const TPair<UGSEnemyData*, int32>& Arrival : Arrivals)
+	{
+		for (int32 Index = 0; Index < Arrival.Value; ++Index)
+		{
+			OutQueue.Add(Arrival.Key);
+		}
+		if (OutArrivalSizes)
+		{
+			OutArrivalSizes->Add(Arrival.Value);
+		}
 	}
 }
 
@@ -324,15 +386,17 @@ void UGSWaveDirector::StartRoundWave(int32 Round)
 	FGSRoundWave& Wave = ActiveRounds.AddDefaulted_GetRef();
 	Wave.Round = Round;
 	FString Source;
-	BuildRoundWave(Round, Wave.Queue, &Source);
+	BuildRoundWave(Round, Wave.Queue, &Source, &Wave.ArrivalSizes);
 	Wave.Total = Wave.Queue.Num();
+	Wave.Arrivals = Wave.ArrivalSizes.Num();
 	Wave.StartTime = GetWorld()->GetTimeSeconds();
-	Wave.Gap = GetRoundSettings().GetSpawnGap(Wave.Total);
+	// A pack is one arrival in the steady stream (Prompt 61), so the gap is the window over the arrivals.
+	Wave.Gap = GetRoundSettings().GetSpawnGap(Wave.Arrivals);
 	Wave.NextSpawnAt = Wave.StartTime; // the first enemy is due at once
 	bLoggedCap = false;
 
-	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d (%s): %d enemies (%s), one every %.2f s, max alive %d, telegraph %.2f s, %d round(s) open"),
-		Round, *Source, Wave.Total, *DescribeWaveComposition(Wave.Queue), Wave.Gap, GetMaxAlive(), GetSettings().SpawnTelegraphTime, ActiveRounds.Num());
+	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d (%s): %d enemies in %d arrivals (%s), one arrival every %.2f s, max alive %d, telegraph %.2f s, %d round(s) open"),
+		Round, *Source, Wave.Total, Wave.Arrivals, *DescribeWaveComposition(Wave.Queue), Wave.Gap, GetMaxAlive(), GetSettings().SpawnTelegraphTime, ActiveRounds.Num());
 	if (Wave.Total == 0)
 	{
 		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d has no enemies (empty row or pool / budget too small)."), Round);
@@ -428,6 +492,7 @@ int32 UGSWaveDirector::ForceClearOpenRounds(const TCHAR* Why)
 		Wave.Lost += Removed + Wave.Queue.Num() + Wave.Pending;
 		const int32 NeverSpawned = Wave.Queue.Num() + Wave.Pending;
 		Wave.Queue.Reset();
+		Wave.ArrivalSizes.Reset();
 		Wave.Pending = 0;
 		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d cleared by %s: %d leftovers removed, %d never spawned."), Wave.Round, Why, Removed, NeverSpawned);
 		CheckRound(Wave);
@@ -454,11 +519,13 @@ void UGSWaveDirector::SpawnNextBatchNow()
 	const int32 Newest = GetNewestRound();
 	if (FGSRoundWave* Wave = Newest > 0 ? FindRoundWaveMutable(Newest) : nullptr)
 	{
-		if (!Wave->Queue.IsEmpty() && GetAlive() + GetPending() < GetMaxAlive())
+		const int32 Room = Wave->Queue.IsEmpty() ? 0 : GetRoomForNext(*Wave);
+		if (Room > 0)
 		{
 			const double Now = GetWorld()->GetTimeSeconds();
-			SpawnOne(*Wave, Now);
-			Wave->NextSpawnAt = Now + Wave->Gap;
+			bool bWhole = true;
+			SpawnOne(*Wave, Now, Room, bWhole);
+			Wave->NextSpawnAt = bWhole ? Now + Wave->Gap : Now;
 		}
 		ResolvePendingSpawns();
 		FlushEvents();
@@ -479,19 +546,35 @@ void UGSWaveDirector::SpawnDueEnemies()
 		// A long frame can owe several spawns (each at its own due time); the guard stops a runaway.
 		for (int32 Guard = 0; Guard < 64 && !Wave.Queue.IsEmpty() && Now >= Wave.NextSpawnAt; ++Guard)
 		{
-			if (GetAlive() + GetPending() >= GetMaxAlive())
+			bool bTypeLimited = false;
+			const int32 Room = GetRoomForNext(Wave, &bTypeLimited);
+			if (Room <= 0)
 			{
 				if (!bLoggedCap)
 				{
 					bLoggedCap = true;
-					UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d: alive cap %d reached; its spawns wait for room."), Wave.Round, GetMaxAlive());
+					if (bTypeLimited)
+					{
+						const UGSEnemyData* Next = Wave.Queue.Last();
+						UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d: %s limit %d alive reached; its spawns wait for room."), Wave.Round,
+							*WaveEnemyShortName(Next), Next ? Next->MaxAliveOfType : 0);
+					}
+					else
+					{
+						UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d: alive cap %d reached; its spawns wait for room."), Wave.Round, GetMaxAlive());
+					}
 				}
 				break; // nothing banked: NextSpawnAt stays in the past, and the late rule below applies when room appears
 			}
 			const double Due = Wave.NextSpawnAt;
-			if (!SpawnOne(Wave, Due))
+			bool bWhole = true;
+			if (SpawnOne(Wave, Due, Room, bWhole) <= 0)
 			{
 				break; // no living player to spawn around: try again next frame
+			}
+			if (!bWhole)
+			{
+				break; // a pack cut short by a cap: its rest is still due and comes as soon as there is room
 			}
 			// On schedule (or catching up within one gap): the next is one gap after this one's due time. Held back by
 			// the cap for longer: the next is one gap after now.
@@ -502,12 +585,57 @@ void UGSWaveDirector::SpawnDueEnemies()
 	UpdateTickEnabled();
 }
 
-bool UGSWaveDirector::SpawnOne(FGSRoundWave& Wave, double DueTime)
+int32 UGSWaveDirector::GetAliveOfType(const UGSEnemyData* Data) const
 {
-	UWorld* World = GetWorld();
-	if (!World || Wave.Queue.IsEmpty())
+	int32 Count = 0;
+	for (const FGSRoundWave& Wave : ActiveRounds)
 	{
-		return false;
+		for (const TWeakObjectPtr<AGSEnemyCharacter>& Enemy : Wave.Enemies)
+		{
+			Count += (Enemy.IsValid() && Enemy->GetEnemyData() == Data) ? 1 : 0;
+		}
+	}
+	for (const FGSPendingSpawn& Pending : PendingSpawns)
+	{
+		Count += Pending.EnemyData == Data ? 1 : 0;
+	}
+	return Count;
+}
+
+int32 UGSWaveDirector::GetRoomForNext(const FGSRoundWave& Wave, bool* bOutTypeLimited) const
+{
+	if (bOutTypeLimited)
+	{
+		*bOutTypeLimited = false;
+	}
+	int32 Room = GetMaxAlive() - (GetAlive() + GetPending());
+	const UGSEnemyData* Next = Wave.Queue.IsEmpty() ? nullptr : Wave.Queue.Last().Get();
+	if (Next && Next->MaxAliveOfType > 0)
+	{
+		const int32 TypeRoom = Next->MaxAliveOfType - GetAliveOfType(Next);
+		if (TypeRoom < Room)
+		{
+			Room = TypeRoom;
+			if (bOutTypeLimited)
+			{
+				*bOutTypeLimited = Room <= 0;
+			}
+		}
+	}
+	return FMath::Max(0, Room);
+}
+
+int32 UGSWaveDirector::SpawnOne(FGSRoundWave& Wave, double DueTime, int32 Room, bool& bOutWholeArrival)
+{
+	bOutWholeArrival = true;
+	UWorld* World = GetWorld();
+	if (!World || Wave.Queue.IsEmpty() || Room <= 0)
+	{
+		return 0;
+	}
+	if (Wave.ArrivalSizes.IsEmpty())
+	{
+		Wave.ArrivalSizes.Init(1, Wave.Queue.Num()); // a queue filled without arrivals: one enemy each
 	}
 	// Spawn around a random living player.
 	TArray<APlayerController*> Living;
@@ -522,48 +650,81 @@ bool UGSWaveDirector::SpawnOne(FGSRoundWave& Wave, double DueTime)
 	}
 	if (Living.IsEmpty())
 	{
-		return false;
+		return 0;
 	}
 	APlayerController* Target = Living[UGSRunRandom::RandRange(this, 0, Living.Num() - 1)];
 	const FVector PlayerLocation = Target->GetPawn()->GetActorLocation();
 	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(Target, 1);
 	if (Points.IsEmpty())
 	{
-		return false;
+		return 0;
 	}
 	const FGSSpawnPoint& Point = Points[0];
 	const UGSWaveSettings& Settings = GetSettings();
 	const double Now = World->GetTimeSeconds();
 
-	FGSPendingSpawn& Pending = PendingSpawns.AddDefaulted_GetRef();
-	Pending.EnemyData = Wave.Queue.Pop();
-	Pending.Location = Point.Location;
-	Pending.FaceTowards = PlayerLocation;
-	Pending.SpawnAt = Now + Settings.SpawnTelegraphTime;
-	Pending.Round = Wave.Round;
-	++Wave.Pending;
-	Wave.SpawnTimes.Add(Now);
+	// The arrival: one enemy, or a pack (all of the same type) around the point. At most Room of it; the rest stays queued
+	// as the next arrival.
+	UGSEnemyData* Data = Wave.Queue.Last();
+	const int32 ArrivalSize = FMath::Max(1, Wave.ArrivalSizes.Last());
+	const int32 Count = FMath::Min3(ArrivalSize, Room, Wave.Queue.Num());
+	const float Spread = Data ? Data->PackSpread : 0.f;
+	const float StartAngle = ArrivalSize > 1 ? UGSRunRandom::FRandRange(this, 0.f, 2.f * PI) : 0.f;
+	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 
-	if (Settings.SpawnTelegraphTime > 0.f)
+	for (int32 Member = 0; Member < Count; ++Member)
 	{
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		if (AGSSpawnTelegraph* Telegraph = World->SpawnActor<AGSSpawnTelegraph>(AGSSpawnTelegraph::StaticClass(), Point.Location, FRotator::ZeroRotator, Params))
+		// The first on the point, the others evenly round it at PackSpread, each projected onto the NavMesh.
+		FVector Location = Point.Location;
+		if (Member > 0 && Spread > 0.f)
 		{
-			Telegraph->Initialize(Settings.TelegraphMaterial, Settings.SpawnTelegraphTime);
-			Pending.Telegraph = Telegraph;
+			const float Angle = StartAngle + 2.f * PI * static_cast<float>(Member - 1) / static_cast<float>(FMath::Max(1, ArrivalSize - 1));
+			const FVector Desired = Point.Location + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Spread;
+			FNavLocation OnNav;
+			if (NavSys && NavSys->ProjectPointToNavigation(Desired, OnNav, FVector(60.f, 60.f, 250.f)))
+			{
+				Location = OnNav.Location;
+			}
+		}
+
+		FGSPendingSpawn& Pending = PendingSpawns.AddDefaulted_GetRef();
+		Pending.EnemyData = Wave.Queue.Pop();
+		Pending.Location = Location;
+		Pending.FaceTowards = PlayerLocation;
+		Pending.SpawnAt = Now + Settings.SpawnTelegraphTime;
+		Pending.Round = Wave.Round;
+		++Wave.Pending;
+
+		if (Settings.SpawnTelegraphTime > 0.f)
+		{
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AGSSpawnTelegraph* Telegraph = World->SpawnActor<AGSSpawnTelegraph>(AGSSpawnTelegraph::StaticClass(), Location, FRotator::ZeroRotator, Params))
+			{
+				Telegraph->Initialize(Settings.TelegraphMaterial, Settings.SpawnTelegraphTime);
+				Pending.Telegraph = Telegraph;
+			}
 		}
 	}
 
+	// One arrival in the stream: one spawn time, one spawn point in the stats.
+	Wave.ArrivalSizes.Last() -= Count;
+	if (Wave.ArrivalSizes.Last() <= 0)
+	{
+		Wave.ArrivalSizes.Pop();
+	}
+	bOutWholeArrival = Count >= ArrivalSize;
+	Wave.SpawnTimes.Add(Now);
 	Wave.OnScreenSpawns += Point.bOnScreen ? 1 : 0;
 	Wave.FallbackSpawns += Point.bFallback ? 1 : 0;
 	Wave.MinSpawnDistance = FMath::Min(Wave.MinSpawnDistance, Point.DistanceToPlayer);
 	Wave.MaxSpawnDistance = FMath::Max(Wave.MaxSpawnDistance, Point.DistanceToPlayer);
-	UE_LOG(LogBanditBaller, Verbose, TEXT("[wave] Round %d t=%.2f s (due %.2f): telegraph %s %.1f m%s%s | %d/%d placed, alive %d (all rounds), pending %d"),
-		Wave.Round, Now - Wave.StartTime, DueTime - Wave.StartTime, *WaveEnemyShortName(Pending.EnemyData), Point.DistanceToPlayer / 100.f,
-		Point.bOnScreen ? TEXT(" ON-SCREEN") : TEXT(""), Point.bFallback ? TEXT(" FALLBACK") : TEXT(""), Wave.Total - Wave.Queue.Num(), Wave.Total,
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[wave] Round %d t=%.2f s (due %.2f): telegraph %d x %s %.1f m%s%s%s | %d/%d placed, alive %d (all rounds), pending %d"),
+		Wave.Round, Now - Wave.StartTime, DueTime - Wave.StartTime, Count, *WaveEnemyShortName(Data), Point.DistanceToPlayer / 100.f,
+		Point.bOnScreen ? TEXT(" ON-SCREEN") : TEXT(""), Point.bFallback ? TEXT(" FALLBACK") : TEXT(""),
+		bOutWholeArrival ? TEXT("") : TEXT(" (pack cut short by a cap; the rest follows)"), Wave.Total - Wave.Queue.Num(), Wave.Total,
 		GetAlive(), GetPending());
-	return true;
+	return Count;
 }
 
 void UGSWaveDirector::ResolvePendingSpawns()
@@ -599,7 +760,8 @@ void UGSWaveDirector::ResolvePendingSpawns()
 			}
 			else
 			{
-				Wave->Queue.Add(Pending.EnemyData); // retry when it is next due
+				Wave->Queue.Add(Pending.EnemyData); // retry when it is next due (as an arrival of its own)
+				Wave->ArrivalSizes.Add(1);
 			}
 		}
 		PendingSpawns.RemoveAt(Index);

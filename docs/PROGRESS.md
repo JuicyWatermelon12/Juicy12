@@ -69,10 +69,11 @@ under Prompt 53. **The weapons block is complete.**
 Blender placeholder pipeline, the low-poly body and the robber are built (56), and the enemies are the Beat Cop and the
 Patrol Officer with cop models (57); enemy shots are dodgeable bolts and generated waves are at most 40% ranged (58);
 rounds roll over with a breather every 10 rounds (59); up to 100 cops alive at 60 fps, bigger waves, at most 20 corpses
-(60); the Patrol Officer lost its aim laser (59b, run after 60); **next is Prompt 61** (the Rusher). After M2d's
+(60); the Patrol Officer lost its aim laser (59b, run after 60); the Rusher, the first new enemy type, comes in packs (61);
+**next is Prompt 62** (the Shield). After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Fix: no aim laser on the Patrol Officer" (Prompt 59b, run after 60), not pushed. The build is clean and all 73 automation tests pass in about 214 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Rusher" (Prompt 61), not pushed. The build is clean and all 74 automation tests pass in about 221 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -150,7 +151,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 58 | Dodgeable enemy shots: `GA_EnemyFire` fires a pooled `AGSProjectile` bolt per shot (`bEnemyShot`: hits the player or world only, passes other enemies), 2,800 cm/s at the chest with no lead, `SM_EnemyBolt` (Blender) with `MI_EnemyBolt_*`, no tracer; ranged cap `MaxRangedShare` 0.4 (`UGSEnemyData::bRanged`); `Enemies.DodgeableShots`, `Round.RangedCap` | 995328a |
 | M2d 59 | Roll-over rounds: phases PreRound (round 1 only) / Combat / Breather / GameOver, no RoundClear; the next round starts at `RollOverRemaining` 3 left; several open rounds in `UGSWaveDirector`, one enemy at a time (20 s window, 0.25–2 s gap), waves from a per-round stream; per-round stats, bonus, vacuum and save at each round's clear; HUD "N enemies left · N alive", ROUND N banner, round-clear pop-up (`WBP_RoundSummary` removed); a 10 s breather after every 10th round; `Round.RollOver`, `Round.Breather`, `Round.RollOverPace` | abce280 |
 | M2d 60 | One hundred enemies: `MaxAliveEnemies` 100, generated budget 5 + 5 × round, `MaxCorpses` 20 (oldest corpse removed first); performance switches on `UGSEnemyData` (no body-mesh collision while alive, no off-screen pose, animation rate optimization, no capsule overlap events), pooled one-shot effects (`GSEffects`, `gs.Debug.NoFXPool`); 100 cops with three area weapons 15.5 → 12.0 ms; the four slowest tests sped up (suite 251 → 214 s); `Round.AliveCap100`, `Round.BiggerWaves`, `Enemies.CorpseLimit` | f9831a1 |
-| M2d 59b | Fix (run after 60): no aim laser on the Patrol Officer (`DA_Enemy_PatrolOfficer.AimLaserMaterial` cleared; the 0.4 s body glow is its warning); the laser code and `M_EnemyLaser` kept for the Sniper and the spawn markers; `Enemies.CopLooks` checks no laser through the aim and burst | see git log |
+| M2d 59b | Fix (run after 60): no aim laser on the Patrol Officer (`DA_Enemy_PatrolOfficer.AimLaserMaterial` cleared; the 0.4 s body glow is its warning); the laser code and `M_EnemyLaser` kept for the Sniper and the spawn markers; `Enemies.CopLooks` checks no laser through the aim and burst | 8ff588c |
+| M2d 61 | Rusher (round 4): 30 HP, 780 cm/s, a 5-damage hit after a 0.25 s wind-up, $5 / 5 XP, packs of 4–6 at 0.5 budget each; packs (`PackMin` / `PackMax` / `PackSpread`) and a per-type limit (`MaxAliveOfType`) on `UGSEnemyData`, a pack is one arrival in the wave director (`ArrivalSizes`); DT_Waves rounds 4 and 5 get a pack; lime hi-vis vest and navy headband (Blender), lean body (`MeshScale`); CLAUDE.md "New enemy types"; `Enemies.Rusher` | see git log |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4206,6 +4208,100 @@ Written to run between Prompts 59 and 60; it ran after Prompt 60, so it keeps it
   and fired; screenshots during an aim and a burst showed the glowing body and a magenta bolt in the air, and no beam.
 - **Full suite:** 73 tests, all passing, in 214.3 s.
 
+### Prompt 61 — Rusher
+The first of the six new enemy types: fast and weak, in packs. CLAUDE.md has the rules for every new type ("New enemy
+types").
+- **`DA_Enemy_Rusher`** (a copy of `DA_Enemy_BeatCop`, so the same melee StateTree `ST_BeatCop`, ability set
+  `DA_EnemyAbilities_BeatCop` / `GA_MeleeAttack`, body and animations): 30 health, 780 cm/s ±10%, a 5-damage hit after a
+  0.25 s wind-up (the body glows) and a 0.4 s recovery, range 170 cm, MinRound 4, SpawnCost 0.5, $5 and 5 XP (flat),
+  packs of 4–6, `MaxAliveOfType` 0 (no limit). In the `DA_WaveSettings` pool. `gs.Spawn Rusher` spawns it.
+- **Look:** a lean, lighter-dressed cop with no cap.
+  - The shared `SK_LowPolyBody` scaled to 85% in width (`UGSEnemyData::MeshScale`, new). Its height and the capsule
+    stay.
+  - Colours: a light-grey athletic top (`MI_Rusher_Top`), charcoal track trousers, white trainers, bare skin hands.
+  - Props made in Blender (`LowPolyBody.blend`, worn-prop routine, `/Game/Art/Placeholders/Enemies/`):
+    - `SM_RusherVest` (248 triangles) on `spine_04`: a lime hi-vis vest open at the arms (`MI_Rusher_Vest`, (0.55, 1,
+      0.05)) with a silver reflective band (`MI_Rusher_VestStripe`).
+    - `SM_RusherHeadband` (64 triangles) on `head`: navy (`MI_Rusher_Headband`).
+  - Exports in `Art/Export/Enemies/`.
+  - At 20+ m the lime vest stands out from the navy Beat Cop, the light-blue Patrol Officer and the charcoal robber.
+- **Packs** (`UGSEnemyData`, new, for every type): `PackMin` / `PackMax` (1 / 1 = one enemy), `PackSpread` 160 cm,
+  `MaxAliveOfType` (0 = no limit), helpers `IsPackType`, `GetMinArrivalCost`.
+  - **Buying:** `PurchaseWave` picks a type as before. A pack type needs room and budget for a whole PackMin pack, and its
+    size is then rolled on the same stream (the round's own wave stream, so the same seed gives the same waves).
+    `OutArrivalSizes` gives one entry per pick. Types without packs use the stream exactly as before.
+  - **The queue in arrivals:** `BuildRoundWave` turns DT_Waves rows into arrivals (a pack type's count splits into packs
+    of at most PackMax) and shuffles the arrivals instead of the enemies. With no packs this is the same shuffle as
+    before, so rounds 1–3 are unchanged for every seed. `FGSRoundWave::ArrivalSizes` / `Arrivals`.
+  - **Spawning:** a pack is one arrival in the steady stream. The gap is the window divided by the arrivals (no longer by
+    the enemies), and there is one spawn time per arrival. It uses one spawn-ring point: the first member stands on it,
+    the others evenly round it at PackSpread, projected onto the NavMesh, each with its own telegraph.
+  - **Caps:** the room for an arrival is the alive cap's, and its type's `MaxAliveOfType` (counting alive and
+    telegraphing wave enemies of that type). A pack cut short by either keeps its rest as the next arrival, still due,
+    so it comes as soon as there is room. A wave whose next arrival has no room waits, as with the alive cap.
+    `GetAliveOfType`; the `[wave]` log says which limit was reached.
+- **DT_Waves:** round 4 is now 5 Beat Cops, a pack of 4 Rushers and 3 Patrol Officers (was 7 + 3); round 5 is 6 Beat
+  Cops, a pack of 6 Rushers and 4 Patrol Officers (was 9 + 4). Same budget (13 and 17). Rounds 1–3 unchanged.
+- **The rules for every type hold for the Rusher without special cases:**
+  - Damage, kills and pay go through the usual paths.
+  - Its hit only ever hits players (`GA_MeleeAttack` filters to player pawns).
+  - The hit goes through dash i-frames, Floating Shield, Health and Second Wind.
+  - The wind-up glow is its warning.
+  - The Prompt 60 switches are on.
+  - It has no one-shot effects of its own.
+- **Enemies by type, rounds 1–10** (generated waves from round 6):
+
+  | Round | Seed 6101 | Seed 6102 | Seed 6103 |
+  |---|---|---|---|
+  | 1 | 4 BC | 4 BC | 4 BC |
+  | 2 | 5 BC, 1 PO | 5 BC, 1 PO | 5 BC, 1 PO |
+  | 3 | 6 BC, 2 PO | 6 BC, 2 PO | 6 BC, 2 PO |
+  | 4 | 5 BC, 4 R (1 pack), 3 PO | the same | the same |
+  | 5 | 6 BC, 6 R (1 pack), 4 PO | the same | the same |
+  | 6 | 10 BC, 21 R (4), 7 PO = 38 | 6 BC, 30 R (6), 7 PO = 43 | 4 BC, 50 R (10), 3 PO = 57 |
+  | 7 | 3 BC, 34 R (7), 10 PO = 47 | 8 BC, 44 R (9), 5 PO = 57 | 4 BC, 48 R (9), 6 PO = 58 |
+  | 8 | 3 BC, 51 R (10), 8 PO = 62 | 10 BC, 38 R (7), 8 PO = 56 | 7 BC, 40 R (8), 9 PO = 56 |
+  | 9 | 9 BC, 37 R (7), 11 PO = 57 | 11 BC, 53 R (11), 6 PO = 70 | 9 BC, 46 R (9), 9 PO = 64 |
+  | 10 | 14 BC, 41 R (8), 10 PO = 65 | 10 BC, 46 R (9), 11 PO = 67 | 10 BC, 61 R (13), 7 PO = 78 |
+
+  BC = Beat Cop, R = Rusher (packs), PO = Patrol Officer. **Rushers are 55–88% of the generated waves by count** (see
+  Known issues): a pick is one type at equal odds, and a Rusher pick is a pack.
+- **A pack of 5 on a player who stands still:** 320 damage in 10 s (64 hits of 5; round 1, the real AI, starting 6 m
+  away). A player at 100 Health lasts about 3 s.
+- **Tests:**
+  - New `Enemies.Rusher` (see the test table).
+  - **Changed, because the Rusher made them untrue** (nothing removed or loosened):
+    - `Round.WaveBudget`, `Round.RangedCap` and `Round.BiggerWaves`: "the budget left can't buy anything" compared with
+      the cheapest SpawnCost (now the Rusher's 0.5). The cheapest purchase is now a whole pack (2), so they compare with
+      the cheapest arrival (`GetMinArrivalCost`).
+    - `Round.BiggerWaves`: DT_Waves round 4 and 5 sizes are 12 and 16 (were 10 and 13).
+    - `Round.RollOver`:
+      - round 5's gap is the window over its arrivals (not its enemies);
+      - in the roll-over wait it kills one cop a frame instead of all. Killing a whole pack in one frame jumps past the
+        "exactly 3 left" it checks; one at a time, the check is the same.
+    - `Round.RollOverPace` (a report): its round-1–20 arrival table counts arrivals, and a round's last arrival is
+      measured once its queue is empty (one spawn time per arrival now).
+    - `Round.Breather`: the safety-guard step used RollOverRemaining 100 for "one kill makes round 20 ready". With Rusher
+      packs round 20 has more than 100 cops, so it is 1000.
+  - `Balance.TimeToKill` failed once in the first full run (round 1 rifle: 4 shots instead of 3, the known first-shot
+    flake) and passed alone and in the next full run.
+- **PIE check** (town, god mode, round paused): `gs.Spawn Rusher 5` with a Beat Cop and a Patrol Officer.
+  - The Rushers reached the player within about 2 s and swung, glowing.
+  - Up close: lime vest with its silver band, navy headband, light-grey top, white trainers, no cap.
+  - In slow motion after a fresh spawn, a Rusher at about 20 m read clearly as a lime-vested figure next to the navy Beat
+    Cops.
+  - Killed Rushers ragdolled where they stood and dropped their cash and XP.
+- **Decided here, to confirm:**
+  - A pack is picked like any other type (equal odds per pick), which makes Rushers most of a generated wave (Known
+    issues).
+  - A DT_Waves row's Rusher count is one pack when it is at most PackMax (rows 4 and 5: 4 and 6).
+  - Pack members: the first on the ring point, the rest evenly round it at 1.6 m; each has its own telegraph disc.
+  - A pack cut short by a cap: its rest comes as soon as there is room, at a new ring point.
+  - `MaxAliveOfType` counts the wave's enemies of that type (alive and telegraphing), not `gs.Spawn` ones.
+  - The Rusher has no per-type limit (0).
+  - The look: lime hi-vis vest, navy headband, no cap, 85% width.
+- **Full suite:** 74 tests, all passing, in 221.1 s.
+
 ---
 
 ## Console commands and CVars
@@ -4357,7 +4453,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (73, all passing, about 214 s)
+## Automation tests (74, all passing, about 221 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -4441,6 +4537,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Round.AliveCap100` | Prompt 60: `DA_WaveSettings` MaxAliveEnemies 100 and the cap in effect is 100. From round 21 on a settings copy (any kill rolls over; enemies arrive fast), one kill in each new round opens the next until three rounds are open, then nothing dies: alive + telegraphing never above 100 in any frame, three rounds open at once, exactly 100 alive (GameState too) for 2 s of game time, and the open rounds still have enemies waiting (logged: 250 in three rounds, 148 waiting). Game time ×4. |
 | `Round.BiggerWaves` | Prompt 60: `DA_WaveSettings` BudgetBase 5, BudgetPerRound 5, no curve, MaxAliveEnemies 100; DT_Waves rounds 1–5 still 4 / 6 / 8 / 10 / 13. Rounds 6–30 for 5 seeds: budget 5 + 5 × round, spent (nothing a Beat Cop could still buy left, or the size cap), at most 40% ranged, and bigger than the old budget's wave from the same round stream. Logs rounds 6–30 before / after: enemies, budget, ranged share and the most one round brings alive (capped). |
 | `Enemies.CorpseLimit` | Prompt 60: `DA_WaveSettings` MaxCorpses 20. 30 still cops; while alive: no body-mesh collision, its bones skip the physics update, no pose off screen, animation rate optimization on, no capsule overlap events, the capsule blocks Visibility. Killed one a frame: the first corpse simulates with collision again and its pelvis body starts within 1 m of where the cop stood; never more than 20 corpses, 20 at the end, the limit removed 10, and those are exactly the 10 oldest; the rest go after CorpseLifetime. Game time ×4. |
+| `Enemies.Rusher` | Prompt 61: `DA_Enemy_Rusher` stats (30 HP, 780 ±10%, MinRound 4, $5, 5 XP, 0.5 budget, packs 4–6, hit 5 / 0.25 s / 0.4 s, not ranged), the Beat Cop's StateTree, ability set, mesh and animations, a lean body, its own top, the vest and headband and no cap, the Prompt 60 switches, in the pool. Generated waves: no Rushers in rounds 1–3; rounds 4–30 for 10 seeds: Rushers only in packs of 4–6, all of one type, all three sizes seen, a pack in most waves. DT_Waves: one Rusher pack in rounds 4 and 5, none in 1–3. Logs enemies by type for rounds 1–10, three seeds. `gs.Spawn Rusher 3`: three, speed within ±10%, 30 HP, the lean body, two props, the Beat Cop's capsule, no body-mesh collision. A still Rusher's hit: the wind-up glows, 5 damage after 0.25–0.4 s; dash i-frames take nothing; a Floating Shield blocks it; Second Wind saves a killing hit; its kill pays $5 and 5 XP. Round 4's pack telegraphs together: 4 at the same moment, at most 4 m apart. Round 5's pack of 6 under an alive cap of 3: the cap holds, the pack is cut short, all 6 come. MaxAliveOfType 3 (this test only): never more than 3, the 4th comes when there is room. Report: a pack of 5 on a player who stands still for 10 s. Game time ×4 from the pack steps. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -4463,8 +4560,10 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   |---|---|---|---|---|---|---|
   | BeatCop | 60 | 520 (±15%) | 12 dmg melee, 0.55 s wind-up, range 170 | 1 | 1 | $10 |
   | PatrolOfficer | 45 | 430 (±12%) | range 15–25 m, backs off < 8 m, 0.4 s aim (body glow only, no laser since Prompt 59b), 4-shot bursts | 2 | 2 | $15 |
+  | Rusher (Prompt 61) | 30 | 780 (±10%) | 5 dmg melee, 0.25 s wind-up (glow), 0.4 s recovery, range 170; packs of 4–6 | 0.5 each | 4 | $5, 5 XP |
 
-  Corpses stay 5 s.
+  XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. Corpses stay 5 s (at most 20 at
+  once since Prompt 60).
 - **Rounds** (DA_RoundSettings, since Prompt 59): a 3 s PreRound before round 1 only; the next round starts when the
   newest has `RollOverRemaining` 3 or fewer enemies left (after one of its own kills); each round's enemies arrive one
   at a time over `RoundSpawnWindow` 20 s (gap kept within 0.25–2 s: 4 enemies 2 s apart, 13 enemies 1.54 s, 40+ 0.5 s);
@@ -4489,7 +4588,8 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
 - **Generated waves** (DA_WaveSettings): Budget = 5 + 5 × round since Prompt 60 (was 5 + 2.5 × round; BudgetCurve empty),
   e.g. round 8 = 45, round 15 = 80, round 27 = 140 (about 100 cops). MaxRangedShare 0.4 (Prompt 58: at most 40% of a generated wave ranged, by count), MaxGeneratedEnemies 150,
   one at a time like every round (the batch fields were removed in Prompt 59), MaxAliveEnemies 100 since Prompt 60 (was 30; every open round together),
-  MaxCorpses 20 (Prompt 60), telegraph 0.75 s (M_EnemyLaser). Pool: BeatCop, PatrolOfficer.
+  MaxCorpses 20 (Prompt 60), telegraph 0.75 s (M_EnemyLaser). Pool: BeatCop, PatrolOfficer, Rusher (Prompt 61; bought
+  as a pack of 4–6, one arrival). Spawn gap = RoundSpawnWindow / arrivals since Prompt 61.
 - **Difficulty curve** (DA_DifficultyCurve, linear, extrapolates past 30):
 
   | Round | 1 | 5 | 10 | 20 | 30 |
@@ -4633,6 +4733,17 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Rusher (Prompt 61):
+  - **Rushers dominate generated waves.** The purchase picks each unlocked, affordable type equally often, and one Rusher
+    pick is a whole pack of 4–6. So from round 6 Rushers are about 55–88% of a generated wave by count, and waves are
+    bigger by count for the same budget (round 10: 65–78 cops instead of about 40). The ranged share by count drops
+    (round 10: 9–16%). A pick weight per type in data would fix the mix if wanted; not changed here.
+  - A pack of 5 hits a player who stands still for 320 in 10 s (64 hits of 5, round 1): a standing player at 100 Health
+    lasts about 3 s against one pack.
+  - A pack cut short by a cap: its rest arrives at a new spawn-ring point when there is room, not next to the first part.
+  - `Enemies.Rusher` sets `MaxAliveOfType` 3 on the real `DA_Enemy_Rusher` in memory for one step and puts 0 back after
+    it (not saved). If that test fails in that step, restart the editor before playing.
+  - The lean body is the shared mesh scaled to 85% in width (`MeshScale`), props included; the capsule is the Beat Cop's.
 - One hundred enemies (Prompt 60):
   - The biggest single cost left with a crowd is the Barbed Wire hit effect: the RadialBurst placeholder has a ribbon
     trail built on the CPU, about 1.9 ms for the ~270 bursts alive with 40 cops in the ring. A cheaper hit effect (the
@@ -5103,7 +5214,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 59b. ~~**Fix: no aim laser on the Patrol Officer.**~~ Done after Prompt 60 (see Prompt 59b).
 60. ~~**One hundred enemies:** the alive cap to 100 at 60 fps on the user's PC (profile and optimize).~~ Done (see
     Prompt 60).
-61. **Rusher** (unlocks in round 4).
+61. ~~**Rusher** (unlocks in round 4).~~ Done (see Prompt 61).
 62. **Shield** (round 6).
 63. **Heavy** (round 10).
 64. **Grenadier** (round 8).

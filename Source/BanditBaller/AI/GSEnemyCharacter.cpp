@@ -139,6 +139,7 @@ void AGSEnemyCharacter::ApplyEnemyDataVisuals()
 	{
 		MeshComp->SetAnimInstanceClass(EnemyData->AnimClass);
 	}
+	MeshComp->SetRelativeScale3D(EnemyData->MeshScale);
 
 	// One dynamic material per slot (the slot's own entry, else the fallback), so the wind-up glow (TelegraphAmount)
 	// reaches every part of the body.

@@ -68,6 +68,15 @@ struct FGSRoundWave
 	UPROPERTY()
 	TArray<TObjectPtr<UGSEnemyData>> Queue;
 
+	/**
+	 * The queue in arrivals (Prompt 61), also taken from the back: each entry is how many of the queue's last enemies
+	 * arrive together (1, or a pack's size). Sums to Queue.Num(). A pack cut short by a cap keeps its rest here.
+	 */
+	TArray<int32> ArrivalSizes;
+
+	/** Arrivals in the whole wave (a pack counts once); the spawn gap is the window / this. */
+	int32 Arrivals = 0;
+
 	int32 Total = 0;
 	int32 Spawned = 0;
 	int32 Killed = 0;
@@ -180,6 +189,9 @@ public:
 	/** Alive cap in effect (gs.Wave.MaxAlive overrides DA_WaveSettings), for every round together. */
 	int32 GetMaxAlive() const;
 
+	/** Wave enemies of this type alive or telegraphing, every open round together (UGSEnemyData::MaxAliveOfType). */
+	int32 GetAliveOfType(const UGSEnemyData* Data) const;
+
 	// --- Tests (seed replays) ---
 
 	/** The newest round's enemies not yet telegraphed (shuffled; taken from the back). */
@@ -203,20 +215,26 @@ public:
 	 * What Round's wave is made of, in spawn order reversed (the queue is taken from the back), from the round stream:
 	 * the DT_Waves row or the bought wave, shuffled. Same seed and round, same wave. OutSource describes it for logs.
 	 */
-	void BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource = nullptr) const;
+	void BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource = nullptr,
+		TArray<int32>* OutArrivalSizes = nullptr) const;
 
 	/**
 	 * Buy enemies for a generated wave: repeatedly pick (run stream) a random pool enemy that is unlocked
 	 * (MinRound <= Round) and affordable, until nothing fits the budget or MaxCount is reached.
 	 * Ranged cap: a ranged enemy (bRanged) can only be picked while (ranged + 1) <= MaxRangedShare x (count + 1), so the
 	 * wave never ends above that share; otherwise the pick is among the other affordable types. 1 = no cap.
+	 * Packs (Prompt 61): a pack type (UGSEnemyData::PackMax > 1) is bought PackMin..PackMax at a time, its size rolled on
+	 * the same stream after the pick; it needs room for a whole PackMin pack. OutArrivalSizes gets one entry per pick (1,
+	 * or the pack's size), in buying order.
 	 */
 	static void PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f);
+		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
+		TArray<int32>* OutArrivalSizes = nullptr);
 
 	/** The same purchase drawing from Stream (a round's own stream). */
 	static void PurchaseWaveFromStream(FRandomStream& Stream, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f);
+		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
+		TArray<int32>* OutArrivalSizes = nullptr);
 
 	/** Share of Enemies that is ranged (0..1; 0 for an empty list). */
 	static float GetRangedShare(const TArray<UGSEnemyData*>& Enemies);
@@ -256,8 +274,15 @@ private:
 
 	/** Place every enemy that is due (older rounds first), within the alive cap. */
 	void SpawnDueEnemies();
-	/** Telegraph Wave's next enemy at a ring point. DueTime is when it was due (for the even spacing). */
-	bool SpawnOne(FGSRoundWave& Wave, double DueTime);
+	/**
+	 * Telegraph Wave's next arrival at a ring point: one enemy, or a pack placed around the point. At most Room of it
+	 * (the caps' room); the rest of a pack stays as the next arrival. DueTime is when it was due (for the even spacing).
+	 * Returns how many were placed; bOutWholeArrival is false when a pack was cut short.
+	 */
+	int32 SpawnOne(FGSRoundWave& Wave, double DueTime, int32 Room, bool& bOutWholeArrival);
+
+	/** Room for Wave's next arrival: the alive cap's, and its type's MaxAliveOfType. */
+	int32 GetRoomForNext(const FGSRoundWave& Wave, bool* bOutTypeLimited = nullptr) const;
 	void ResolvePendingSpawns();
 	/** Check Wave for roll-over and clear (events queued, sent by FlushEvents). */
 	void CheckRound(FGSRoundWave& Wave);

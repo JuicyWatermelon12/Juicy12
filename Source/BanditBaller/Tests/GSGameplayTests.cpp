@@ -1674,12 +1674,13 @@ bool FGSWaveBudgetTest::RunTest(const FString& Parameters)
 		// Purchase respects the budget, unlocks and the seed.
 		const int32 Round = Director->GetLastTableRound() + 10;
 		const float Budget = Settings.GetBudget(Round);
+		// The cheapest thing a wave can buy is one arrival: a single enemy, or a pack of PackMin (Prompt 61: the Rusher).
 		float CheapestUnlocked = TNumericLimits<float>::Max();
 		for (const UGSEnemyData* Data : Settings.EnemyPool)
 		{
 			if (Data && Data->MinRound <= Round)
 			{
-				CheapestUnlocked = FMath::Min(CheapestUnlocked, Data->SpawnCost);
+				CheapestUnlocked = FMath::Min(CheapestUnlocked, Data->GetMinArrivalCost());
 			}
 		}
 
@@ -14110,12 +14111,13 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 				{
 					AddError(FString::Printf(TEXT("Seed %d round %d: %s is above 40%% ranged"), 5800 + Seed, Round, *DescribeWave(Wave)));
 				}
+				// One arrival of a non-ranged type: a single enemy, or a pack of PackMin (Prompt 61).
 				float Cheapest = TNumericLimits<float>::Max();
 				for (const UGSEnemyData* Data : Settings.EnemyPool)
 				{
 					if (Data && Data->MinRound <= Round && !Data->bRanged)
 					{
-						Cheapest = FMath::Min(Cheapest, Data->SpawnCost);
+						Cheapest = FMath::Min(Cheapest, Data->GetMinArrivalCost());
 					}
 				}
 				if (Wave.Num() < Settings.MaxGeneratedEnemies && Left >= Cheapest)
@@ -14312,14 +14314,15 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 		Fast->RoundSpawnWindow = 5.f;
 		Fast->MaxSpawnGap = 0.5f;
 
-		// Round 5 (13 enemies, DT_Waves), killed as it arrives.
+		// Round 5 (DT_Waves: 16 enemies in 11 arrivals since Prompt 61, a Rusher pack among them), killed as it arrives.
 		GameMode->SetRound(5);
 		GameMode->AdvancePhase(); // Combat
 		const FGSRoundWave* Wave5 = GameMode->GetWaveDirector()->FindRoundWave(5);
 		if (TestNotNull(TEXT("Round 5 open"), Wave5))
 		{
 			S->Gap5 = Wave5->Gap;
-			TestEqual(TEXT("Round 5's gap = clamp(window / size)"), Wave5->Gap, GameMode->GetRoundSettings().GetSpawnGap(Wave5->Total), 0.001f);
+			// A pack is one arrival in the steady stream (Prompt 61), so the gap is the window over the arrivals.
+			TestEqual(TEXT("Round 5's gap = clamp(window / arrivals)"), Wave5->Gap, GameMode->GetRoundSettings().GetSpawnGap(Wave5->Arrivals), 0.001f);
 			TArray<TObjectPtr<UGSEnemyData>> Queue;
 			GameMode->GetWaveDirector()->BuildRoundWave(5, Queue);
 			S->Round5XP = SumWaveXP(Queue);
@@ -14331,7 +14334,8 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 		}
 	});
 
-	// Kill everything as it arrives until round 6 starts; it must start exactly when round 5 is down to 3.
+	// Kill them as they arrive until round 6 starts; it must start exactly when round 5 is down to 3. One kill a frame
+	// (Prompt 61): a Rusher pack arrives together, and killing all of it in one frame would jump past the 3.
 	WaitUntil(this, TEXT("round 5 to roll over into round 6"), [S]()
 	{
 		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
@@ -14340,7 +14344,15 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 		{
 			S->Gaps5 = GetSpawnGaps(*Wave5);
 		}
-		KillAllEnemiesAsPlayer();
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (Health && !Health->IsDead())
+			{
+				ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				break;
+			}
+		}
 		const FGSRoundWave* Wave5 = Director->FindRoundWave(5);
 		const int32 Remaining = Wave5 ? Wave5->GetRemaining() : 0;
 		const bool bNext = GetGameState()->GetRoundNumber() >= 6;
@@ -14612,7 +14624,8 @@ bool FGSRoundBreatherTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Rounds cleared counts rounds only"), Stats->GetRoundsCleared(), S->ClearedAtBreather);
 
 		// The safety guard before a breather: a stuck breather round is cleared after CombatFallbackDuration.
-		UGSRoundSettings* Short = OverrideRoundSettings(100); // one kill makes round 20 ready
+		// One kill makes round 20 ready. (1000, not 100, since Prompt 61: with Rusher packs round 20 has more than 100 cops.)
+		UGSRoundSettings* Short = OverrideRoundSettings(1000);
 		Short->CombatFallbackDuration = 2.f;
 		GameMode->SetRound(20);
 		GameMode->AdvancePhase();
@@ -14684,7 +14697,8 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 			{
 				S->FirstArrival.Add(Wave.Round, Wave.SpawnTimes[0] + S->Telegraph);
 			}
-			if (Wave.SpawnTimes.Num() == Wave.Total && Wave.Total > 0)
+			// Its last arrival (one spawn time per arrival since Prompt 61: a pack counts once).
+			if (Wave.Queue.IsEmpty() && Wave.Total > 0 && Wave.SpawnTimes.Num() > 0)
 			{
 				S->LastArrival.Add(Wave.Round, Wave.SpawnTimes.Last() + S->Telegraph);
 			}
@@ -14737,10 +14751,13 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		for (int32 N = 1; N <= 20; ++N)
 		{
 			TArray<TObjectPtr<UGSEnemyData>> Queue;
-			Director->BuildRoundWave(N, Queue);
+			TArray<int32> ArrivalSizes;
+			Director->BuildRoundWave(N, Queue, nullptr, &ArrivalSizes);
 			const int32 Size = Queue.Num();
-			const float Gap = Round.GetSpawnGap(Size);
-			const float Arrival = (Size > 0 ? (Size - 1) * Gap : 0.f) + S->Telegraph;
+			// Since Prompt 61 the gap is per arrival (a pack arrives together).
+			const int32 Arrivals = ArrivalSizes.Num();
+			const float Gap = Round.GetSpawnGap(Arrivals);
+			const float Arrival = (Arrivals > 0 ? (Arrivals - 1) * Gap : 0.f) + S->Telegraph;
 			const float Limit = Bonus->GetFastClearTime(Size);
 			const double* Measured = S->LastArrival.Find(N);
 			const double* Started = S->Start.Find(N);
@@ -14910,21 +14927,23 @@ bool FGSRoundBiggerWavesTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("DA_WaveSettings: MaxAliveEnemies 100 (was 30)"), Settings.MaxAliveEnemies, 100);
 		const int32 RollOver = GameMode->GetRoundSettings().RollOverRemaining;
 
-		// DT_Waves rounds 1-5 are unchanged.
-		const int32 TableSizes[] = { 4, 6, 8, 10, 13 };
+		// DT_Waves rounds 1-5 are unchanged by Prompt 60. (Prompt 61 put a Rusher pack in rounds 4 and 5: 5 Beat Cops,
+		// 4 Rushers, 3 Patrol Officers = 12, and 6 + 6 + 4 = 16.)
+		const int32 TableSizes[] = { 4, 6, 8, 12, 16 };
 		for (int32 Round = 1; Round <= 5; ++Round)
 		{
 			TArray<TObjectPtr<UGSEnemyData>> Wave;
 			Director->BuildRoundWave(Round, Wave);
-			TestEqual(*FString::Printf(TEXT("DT_Waves round %d: %d enemies, as before"), Round, TableSizes[Round - 1]), Wave.Num(), TableSizes[Round - 1]);
+			TestEqual(*FString::Printf(TEXT("DT_Waves round %d: %d enemies"), Round, TableSizes[Round - 1]), Wave.Num(), TableSizes[Round - 1]);
 		}
 
+		// One arrival of a non-ranged type: a single enemy, or a pack of PackMin (Prompt 61).
 		float CheapestMelee = TNumericLimits<float>::Max();
 		for (const UGSEnemyData* Data : Settings.EnemyPool)
 		{
 			if (Data && !Data->bRanged)
 			{
-				CheapestMelee = FMath::Min(CheapestMelee, Data->SpawnCost);
+				CheapestMelee = FMath::Min(CheapestMelee, Data->GetMinArrivalCost());
 			}
 		}
 
@@ -15085,6 +15104,520 @@ bool FGSEnemiesCorpseLimitTest::RunTest(const FString& Parameters)
 	Step([this]()
 	{
 		TestEqual(TEXT("No corpses after CorpseLifetime"), GetGameMode()->GetWaveDirector()->GetCorpseCount(), 0);
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// The Rusher (Prompt 61)
+// ---------------------------------------------------------------------------
+
+namespace GSRusherTests
+{
+	UGSEnemyData* Rusher() { return UGSDebugLibrary::FindEnemyData(TEXT("Rusher")); }
+
+	/** "6 BeatCop, 4 Rusher (1 pack), 3 PatrolOfficer" */
+	FString DescribeByType(const TArray<TObjectPtr<UGSEnemyData>>& Queue, const TArray<int32>& Sizes)
+	{
+		TMap<FString, int32> Counts;
+		TMap<FString, int32> Packs;
+		int32 Next = 0;
+		for (const int32 Size : Sizes)
+		{
+			const UGSEnemyData* Data = Queue.IsValidIndex(Next) ? Queue[Next].Get() : nullptr;
+			FString Name = GetNameSafe(Data);
+			Name.RemoveFromStart(TEXT("DA_Enemy_"));
+			Counts.FindOrAdd(Name) += Size;
+			if (Size > 1)
+			{
+				++Packs.FindOrAdd(Name);
+			}
+			Next += Size;
+		}
+		FString Out;
+		for (const TCHAR* Type : { TEXT("BeatCop"), TEXT("Rusher"), TEXT("PatrolOfficer") })
+		{
+			const int32 Count = Counts.FindRef(Type);
+			if (Count > 0)
+			{
+				Out += FString::Printf(TEXT("%s%d %s%s"), Out.IsEmpty() ? TEXT("") : TEXT(", "), Count, Type,
+					Packs.Contains(Type) ? *FString::Printf(TEXT(" (%d pack%s)"), Packs[Type], Packs[Type] > 1 ? TEXT("s") : TEXT("")) : TEXT(""));
+			}
+		}
+		return Out;
+	}
+
+	/** A Rusher standing still at Location (no AI), facing the player. */
+	AGSEnemyCharacter* SpawnStillRusher(const FVector& Location)
+	{
+		const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Rusher(), Location - FVector(0.f, 0.f, HalfHeight + 2.f),
+			GetPlayer()->GetActorLocation());
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Rusher test"));
+			}
+			AIC->StopMovement();
+		}
+		return Enemy;
+	}
+
+	bool IsMeleeActive(const AGSEnemyCharacter* Enemy)
+	{
+		const UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+		if (!ASC)
+		{
+			return false;
+		}
+		for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+		{
+			if (Spec.IsActive() && Spec.Ability && Spec.Ability->GetAssetTags().HasTag(GSGameplayTags::Ability_Attack_Melee))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool Swing(AGSEnemyCharacter* Enemy)
+	{
+		return Enemy && Enemy->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Melee));
+	}
+
+	int32 CountRushersAliveOrPending()
+	{
+		return GetGameMode()->GetWaveDirector()->GetAliveOfType(Rusher());
+	}
+
+	struct FState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		float Health = 0.f;
+		double SwingAt = 0.0;
+		double HitAt = -1.0;
+		bool bGlowed = false;
+		int32 BlockedBefore = 0;
+		// Pack spawn
+		bool bPackSeen = false;
+		int32 PackPending = 0;
+		float PackSpreadMax = 0.f;
+		bool bSameSpawnTime = true;
+		// Caps
+		bool bCapBroken = false;
+		bool bCutShort = false;
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> RushersSeen;
+		bool bTypeCapBroken = false;
+		int32 MostRushers = 0;
+		// Damage report
+		double ReportStart = 0.0;
+		float ReportHealth = 0.f;
+		int32 ProfileCash = 0;
+		int32 TotalXP = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesRusherTest, "BanditBaller.Enemies.Rusher", GSTests::TestFlags)
+bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRusherTests;
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+	// --- Data, packs in the waves, rounds 4 and 5 ---
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const UGSEnemyData* Data = Rusher();
+		const UGSEnemyData* Beat = UGSDebugLibrary::FindEnemyData(TEXT("BeatCop"));
+		const UGSEnemyData* Patrol = UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"));
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_Enemy_Rusher"), Data) || !Beat || !Patrol)
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		TestEqual(TEXT("Display name"), Data->DisplayName.ToString(), FString(TEXT("Rusher")));
+		TestEqual(TEXT("30 health"), Data->MaxHealth, 30.f);
+		TestEqual(TEXT("780 cm/s"), Data->MoveSpeed, 780.f);
+		TestEqual(TEXT("±10% speed"), Data->MoveSpeedVariance, 0.1f, 0.0001f);
+		TestEqual(TEXT("MinRound 4"), Data->MinRound, 4);
+		TestEqual(TEXT("$5"), Data->CashValue, 5);
+		TestEqual(TEXT("5 XP"), Data->XPValue, 5);
+		TestEqual(TEXT("0.5 budget each"), Data->SpawnCost, 0.5f);
+		TestEqual(TEXT("Packs of 4..."), Data->PackMin, 4);
+		TestEqual(TEXT("...to 6"), Data->PackMax, 6);
+		TestEqual(TEXT("Hit: 5 damage"), Data->AttackDamage, 5.f);
+		TestEqual(TEXT("Hit: 0.25 s wind-up"), Data->AttackWindUp, 0.25f, 0.0001f);
+		TestEqual(TEXT("Hit: 0.4 s recovery"), Data->AttackRecovery, 0.4f, 0.0001f);
+		TestFalse(TEXT("Not ranged"), Data->bRanged);
+		TestTrue(TEXT("The Beat Cop's melee AI and ability"), Data->StateTree == Beat->StateTree && Data->AbilitySet == Beat->AbilitySet);
+		TestTrue(TEXT("SK_LowPolyBody with the same animations"), Data->Mesh == Beat->Mesh && Data->AnimClass == Beat->AnimClass);
+		TestTrue(TEXT("Lean: the body is narrower, not taller"), Data->MeshScale.X < 1.f && Data->MeshScale.Y < 1.f && FMath::IsNearlyEqual(Data->MeshScale.Z, 1.f));
+		TestTrue(TEXT("Its own top (not the Beat Cop's or the Patrol Officer's)"),
+			Data->SlotMaterials.FindRef(FName("Top")) && Data->SlotMaterials.FindRef(FName("Top")) != Beat->SlotMaterials.FindRef(FName("Top"))
+			&& Data->SlotMaterials.FindRef(FName("Top")) != Patrol->SlotMaterials.FindRef(FName("Top")));
+		TSet<FString> Props;
+		for (const FGSMeshAttachment& Prop : Data->MeshAttachments)
+		{
+			Props.Add(GetNameSafe(Prop.Mesh));
+		}
+		TestTrue(TEXT("Props: the vest and the headband"), Props.Contains(TEXT("SM_RusherVest")) && Props.Contains(TEXT("SM_RusherHeadband")));
+		TestFalse(TEXT("No cap"), Props.Contains(TEXT("SM_PoliceCap")));
+		TestTrue(TEXT("Prompt 60 switches on"), Data->bMeshCollisionOnlyWhenDead && Data->bSkipPoseWhenOffScreen && Data->bAnimUpdateRateOptimizations && Data->bNoCapsuleOverlapEvents);
+		const UGSWaveSettings& Settings = GameMode->GetWaveDirector()->GetSettings();
+		TestTrue(TEXT("In the DA_WaveSettings pool"), Settings.EnemyPool.Contains(Data));
+		AddInfo(FString::Printf(TEXT("[rusher] MaxAliveOfType %d (0 = no limit)"), Data->MaxAliveOfType));
+
+		// Generated waves: no Rushers before round 4; from round 4, Rushers only in packs of 4-6 (10 seeds x rounds 4-30).
+		for (int32 Round = 1; Round <= 3; ++Round)
+		{
+			FRandomStream Stream(Round);
+			TArray<UGSEnemyData*> Wave;
+			UGSWaveDirector::PurchaseWaveFromStream(Stream, Settings.EnemyPool, 100.f, Round, 200, Wave);
+			TestFalse(*FString::Printf(TEXT("Round %d: no Rushers in a generated wave"), Round), Wave.Contains(Data));
+		}
+		TSet<int32> SizesSeen;
+		int32 Packs = 0;
+		int32 WavesWithPacks = 0;
+		for (int32 Seed = 1; Seed <= 10; ++Seed)
+		{
+			for (int32 Round = 4; Round <= 30; ++Round)
+			{
+				FRandomStream Stream(Seed * 1000 + Round);
+				TArray<UGSEnemyData*> Wave;
+				TArray<int32> Sizes;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, Settings.EnemyPool, Settings.GetBudget(Round), Round, Settings.MaxGeneratedEnemies, Wave, nullptr,
+					Settings.MaxRangedShare, &Sizes);
+				int32 Next = 0;
+				bool bAny = false;
+				for (const int32 Size : Sizes)
+				{
+					if (Wave[Next] == Data)
+					{
+						bAny = true;
+						++Packs;
+						SizesSeen.Add(Size);
+						if (Size < 4 || Size > 6)
+						{
+							AddError(FString::Printf(TEXT("Round %d: a Rusher pack of %d"), Round, Size));
+						}
+						for (int32 Index = Next; Index < Next + Size; ++Index)
+						{
+							if (Wave[Index] != Data)
+							{
+								AddError(TEXT("A pack mixes types"));
+							}
+						}
+					}
+					else if (Size != 1)
+					{
+						AddError(TEXT("A non-pack type bought more than one at a time"));
+					}
+					Next += Size;
+				}
+				TestEqual(TEXT("Arrivals add up to the wave"), Next, Wave.Num());
+				WavesWithPacks += bAny ? 1 : 0;
+			}
+		}
+		TestTrue(TEXT("Packs of 4, 5 and 6 all come up"), SizesSeen.Contains(4) && SizesSeen.Contains(5) && SizesSeen.Contains(6));
+		TestTrue(*FString::Printf(TEXT("Most generated waves have a pack (%d of 270)"), WavesWithPacks), WavesWithPacks > 200);
+		AddInfo(FString::Printf(TEXT("[rusher] generated rounds 4-30, 10 seeds: %d packs in %d of 270 waves"), Packs, WavesWithPacks));
+
+		// DT_Waves: round 4 and round 5 contain one pack; rounds 1-3 none.
+		UGSWaveDirector* Director = GameMode->GetWaveDirector();
+		for (int32 Round = 1; Round <= 5; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Queue;
+			TArray<int32> Sizes;
+			Director->BuildRoundWave(Round, Queue, nullptr, &Sizes);
+			int32 RusherPacks = 0;
+			int32 Next = 0;
+			for (const int32 Size : Sizes)
+			{
+				RusherPacks += (Queue[Next] == Data && Size >= 4) ? 1 : 0;
+				Next += Size;
+			}
+			TestEqual(*FString::Printf(TEXT("DT_Waves round %d: %d Rusher pack(s)"), Round, Round >= 4 ? 1 : 0), RusherPacks, Round >= 4 ? 1 : 0);
+		}
+
+		// The report: enemies by type in rounds 1-10 for three seeds.
+		FString Table;
+		for (const int32 Seed : { 6101, 6102, 6103 })
+		{
+			GameMode->RestartRunWithSeed(Seed);
+			Table += FString::Printf(TEXT("\n  seed %d:"), Seed);
+			for (int32 Round = 1; Round <= 10; ++Round)
+			{
+				TArray<TObjectPtr<UGSEnemyData>> Queue;
+				TArray<int32> Sizes;
+				Director->BuildRoundWave(Round, Queue, nullptr, &Sizes);
+				Table += FString::Printf(TEXT("\n    round %2d: %2d enemies in %2d arrivals: %s"), Round, Queue.Num(), Sizes.Num(), *DescribeByType(Queue, Sizes));
+			}
+		}
+		AddInfo(TEXT("[rusher] enemies by type:") + Table);
+		GameMode->SetRoundTimerPaused(true);
+	});
+
+	// --- One Rusher: gs.Spawn, its stats in play, its capsule ---
+	Step([this]()
+	{
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("Rusher"), TEXT("3") });
+		int32 Found = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			if (It->GetEnemyData() != Rusher())
+			{
+				continue;
+			}
+			++Found;
+			const float Speed = It->GetCharacterMovement()->MaxWalkSpeed;
+			TestTrue(*FString::Printf(TEXT("Speed %.0f within 780 ±10%%"), Speed), Speed >= 702.f - 0.5f && Speed <= 858.f + 0.5f);
+			TestEqual(TEXT("30 health"), GetHealth(It->GetAbilitySystemComponent()), 30.f, 0.01f);
+			TestTrue(TEXT("The lean body"), It->GetMesh()->GetRelativeScale3D().Equals(Rusher()->MeshScale));
+			TestEqual(TEXT("Two props attached"), It->GetMeshAttachmentComponents().Num(), 2);
+			// The capsule takes the hits (Prompt 60): the same capsule as the Beat Cop's, around a narrower body.
+			TestEqual(TEXT("The Beat Cop's capsule"), It->GetCapsuleComponent()->GetScaledCapsuleRadius(),
+				GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleRadius(), 0.01f);
+			TestFalse(TEXT("No body-mesh collision while alive"), It->GetMesh()->IsCollisionEnabled());
+		}
+		TestEqual(TEXT("gs.Spawn Rusher 3 spawns three"), Found, 3);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- Its hit: 5, after a 0.25 s wind-up that glows ---
+	Step([this, S]()
+	{
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		GSEnemyShotTests::SetPlayerHealth(GetMaxHealth(GetPlayerASC()));
+		const FVector Player = GetPlayer()->GetActorLocation();
+		S->Cop = SpawnStillRusher(Player + GetPlayer()->GetActorForwardVector() * 120.f);
+		S->Health = GetHealth(GetPlayerASC());
+		S->SwingAt = GetPIEWorld()->GetTimeSeconds();
+		TestTrue(TEXT("The Rusher swings"), Swing(S->Cop.Get()));
+		S->bGlowed = S->Cop.IsValid() && S->Cop->IsTelegraphing();
+	});
+	WaitUntil(this, TEXT("the Rusher's hit"), [S]()
+	{
+		if (S->HitAt < 0.0 && GetHealth(GetPlayerASC()) < S->Health - 0.01f)
+		{
+			S->HitAt = GetPIEWorld()->GetTimeSeconds();
+		}
+		return S->HitAt >= 0.0 && !IsMeleeActive(S->Cop.Get());
+	}, 5.0);
+	Step([this, S]()
+	{
+		TestTrue(TEXT("Its wind-up glows"), S->bGlowed);
+		TestEqual(TEXT("The hit does 5"), S->Health - GetHealth(GetPlayerASC()), 5.f, 0.01f);
+		const double WindUp = S->HitAt - S->SwingAt;
+		TestTrue(*FString::Printf(TEXT("It lands after the 0.25 s wind-up (%.3f s)"), WindUp), WindUp >= 0.24 && WindUp <= 0.4);
+
+		// Dash invulnerability first: no damage, nothing used.
+		S->Health = GetHealth(GetPlayerASC());
+		GetPlayerASC()->AddLooseGameplayTag(GSGameplayTags::State_Invulnerable);
+		TestTrue(TEXT("I-frames: it swings"), Swing(S->Cop.Get()));
+	});
+	WaitUntil(this, TEXT("the swing on i-frames"), [S]() { return !IsMeleeActive(S->Cop.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("I-frames: no damage"), GetHealth(GetPlayerASC()), S->Health, 0.01f);
+		GetPlayerASC()->RemoveLooseGameplayTag(GSGameplayTags::State_Invulnerable);
+
+		// A Floating Shield takes it.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield") });
+		GetPlayerShields()->ResetShields();
+		S->BlockedBefore = GetPlayerShields()->GetHitsBlocked();
+		TestTrue(TEXT("Shield: it swings"), Swing(S->Cop.Get()));
+	});
+	WaitUntil(this, TEXT("the swing on a shield"), [S]() { return !IsMeleeActive(S->Cop.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Shield: blocked"), GetPlayerShields()->GetHitsBlocked() - S->BlockedBefore, 1);
+		TestEqual(TEXT("Shield: no damage"), GetHealth(GetPlayerASC()), S->Health, 0.01f);
+
+		// Second Wind saves a killing hit.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("SecondWind") });
+		GSEnemyShotTests::SetPlayerHealth(3.f);
+		TestTrue(TEXT("Second Wind: it swings"), Swing(S->Cop.Get()));
+	});
+	WaitUntil(this, TEXT("the killing swing"), [S]() { return !IsMeleeActive(S->Cop.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Second Wind: the player survived"), GetPlayer()->GetHealthComponent()->IsDead());
+		TestEqual(TEXT("Second Wind: back at 30%"), GetHealth(GetPlayerASC()), FMath::RoundToFloat(GetMaxHealth(GetPlayerASC()) * 0.3f), 0.01f);
+
+		// Its kill pays like any enemy's: $5 and a 5 XP orb (combo x1, no health orb).
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		S->ProfileCash = GetPlayerCash();
+		S->TotalXP = GetPlayerTotalXP();
+		if (UGSComboComponent* Combo = GetPC()->GetPlayerState<AGSPlayerState>()->GetComboComponent())
+		{
+			Combo->EndCombo(EGSComboEndReason::Reset);
+		}
+		ApplyDamage(S->Cop->GetAbilitySystemComponent(), 1000.f, GetPlayerASC());
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("its drops collected"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 10.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("A kill pays $5"), GetPlayerCash() - S->ProfileCash, 5);
+		TestEqual(TEXT("A kill drops 5 XP"), GetPlayerTotalXP() - S->TotalXP, 5);
+		GetPlayerShields()->ResetShields();
+		RemoveAllEnemies(GetPIEWorld());
+
+		// A pack from the wave director: round 4's (DT_Waves: one pack of 4), on a fast settings copy.
+		SpeedUpWorld(4.f);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		// No roll-over (each round alone) and a 3 s spawn window: test timers on this test's settings copy.
+		UGSRoundSettings* Fast = OverrideRoundSettings(0);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(4);
+		GetGameMode()->AdvancePhase(); // Combat: round 4
+	});
+	WaitUntil(this, TEXT("round 4's Rusher pack"), [S]()
+	{
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		TArray<const FGSPendingSpawn*> Pack;
+		for (const FGSPendingSpawn& Pending : Director->GetPendingSpawns())
+		{
+			if (Pending.EnemyData == Rusher())
+			{
+				Pack.Add(&Pending);
+			}
+		}
+		if (Pack.Num() > 0 && !S->bPackSeen)
+		{
+			S->bPackSeen = true;
+			S->PackPending = Pack.Num();
+			for (const FGSPendingSpawn* A : Pack)
+			{
+				S->bSameSpawnTime &= FMath::IsNearlyEqual(A->SpawnAt, Pack[0]->SpawnAt);
+				for (const FGSPendingSpawn* B : Pack)
+				{
+					S->PackSpreadMax = FMath::Max(S->PackSpreadMax, static_cast<float>(FVector::Dist2D(A->Location, B->Location)));
+				}
+			}
+		}
+		return S->bPackSeen;
+	}, 20.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("The pack of 4 telegraphs together"), S->PackPending, 4);
+		TestTrue(TEXT("All at the same moment (one arrival)"), S->bSameSpawnTime);
+		TestTrue(*FString::Printf(TEXT("Within a few metres of each other (%.0f cm apart at most)"), S->PackSpreadMax), S->PackSpreadMax > 50.f && S->PackSpreadMax <= 400.f);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// Packs respect the alive cap: round 5 (a pack of 6) under a cap of 3; the rest follows when there is room.
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(3);
+		GetGameMode()->SetRound(5);
+		GetGameMode()->AdvancePhase();
+	});
+	WaitUntil(this, TEXT("round 5's six Rushers under a cap of 3"), [S]()
+	{
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		S->bCapBroken |= Director->GetAlive() + Director->GetPending() > Director->GetMaxAlive();
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			if (It->GetEnemyData() == Rusher() && It->GetWaveRound() == 5)
+			{
+				S->RushersSeen.Add(*It);
+			}
+		}
+		// A pack cut short: fewer Rushers telegraphing than the pack while its rest still waits.
+		int32 PendingRushers = 0;
+		for (const FGSPendingSpawn& Pending : Director->GetPendingSpawns())
+		{
+			PendingRushers += Pending.EnemyData == Rusher() ? 1 : 0;
+		}
+		if (const FGSRoundWave* Wave5 = Director->FindRoundWave(5))
+		{
+			S->bCutShort |= PendingRushers > 0 && PendingRushers < 6 && Wave5->Queue.Contains(Rusher());
+		}
+		// Make room once things have spawned.
+		if (Director->GetAlive() >= Director->GetMaxAlive())
+		{
+			KillAllEnemiesAsPlayer();
+		}
+		return S->RushersSeen.Num() >= 6;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Alive + telegraphing never above the cap of 3"), S->bCapBroken);
+		TestTrue(TEXT("The pack was cut short by the cap"), S->bCutShort);
+		TestEqual(TEXT("...and its rest followed: all 6 Rushers came"), S->RushersSeen.Num(), 6);
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(0);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// The per-type limit (MaxAliveOfType): 3 on the Rusher for this step (restored after), round 4's pack of 4.
+		Rusher()->MaxAliveOfType = 3;
+		S->RushersSeen.Reset();
+		GetGameMode()->SetRound(4);
+		GetGameMode()->AdvancePhase();
+	});
+	WaitUntil(this, TEXT("round 4's Rushers under a limit of 3"), [S]()
+	{
+		const int32 Rushers = CountRushersAliveOrPending();
+		S->MostRushers = FMath::Max(S->MostRushers, Rushers);
+		S->bTypeCapBroken |= Rushers > 3;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Rusher() && It->GetWaveRound() == 4 && Health && !Health->IsDead())
+			{
+				S->RushersSeen.Add(*It);
+				// Kill a Rusher only once three have come, so the fourth has to wait for room.
+				if (S->RushersSeen.Num() >= 3 && S->MostRushers >= 3)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+		}
+		return S->RushersSeen.Num() >= 4;
+	}, 30.0);
+	Step([this, S]()
+	{
+		Rusher()->MaxAliveOfType = 0;
+		TestFalse(TEXT("Never more than 3 Rushers alive or telegraphing"), S->bTypeCapBroken);
+		TestEqual(TEXT("The limit was reached"), S->MostRushers, 3);
+		TestEqual(TEXT("The fourth came once there was room"), S->RushersSeen.Num(), 4);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		RemoveAllEnemies(GetPIEWorld());
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetRound(1); // round 1's countdown, held: the Rushers below get round 1's multipliers
+
+		// The report: a pack of 5 on a player who stands still, 10 s (round 1's multipliers, the real AI).
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 100000.f);
+		GSEnemyShotTests::SetPlayerHealth(100000.f);
+		const FVector Player = GetPlayer()->GetActorLocation();
+		const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			const float Angle = 2.f * PI * Index / 5.f;
+			AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Rusher(), Player + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * 600.f - FVector(0.f, 0.f, HalfHeight + 2.f), Player);
+		}
+		S->ReportStart = GetPIEWorld()->GetTimeSeconds();
+		S->ReportHealth = GetHealth(GetPlayerASC());
+	});
+	WaitWorldSeconds(this, 10.0);
+	Step([this, S]()
+	{
+		const float Taken = S->ReportHealth - GetHealth(GetPlayerASC());
+		AddInfo(FString::Printf(TEXT("[rusher] a pack of 5, starting 6 m away, on a player who stands still: %.0f damage in %.1f s (%.0f hits of 5)"),
+			Taken, GetPIEWorld()->GetTimeSeconds() - S->ReportStart, Taken / 5.f));
+		TestTrue(TEXT("The pack hurt the player"), Taken > 0.f);
+		RemoveAllEnemies(GetPIEWorld());
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
 		RestoreWorldSpeed();
 	});

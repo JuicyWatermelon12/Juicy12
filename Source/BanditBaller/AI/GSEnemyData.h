@@ -71,6 +71,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
 	TArray<FGSMeshAttachment> MeshAttachments;
 
+	/** Scale of the body mesh (and its props): e.g. (0.85, 0.85, 1) for a lean build. The capsule doesn't change. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
+	FVector MeshScale = FVector(1.f);
+
 	/** Health bar shown above the head after taking damage (WBP_EnemyHealthBar). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
 	TSubclassOf<UUserWidget> HealthBarWidgetClass;
@@ -191,6 +195,34 @@ public:
 	/** First round this enemy may appear in a generated wave. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "1"))
 	int32 MinRound = 1;
+
+	/**
+	 * Pack size (Prompt 61): a wave buys this type PackMin..PackMax at a time (SpawnCost each; the size is rolled on the
+	 * round's own wave stream). A pack spawns together around one spawn-ring point and is one arrival in the round's
+	 * steady spawn stream. 1 / 1 = a single enemy.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "1"))
+	int32 PackMin = 1;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "1"))
+	int32 PackMax = 1;
+
+	/** A pack's members are placed this far around its spawn point (on the NavMesh). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "0", Units = "cm"))
+	float PackSpread = 160.f;
+
+	/**
+	 * At most this many of this type alive at once (spawns showing their telegraph count too), every open round
+	 * together; 0 = no limit. A wave whose next arrival is this type waits for room, like the alive cap.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "0"))
+	int32 MaxAliveOfType = 0;
+
+	int32 GetPackMin() const { return FMath::Max(1, PackMin); }
+	int32 GetPackMax() const { return FMath::Max(GetPackMin(), PackMax); }
+	bool IsPackType() const { return GetPackMax() > 1; }
+	/** The least a wave can spend on one arrival of this type (a pack of PackMin). */
+	float GetMinArrivalCost() const { return SpawnCost * GetPackMin(); }
 
 	// --- Reward / death ---
 
