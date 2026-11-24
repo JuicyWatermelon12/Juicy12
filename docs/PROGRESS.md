@@ -71,11 +71,11 @@ Patrol Officer with cop models (57); enemy shots are dodgeable bolts and generat
 rounds roll over with a breather every 10 rounds (59); up to 100 cops alive at 60 fps, bigger waves, at most 20 corpses
 (60); the Patrol Officer lost its aim laser (59b, run after 60); the Rusher, the first new enemy type, comes in packs (61);
 the camera is pulled back and up, with four presets to choose from and a tilt-shift setting that is off by default (61b);
-preset 3 is the default camera (61e); **next is Prompt 61c** (Rushers at most 30% of a generated wave), then 61d (the dash
-is earned) and 62 (the Shield). After M2d's
+preset 3 is the default camera (61e); Rushers are at most 30% of a generated wave (61c, run after 61e); **next is Prompt
+61d** (the dash is earned), then 62 (the Shield). After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Camera preset 3 is the default" (Prompt 61e), not pushed. The build is clean and all 77 automation tests pass in about 279 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Fix: Rusher share of a wave" (Prompt 61c), not pushed. The build is clean and all 78 automation tests pass in about 281 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -156,7 +156,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 59b | Fix (run after 60): no aim laser on the Patrol Officer (`DA_Enemy_PatrolOfficer.AimLaserMaterial` cleared; the 0.4 s body glow is its warning); the laser code and `M_EnemyLaser` kept for the Sniper and the spawn markers; `Enemies.CopLooks` checks no laser through the aim and burst | 8ff588c |
 | M2d 61 | Rusher (round 4): 30 HP, 780 cm/s, a 5-damage hit after a 0.25 s wind-up, $5 / 5 XP, packs of 4–6 at 0.5 budget each; packs (`PackMin` / `PackMax` / `PackSpread`) and a per-type limit (`MaxAliveOfType`) on `UGSEnemyData`, a pack is one arrival in the wave director (`ArrivalSizes`); DT_Waves rounds 4 and 5 get a pack; lime hi-vis vest and navy headband (Blender), lean body (`MeshScale`); CLAUDE.md "New enemy types"; `Enemies.Rusher` | a6a9c65 |
 | M2d 61b | Pulled-back camera: four presets in `DA_PlayerMovementSettings` (0 = the old camera; 1–3 = 1.5 / 2 / 2.5x the distance, 50 / 100 / 150 cm higher pivot; default 2), one aim view for 1–3 (arm 300, FOV 80, half height), `gs.Camera.Preset` / `AimArm` / `AimFOV`; soft camera collision (30 cm probe, eases in and out, takes the boom's snaps into account); cops and corpses ignore the camera channel; a shot whose gun line is blocked by something the crosshair clears flies along the crosshair's ray; the spread cone starts at the old arm behind the player; tilt-shift post-process `M_TiltShift` (`gs.Camera.TiltShift`, 0 = off, no pass); `Camera.Presets`, `Camera.ShotsHitCrosshair`, `Camera.TiltShift` | 9dda161 |
-| M2d 61e | Camera preset 3 is the default (`DefaultCameraPreset` 3); the hub checked in preset 3 (a walk along every wall and round the portal, turns at a corner, a wall and the portal, in `Camera.Presets`); `Camera.Presets` 54 → 38 s, `Camera.ShotsHitCrosshair` 29 → 14 s, `Upgrades.FloatingGun` 28 → 14 s (suite 324 → 279 s); Next up gets 61c, 61d, 66b, 66c, 66d | see git log |
+| M2d 61e | Camera preset 3 is the default (`DefaultCameraPreset` 3); the hub checked in preset 3 (a walk along every wall and round the portal, turns at a corner, a wall and the portal, in `Camera.Presets`); `Camera.Presets` 54 → 38 s, `Camera.ShotsHitCrosshair` 29 → 14 s, `Upgrades.FloatingGun` 28 → 14 s (suite 324 → 279 s); Next up gets 61c, 61d, 66b, 66c, 66d | a6c9667 |
+| M2d 61c | Fix (run after 61e): `UGSEnemyData::MaxWaveShare` (0 = no limit), a per-type share of a generated wave by count, with the ranged cap (a pack cut to fit, none below PackMin); the Rusher 0.3; round 10 is 44–46 cops instead of 65–78; `[wave]` line shows the share; `Round.TypeShareCap` | see git log |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4505,6 +4506,70 @@ unchanged; the presets and the tilt-shift strength become view-menu settings lat
   `Saved/Screenshots/Prompt61e/` (`Hub_Preset3_Portal`, `Run_Preset3_Round1`).
 - **Full suite:** 77 tests, all passing, in 279.4 s.
 
+### Prompt 61c — Fix: Rusher share of a wave
+Written as a fix after Prompt 61; it ran after 61e, so it comes after 61e here. Prompt 61 found the problem: the purchase
+picks every unlocked type equally often, and one Rusher pick is a whole pack of 4–6. So from round 6 Rushers were 55–88%
+of a generated wave by count, and round 10 had 65–78 cops instead of about 40.
+- **`UGSEnemyData::MaxWaveShare`** (new, "Spawning", 0 = no limit, 0..1): a generated wave never has more than that
+  share of this type, by count. `DA_Enemy_Rusher` 0.3; the Beat Cop and the Patrol Officer leave it 0. Any later type can
+  use it (CLAUDE.md "New enemy types").
+- **How it works** (`UGSWaveDirector::PurchaseWaveFromStream`):
+  - It is the ranged cap's rule, per type, and both apply together. A type with a share can only be picked while (its
+    count + n) ≤ share × (wave + n), for the n enemies the pick adds.
+  - A pack is cut to fit: its rolled size can't go past what the share allows.
+  - If the share leaves room for fewer than PackMin, the type isn't offered, and the budget goes to the other types.
+  - With 30% and packs of 4–6, the first Rusher pack can be bought only after 10 other enemies (4 ≤ 0.3 × 14).
+  - A type with no share that isn't ranged always fits, so it draws from the round's stream exactly as before. The same
+    seed gives the same waves.
+  - DT_Waves rows (rounds 1–5) aren't bought, so they aren't limited: round 5 is still 6 Rushers of 16 (37.5%).
+  - `UGSWaveDirector::GetTypeShare` (new). The `[wave]` start line of a generated round adds each limited type's share,
+    e.g. "30% ranged (cap 40%), Rusher 27% (cap 30%)".
+- **Enemies by type, rounds 6–20** (Beat Cops / Rushers / Patrol Officers = total). "Before" is the same purchase from
+  the same round stream with the Rusher's share at 0. Its rounds 6–10 match Prompt 61's table exactly.
+
+  | Round | 6101 before | 6101 after | 6102 before | 6102 after | 6103 before | 6103 after |
+  |---|---|---|---|---|---|---|
+  | 6 | 10 / 21 / 7 = 38 | 16 / 9 / 7 = 32 | 6 / 30 / 7 = 43 | 13 / 8 / 9 = 30 | 4 / 50 / 3 = 57 | 13 / 8 / 9 = 30 |
+  | 7 | 3 / 34 / 10 = 47 | 17 / 9 / 9 = 35 | 8 / 44 / 5 = 57 | 16 / 8 / 10 = 34 | 4 / 48 / 6 = 58 | 12 / 8 / 12 = 32 |
+  | 8 | 3 / 51 / 8 = 62 | 13 / 8 / 14 = 35 | 10 / 38 / 8 = 56 | 16 / 9 / 12 = 37 | 7 / 40 / 9 = 56 | 18 / 9 / 11 = 38 |
+  | 9 | 9 / 37 / 11 = 57 | 17 / 9 / 14 = 40 | 11 / 53 / 6 = 70 | 20 / 12 / 12 = 44 | 9 / 46 / 9 = 64 | 16 / 12 / 14 = 42 |
+  | 10 | 14 / 41 / 10 = 65 | 22 / 10 / 14 = 46 | 10 / 46 / 11 = 67 | 20 / 9 / 15 = 44 | 10 / 61 / 7 = 78 | 17 / 12 / 16 = 45 |
+  | 11 | 8 / 68 / 9 = 85 | 22 / 12 / 16 = 50 | 14 / 56 / 9 = 79 | 19 / 13 / 17 = 49 | 8 / 71 / 8 = 87 | 18 / 12 / 18 = 48 |
+  | 12 | 15 / 43 / 14 = 72 | 23 / 16 / 17 = 56 | 16 / 50 / 12 = 78 | 20 / 13 / 19 = 52 | 14 / 65 / 9 = 88 | 25 / 12 / 17 = 54 |
+  | 13 | 10 / 76 / 11 = 97 | 25 / 17 / 18 = 60 | 13 / 61 / 13 = 87 | 21 / 13 / 21 = 55 | 23 / 26 / 17 = 66 | 27 / 14 / 18 = 59 |
+  | 14 | 16 / 69 / 12 = 97 | 29 / 16 / 19 = 64 | 14 / 94 / 7 = 115 | 22 / 17 / 22 = 61 | 13 / 87 / 9 = 109 | 30 / 17 / 18 = 65 |
+  | 15 | 9 / 78 / 16 = 103 | 23 / 17 / 24 = 64 | 17 / 74 / 13 = 104 | 30 / 16 / 21 = 67 | 13 / 89 / 11 = 113 | 27 / 18 / 22 = 67 |
+  | 16 | 12 / 113 / 8 = 133 | 23 / 20 / 26 = 69 | 17 / 63 / 18 = 98 | 31 / 20 / 22 = 73 | 18 / 94 / 10 = 122 | 30 / 18 / 23 = 71 |
+  | 17 | 15 / 106 / 11 = 132 | 27 / 22 / 26 = 75 | 9 / 97 / 16 = 122 | 26 / 20 / 27 = 73 | 17 / 78 / 17 = 112 | 37 / 22 / 21 = 80 |
+  | 18 | 14 / 78 / 21 = 113 | 30 / 22 / 27 = 79 | 15 / 107 / 13 = 135 | 30 / 21 / 27 = 78 | 17 / 100 / 14 = 131 | 27 / 20 / 29 = 76 |
+  | 19 | 26 / 84 / 16 = 126 | 37 / 21 / 26 = 84 | 20 / 79 / 20 = 119 | 40 / 23 / 24 = 87 | 16 / 79 / 22 = 117 | 30 / 24 / 29 = 83 |
+  | 20 | 19 / 104 / 17 = 140 | 38 / 26 / 27 = 91 | 22 / 94 / 18 = 134 | 30 / 25 / 31 = 86 | 19 / 96 / 19 = 134 | 36 / 22 / 29 = 87 |
+  | 6–20 | 1,367 | 880 | 1,364 | 870 | 1,392 | 877 |
+
+  - Rounds 6–20 have about 36% fewer cops (880 instead of 1,367 for seed 6101). Round 10 has 44–46 instead of 65–78.
+  - Rushers went from 55–88% of a wave to 20–30%. The budget they no longer take goes to Beat Cops and Patrol Officers,
+    so every round now has more of both. Round 20 has 30–38 Beat Cops (was 19–22) and 27–31 Patrol Officers (was 17–19),
+    and its ranged share is 30–36% (was 12–14%).
+  - Over rounds 6–30 and 10 seeds the highest Rusher share was 29.9%. With the share at 0, every one of those 250 waves
+    was above 30% and the highest was 88.9%.
+- **Tests:**
+  - New `Round.TypeShareCap` (see the test table).
+  - **No existing test needed a change.** Each test that checks a wave still holds with the new mix:
+    - `Enemies.Rusher` still finds a Rusher pack in most waves (270 of 270; it needs over 200) and packs of 4, 5 and 6.
+    - `Round.RangedCap` and `Round.BiggerWaves` check the budget rule against the cheapest arrival a non-ranged type can
+      still buy. That is the Beat Cop (1), and no cap holds it back.
+    - `Round.BiggerWaves` still finds every new-budget wave bigger than the old-budget one: both are bought with the share.
+- **PIE check** (town, god mode, `gs.KillAll` every 5–8 s, auto-pick on after a level-up paused the game in round 3):
+  - Round 6 started with "30% ranged (cap 40%), Rusher 27% (cap 30%)": 30 cops in 24 arrivals (13 Beat Cops, 8 Rushers,
+    9 Patrol Officers), one arrival every 0.83 s.
+  - The screenshot showed the mix: navy Beat Cops, lime-vested Rushers and light-blue Patrol Officers around the robber.
+- **Decided here, to confirm:**
+  - The share is checked at every pick, like the ranged cap, so a Rusher pack can't be among the first 10 enemies
+    *bought*. That isn't the spawn order: arrivals are shuffled after the purchase.
+  - The share is counted per type, not per group of types.
+  - A pack whose rolled size would pass the share is cut down to fit (not dropped), as long as PackMin fits.
+- **Full suite:** 78 tests, all passing, in 280.6 s.
+
 ---
 
 ## Console commands and CVars
@@ -4659,7 +4724,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (77, all passing, about 279 s)
+## Automation tests (78, all passing, about 281 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -4744,6 +4809,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Round.BiggerWaves` | Prompt 60: `DA_WaveSettings` BudgetBase 5, BudgetPerRound 5, no curve, MaxAliveEnemies 100; DT_Waves rounds 1–5 still 4 / 6 / 8 / 10 / 13. Rounds 6–30 for 5 seeds: budget 5 + 5 × round, spent (nothing a Beat Cop could still buy left, or the size cap), at most 40% ranged, and bigger than the old budget's wave from the same round stream. Logs rounds 6–30 before / after: enemies, budget, ranged share and the most one round brings alive (capped). |
 | `Enemies.CorpseLimit` | Prompt 60: `DA_WaveSettings` MaxCorpses 20. 30 still cops; while alive: no body-mesh collision, its bones skip the physics update, no pose off screen, animation rate optimization on, no capsule overlap events, the capsule blocks Visibility. Killed one a frame: the first corpse simulates with collision again and its pelvis body starts within 1 m of where the cop stood; never more than 20 corpses, 20 at the end, the limit removed 10, and those are exactly the 10 oldest; the rest go after CorpseLifetime. Game time ×4. |
 | `Enemies.Rusher` | Prompt 61: `DA_Enemy_Rusher` stats (30 HP, 780 ±10%, MinRound 4, $5, 5 XP, 0.5 budget, packs 4–6, hit 5 / 0.25 s / 0.4 s, not ranged), the Beat Cop's StateTree, ability set, mesh and animations, a lean body, its own top, the vest and headband and no cap, the Prompt 60 switches, in the pool. Generated waves: no Rushers in rounds 1–3; rounds 4–30 for 10 seeds: Rushers only in packs of 4–6, all of one type, all three sizes seen, a pack in most waves. DT_Waves: one Rusher pack in rounds 4 and 5, none in 1–3. Logs enemies by type for rounds 1–10, three seeds. `gs.Spawn Rusher 3`: three, speed within ±10%, 30 HP, the lean body, two props, the Beat Cop's capsule, no body-mesh collision. A still Rusher's hit: the wind-up glows, 5 damage after 0.25–0.4 s; dash i-frames take nothing; a Floating Shield blocks it; Second Wind saves a killing hit; its kill pays $5 and 5 XP. Round 4's pack telegraphs together: 4 at the same moment, at most 4 m apart. Round 5's pack of 6 under an alive cap of 3: the cap holds, the pack is cut short, all 6 come. MaxAliveOfType 3 (this test only): never more than 3, the 4th comes when there is room. Report: a pack of 5 on a player who stands still for 10 s. Game time ×4 from the pack steps. |
+| `Round.TypeShareCap` | Prompt 61c: `DA_Enemy_Rusher` MaxWaveShare 0.3, the Beat Cop and the Patrol Officer 0, MaxRangedShare 0.4. Rounds 6–30 for 10 seeds (250 purchases): never above 30% Rushers or 40% ranged, Rusher packs of 4–6, the budget spent (nothing a Beat Cop could still buy left), Rushers in over 225 waves, the highest share above 25%. The same waves with the Rusher's share at 0: over 200 above 30% and one above 50% (a type with share 0 is not limited). A Beat-Cop-only pool buys 40 with 40; a pool of only capped Rushers buys none (room for fewer than PackMin). Beat Cops and capped Rushers at budget 15, 200 seeds: at every arrival the wave so far is at most 30% Rushers, the first pack after at least 10 others. DT_Waves rounds 1–5 unchanged (round 5's 6 of 16 Rushers not limited). Seeds 6101–6103, rounds 6–20: the same seed gives the same wave, the director's wave is at most 30% Rushers; logs enemies by type before (share 0) and after. |
 | `Camera.Presets` | Prompt 61b: four presets in `DA_PlayerMovementSettings` with the prompt's numbers (0 = arm 350, pivot 0, shoulder (0, 60, 60), FOV 90, aim 180 / 65 / 0 exactly; 1–3 = 525 / 700 / 875, pivot 50 / 100 / 150, aim 300 / 80 at half the height), default preset 3 (since Prompt 61e), `gs.Camera.Preset` -1 by default. On a clear ring-road lane, for every preset via `gs.Camera.Preset`: the boom's arm, pivot height, shoulder offset and the camera's FOV, the camera where the arm puts it (within 2 cm); aiming in and out: every frame moves only toward the target and no further than the blend allows, several frames, then exactly the aim view and back. `gs.Camera.AimArm` 400 / `AimFOV` 70 override the aim view (preset 2 and 0), 0 = the preset's again. A preset change applies on the next frame. A cop 2 m behind the player (preset 0) and its corpse ignore the camera channel and don't push the camera in. A wall 4 m behind (preset 2): the camera eases in and stops in front of it; the wall gone: no jump, every frame within the ease, back to the full arm. Backing into a wall at 6 m/s: under 60 cm of pull-in per frame, never through the wall. Four narrow spots next to the town's centre cover, a full turn at 120°/s in presets 3 and 0: pushed in on some frames, never inside geometry, never steps out beyond the ease (logs the pull-ins). The hub: preset 3 by default (arm 875, pivot 150), `gs.Camera.Preset` 2 and 0 switch there too; since Prompt 61e also the hub in preset 3: a full turn at a corner, mid-wall and beside the portal, and a walk 1.5 m inside every wall then round the portal (over 150 m, the portal not entered), plus the same walk round the town's biggest centre cover (most of the loop): never inside geometry, always eases back out (logs the frames pushed in and the pull-ins). Game time ×2, ×3 for the turns and walks. |
 | `Camera.ShotsHitCrosshair` | Prompt 61b, a zero-spread rifle on a clear lane: every preset, hip and aiming, a cop at 10 m and at 30 m: the crosshair is on the cop and the shot hits it (16 of 16). Every preset, hip and aiming, both shoulders, pitch −60 / −30 / 0 / +30: the crosshair's ray clears the player's capsule (logs the closest). Presets 2 and 3: low cover 2.5 m ahead that blocks the gun's line but not the crosshair's ray: the shot hits the cop, along the crosshair's ray; the cover raised over the crosshair too: the cop is untouched and the shot isn't moved. Game time ×4 (×2 before Prompt 61e). |
 | `Camera.TiltShift` | Prompt 61b: `M_TiltShift` is a post-process material on the movement settings, its bands stop well clear of the crosshair; `gs.Camera.TiltShift` is 0 by default: strength 0, no pass, no blendables on the camera; 0.15: strength 0.15, the pass is on, the bottom band starts below the player's feet on screen; aiming fades it (between 0 and 0.15 after 0.1 s) and removes the pass once aimed; releasing brings it back; 0 again removes it. Game time ×2. |
@@ -4775,7 +4841,8 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   | PatrolOfficer | 45 | 430 (±12%) | range 15–25 m, backs off < 8 m, 0.4 s aim (body glow only, no laser since Prompt 59b), 4-shot bursts | 2 | 2 | $15 |
   | Rusher (Prompt 61) | 30 | 780 (±10%) | 5 dmg melee, 0.25 s wind-up (glow), 0.4 s recovery, range 170; packs of 4–6 | 0.5 each | 4 | $5, 5 XP |
 
-  XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. Corpses stay 5 s (at most 20 at
+  XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
+  0.3 (at most 30% of a generated wave), the others 0 (no limit). Corpses stay 5 s (at most 20 at
   once since Prompt 60).
 - **Rounds** (DA_RoundSettings, since Prompt 59): a 3 s PreRound before round 1 only; the next round starts when the
   newest has `RollOverRemaining` 3 or fewer enemies left (after one of its own kills); each round's enemies arrive one
@@ -4802,7 +4869,8 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   e.g. round 8 = 45, round 15 = 80, round 27 = 140 (about 100 cops). MaxRangedShare 0.4 (Prompt 58: at most 40% of a generated wave ranged, by count), MaxGeneratedEnemies 150,
   one at a time like every round (the batch fields were removed in Prompt 59), MaxAliveEnemies 100 since Prompt 60 (was 30; every open round together),
   MaxCorpses 20 (Prompt 60), telegraph 0.75 s (M_EnemyLaser). Pool: BeatCop, PatrolOfficer, Rusher (Prompt 61; bought
-  as a pack of 4–6, one arrival). Spawn gap = RoundSpawnWindow / arrivals since Prompt 61.
+  as a pack of 4–6, one arrival; at most 30% of the wave since Prompt 61c). Spawn gap = RoundSpawnWindow / arrivals since
+  Prompt 61. Wave sizes since 61c: round 6 30–32, round 10 44–46, round 20 86–91 (seeds 6101–6103).
 - **Difficulty curve** (DA_DifficultyCurve, linear, extrapolates past 30):
 
   | Round | 1 | 5 | 10 | 20 | 30 |
@@ -4960,10 +5028,9 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - The soft camera collision also applies to preset 0 (its distance, height, FOV and aim view are as before).
   - The frame-time numbers hit the editor's 120 fps cap; game and GPU time are the useful columns.
 - Rusher (Prompt 61):
-  - **Rushers dominate generated waves.** The purchase picks each unlocked, affordable type equally often, and one Rusher
-    pick is a whole pack of 4–6. So from round 6 Rushers are about 55–88% of a generated wave by count, and waves are
-    bigger by count for the same budget (round 10: 65–78 cops instead of about 40). The ranged share by count drops
-    (round 10: 9–16%). A pick weight per type in data would fix the mix if wanted; not changed here.
+  - ~~**Rushers dominate generated waves.**~~ Fixed in Prompt 61c: at most 30% of a generated wave (`MaxWaveShare`);
+    round 10 is 44–46 cops instead of 65–78. The budget the Rushers no longer take buys Beat Cops and Patrol Officers,
+    so the ranged share by count is back to about 30–36% in round 20 (it was 12–14%).
   - A pack of 5 hits a player who stands still for 320 in 10 s (64 hits of 5, round 1): a standing player at 100 Health
     lasts about 3 s against one pack.
   - A pack cut short by a cap: its rest arrives at a new spawn-ring point when there is room, not next to the first part.
@@ -5445,7 +5512,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     Prompt 61b).
 61e. ~~**Camera preset 3 is the default.**~~ Done (see Prompt 61e). The presets and the tilt-shift strength become
     view-menu settings later.
-61c. **Rushers are at most 30% of a generated wave.**
+61c. ~~**Rushers are at most 30% of a generated wave.**~~ Done after 61e (see Prompt 61c).
 61d. **The dash is earned.**
 62. **Shield** (round 6).
 63. **Heavy** (round 10).

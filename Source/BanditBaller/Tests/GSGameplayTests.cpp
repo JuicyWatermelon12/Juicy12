@@ -16707,4 +16707,259 @@ bool FGSCameraTiltShiftTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// Prompt 61c: a type's share of a generated wave (UGSEnemyData::MaxWaveShare; the Rusher 30%).
+// ---------------------------------------------------------------------------
+
+namespace GSTypeShareTests
+{
+	/** "10 BC, 21 R (4), 7 PO = 38": count per type, Rusher packs in brackets. Rushers = the real Rusher or its copy. */
+	FString DescribeWaveByType(const TArray<UGSEnemyData*>& Wave, const TArray<int32>& Sizes, const UGSEnemyData* RusherA, const UGSEnemyData* RusherB)
+	{
+		int32 Beat = 0, Rush = 0, Patrol = 0, Packs = 0, Next = 0;
+		for (const int32 Size : Sizes)
+		{
+			const UGSEnemyData* Data = Wave.IsValidIndex(Next) ? Wave[Next] : nullptr;
+			if (Data && (Data == RusherA || Data == RusherB))
+			{
+				Rush += Size;
+				++Packs;
+			}
+			else if (Data && Data->bRanged)
+			{
+				Patrol += Size;
+			}
+			else
+			{
+				Beat += Size;
+			}
+			Next += Size;
+		}
+		return FString::Printf(TEXT("%2d BC, %2d R (%2d), %2d PO = %2d"), Beat, Rush, Packs, Patrol, Wave.Num());
+	}
+
+	int32 CountOf(const TArray<UGSEnemyData*>& Wave, const UGSEnemyData* Type)
+	{
+		int32 Count = 0;
+		for (const UGSEnemyData* Data : Wave)
+		{
+			Count += Data == Type ? 1 : 0;
+		}
+		return Count;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundTypeShareCapTest, "BanditBaller.Round.TypeShareCap", GSTests::TestFlags)
+bool FGSRoundTypeShareCapTest::RunTest(const FString& Parameters)
+{
+	using namespace GSTypeShareTests;
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		UGSEnemyData* Rusher = UGSDebugLibrary::FindEnemyData(TEXT("Rusher"));
+		UGSEnemyData* Beat = UGSDebugLibrary::FindEnemyData(TEXT("BeatCop"));
+		UGSEnemyData* Patrol = UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"));
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_Enemy_Rusher"), Rusher) || !TestNotNull(TEXT("DA_Enemy_BeatCop"), Beat)
+			|| !TestNotNull(TEXT("DA_Enemy_PatrolOfficer"), Patrol))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		UGSWaveDirector* Director = GameMode->GetWaveDirector();
+		const UGSWaveSettings& Settings = Director->GetSettings();
+		TestEqual(TEXT("DA_Enemy_Rusher: MaxWaveShare 0.3"), Rusher->MaxWaveShare, 0.3f, 0.0001f);
+		TestEqual(TEXT("DA_Enemy_BeatCop: MaxWaveShare 0 (no limit)"), Beat->MaxWaveShare, 0.f);
+		TestEqual(TEXT("DA_Enemy_PatrolOfficer: MaxWaveShare 0 (no limit)"), Patrol->MaxWaveShare, 0.f);
+		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.4"), Settings.MaxRangedShare, 0.4f, 0.0001f);
+		TestEqual(TEXT("Generated waves start at round 6"), Director->GetLastTableRound() + 1, 6);
+
+		// The same pool with the Rusher at MaxWaveShare 0: the purchase from before Prompt 61c.
+		UGSEnemyData* Uncapped = DuplicateObject<UGSEnemyData>(Rusher, GetTransientPackage(),
+			MakeUniqueObjectName(GetTransientPackage(), UGSEnemyData::StaticClass(), TEXT("DA_Enemy_Rusher_NoShare")));
+		Uncapped->MaxWaveShare = 0.f;
+		TArray<TObjectPtr<UGSEnemyData>> UncappedPool;
+		for (UGSEnemyData* Data : Settings.EnemyPool)
+		{
+			UncappedPool.Add(Data == Rusher ? Uncapped : Data);
+		}
+
+		// The budget a wave leaves must not buy a type no cap holds back (the Beat Cop: not ranged, no share).
+		float CheapestFree = TNumericLimits<float>::Max();
+		for (const UGSEnemyData* Data : Settings.EnemyPool)
+		{
+			if (Data && !Data->bRanged && !Data->HasWaveShareLimit())
+			{
+				CheapestFree = FMath::Min(CheapestFree, Data->GetMinArrivalCost());
+			}
+		}
+
+		// Rounds 6-30, 10 seeds: never above 30% Rushers or 40% ranged, packs of 4-6, the budget spent.
+		int32 Waves = 0, WithRushers = 0, OverWithoutShare = 0;
+		float Highest = 0.f, HighestWithoutShare = 0.f;
+		for (int32 Seed = 1; Seed <= 10; ++Seed)
+		{
+			for (int32 Round = 6; Round <= 30; ++Round)
+			{
+				const float Budget = Settings.GetBudget(Round);
+				FRandomStream Stream(Seed * 1000 + Round);
+				TArray<UGSEnemyData*> Wave;
+				TArray<int32> Sizes;
+				float Left = 0.f;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Wave, &Left,
+					Settings.MaxRangedShare, &Sizes);
+				++Waves;
+				const float Share = UGSWaveDirector::GetTypeShare(Wave, Rusher);
+				Highest = FMath::Max(Highest, Share);
+				WithRushers += Share > 0.f ? 1 : 0;
+				if (Share > 0.3f + 0.0001f)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %.1f%% Rushers, above 30%%"), Seed, Round, Share * 100.f));
+				}
+				if (UGSWaveDirector::GetRangedShare(Wave) > Settings.MaxRangedShare + 0.0001f)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %.1f%% ranged, above 40%%"), Seed, Round, UGSWaveDirector::GetRangedShare(Wave) * 100.f));
+				}
+				float Spent = 0.f;
+				for (const UGSEnemyData* Data : Wave)
+				{
+					Spent += Data->SpawnCost;
+				}
+				if (Spent > Budget + 0.001f || (Wave.Num() < Settings.MaxGeneratedEnemies && Left >= CheapestFree))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: spent %.1f of %.1f, %.1f left"), Seed, Round, Spent, Budget, Left));
+				}
+				int32 Next = 0;
+				for (const int32 Size : Sizes)
+				{
+					if (Wave[Next] == Rusher && (Size < Rusher->GetPackMin() || Size > Rusher->GetPackMax()))
+					{
+						AddError(FString::Printf(TEXT("Seed %d round %d: a Rusher pack of %d"), Seed, Round, Size));
+					}
+					Next += Size;
+				}
+
+				// The Rusher at MaxWaveShare 0, the same stream: not limited.
+				FRandomStream Same(Seed * 1000 + Round);
+				TArray<UGSEnemyData*> Free;
+				UGSWaveDirector::PurchaseWaveFromStream(Same, UncappedPool, Budget, Round, Settings.MaxGeneratedEnemies, Free, nullptr, Settings.MaxRangedShare);
+				const float FreeShare = UGSWaveDirector::GetTypeShare(Free, Uncapped);
+				HighestWithoutShare = FMath::Max(HighestWithoutShare, FreeShare);
+				OverWithoutShare += FreeShare > 0.3f + 0.0001f ? 1 : 0;
+			}
+		}
+		TestEqual(TEXT("250 generated waves checked"), Waves, 250);
+		TestTrue(*FString::Printf(TEXT("Rushers are still bought (%d of 250 waves)"), WithRushers), WithRushers > 225);
+		TestTrue(*FString::Printf(TEXT("The share is used: the highest is close to 30%% (%.1f%%)"), Highest * 100.f), Highest > 0.25f);
+		TestTrue(*FString::Printf(TEXT("MaxWaveShare 0 is no limit: the same waves go above 30%% (%d of 250, highest %.0f%%)"), OverWithoutShare,
+			HighestWithoutShare * 100.f), OverWithoutShare > 200 && HighestWithoutShare > 0.5f);
+		AddInfo(FString::Printf(TEXT("[wave] rounds 6-30, 10 seeds: highest Rusher share %.1f%% (cap 30%%); without the share %.1f%%, %d of 250 waves above 30%%"),
+			Highest * 100.f, HighestWithoutShare * 100.f, OverWithoutShare));
+
+		// A pool of only Beat Cops (no share): every enemy is one, the budget is spent.
+		{
+			FRandomStream Stream(61);
+			TArray<TObjectPtr<UGSEnemyData>> BeatOnly = { Beat };
+			TArray<UGSEnemyData*> Wave;
+			UGSWaveDirector::PurchaseWaveFromStream(Stream, BeatOnly, 40.f, 10, Settings.MaxGeneratedEnemies, Wave, nullptr, Settings.MaxRangedShare);
+			TestEqual(TEXT("No share: a Beat-Cop-only pool buys 40 Beat Cops with 40"), CountOf(Wave, Beat), 40);
+		}
+		// A pool of only capped Rushers: a pack of 4 is never 30% or less of the wave on its own, so nothing is bought.
+		{
+			FRandomStream Stream(62);
+			TArray<TObjectPtr<UGSEnemyData>> RusherOnly = { Rusher };
+			TArray<UGSEnemyData*> Wave;
+			UGSWaveDirector::PurchaseWaveFromStream(Stream, RusherOnly, 100.f, 10, Settings.MaxGeneratedEnemies, Wave, nullptr, Settings.MaxRangedShare);
+			TestEqual(TEXT("Room for fewer than PackMin: no pack is bought"), Wave.Num(), 0);
+		}
+		// Beat Cops and capped Rushers, budget 15: the share allows a pack only once 10 others are bought, and cuts it to fit.
+		{
+			int32 Cut = 0;
+			for (int32 Seed = 1; Seed <= 200; ++Seed)
+			{
+				FRandomStream Stream(Seed);
+				TArray<TObjectPtr<UGSEnemyData>> Mixed = { Beat, Rusher };
+				TArray<UGSEnemyData*> Wave;
+				TArray<int32> Sizes;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, Mixed, 15.f, 10, Settings.MaxGeneratedEnemies, Wave, nullptr, Settings.MaxRangedShare, &Sizes);
+				// Every arrival keeps the wave so far at or under 30% Rushers (the rule holds at every step, not only at the end).
+				int32 Next = 0, Rushers = 0;
+				for (const int32 Size : Sizes)
+				{
+					if (Wave[Next] == Rusher)
+					{
+						if (Rushers == 0 && Next < 10)
+						{
+							AddError(FString::Printf(TEXT("Seed %d: the first pack came after only %d others"), Seed, Next));
+						}
+						Rushers += Size;
+						if (static_cast<float>(Rushers) > 0.3f * (Next + Size) + 0.0001f)
+						{
+							AddError(FString::Printf(TEXT("Seed %d: %d Rushers in the first %d enemies"), Seed, Rushers, Next + Size));
+						}
+						// A pack the share cut short: one more Rusher would not have fitted.
+						Cut += (Size < Rusher->GetPackMax() && static_cast<float>(Rushers + 1) > 0.3f * (Next + Size + 1) + 0.0001f) ? 1 : 0;
+					}
+					Next += Size;
+				}
+			}
+			AddInfo(FString::Printf(TEXT("[wave] Beat Cops + Rushers, budget 15, 200 seeds: %d pack(s) at the share's edge"), Cut));
+		}
+
+		// DT_Waves rows are not limited: round 5 is 6 of 16 Rushers (37.5%), as before.
+		const int32 TableRushers[] = { 0, 0, 0, 4, 6 };
+		const int32 TableSizes[] = { 4, 6, 8, 12, 16 };
+		for (int32 Round = 1; Round <= 5; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Queue;
+			Director->BuildRoundWave(Round, Queue);
+			int32 Count = 0;
+			for (const UGSEnemyData* Data : Queue)
+			{
+				Count += Data == Rusher ? 1 : 0;
+			}
+			TestEqual(*FString::Printf(TEXT("DT_Waves round %d: %d enemies"), Round, TableSizes[Round - 1]), Queue.Num(), TableSizes[Round - 1]);
+			TestEqual(*FString::Printf(TEXT("DT_Waves round %d: %d Rushers (not limited)"), Round, TableRushers[Round - 1]), Count, TableRushers[Round - 1]);
+		}
+
+		// Same seed, same waves; and the report: rounds 6-20 by type, before (no share) and after, seeds 6101-6103.
+		FString Table;
+		for (const int32 Seed : { 6101, 6102, 6103 })
+		{
+			GameMode->RestartRunWithSeed(Seed);
+			Table += FString::Printf(TEXT("\n  seed %d:"), Seed);
+			int32 TotalBefore = 0, TotalAfter = 0;
+			for (int32 Round = 6; Round <= 20; ++Round)
+			{
+				TArray<TObjectPtr<UGSEnemyData>> Queue, Again;
+				TArray<int32> Sizes, SizesAgain;
+				Director->BuildRoundWave(Round, Queue, nullptr, &Sizes);
+				Director->BuildRoundWave(Round, Again, nullptr, &SizesAgain);
+				TestTrue(*FString::Printf(TEXT("Seed %d round %d: the same seed gives the same wave"), Seed, Round), Queue == Again && Sizes == SizesAgain);
+				TArray<UGSEnemyData*> After;
+				for (UGSEnemyData* Data : Queue)
+				{
+					After.Add(Data);
+				}
+				TestTrue(*FString::Printf(TEXT("Seed %d round %d: the director's wave is at most 30%% Rushers"), Seed, Round),
+					UGSWaveDirector::GetTypeShare(After, Rusher) <= 0.3f + 0.0001f);
+
+				FRandomStream Stream = UGSRunRandom::MakeRoundStream(GetPC(), Round);
+				TArray<UGSEnemyData*> Before;
+				TArray<int32> BeforeSizes;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, UncappedPool, Settings.GetBudget(Round), Round, Settings.MaxGeneratedEnemies, Before, nullptr,
+					Settings.MaxRangedShare, &BeforeSizes);
+				TotalBefore += Before.Num();
+				TotalAfter += After.Num();
+				Table += FString::Printf(TEXT("\n    round %2d: before %s | after %s"), Round, *DescribeWaveByType(Before, BeforeSizes, Rusher, Uncapped),
+					*DescribeWaveByType(After, Sizes, Rusher, Uncapped));
+			}
+			Table += FString::Printf(TEXT("\n    rounds 6-20 in total: before %d, after %d"), TotalBefore, TotalAfter);
+		}
+		AddInfo(TEXT("[wave] enemies by type (BC Beat Cop, R Rusher (packs), PO Patrol Officer):") + Table);
+	});
+	EndPIE();
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

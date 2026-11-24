@@ -157,6 +157,16 @@ float UGSWaveDirector::GetRangedShare(const TArray<UGSEnemyData*>& Enemies)
 	return Enemies.IsEmpty() ? 0.f : static_cast<float>(Ranged) / Enemies.Num();
 }
 
+float UGSWaveDirector::GetTypeShare(const TArray<UGSEnemyData*>& Enemies, const UGSEnemyData* Type)
+{
+	int32 Count = 0;
+	for (const UGSEnemyData* Data : Enemies)
+	{
+		Count += (Data && Data == Type) ? 1 : 0;
+	}
+	return Enemies.IsEmpty() ? 0.f : static_cast<float>(Count) / Enemies.Num();
+}
+
 void UGSWaveDirector::PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
 	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
 {
@@ -189,6 +199,18 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 		return MaxRangedShare >= 1.f
 			|| static_cast<float>(RangedBought + Count) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
 	};
+	// Per-type cap (Prompt 61c, UGSEnemyData::MaxWaveShare), the same rule per type. Both caps must hold. A type with no
+	// share and not ranged always fits, so it draws from the stream exactly as before.
+	TMap<const UGSEnemyData*, int32> TypeBought;
+	auto Fits = [&](const UGSEnemyData* Data, int32 Count)
+	{
+		if (Data->bRanged && !RangedFits(Count))
+		{
+			return false;
+		}
+		return !Data->HasWaveShareLimit()
+			|| static_cast<float>(TypeBought.FindRef(Data) + Count) <= Data->MaxWaveShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
+	};
 
 	float Left = Budget;
 	TArray<UGSEnemyData*> Affordable;
@@ -200,7 +222,7 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 		{
 			// A pack needs room and budget for a whole PackMin pack (a single enemy: PackMin 1, as before).
 			const int32 MinCount = Data->GetPackMin();
-			if (MinCount <= Room && Data->GetMinArrivalCost() <= Left + KINDA_SMALL_NUMBER && (!Data->bRanged || RangedFits(MinCount)))
+			if (MinCount <= Room && Data->GetMinArrivalCost() <= Left + KINDA_SMALL_NUMBER && Fits(Data, MinCount))
 			{
 				Affordable.Add(Data);
 			}
@@ -213,9 +235,10 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 		int32 Count = 1;
 		if (Pick->IsPackType())
 		{
-			// The pack's size, rolled on the same stream: as big as PackMax, the room, the budget and the ranged cap allow.
+			// The pack's size, rolled on the same stream: as big as PackMax, the room, the budget, the ranged cap and the
+			// type's own share allow (both caps only get easier with a smaller pack, and PackMin fits, checked above).
 			int32 MaxSize = FMath::Min3(Pick->GetPackMax(), Room, FMath::FloorToInt((Left + KINDA_SMALL_NUMBER) / Pick->SpawnCost));
-			while (Pick->bRanged && MaxSize > Pick->GetPackMin() && !RangedFits(MaxSize))
+			while (MaxSize > Pick->GetPackMin() && !Fits(Pick, MaxSize))
 			{
 				--MaxSize;
 			}
@@ -230,6 +253,7 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 			OutArrivalSizes->Add(Count);
 		}
 		RangedBought += Pick->bRanged ? Count : 0;
+		TypeBought.FindOrAdd(Pick) += Count;
 		Left -= Pick->SpawnCost * Count;
 	}
 
@@ -289,6 +313,15 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 		{
 			*OutSource = FString::Printf(TEXT("generated, budget %.1f, %.1f left, %.0f%% ranged (cap %.0f%%)"), Budget, Left,
 				GetRangedShare(Bought) * 100.f, Settings.MaxRangedShare * 100.f);
+			// Types with their own share (Prompt 61c): "Rusher 29% (cap 30%)".
+			for (const UGSEnemyData* Data : Settings.EnemyPool)
+			{
+				if (Data && Data->HasWaveShareLimit() && Data->MinRound <= Round)
+				{
+					*OutSource += FString::Printf(TEXT(", %s %.0f%% (cap %.0f%%)"), *Data->DisplayName.ToString(),
+						GetTypeShare(Bought, Data) * 100.f, Data->MaxWaveShare * 100.f);
+				}
+			}
 		}
 	}
 

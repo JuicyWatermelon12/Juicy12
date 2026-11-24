@@ -22,7 +22,7 @@ single-player is finished or nearly finished.
 - **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
   Beat Cop (baton, melee), Patrol Officer (carbine) and Rusher (fast, weak, packs of 4–6; Prompt 61) are built; Shield,
   Grenadier, Heavy, Sniper and Drone come in M2d (rules for each: **New enemy types** below). Ranged enemies fire visible, dodgeable projectiles (no hit-scan), and at most 40% of a generated wave
-  is ranged. Up to 100 are alive at once, at 60 fps (Prompt 60). Code names: `BeatCop` / `PatrolOfficer`
+  is ranged (and at most 30% Rushers, Prompt 61c). Up to 100 are alive at once, at 60 fps (Prompt 60). Code names: `BeatCop` / `PatrolOfficer`
   (`DA_Enemy_BeatCop`, `gs.Spawn BeatCop`, …; renamed from MeleeBandit / RangedBandit in Prompt 57).
 - **After death:** a run summary, then back to the hub to spend or gamble cash.
 - **Playthrough progression:** cash, owned items and the gear loadout, saved to a player profile and kept across
@@ -227,6 +227,10 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - Every attack has a warning the player can react to (a glow, a ground marker or a sound).
 - A per-type limit on how many can be alive at once (`MaxAliveOfType` in `UGSEnemyData`, 0 = no limit); the wave waits
   for room, like the alive cap.
+- A per-type share of a generated wave (`MaxWaveShare` in `UGSEnemyData`, 0 = no limit; since Prompt 61c): the wave never
+  has more than that share of the type by count. It works with the 40% ranged cap: a pick or pack that would go over isn't
+  bought and the budget goes to the other types; a pack is cut to fit, and below PackMin none is bought. DT_Waves rows
+  aren't limited. The Rusher has 0.3. A pack type should usually get one, since one pick buys a whole pack.
 - It keeps the Prompt 60 performance switches on (the `UGSEnemyData` defaults), and its one-shot effects use
   `GSEffects::SpawnOneShot`. Since Prompt 60 a living enemy is hit on its capsule, not its body mesh, so the capsule has
   to cover the body.
@@ -297,7 +301,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 4.5 minutes (279 s for 77 tests in Prompt 61e). The editor console also works:
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 4.5 minutes (281 s for 78 tests in Prompt 61c). The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
   `ObjectTools.get_properties` on `...UEDPIE_0_L_Town_Graybox...:PersistentLevel.BP_GSGameState_C_0` (`RoundPhase`,

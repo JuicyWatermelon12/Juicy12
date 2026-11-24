@@ -226,6 +226,8 @@ public:
 	 * Packs (Prompt 61): a pack type (UGSEnemyData::PackMax > 1) is bought PackMin..PackMax at a time, its size rolled on
 	 * the same stream after the pick; it needs room for a whole PackMin pack. OutArrivalSizes gets one entry per pick (1,
 	 * or the pack's size), in buying order.
+	 * Per-type cap (Prompt 61c): a type with UGSEnemyData::MaxWaveShare can only be picked while (its count + n) <= share x
+	 * (count + n) for the n it adds (a pack is cut to fit; below PackMin it isn't offered), together with the ranged cap.
 	 */
 	static void PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
 		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
@@ -238,6 +240,9 @@ public:
 
 	/** Share of Enemies that is ranged (0..1; 0 for an empty list). */
 	static float GetRangedShare(const TArray<UGSEnemyData*>& Enemies);
+
+	/** Share of Enemies that is Type (0..1; 0 for an empty list). */
+	static float GetTypeShare(const TArray<UGSEnemyData*>& Enemies, const UGSEnemyData* Type);
 
 	/**
 	 * Server: Enemy just became a ragdoll corpse (any enemy, wave or not). Keeps at most DA_WaveSettings MaxCorpses: the

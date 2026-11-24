@@ -218,6 +218,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "0"))
 	int32 MaxAliveOfType = 0;
 
+	/**
+	 * Prompt 61c: a generated wave never has more than this share of this type, by count (0 = no limit). It works like
+	 * the ranged cap and together with it: a pick (or a pack) that would go over the share isn't bought and the budget
+	 * goes to the other types; a pack is cut to fit, and if the share leaves room for fewer than PackMin, no pack is
+	 * bought. DT_Waves rows are not limited.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "0", ClampMax = "1"))
+	float MaxWaveShare = 0.f;
+
+	bool HasWaveShareLimit() const { return MaxWaveShare > 0.f && MaxWaveShare < 1.f; }
+
 	int32 GetPackMin() const { return FMath::Max(1, PackMin); }
 	int32 GetPackMax() const { return FMath::Max(GetPackMin(), PackMax); }
 	bool IsPackType() const { return GetPackMax() > 1; }
