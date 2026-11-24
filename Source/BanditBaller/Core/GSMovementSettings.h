@@ -121,9 +121,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera")
 	TArray<FGSCameraPreset> CameraPresets;
 
-	/** The preset used while gs.Camera.Preset is -1 (its default). */
+	/** The preset used while gs.Camera.Preset is -1 (its default). 3 since Prompt 61e (was 2). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera", meta = (ClampMin = "0"))
-	int32 DefaultCameraPreset = 2;
+	int32 DefaultCameraPreset = 3;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Camera")
 	bool bEnableCameraLag = true;

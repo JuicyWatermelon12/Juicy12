@@ -118,6 +118,8 @@ public:
 	float GetCameraArmLength() const { return CurrentArmLength; }
 	float GetCameraFOV() const { return CurrentFOV; }
 	float GetCameraPivotHeight() const { return CurrentPivotHeight; }
+	/** The shoulder offset's Y as blended now (+ right, - left; the shoulder swap eases it across). */
+	float GetCameraShoulderY() const { return CurrentShoulderY; }
 	/** The boom's pivot in the world (component location + TargetOffset). */
 	FVector GetCameraPivotLocation() const;
 	/** The soft collision's arm fraction (1 = full length) and the last soft probe's hit fraction. */

@@ -8425,6 +8425,8 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		S->Config = 0;
 	});
 	// Since Prompt 61b: the 24 views in every camera preset (0 = the camera before 61b).
+	TSharedRef<double> ViewStart = MakeShared<double>(0.0);
+	TSharedRef<FVector> LastGunLocation = MakeShared<FVector>(FVector::ZeroVector);
 	for (int32 Preset = 0; Preset < 4; ++Preset)
 	{
 		Step([Preset]() { SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Preset)); });
@@ -8433,7 +8435,7 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 			const float Pitch = TArray<float>{ -70.f, -50.f, -30.f, 0.f, 25.f, 50.f }[Config % 6];
 			const bool bAim = (Config / 6) % 2 == 1;
 			const bool bLeft = Config >= 12;
-			Step([this, Pitch, bAim, bLeft]()
+			Step([this, Pitch, bAim, bLeft, ViewStart, LastGunLocation]()
 			{
 				AGSCharacter* Player = GetPlayer();
 				if ((Player->GetShoulderSide() < 0.f) != bLeft)
@@ -8442,8 +8444,29 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 				}
 				Player->SetAimingForDebug(bAim);
 				GetPC()->SetControlRotation(FRotator(Pitch, 0.f, 0.f));
+				*ViewStart = GetPIEWorld()->GetTimeSeconds();
+				*LastGunLocation = FVector(1e9);
 			});
-			WaitWorldSeconds(this, 1.0); // the camera blends in, the gun follows and slides off the crosshair
+			// The camera blends in, the gun follows and slides off the crosshair. Since Prompt 61e: wait until that has
+			// all settled (the aim and shoulder blends done, the soft collision eased, the gun still for a frame), at
+			// least 0.25 s and at most the 1.0 s this always waited before.
+			WaitUntil(this, TEXT("the camera and the gun to settle"), [ViewStart, LastGunLocation, bAim, bLeft]()
+			{
+				const AGSCharacter* Player = GetPlayer();
+				const AGSFloatingGun* Gun = GetFloatingGun();
+				const double Elapsed = GetPIEWorld()->GetTimeSeconds() - *ViewStart;
+				if (Elapsed >= 1.0 || !Player || !Gun)
+				{
+					return true;
+				}
+				const FVector GunLocation = Gun->GetActorLocation();
+				const bool bGunStill = FVector::Dist(GunLocation, *LastGunLocation) < 0.2f;
+				*LastGunLocation = GunLocation;
+				const bool bCameraSettled = FMath::Abs(Player->GetAimBlend() - (bAim ? 1.f : 0.f)) < 0.002f
+					&& FMath::Abs(Player->GetCameraShoulderY() - (bLeft ? -60.f : 60.f)) < 0.2f
+					&& FMath::Abs(Player->GetCameraCollisionFraction() - Player->GetCameraSoftProbeFraction()) < 0.002f;
+				return Elapsed >= 0.25 && bCameraSettled && bGunStill;
+			}, 10.0);
 			Step([this, S, Pitch, bAim, bLeft, Preset]()
 			{
 				const AGSFloatingGun* Gun = GetFloatingGun();
@@ -15753,14 +15776,208 @@ bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
 		int32 SpotFramesPushedIn = 0;
 		int32 SpotFrames = 0;
 		int32 SpotBigPullIns = 0;
+		// Hub walk (Prompt 61e)
+		TArray<FVector> Waypoints;
+		int32 WaypointIndex = 0;
+		float BestDistance = 1e9f;
+		double LastProgressTime = 0.0;
+		int32 WalkSkipped = 0;
+		float Walked = 0.f;
+		FVector LastWalkLocation = FVector::ZeroVector;
+		float WorstWalkStepOver = 0.f;
+		FString WorstWalkStepWhere;
+		bool bLastBoomFixed = false;
+		float TownLoop = 0.f;
+		FString WorstPullInWhere;
+		double LastPollTime = 0.0;
 	};
 	TSharedRef<FState> S = MakeShared<FState>();
+
+	// Walk (movement input, so walls and stalls really block) through S->Waypoints in preset 3, the camera turning at
+	// most 180 deg/s to face the way the player walks; every frame checked against the boom's own camera-lagged origin
+	// (worked back from its unfixed camera position: while walking the lag moves the camera relative to the pivot, and
+	// that isn't collision). Never inside geometry; logs the frames pushed in, the one-frame pull-ins and steps out.
+	auto AddWalk = [this, S](const TCHAR* Where)
+	{
+		const FString Label = Where;
+		Step([S]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), 3.f);
+			GetPlayer()->TeleportTo(S->Waypoints[0], FRotator::ZeroRotator);
+			GetPC()->SetControlRotation(FRotator(-15.f, (S->Waypoints[1] - S->Waypoints[0]).Rotation().Yaw, 0.f));
+			S->WaypointIndex = 1;
+			S->BestDistance = 1e9f;
+			S->WalkSkipped = 0;
+			S->Walked = 0.f;
+			S->LastWalkLocation = S->Waypoints[0];
+			S->bInsideGeometry = false;
+			S->MaxSpotOutStepOverAllowed = 0.f;
+			S->MaxSpotPullIn = 0.f;
+			S->SpotFramesPushedIn = 0;
+			S->SpotFrames = 0;
+			S->SpotBigPullIns = 0;
+			S->LastDistance = -1.f;
+			S->WorstWalkStepOver = 0.f;
+			S->WorstWalkStepWhere = TEXT("nowhere");
+			S->WorstPullInWhere = TEXT("nowhere");
+			S->bLastBoomFixed = false;
+		});
+		WaitWorldSeconds(this, 1.0); // the camera lag settles after the teleport
+		Step([S]() { S->StartTime = S->LastProgressTime = GetPIEWorld()->GetTimeSeconds(); });
+		WaitUntil(this, TEXT("the walk"), [S]()
+		{
+			UWorld* World = GetPIEWorld();
+			AGSCharacter* Player = GetPlayer();
+			const double Now = World->GetTimeSeconds();
+			if (S->WaypointIndex >= S->Waypoints.Num())
+			{
+				return true;
+			}
+			FVector To = S->Waypoints[S->WaypointIndex] - Player->GetActorLocation();
+			To.Z = 0.f;
+			const float Dist = To.Size();
+			if (Dist < 80.f || Now - S->LastProgressTime > 2.0)
+			{
+				S->WalkSkipped += Dist < 80.f ? 0 : 1; // blocked: go on to the next point
+				++S->WaypointIndex;
+				S->BestDistance = 1e9f;
+				S->LastProgressTime = Now;
+				return false;
+			}
+			if (Dist < S->BestDistance - 50.f)
+			{
+				S->BestDistance = Dist;
+				S->LastProgressTime = Now;
+			}
+
+			// Measured before this frame's turn, with the camera where the boom put it this tick (the camera manager's view can lag a frame while the camera turns).
+			const USpringArmComponent* Boom = Player->GetCameraBoom();
+			const FRotator BoomRotation = Boom->GetTargetRotation();
+			const FVector LaggedOrigin = Boom->GetUnfixedCameraPosition() + BoomRotation.Vector() * Boom->TargetArmLength
+				- FRotationMatrix(BoomRotation).TransformVector(Boom->SocketOffset);
+			const FVector View = Player->GetFollowCamera()->GetComponentLocation(); // placed by the boom in the same tick
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraInside), false, Player);
+			S->bInsideGeometry |= World->OverlapAnyTestByChannel(View, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(4.f), Params);
+			const float Distance = FVector::Dist(View, LaggedOrigin);
+			const float Full = (FRotationMatrix(BoomRotation).TransformVector(Boom->SocketOffset) - BoomRotation.Vector() * 875.f).Size();
+			if (S->LastDistance >= 0.f)
+			{
+				const float Allowed = (Full - S->LastDistance) * FMath::Min(static_cast<float>(Now - S->LastPollTime) * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f); // game time since the last poll (it can span two ticks)
+				const float Over = (Distance - S->LastDistance) - Allowed;
+				if (Over > S->WorstWalkStepOver)
+				{
+					S->WorstWalkStepOver = Over;
+					S->WorstWalkStepWhere = FString::Printf(TEXT("at %s, %.0f -> %.0f cm, the boom's own probe %s"), *Player->GetActorLocation().ToCompactString(),
+						S->LastDistance, Distance, S->bLastBoomFixed ? TEXT("had snapped the frame before and let go") : TEXT("hadn't snapped"));
+				}
+				S->MaxSpotOutStepOverAllowed = FMath::Max(S->MaxSpotOutStepOverAllowed, Over);
+				if (S->LastDistance - Distance > S->MaxSpotPullIn)
+				{
+					S->MaxSpotPullIn = S->LastDistance - Distance;
+					S->WorstPullInWhere = Player->GetActorLocation().ToCompactString();
+				}
+				S->SpotBigPullIns += S->LastDistance - Distance > 50.f ? 1 : 0;
+			}
+			S->bLastBoomFixed = Boom->IsCollisionFixApplied();
+			S->SpotFramesPushedIn += Player->GetCameraCollisionFraction() < 0.99f ? 1 : 0;
+			++S->SpotFrames;
+			S->LastDistance = Distance;
+			S->LastPollTime = Now;
+
+			Player->AddMovementInput(To / Dist, 1.f);
+			const float Yaw = FMath::FixedTurn(GetPC()->GetControlRotation().Yaw, To.Rotation().Yaw, 180.f * World->GetDeltaSeconds());
+			GetPC()->SetControlRotation(FRotator(-15.f, Yaw, 0.f));
+			S->Walked += FVector::Dist2D(Player->GetActorLocation(), S->LastWalkLocation);
+			S->LastWalkLocation = Player->GetActorLocation();
+			return false;
+		}, 90.0);
+		Step([this, S, Label]()
+		{
+			AddInfo(FString::Printf(TEXT("[camera] %s (preset 3, %.0f m in %.1f s, %d point(s) blocked): pushed in on %d of %d frames, %d frame(s) pulled in over 50 cm (largest %.0f cm, at %s), largest step out beyond the ease %.1f cm"),
+				*Label, S->Walked / 100.f, GetPIEWorld()->GetTimeSeconds() - S->StartTime, S->WalkSkipped, S->SpotFramesPushedIn, S->SpotFrames, S->SpotBigPullIns,
+				S->MaxSpotPullIn, *S->WorstPullInWhere, S->MaxSpotOutStepOverAllowed));
+			TestFalse(FString::Printf(TEXT("%s: the camera never ends up inside geometry"), *Label), S->bInsideGeometry);
+			TestTrue(FString::Printf(TEXT("%s: the camera always eases back out (no pop)"), *Label), S->MaxSpotOutStepOverAllowed < 3.f);
+		});
+	};
+
+	// A full camera turn in 3 s (pitch -15) at each of S->Spots, every frame checked: never inside geometry, always
+	// eases back out; logs the frames pushed in and the one-frame pull-ins.
+	auto AddTurnSweep = [this, S](int32 SweepPreset, const TCHAR* Where)
+	{
+		const float SweepArm = CameraPresetExpect[SweepPreset].Arm;
+		const FString Label = Where;
+		Step([S, SweepPreset]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(SweepPreset));
+			S->SpotIndex = -1;
+			S->bInsideGeometry = false;
+			S->MaxSpotOutStepOverAllowed = 0.f;
+			S->MaxSpotPullIn = 0.f;
+			S->SpotFramesPushedIn = 0;
+			S->SpotFrames = 0;
+			S->SpotBigPullIns = 0;
+		});
+		WaitUntil(this, TEXT("the camera turns at the spots"), [S, SweepArm]()
+		{
+			UWorld* World = GetPIEWorld();
+			AGSCharacter* Player = GetPlayer();
+			const double Now = World->GetTimeSeconds();
+			if (S->SpotIndex < 0 || Now - S->StartTime >= 4.0)
+			{
+				if (++S->SpotIndex >= S->Spots.Num())
+				{
+					return true;
+				}
+				Player->TeleportTo(S->Spots[S->SpotIndex], FRotator::ZeroRotator);
+				S->StartTime = Now;
+				S->LastDistance = -1.f;
+				return false;
+			}
+			const float T = static_cast<float>(Now - S->StartTime);
+			if (T < 1.f)
+			{
+				GetPC()->SetControlRotation(FRotator(-15.f, 0.f, 0.f)); // the camera lag settles after the teleport
+				return false;
+			}
+			GetPC()->SetControlRotation(FRotator(-15.f, (T - 1.f) * 120.f, 0.f));
+			const FVector View = GetViewLocation();
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraInside), false, Player);
+			S->bInsideGeometry |= World->OverlapAnyTestByChannel(View, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(4.f), Params);
+			const float Distance = FVector::Dist(View, Player->GetCameraPivotLocation());
+			const float Full = FVector::Dist(GetUnblockedCameraLocation(SweepArm), Player->GetCameraPivotLocation());
+			if (S->LastDistance >= 0.f)
+			{
+				const float Allowed = (Full - S->LastDistance) * FMath::Min(static_cast<float>(Now - S->LastPollTime) * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f); // game time since the last poll (it can span two ticks)
+				S->MaxSpotOutStepOverAllowed = FMath::Max(S->MaxSpotOutStepOverAllowed, (Distance - S->LastDistance) - Allowed);
+				S->MaxSpotPullIn = FMath::Max(S->MaxSpotPullIn, S->LastDistance - Distance);
+				S->SpotBigPullIns += S->LastDistance - Distance > 50.f ? 1 : 0;
+			}
+			S->SpotFramesPushedIn += Player->GetCameraCollisionFraction() < 0.99f ? 1 : 0;
+			++S->SpotFrames;
+			S->LastDistance = Distance;
+			S->LastPollTime = Now;
+			return false;
+		}, 60.0);
+		Step([this, S, SweepPreset, Label]()
+		{
+			AddInfo(FString::Printf(TEXT("[camera] %s (%d spots, preset %d, a full turn each at 120 deg/s): pushed in on %d of %d frames, %d frame(s) pulled in over 50 cm (largest %.0f cm), largest step out beyond the ease %.1f cm"),
+				*Label, S->Spots.Num(), SweepPreset, S->SpotFramesPushedIn, S->SpotFrames, S->SpotBigPullIns, S->MaxSpotPullIn, S->MaxSpotOutStepOverAllowed));
+			if (SweepPreset == 3)
+			{
+				TestTrue(FString::Printf(TEXT("%s: the walls pushed the camera in on some frames"), *Label), S->SpotFramesPushedIn > 0);
+			}
+			TestFalse(FString::Printf(TEXT("%s, preset %d: the camera never ends up inside geometry"), *Label, SweepPreset), S->bInsideGeometry);
+			TestTrue(FString::Printf(TEXT("%s, preset %d: the camera always eases back out (no pop)"), *Label, SweepPreset), S->MaxSpotOutStepOverAllowed < 3.f);
+		});
+	};
 
 	BeginPIE(this);
 	Step([this, S]()
 	{
 		ResetCameraCVars();
-		SpeedUpWorld(1.f); // blends are checked frame by frame in real game time
+		// Blends are checked frame by frame against the blend's own step (dt-aware), so game time x2 checks the same.
+		SpeedUpWorld(2.f);
 		GetGameMode()->SetRoundTimerPaused(true);
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 
@@ -15770,9 +15987,9 @@ bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestTrue(TEXT("Four camera presets in data"), Settings->GetNumCameraPresets() >= 4);
-		TestEqual(TEXT("The default preset is 2"), Settings->DefaultCameraPreset, 2);
+		TestEqual(TEXT("The default preset is 3 (since Prompt 61e)"), Settings->DefaultCameraPreset, 3);
 		TestEqual(TEXT("gs.Camera.Preset defaults to -1 (the data's default)"), AGSCharacter::GetCameraPresetSetting(), -1);
-		TestEqual(TEXT("The preset in use is the data's default"), GetPlayer()->GetCameraPresetIndex(), 2);
+		TestEqual(TEXT("The preset in use is the data's default"), GetPlayer()->GetCameraPresetIndex(), 3);
 		for (int32 Index = 0; Index < 4; ++Index)
 		{
 			const FGSCameraPreset& Preset = Settings->GetCameraPreset(Index);
@@ -16006,6 +16223,7 @@ bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
 				S->FirstFrameDistance = Distance;
 			}
 			S->LastDistance = Distance;
+			S->LastPollTime = Now;
 			S->LastTime = Now;
 		}
 		return FMath::Abs(Distance - S->FullDistance) < 2.f || Now - S->StartTime > 4.0;
@@ -16067,75 +16285,46 @@ bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
 			}
 		}
 		TestTrue(FString::Printf(TEXT("Narrow spots found next to the town's cover (%d)"), S->Spots.Num()), S->Spots.Num() >= 3);
+		SpeedUpWorld(3.f); // the turns and walks below: game time x3 (the ease-out check is dt-aware)
 	});
-	// Each spot: a full turn of the camera in 3 s (pitch -15), every frame checked. Preset 3 (the farthest), then
+	// Each spot: a full turn of the camera in 3 s (pitch -15), every frame checked. Preset 3 (the default), then
 	// preset 0 (the camera before 61b) at the same spots for comparison.
-	for (const int32 SweepPreset : { 3, 0 })
+	AddTurnSweep(3, TEXT("town narrow spots"));
+	AddTurnSweep(0, TEXT("town narrow spots"));
+	// For comparison with the hub's walls (Prompt 61e): the same walk round the biggest piece of cover near the town's
+	// centre, 1.5 m out from it.
+	Step([this, S]()
 	{
-		const float SweepArm = CameraPresetExpect[SweepPreset].Arm;
-		Step([S, SweepPreset]()
+		const AStaticMeshActor* Biggest = nullptr;
+		FVector BigOrigin(0.f), BigExtent(0.f);
+		for (TActorIterator<AStaticMeshActor> It(GetPIEWorld()); It; ++It)
 		{
-			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(SweepPreset));
-			S->SpotIndex = -1;
-			S->bInsideGeometry = false;
-			S->MaxSpotOutStepOverAllowed = 0.f;
-			S->MaxSpotPullIn = 0.f;
-			S->SpotFramesPushedIn = 0;
-			S->SpotFrames = 0;
-			S->SpotBigPullIns = 0;
-		});
-		WaitUntil(this, TEXT("the camera sweeps at the narrow spots"), [S, SweepArm]()
+			FVector Origin, Extent;
+			It->GetActorBounds(true, Origin, Extent);
+			if (It->GetActorLabel().StartsWith(TEXT("Cover_")) && Origin.Size2D() < 6000.f && Extent.X * Extent.Y > BigExtent.X * BigExtent.Y)
+			{
+				Biggest = *It;
+				BigOrigin = Origin;
+				BigExtent = Extent;
+			}
+		}
+		if (!TestNotNull(TEXT("Town: a big piece of cover near the centre"), Biggest))
 		{
-			UWorld* World = GetPIEWorld();
-			AGSCharacter* Player = GetPlayer();
-			const double Now = World->GetTimeSeconds();
-			if (S->SpotIndex < 0 || Now - S->StartTime >= 4.0)
-			{
-				if (++S->SpotIndex >= S->Spots.Num())
-				{
-					return true;
-				}
-				Player->TeleportTo(S->Spots[S->SpotIndex], FRotator::ZeroRotator);
-				S->StartTime = Now;
-				S->LastDistance = -1.f;
-				return false;
-			}
-			const float T = static_cast<float>(Now - S->StartTime);
-			if (T < 1.f)
-			{
-				GetPC()->SetControlRotation(FRotator(-15.f, 0.f, 0.f)); // the camera lag settles after the teleport
-				return false;
-			}
-			GetPC()->SetControlRotation(FRotator(-15.f, (T - 1.f) * 120.f, 0.f));
-			const FVector View = GetViewLocation();
-			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraInside), false, Player);
-			S->bInsideGeometry |= World->OverlapAnyTestByChannel(View, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(4.f), Params);
-			const float Distance = FVector::Dist(View, Player->GetCameraPivotLocation());
-			const float Full = FVector::Dist(GetUnblockedCameraLocation(SweepArm), Player->GetCameraPivotLocation());
-			if (S->LastDistance >= 0.f)
-			{
-				const float Allowed = (Full - S->LastDistance) * FMath::Min(World->GetDeltaSeconds() * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f);
-				S->MaxSpotOutStepOverAllowed = FMath::Max(S->MaxSpotOutStepOverAllowed, (Distance - S->LastDistance) - Allowed);
-				S->MaxSpotPullIn = FMath::Max(S->MaxSpotPullIn, S->LastDistance - Distance);
-				S->SpotBigPullIns += S->LastDistance - Distance > 50.f ? 1 : 0;
-			}
-			S->SpotFramesPushedIn += Player->GetCameraCollisionFraction() < 0.99f ? 1 : 0;
-			++S->SpotFrames;
-			S->LastDistance = Distance;
-			return false;
-		}, 60.0);
-		Step([this, S, SweepPreset]()
-		{
-			AddInfo(FString::Printf(TEXT("[camera] narrow spots (%d, preset %d, a full turn each at 120 deg/s): pushed in on %d of %d frames, %d frame(s) pulled in over 50 cm (largest %.0f cm), largest step out beyond the ease %.1f cm"),
-				S->Spots.Num(), SweepPreset, S->SpotFramesPushedIn, S->SpotFrames, S->SpotBigPullIns, S->MaxSpotPullIn, S->MaxSpotOutStepOverAllowed));
-			if (SweepPreset == 3)
-			{
-				TestTrue(TEXT("Narrow spots: the walls pushed the camera in on some frames"), S->SpotFramesPushedIn > 0);
-			}
-			TestFalse(FString::Printf(TEXT("Narrow spots, preset %d: the camera never ends up inside geometry"), SweepPreset), S->bInsideGeometry);
-			TestTrue(FString::Printf(TEXT("Narrow spots, preset %d: the camera always eases back out (no pop)"), SweepPreset), S->MaxSpotOutStepOverAllowed < 3.f);
-		});
-	}
+			return;
+		}
+		const float Z = GetPlayer()->GetActorLocation().Z;
+		const float Out = 150.f;
+		const FVector C0(BigOrigin.X - BigExtent.X - Out, BigOrigin.Y - BigExtent.Y - Out, Z), C1(BigOrigin.X + BigExtent.X + Out, BigOrigin.Y - BigExtent.Y - Out, Z);
+		const FVector C2(BigOrigin.X + BigExtent.X + Out, BigOrigin.Y + BigExtent.Y + Out, Z), C3(BigOrigin.X - BigExtent.X - Out, BigOrigin.Y + BigExtent.Y + Out, Z);
+		S->Waypoints = { C0, C1, C2, C3, C0 };
+		S->TownLoop = 4.f * (BigExtent.X + BigExtent.Y + 2.f * Out); // the loop's perimeter
+		AddInfo(FString::Printf(TEXT("[camera] town walk: round %s (%.0f x %.0f m)"), *Biggest->GetActorLabel(), BigExtent.X / 50.f, BigExtent.Y / 50.f));
+	});
+	AddWalk(TEXT("town walk (1.5 m out round the biggest cover near the centre)"));
+	Step([this, S]()
+	{
+		TestTrue(FString::Printf(TEXT("Town walk: most of the loop was walked (%.0f of %.0f m)"), S->Walked / 100.f, S->TownLoop / 100.f), S->Walked > S->TownLoop * 0.6f);
+	});
 	Step([]()
 	{
 		ResetCameraCVars();
@@ -16144,26 +16333,72 @@ bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
 	EndPIE();
 	WaitUntil(this, TEXT("PIE to end"), []() { return GetPIEWorld() == nullptr; }, 30.0);
 
-	// The hub: the preset switches there too.
+	// The hub: the default preset (3) is in use there, and the preset switches there too.
 	BeginPIE(this, HubMap);
 	Step([this]()
 	{
-		TestEqual(TEXT("Hub: the default preset (2) is in use"), GetPlayer()->GetCameraArmLength(), 700.f, 0.01f);
-		SetCameraCVar(TEXT("gs.Camera.Preset"), 3.f);
+		TestEqual(TEXT("Hub: the default preset (3) -> arm 875"), GetPlayer()->GetCameraArmLength(), 875.f, 0.01f);
+		TestEqual(TEXT("Hub: the default preset (3) -> pivot 150"), GetPlayer()->GetCameraPivotHeight(), 150.f, 0.01f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 2.f);
 	});
 	WaitFrames(this, 2);
 	Step([this]()
 	{
-		TestEqual(TEXT("Hub: gs.Camera.Preset 3 -> arm 875"), GetPlayer()->GetCameraArmLength(), 875.f, 0.01f);
-		TestEqual(TEXT("Hub: gs.Camera.Preset 3 -> pivot 150"), GetPlayer()->GetCameraPivotHeight(), 150.f, 0.01f);
+		TestEqual(TEXT("Hub: gs.Camera.Preset 2 -> arm 700"), GetPlayer()->GetCameraArmLength(), 700.f, 0.01f);
+		TestEqual(TEXT("Hub: gs.Camera.Preset 2 -> pivot 100"), GetPlayer()->GetCameraPivotHeight(), 100.f, 0.01f);
 		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
 	});
 	WaitFrames(this, 2);
-	Step([this]()
+	Step([this, S]()
 	{
 		TestEqual(TEXT("Hub: gs.Camera.Preset 0 -> arm 350"), GetPlayer()->GetCameraArmLength(), 350.f, 0.01f);
 		TestEqual(TEXT("Hub: gs.Camera.Preset 0 -> pivot 0"), GetPlayer()->GetCameraPivotHeight(), 0.f, 0.01f);
-		ResetCameraCVars();
+		ResetCameraCVars(); // back to the default, preset 3, for the hub's walls and the portal
+
+		// Prompt 61e: the hub in preset 3. Three turn spots (a corner, the middle of a wall, beside the portal) and a walk
+		// 1.5 m inside every wall, then round the portal at 2.5 m.
+		SpeedUpWorld(3.f);
+		const AGSMapBoundary* Boundary = AGSMapBoundary::Find(GetPIEWorld());
+		const AGSStartRunPortal* Portal = nullptr;
+		for (TActorIterator<AGSStartRunPortal> It(GetPIEWorld()); It; ++It)
+		{
+			Portal = *It;
+		}
+		if (!TestNotNull(TEXT("Hub: the map boundary"), Boundary) || !TestNotNull(TEXT("Hub: the Start Run portal"), Portal))
+		{
+			return;
+		}
+		const FBox Box = Boundary->GetPlayBounds();
+		const float Z = GetPlayer()->GetActorLocation().Z;
+		const FVector P = Portal->GetActorLocation();
+		S->Spots.Reset();
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraHubSpot), false, GetPlayer());
+		for (const FVector& Spot : { FVector(Box.Max.X - 100.f, Box.Max.Y - 100.f, Z), FVector(Box.Max.X - 100.f, Box.GetCenter().Y, Z), FVector(P.X + 300.f, P.Y, Z) })
+		{
+			if (!GetPIEWorld()->OverlapAnyTestByChannel(Spot, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(50.f, 90.f), Params))
+			{
+				S->Spots.Add(Spot);
+			}
+		}
+		TestEqual(TEXT("Hub: three free turn spots"), S->Spots.Num(), 3);
+
+		const float Inset = 150.f;
+		const FVector C0(Box.Min.X + Inset, Box.Min.Y + Inset, Z), C1(Box.Max.X - Inset, Box.Min.Y + Inset, Z);
+		const FVector C2(Box.Max.X - Inset, Box.Max.Y - Inset, Z), C3(Box.Min.X + Inset, Box.Max.Y - Inset, Z);
+		S->Waypoints = { C0, C1, C2, C3, C0 };
+		for (int32 Point = 0; Point <= 12; ++Point)
+		{
+			const float Angle = PI + 2.f * PI * Point / 12.f;
+			S->Waypoints.Add(FVector(P.X + 250.f * FMath::Cos(Angle), P.Y + 250.f * FMath::Sin(Angle), Z));
+		}
+	});
+	AddTurnSweep(3, TEXT("hub (corner, wall, portal)"));
+	AddWalk(TEXT("hub walk (1.5 m inside every wall, then round the portal at 2.5 m)"));
+	Step([this, S]()
+	{
+		TestTrue(TEXT("Hub walk: the loop and the portal circle were walked (over 150 m)"), S->Walked > 15000.f);
+		TestEqual(TEXT("Hub walk: still in the hub (the portal wasn't entered)"), GetHubGameMode() != nullptr, true);
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;
@@ -16192,7 +16427,9 @@ bool FGSCameraShotsTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		ResetCameraCVars();
-		SpeedUpWorld(2.f);
+		// Game time x4 (Prompt 61e; was x2): every wait here is game time for blends and the soft collision to settle,
+		// and the shot itself is instant.
+		SpeedUpWorld(4.f);
 		GetGameMode()->SetRoundTimerPaused(true);
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		// A zero-spread rifle, so "where the crosshair is" is one exact line.

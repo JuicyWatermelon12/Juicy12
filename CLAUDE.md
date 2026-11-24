@@ -286,8 +286,8 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - Debug execs for camera checks: `GSAim 1|0` (aim down sights), `GSSwapShoulder`, `GSRun <s>` (hold forward input),
   besides `GSAimAt`, `GSJump`, `GSFire`, `GSPress <InputTag>`. `GSAimAt` solves on the camera boom (since Prompt 61b),
   so one call puts the crosshair on the point from any camera preset.
-- Camera (Prompt 61b): presets in `DA_PlayerMovementSettings.CameraPresets` (0 = the camera before 61b; default 2,
-  2x the distance and 1 m higher), picked with the cvar `gs.Camera.Preset` (-1 = the asset's default); the aim view
+- Camera (Prompt 61b): presets in `DA_PlayerMovementSettings.CameraPresets` (0 = the camera before 61b; default 3
+  since Prompt 61e: 2.5x the distance and 1.5 m higher), picked with the cvar `gs.Camera.Preset` (-1 = the asset's default); the aim view
   with `gs.Camera.AimArm` / `gs.Camera.AimFOV`; tilt-shift with `gs.Camera.TiltShift 0..1` (0 = off, no pass).
   Changes apply at once in the hub and in a run. Screenshots compare best with the same preset.
 - PIE: `remove_from_scene` is refused (teleport below KillZ instead). Round 1 Combat starts 3 s in, so send
@@ -297,7 +297,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 5.5 minutes (324 s for 77 tests in Prompt 61b). The editor console also works:
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 4.5 minutes (279 s for 77 tests in Prompt 61e). The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
   `ObjectTools.get_properties` on `...UEDPIE_0_L_Town_Graybox...:PersistentLevel.BP_GSGameState_C_0` (`RoundPhase`,
