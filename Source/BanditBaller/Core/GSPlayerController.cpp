@@ -295,6 +295,13 @@ void AGSPlayerController::GSRun(float Seconds)
 void AGSPlayerController::GSAimAt(float X, float Y, float Z)
 {
 #if !UE_BUILD_SHIPPING
+	// Solve on the boom (Prompt 61b): from a camera far behind the pivot, aiming from the current camera spot misses
+	// once the camera swings round to the new rotation.
+	if (const AGSCharacter* MyCharacter = Cast<AGSCharacter>(GetCharacter()))
+	{
+		SetControlRotation(MyCharacter->GetControlRotationToAim(FVector(X, Y, Z)));
+		return;
+	}
 	FVector ViewLocation;
 	FRotator ViewRotation;
 	GetPlayerViewPoint(ViewLocation, ViewRotation);

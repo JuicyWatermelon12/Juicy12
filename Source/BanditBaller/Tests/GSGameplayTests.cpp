@@ -52,6 +52,9 @@
 #include "GSHUDWidget.h"
 #include "GSSpawnTelegraph.h"
 #include "HAL/IConsoleManager.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Materials/Material.h"
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "NavigationPath.h"
@@ -326,6 +329,10 @@ namespace GSTests
 
 	/** Enqueue: wait Seconds of real time (defined with the HUD helpers below). */
 	void WaitRealSeconds(FAutomationTestBase* Test, double Seconds);
+
+	/** Camera cvars (Prompt 61b; defined with the camera tests at the end). */
+	void SetCameraCVar(const TCHAR* Name, float Value);
+	void ResetCameraCVars();
 
 	/** The PIE world's round GameMode (defined with the map helpers below). */
 	AGSGameMode* GetGameMode();
@@ -1842,11 +1849,8 @@ namespace GSTests
 	/** Point the local player's view at Target's chest. */
 	void AimAt(const AActor& Target)
 	{
-		AGSPlayerController* PC = GetPC();
-		FVector ViewLocation;
-		FRotator ViewRotation;
-		PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
-		PC->SetControlRotation((Target.GetActorLocation() + FVector(0.f, 0.f, 30.f) - ViewLocation).Rotation());
+		// Solved on the boom (Prompt 61b), so the crosshair meets the chest once the camera has swung round.
+		GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(Target.GetActorLocation() + FVector(0.f, 0.f, 30.f)));
 	}
 }
 
@@ -8173,6 +8177,13 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("FloatingGunLevel 1"), GetAttr(UGSAttributeSet::GetFloatingGunLevelAttribute()), 1.f, 0.001f);
 	});
 	WaitWorldSeconds(this, 0.5);
+	// Since Prompt 61b the camera may still be easing out from cover near the PlayerStart (and the gun sliding off the
+	// crosshair with it): wait until the gun has followed to its spot rather than a fixed time.
+	WaitUntil(this, TEXT("the gun to settle at its rest point"), []()
+	{
+		const AGSFloatingGun* Gun = GetFloatingGun();
+		return Gun && Gun->GetActorLocation().Equals(Gun->GetRestLocation() + Gun->GetCrosshairAvoidOffset(), 5.f);
+	}, 10.0);
 
 	// Placement: over the right shoulder, above the head; no collision; nothing to shoot yet.
 	Step([this, S, Health]()
@@ -8413,39 +8424,45 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		RemoveAllEnemies(GetPIEWorld());
 		S->Config = 0;
 	});
-	for (int32 Config = 0; Config < 24; ++Config)
+	// Since Prompt 61b: the 24 views in every camera preset (0 = the camera before 61b).
+	for (int32 Preset = 0; Preset < 4; ++Preset)
 	{
-		const float Pitch = TArray<float>{ -70.f, -50.f, -30.f, 0.f, 25.f, 50.f }[Config % 6];
-		const bool bAim = (Config / 6) % 2 == 1;
-		const bool bLeft = Config >= 12;
-		Step([this, Pitch, bAim, bLeft]()
+		Step([Preset]() { SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Preset)); });
+		for (int32 Config = 0; Config < 24; ++Config)
 		{
-			AGSCharacter* Player = GetPlayer();
-			if ((Player->GetShoulderSide() < 0.f) != bLeft)
+			const float Pitch = TArray<float>{ -70.f, -50.f, -30.f, 0.f, 25.f, 50.f }[Config % 6];
+			const bool bAim = (Config / 6) % 2 == 1;
+			const bool bLeft = Config >= 12;
+			Step([this, Pitch, bAim, bLeft]()
 			{
-				Player->SwapShoulderForDebug();
-			}
-			Player->SetAimingForDebug(bAim);
-			GetPC()->SetControlRotation(FRotator(Pitch, 0.f, 0.f));
-		});
-		WaitWorldSeconds(this, 1.0); // the camera blends in, the gun follows and slides off the crosshair
-		Step([this, S, Pitch, bAim, bLeft]()
-		{
-			const AGSFloatingGun* Gun = GetFloatingGun();
-			const float Distance = Gun->GetCrosshairDistance();
-			const float Radius = GetGameMode()->GetFloatingGunSettings()->CrosshairClearRadius;
-			AddInfo(FString::Printf(TEXT("[gun] %s shoulder, %s, pitch %+.0f: %.3f of the screen height from the crosshair (clear radius %.2f), pushed %.0f cm"),
-				bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance, Radius, Gun->GetCrosshairAvoidOffset().Size()));
-			if (Distance >= 0.f)
+				AGSCharacter* Player = GetPlayer();
+				if ((Player->GetShoulderSide() < 0.f) != bLeft)
+				{
+					Player->SwapShoulderForDebug();
+				}
+				Player->SetAimingForDebug(bAim);
+				GetPC()->SetControlRotation(FRotator(Pitch, 0.f, 0.f));
+			});
+			WaitWorldSeconds(this, 1.0); // the camera blends in, the gun follows and slides off the crosshair
+			Step([this, S, Pitch, bAim, bLeft, Preset]()
 			{
-				S->WorstDistance = FMath::Min(S->WorstDistance, Distance);
-				TestTrue(FString::Printf(TEXT("Off the crosshair (%s, %s, pitch %+.0f): %.3f"), bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance),
-					Distance >= Radius * 0.9f);
-			}
-		});
+				const AGSFloatingGun* Gun = GetFloatingGun();
+				const float Distance = Gun->GetCrosshairDistance();
+				const float Radius = GetGameMode()->GetFloatingGunSettings()->CrosshairClearRadius;
+				AddInfo(FString::Printf(TEXT("[gun] preset %d, %s shoulder, %s, pitch %+.0f: %.3f of the screen height from the crosshair (clear radius %.2f), pushed %.0f cm"),
+					Preset, bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance, Radius, Gun->GetCrosshairAvoidOffset().Size()));
+				if (Distance >= 0.f)
+				{
+					S->WorstDistance = FMath::Min(S->WorstDistance, Distance);
+					TestTrue(FString::Printf(TEXT("Off the crosshair (preset %d, %s, %s, pitch %+.0f): %.3f"), Preset, bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance),
+						Distance >= Radius * 0.9f);
+				}
+			});
+		}
 	}
 	Step([this, S]()
 	{
+		ResetCameraCVars();
 		AddInfo(FString::Printf(TEXT("[gun] closest to the crosshair in any view: %.3f of the screen height"), S->WorstDistance));
 		AGSCharacter* Player = GetPlayer();
 		Player->SetAimingForDebug(false);
@@ -15619,6 +15636,834 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("The pack hurt the player"), Taken > 0.f);
 		RemoveAllEnemies(GetPIEWorld());
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Camera presets, the aim view, camera collision, shots from every preset and tilt-shift (Prompt 61b)
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	void SetCameraCVar(const TCHAR* Name, float Value)
+	{
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			Var->Set(*FString::SanitizeFloat(Value), ECVF_SetByConsole);
+		}
+	}
+
+	void ResetCameraCVars()
+	{
+		SetCameraCVar(TEXT("gs.Camera.Preset"), -1.f);
+		SetCameraCVar(TEXT("gs.Camera.AimArm"), 0.f);
+		SetCameraCVar(TEXT("gs.Camera.AimFOV"), 0.f);
+		SetCameraCVar(TEXT("gs.Camera.TiltShift"), 0.f);
+	}
+
+	/** What each preset must give (the prompt's numbers). */
+	struct FCameraPresetExpect
+	{
+		float Arm;
+		float Pivot;
+		float AimArm;
+		float AimFOV;
+		float AimPivot;
+	};
+	const FCameraPresetExpect CameraPresetExpect[4] = {
+		{ 350.f, 0.f, 180.f, 65.f, 0.f },
+		{ 525.f, 50.f, 300.f, 80.f, 25.f },
+		{ 700.f, 100.f, 300.f, 80.f, 50.f },
+		{ 875.f, 150.f, 300.f, 80.f, 75.f },
+	};
+
+	/** Put the player on a clear lane of the ring road facing along it: the camera behind is clear, targets go ahead. */
+	bool PlaceCameraTestPlayer(FVector& OutLocation, FVector& OutDir)
+	{
+		FVector Start, Dir;
+		if (!FindClearLane(4800.f, Start, Dir))
+		{
+			return false;
+		}
+		OutLocation = Start + Dir * 1300.f;
+		OutDir = Dir;
+		GetPlayer()->TeleportTo(OutLocation, Dir.Rotation());
+		GetPC()->SetControlRotation(Dir.Rotation());
+		return true;
+	}
+
+	/** Where the camera should be with no collision: pivot - forward x arm + rotated shoulder offset. */
+	FVector GetUnblockedCameraLocation(float Arm)
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const FRotator Rotation = GetPC()->GetControlRotation();
+		return Player->GetCameraPivotLocation() - Rotation.Vector() * Arm + FRotationMatrix(Rotation).TransformVector(Player->GetCameraBoom()->SocketOffset);
+	}
+
+	FVector GetViewLocation()
+	{
+		return GetPC()->PlayerCameraManager->GetCameraLocation();
+	}
+
+	/** A wall facing Dir (its front face Distance behind the player, wide and tall). */
+	AStaticMeshActor* SpawnWallBehindPlayer(const FVector& PlayerLocation, const FVector& Dir, float Distance)
+	{
+		const bool bAlongY = FMath::Abs(Dir.Y) > FMath::Abs(Dir.X);
+		const FVector Scale = bAlongY ? FVector(10.f, 0.4f, 10.f) : FVector(0.4f, 10.f, 10.f);
+		const FVector Center = FVector(PlayerLocation.X, PlayerLocation.Y, 400.f) - Dir * (Distance + 20.f);
+		return SpawnTestWall(Center, Scale);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCameraPresetsTest, "BanditBaller.Camera.Presets", GSTests::TestFlags)
+bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		bool bPlaced = false;
+		// Aim blend watch
+		double StartTime = 0.0;
+		double LastTime = 0.0;
+		float LastArm = 0.f;
+		float LastFOV = 0.f;
+		int32 Frames = 0;
+		bool bMonotonic = true;
+		bool bWithinBlend = true;
+		// Collision watch
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		float FullDistance = 0.f;
+		float LastDistance = 0.f;
+		float MaxOutStepOverAllowed = 0.f;
+		float FirstFrameDistance = -1.f;
+		float MaxDrop = 0.f;
+		float WorstWallGap = 1e9f;
+		float WallFace = 0.f;
+		// Narrow spots
+		TArray<FVector> Spots;
+		int32 SpotIndex = -1;
+		bool bInsideGeometry = false;
+		float MaxSpotOutStepOverAllowed = 0.f;
+		float MaxSpotPullIn = 0.f;
+		int32 SpotFramesPushedIn = 0;
+		int32 SpotFrames = 0;
+		int32 SpotBigPullIns = 0;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		ResetCameraCVars();
+		SpeedUpWorld(1.f); // blends are checked frame by frame in real game time
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		const UGSMovementSettings* Settings = GetPlayer()->GetMovementSettings();
+		if (!TestNotNull(TEXT("Movement settings"), Settings))
+		{
+			return;
+		}
+		TestTrue(TEXT("Four camera presets in data"), Settings->GetNumCameraPresets() >= 4);
+		TestEqual(TEXT("The default preset is 2"), Settings->DefaultCameraPreset, 2);
+		TestEqual(TEXT("gs.Camera.Preset defaults to -1 (the data's default)"), AGSCharacter::GetCameraPresetSetting(), -1);
+		TestEqual(TEXT("The preset in use is the data's default"), GetPlayer()->GetCameraPresetIndex(), 2);
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const FGSCameraPreset& Preset = Settings->GetCameraPreset(Index);
+			const FCameraPresetExpect& E = CameraPresetExpect[Index];
+			TestEqual(FString::Printf(TEXT("Preset %d: arm"), Index), Preset.ArmLength, E.Arm);
+			TestEqual(FString::Printf(TEXT("Preset %d: pivot height"), Index), Preset.PivotHeight, E.Pivot);
+			TestEqual(FString::Printf(TEXT("Preset %d: shoulder offset (0, 60, 60), as before"), Index), Preset.ShoulderOffset, FVector(0.f, 60.f, 60.f));
+			TestEqual(FString::Printf(TEXT("Preset %d: FOV 90"), Index), Preset.DefaultFOV, 90.f);
+			TestEqual(FString::Printf(TEXT("Preset %d: aim arm"), Index), Preset.AimArmLength, E.AimArm);
+			TestEqual(FString::Printf(TEXT("Preset %d: aim FOV"), Index), Preset.AimFOV, E.AimFOV);
+			TestEqual(FString::Printf(TEXT("Preset %d: aim pivot height"), Index), Preset.AimPivotHeight, E.AimPivot);
+			if (Index > 0)
+			{
+				TestTrue(FString::Printf(TEXT("Preset %d: the aim view is closer than preset 0's normal view"), Index), Preset.AimArmLength < CameraPresetExpect[0].Arm);
+				TestTrue(FString::Printf(TEXT("Preset %d: the aim view is wider than preset 0's aim view"), Index), Preset.AimFOV > CameraPresetExpect[0].AimFOV);
+				TestTrue(FString::Printf(TEXT("Preset %d: aim height between the preset's and preset 0's"), Index), Preset.AimPivotHeight > 0.f && Preset.AimPivotHeight < Preset.PivotHeight);
+			}
+		}
+		TestEqual(TEXT("Aim blend speed unchanged (12)"), Settings->AimInterpSpeed, 12.f);
+		S->bPlaced = PlaceCameraTestPlayer(S->PlayerLocation, S->Dir);
+		TestTrue(TEXT("A clear lane on the ring road"), S->bPlaced);
+	});
+	WaitWorldSeconds(this, 1.5); // the boom's camera lag catches up with the teleport
+	// The camera may have been pushed in by cover at the PlayerStart: wait until it has eased all the way out.
+	WaitUntil(this, TEXT("the camera to ease out to the full arm on the lane"), []() { return GetPlayer()->GetCameraCollisionFraction() >= 0.99999f; }, 15.0);
+
+	// Every preset: the boom it gives, the aim view, a smooth blend in and out.
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const FCameraPresetExpect E = CameraPresetExpect[Index];
+		Step([S, Index]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+			GetPC()->SetControlRotation(S->Dir.Rotation());
+		});
+		WaitWorldSeconds(this, 0.5);
+		Step([this, S, Index, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const USpringArmComponent* Boom = Player->GetCameraBoom();
+			TestEqual(FString::Printf(TEXT("Preset %d is in use"), Index), Player->GetCameraPresetIndex(), Index);
+			TestEqual(FString::Printf(TEXT("Preset %d: nothing pushes the camera in on the lane"), Index), Player->GetCameraCollisionFraction(), 1.f, 0.001f);
+			TestEqual(FString::Printf(TEXT("Preset %d: boom arm"), Index), Boom->TargetArmLength, E.Arm, 0.01f);
+			TestEqual(FString::Printf(TEXT("Preset %d: boom pivot height"), Index), static_cast<float>(Boom->TargetOffset.Z), E.Pivot, 0.01f);
+			TestEqual(FString::Printf(TEXT("Preset %d: shoulder offset"), Index), Boom->SocketOffset, FVector(0.f, 60.f, 60.f), 0.01f);
+			TestEqual(FString::Printf(TEXT("Preset %d: FOV"), Index), Player->GetFollowCamera()->FieldOfView, 90.f, 0.01f);
+			const float Gap = FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(E.Arm));
+			TestTrue(FString::Printf(TEXT("Preset %d: the camera sits arm %.0f behind, %.0f above the old pivot (%.1f cm off)"), Index, E.Arm, E.Pivot, Gap), Gap < 2.f);
+			const FVector ToPlayer = Player->GetActorLocation() - GetViewLocation();
+			const float Behind = FVector::DotProduct(ToPlayer, S->Dir);
+			AddInfo(FString::Printf(TEXT("[camera] preset %d: camera %.0f cm behind and %.0f cm above the player's center, looking %.1f deg down to it"),
+				Index, Behind, -ToPlayer.Z, FMath::RadiansToDegrees(FMath::Atan2(-ToPlayer.Z, Behind + KINDA_SMALL_NUMBER))));
+
+			S->StartTime = S->LastTime = GetPIEWorld()->GetTimeSeconds();
+			S->LastArm = Player->GetCameraArmLength();
+			S->LastFOV = Player->GetCameraFOV();
+			S->Frames = 0;
+			S->bMonotonic = true;
+			S->bWithinBlend = true;
+			GetPlayer()->SetAimingForDebug(true);
+		});
+		// Aim in: every frame the arm and FOV move toward the aim view, never further than the blend allows (no pop).
+		WaitUntil(this, TEXT("aim blend in"), [S, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const double Now = GetPIEWorld()->GetTimeSeconds();
+			if (Now > S->LastTime)
+			{
+				const float Alpha = FMath::Min(static_cast<float>(Now - S->LastTime) * 12.f, 1.f);
+				const float Arm = Player->GetCameraArmLength();
+				const float FOV = Player->GetCameraFOV();
+				S->bWithinBlend &= FMath::Abs(Arm - S->LastArm) <= FMath::Abs(E.AimArm - S->LastArm) * Alpha * 1.02f + 0.1f; // FInterpTo's last snap: under 1 mm
+				S->bWithinBlend &= FMath::Abs(FOV - S->LastFOV) <= FMath::Abs(E.AimFOV - S->LastFOV) * Alpha * 1.02f + 0.01f;
+				S->bMonotonic &= (Arm - S->LastArm) * (E.AimArm - E.Arm) >= -0.001f;
+				S->bMonotonic &= (FOV - S->LastFOV) * (E.AimFOV - 90.f) >= -0.001f;
+				S->LastArm = Arm;
+				S->LastFOV = FOV;
+				S->LastTime = Now;
+				++S->Frames;
+			}
+			return Now - S->StartTime >= 1.0;
+		});
+		Step([this, S, Index, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const USpringArmComponent* Boom = Player->GetCameraBoom();
+			TestTrue(FString::Printf(TEXT("Preset %d aim: blended over several frames (%d)"), Index, S->Frames), S->Frames >= 5);
+			TestTrue(FString::Printf(TEXT("Preset %d aim: the arm and FOV only move toward the aim view"), Index), S->bMonotonic);
+			TestTrue(FString::Printf(TEXT("Preset %d aim: no frame jumps further than the blend"), Index), S->bWithinBlend);
+			TestEqual(FString::Printf(TEXT("Preset %d aim: arm"), Index), Boom->TargetArmLength, E.AimArm, 0.1f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim: FOV"), Index), Player->GetFollowCamera()->FieldOfView, E.AimFOV, 0.05f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim: pivot height"), Index), static_cast<float>(Boom->TargetOffset.Z), E.AimPivot, 0.05f);
+			TestTrue(FString::Printf(TEXT("Preset %d aim: the camera is at the aim view"), Index), FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(E.AimArm)) < 2.f);
+			S->StartTime = S->LastTime = GetPIEWorld()->GetTimeSeconds();
+			S->LastArm = Player->GetCameraArmLength();
+			S->LastFOV = Player->GetCameraFOV();
+			S->Frames = 0;
+			S->bMonotonic = true;
+			S->bWithinBlend = true;
+			GetPlayer()->SetAimingForDebug(false);
+		});
+		WaitUntil(this, TEXT("aim blend out"), [S, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const double Now = GetPIEWorld()->GetTimeSeconds();
+			if (Now > S->LastTime)
+			{
+				const float Alpha = FMath::Min(static_cast<float>(Now - S->LastTime) * 12.f, 1.f);
+				const float Arm = Player->GetCameraArmLength();
+				S->bWithinBlend &= FMath::Abs(Arm - S->LastArm) <= FMath::Abs(E.Arm - S->LastArm) * Alpha * 1.02f + 0.1f; // FInterpTo's last snap: under 1 mm
+				S->bMonotonic &= (Arm - S->LastArm) * (E.Arm - E.AimArm) >= -0.001f;
+				S->LastArm = Arm;
+				S->LastTime = Now;
+				++S->Frames;
+			}
+			return Now - S->StartTime >= 1.0;
+		});
+		Step([this, S, Index, E]()
+		{
+			const USpringArmComponent* Boom = GetPlayer()->GetCameraBoom();
+			TestTrue(FString::Printf(TEXT("Preset %d aim out: smooth and only toward the normal view"), Index), S->bMonotonic && S->bWithinBlend && S->Frames >= 5);
+			TestEqual(FString::Printf(TEXT("Preset %d aim out: arm back"), Index), Boom->TargetArmLength, E.Arm, 0.1f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim out: pivot back"), Index), static_cast<float>(Boom->TargetOffset.Z), E.Pivot, 0.05f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim out: FOV back"), Index), GetPlayer()->GetFollowCamera()->FieldOfView, 90.f, 0.05f);
+		});
+	}
+
+	// gs.Camera.AimArm / AimFOV override the aim view (any preset); 0 = the preset's.
+	Step([S]()
+	{
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 2.f);
+		SetCameraCVar(TEXT("gs.Camera.AimArm"), 400.f);
+		SetCameraCVar(TEXT("gs.Camera.AimFOV"), 70.f);
+		GetPlayer()->SetAimingForDebug(true);
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("gs.Camera.AimArm 400"), GetPlayer()->GetCameraBoom()->TargetArmLength, 400.f, 0.1f);
+		TestEqual(TEXT("gs.Camera.AimFOV 70"), GetPlayer()->GetFollowCamera()->FieldOfView, 70.f, 0.05f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
+	});
+	WaitWorldSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("The override applies in preset 0 too"), GetPlayer()->GetCameraBoom()->TargetArmLength, 400.f, 0.1f);
+		SetCameraCVar(TEXT("gs.Camera.AimArm"), 0.f);
+		SetCameraCVar(TEXT("gs.Camera.AimFOV"), 0.f);
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Overrides at 0: preset 0's aim arm again"), GetPlayer()->GetCameraBoom()->TargetArmLength, 180.f, 0.1f);
+		TestEqual(TEXT("Overrides at 0: preset 0's aim FOV again"), GetPlayer()->GetFollowCamera()->FieldOfView, 65.f, 0.05f);
+		GetPlayer()->SetAimingForDebug(false);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 1.f);
+	});
+	WaitWorldSeconds(this, 1.0);
+
+	// A preset change applies at once (no blend).
+	Step([S]() { SetCameraCVar(TEXT("gs.Camera.Preset"), 3.f); });
+	WaitFrames(this, 1);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Preset 1 -> 3: the arm is 875 on the next frame"), GetPlayer()->GetCameraBoom()->TargetArmLength, 875.f, 0.01f);
+		TestEqual(TEXT("Preset 1 -> 3: the pivot is 150 on the next frame"), static_cast<float>(GetPlayer()->GetCameraBoom()->TargetOffset.Z), 150.f, 0.01f);
+
+		// Cops and their corpses don't push the camera in. Preset 0: a cop 2 m behind stands on the boom's line.
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
+		S->Cop = SpawnFrozenCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) - S->Dir * 200.f);
+		GetPC()->SetControlRotation(S->Dir.Rotation());
+	});
+	WaitWorldSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		if (!TestTrue(TEXT("A cop behind the player"), S->Cop.IsValid()))
+		{
+			return;
+		}
+		TestEqual(TEXT("A cop's capsule ignores the camera channel"), static_cast<int32>(S->Cop->GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Camera)), static_cast<int32>(ECR_Ignore));
+		TestEqual(TEXT("A cop's body mesh ignores the camera channel"), static_cast<int32>(S->Cop->GetMesh()->GetCollisionResponseToChannel(ECC_Camera)), static_cast<int32>(ECR_Ignore));
+		TestEqual(TEXT("A cop behind the player: the camera isn't pushed in"), GetPlayer()->GetCameraCollisionFraction(), 1.f, 0.001f);
+		TestTrue(TEXT("A cop behind the player: the camera stays at the full arm"), FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(350.f)) < 2.f);
+		ApplyDamage(S->Cop->GetAbilitySystemComponent(), 100000.f, GetPlayerASC());
+	});
+	WaitWorldSeconds(this, 0.75);
+	Step([this, S]()
+	{
+		if (S->Cop.IsValid())
+		{
+			TestEqual(TEXT("A corpse ignores the camera channel"), static_cast<int32>(S->Cop->GetMesh()->GetCollisionResponseToChannel(ECC_Camera)), static_cast<int32>(ECR_Ignore));
+		}
+		TestTrue(TEXT("A corpse behind the player: the camera stays at the full arm"), FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(350.f)) < 2.f);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// A wall 4 m behind the player in preset 2 (arm 7 m): the camera comes in to stay in front of it.
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 2.f);
+		S->Wall = SpawnWallBehindPlayer(S->PlayerLocation, S->Dir, 400.f);
+		TestTrue(TEXT("Spawned a wall behind the player"), S->Wall.IsValid());
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Behind = -FVector::DotProduct(GetViewLocation() - Player->GetActorLocation(), S->Dir);
+		AddInfo(FString::Printf(TEXT("[camera] wall 4 m behind: the camera is %.0f cm behind the player, arm fraction %.2f (soft probe %.2f)"),
+			Behind, Player->GetCameraCollisionFraction(), Player->GetCameraSoftProbeFraction()));
+		TestTrue(TEXT("Wall: the soft probe hits it"), Player->GetCameraSoftProbeFraction() < 1.f);
+		TestTrue(TEXT("Wall: the arm eased in"), Player->GetCameraCollisionFraction() < 0.7f);
+		TestTrue(TEXT("Wall: the camera is in front of the wall"), Behind < 400.f - 10.f);
+
+		// The wall goes: the camera eases back out, never a jump.
+		S->FullDistance = FVector::Dist(GetUnblockedCameraLocation(700.f), Player->GetCameraPivotLocation());
+		S->LastDistance = FVector::Dist(GetViewLocation(), Player->GetCameraPivotLocation());
+		S->LastTime = S->StartTime = GetPIEWorld()->GetTimeSeconds();
+		S->MaxOutStepOverAllowed = 0.f;
+		S->FirstFrameDistance = -1.f;
+		S->Wall->Destroy();
+	});
+	WaitUntil(this, TEXT("the camera to ease back out"), [S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const float Distance = FVector::Dist(GetViewLocation(), Player->GetCameraPivotLocation());
+		if (Now > S->LastTime)
+		{
+			const float Allowed = (S->FullDistance - S->LastDistance) * FMath::Min(static_cast<float>(Now - S->LastTime) * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f);
+			S->MaxOutStepOverAllowed = FMath::Max(S->MaxOutStepOverAllowed, (Distance - S->LastDistance) - Allowed);
+			if (S->FirstFrameDistance < 0.f)
+			{
+				S->FirstFrameDistance = Distance;
+			}
+			S->LastDistance = Distance;
+			S->LastTime = Now;
+		}
+		return FMath::Abs(Distance - S->FullDistance) < 2.f || Now - S->StartTime > 4.0;
+	});
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("[camera] the wall gone: first frame %.0f of %.0f cm, back to full in %.2f s"),
+			S->FirstFrameDistance, S->FullDistance, GetPIEWorld()->GetTimeSeconds() - S->StartTime));
+		TestTrue(TEXT("Wall gone: the first frame is no jump back out"), S->FirstFrameDistance < S->FullDistance * 0.75f);
+		TestTrue(TEXT("Wall gone: every frame eases out (no step beyond the blend)"), S->MaxOutStepOverAllowed < 3.f);
+		TestTrue(TEXT("Wall gone: the camera is back at the full arm"), FMath::Abs(S->LastDistance - S->FullDistance) < 2.f);
+
+		// Backing up into a wall at a run (6 m/s) from 12 m: the camera comes in frame by frame, never through the wall.
+		S->Wall = SpawnWallBehindPlayer(S->PlayerLocation, S->Dir, 1200.f);
+		S->WallFace = 1200.f;
+		S->MaxDrop = 0.f;
+		S->WorstWallGap = 1e9f;
+		S->LastDistance = FVector::Dist(GetViewLocation(), GetPlayer()->GetCameraPivotLocation());
+		S->LastTime = S->StartTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("backing into the wall"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const float Moved = FMath::Min(static_cast<float>(Now - S->StartTime) * 600.f, 1200.f - 150.f);
+		Player->SetActorLocation(S->PlayerLocation - S->Dir * Moved);
+		const FVector WallPoint = S->PlayerLocation - S->Dir * S->WallFace;
+		S->WorstWallGap = FMath::Min(S->WorstWallGap, static_cast<float>(FVector::DotProduct(GetViewLocation() - WallPoint, S->Dir)));
+		const float Distance = FVector::Dist(GetViewLocation(), Player->GetCameraPivotLocation());
+		S->MaxDrop = FMath::Max(S->MaxDrop, S->LastDistance - Distance);
+		S->LastDistance = Distance;
+		return Moved >= 1200.f - 150.f && Now - S->StartTime > 2.5;
+	}, 20.0);
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("[camera] backing into a wall at 6 m/s: largest one-frame pull-in %.0f cm, closest camera to the wall %.0f cm"), S->MaxDrop, S->WorstWallGap));
+		TestTrue(TEXT("Backing into a wall: no big one-frame pull-in (< 60 cm)"), S->MaxDrop < 60.f);
+		TestTrue(TEXT("Backing into a wall: the camera never goes through it"), S->WorstWallGap > 0.f);
+		if (S->Wall.IsValid())
+		{
+			S->Wall->Destroy();
+		}
+
+		// The town's narrow spots: up to four pieces of cover near the centre, the player 80 cm from one side.
+		S->Spots.Reset();
+		for (TActorIterator<AStaticMeshActor> It(GetPIEWorld()); It && S->Spots.Num() < 4; ++It)
+		{
+			if (!It->GetActorLabel().StartsWith(TEXT("Cover_")) || It->GetActorLocation().Size2D() > 6000.f)
+			{
+				continue;
+			}
+			FVector Origin, Extent;
+			It->GetActorBounds(true, Origin, Extent);
+			const FVector Spot(Origin.X - Extent.X - 80.f, Origin.Y, GetPlayer()->GetActorLocation().Z);
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraSpot), false, GetPlayer());
+			if (!GetPIEWorld()->OverlapAnyTestByChannel(Spot, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(50.f, 90.f), Params))
+			{
+				S->Spots.Add(Spot);
+			}
+		}
+		TestTrue(FString::Printf(TEXT("Narrow spots found next to the town's cover (%d)"), S->Spots.Num()), S->Spots.Num() >= 3);
+	});
+	// Each spot: a full turn of the camera in 3 s (pitch -15), every frame checked. Preset 3 (the farthest), then
+	// preset 0 (the camera before 61b) at the same spots for comparison.
+	for (const int32 SweepPreset : { 3, 0 })
+	{
+		const float SweepArm = CameraPresetExpect[SweepPreset].Arm;
+		Step([S, SweepPreset]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(SweepPreset));
+			S->SpotIndex = -1;
+			S->bInsideGeometry = false;
+			S->MaxSpotOutStepOverAllowed = 0.f;
+			S->MaxSpotPullIn = 0.f;
+			S->SpotFramesPushedIn = 0;
+			S->SpotFrames = 0;
+			S->SpotBigPullIns = 0;
+		});
+		WaitUntil(this, TEXT("the camera sweeps at the narrow spots"), [S, SweepArm]()
+		{
+			UWorld* World = GetPIEWorld();
+			AGSCharacter* Player = GetPlayer();
+			const double Now = World->GetTimeSeconds();
+			if (S->SpotIndex < 0 || Now - S->StartTime >= 4.0)
+			{
+				if (++S->SpotIndex >= S->Spots.Num())
+				{
+					return true;
+				}
+				Player->TeleportTo(S->Spots[S->SpotIndex], FRotator::ZeroRotator);
+				S->StartTime = Now;
+				S->LastDistance = -1.f;
+				return false;
+			}
+			const float T = static_cast<float>(Now - S->StartTime);
+			if (T < 1.f)
+			{
+				GetPC()->SetControlRotation(FRotator(-15.f, 0.f, 0.f)); // the camera lag settles after the teleport
+				return false;
+			}
+			GetPC()->SetControlRotation(FRotator(-15.f, (T - 1.f) * 120.f, 0.f));
+			const FVector View = GetViewLocation();
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraInside), false, Player);
+			S->bInsideGeometry |= World->OverlapAnyTestByChannel(View, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(4.f), Params);
+			const float Distance = FVector::Dist(View, Player->GetCameraPivotLocation());
+			const float Full = FVector::Dist(GetUnblockedCameraLocation(SweepArm), Player->GetCameraPivotLocation());
+			if (S->LastDistance >= 0.f)
+			{
+				const float Allowed = (Full - S->LastDistance) * FMath::Min(World->GetDeltaSeconds() * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f);
+				S->MaxSpotOutStepOverAllowed = FMath::Max(S->MaxSpotOutStepOverAllowed, (Distance - S->LastDistance) - Allowed);
+				S->MaxSpotPullIn = FMath::Max(S->MaxSpotPullIn, S->LastDistance - Distance);
+				S->SpotBigPullIns += S->LastDistance - Distance > 50.f ? 1 : 0;
+			}
+			S->SpotFramesPushedIn += Player->GetCameraCollisionFraction() < 0.99f ? 1 : 0;
+			++S->SpotFrames;
+			S->LastDistance = Distance;
+			return false;
+		}, 60.0);
+		Step([this, S, SweepPreset]()
+		{
+			AddInfo(FString::Printf(TEXT("[camera] narrow spots (%d, preset %d, a full turn each at 120 deg/s): pushed in on %d of %d frames, %d frame(s) pulled in over 50 cm (largest %.0f cm), largest step out beyond the ease %.1f cm"),
+				S->Spots.Num(), SweepPreset, S->SpotFramesPushedIn, S->SpotFrames, S->SpotBigPullIns, S->MaxSpotPullIn, S->MaxSpotOutStepOverAllowed));
+			if (SweepPreset == 3)
+			{
+				TestTrue(TEXT("Narrow spots: the walls pushed the camera in on some frames"), S->SpotFramesPushedIn > 0);
+			}
+			TestFalse(FString::Printf(TEXT("Narrow spots, preset %d: the camera never ends up inside geometry"), SweepPreset), S->bInsideGeometry);
+			TestTrue(FString::Printf(TEXT("Narrow spots, preset %d: the camera always eases back out (no pop)"), SweepPreset), S->MaxSpotOutStepOverAllowed < 3.f);
+		});
+	}
+	Step([]()
+	{
+		ResetCameraCVars();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	WaitUntil(this, TEXT("PIE to end"), []() { return GetPIEWorld() == nullptr; }, 30.0);
+
+	// The hub: the preset switches there too.
+	BeginPIE(this, HubMap);
+	Step([this]()
+	{
+		TestEqual(TEXT("Hub: the default preset (2) is in use"), GetPlayer()->GetCameraArmLength(), 700.f, 0.01f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 3.f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestEqual(TEXT("Hub: gs.Camera.Preset 3 -> arm 875"), GetPlayer()->GetCameraArmLength(), 875.f, 0.01f);
+		TestEqual(TEXT("Hub: gs.Camera.Preset 3 -> pivot 150"), GetPlayer()->GetCameraPivotHeight(), 150.f, 0.01f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestEqual(TEXT("Hub: gs.Camera.Preset 0 -> arm 350"), GetPlayer()->GetCameraArmLength(), 350.f, 0.01f);
+		TestEqual(TEXT("Hub: gs.Camera.Preset 0 -> pivot 0"), GetPlayer()->GetCameraPivotHeight(), 0.f, 0.01f);
+		ResetCameraCVars();
+	});
+	EndPIE();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCameraShotsTest, "BanditBaller.Camera.ShotsHitCrosshair", GSTests::TestFlags)
+bool FGSCameraShotsTest::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		double StartTime = 0.0;
+		float HealthBefore = 0.f;
+		int32 Cases = 0;
+		int32 Hits = 0;
+		int32 AlongBefore = 0;
+		float WorstBodyClearance = 1e9f;
+		FString WorstBodyCase;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		ResetCameraCVars();
+		SpeedUpWorld(2.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// A zero-spread rifle, so "where the crosshair is" is one exact line.
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Rifle")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		TestTrue(TEXT("A clear lane on the ring road"), PlaceCameraTestPlayer(S->PlayerLocation, S->Dir));
+	});
+
+	auto AimAtCopFor = [this, S](double Seconds)
+	{
+		Step([S]() { S->StartTime = GetPIEWorld()->GetTimeSeconds(); });
+		WaitUntil(this, TEXT("the view to settle on the cop"), [S, Seconds]()
+		{
+			if (S->Cop.IsValid())
+			{
+				GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(S->Cop->GetActorLocation() + FVector(0.f, 0.f, 30.f)));
+			}
+			return GetPIEWorld()->GetTimeSeconds() - S->StartTime >= Seconds;
+		});
+	};
+
+	// Every preset, hip and aiming, at 10 m and at 30 m: the crosshair is on the cop and the shot hits it.
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		for (const bool bAim : { false, true })
+		{
+			for (const float Distance : { 1000.f, 3000.f })
+			{
+				Step([S, Index, bAim, Distance]()
+				{
+					SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+					GetPlayer()->SetAimingForDebug(bAim);
+					GetPlayer()->TeleportTo(S->PlayerLocation, S->Dir.Rotation());
+					S->Cop = SpawnToughCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) + S->Dir * Distance);
+				});
+				AimAtCopFor(1.0);
+				Step([this, S, Index, bAim, Distance]()
+				{
+					const FString Case = FString::Printf(TEXT("preset %d, %s, %.0f m"), Index, bAim ? TEXT("aiming") : TEXT("hip"), Distance / 100.f);
+					if (!TestTrue(FString::Printf(TEXT("%s: a cop ahead"), *Case), S->Cop.IsValid()))
+					{
+						return;
+					}
+					FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraShotTest), false);
+					Params.AddIgnoredActor(GetPlayer());
+					Params.AddIgnoredActor(GetPlayer()->GetWeaponComponent()->GetCurrentWeapon());
+					FHitResult Hit;
+					const FVector View = GetViewLocation();
+					GetPIEWorld()->LineTraceSingleByChannel(Hit, View, View + GetPC()->PlayerCameraManager->GetCameraRotation().Vector() * 10000.f, ECC_Visibility, Params);
+					TestTrue(FString::Printf(TEXT("%s: the crosshair is on the cop"), *Case), Hit.GetActor() == S->Cop.Get());
+					S->HealthBefore = GetActorHealth(S->Cop.Get());
+					TapInput(GSGameplayTags::Ability_Fire);
+					const float Dealt = S->HealthBefore - GetActorHealth(S->Cop.Get());
+					TestEqual(FString::Printf(TEXT("%s: the shot hits the cop (20)"), *Case), Dealt, 20.f, 0.01f);
+					++S->Cases;
+					S->Hits += Dealt > 0.f ? 1 : 0;
+					S->Cop->Destroy();
+				});
+				WaitWorldSeconds(this, 0.2); // the burst ends before the next shot
+			}
+		}
+	}
+
+	// The crosshair never rests on the player: every preset, hip and aiming, both shoulders, looking down to up.
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		for (const bool bAim : { false, true })
+		{
+			for (const bool bLeft : { false, true })
+			{
+				Step([S, Index, bAim, bLeft]()
+				{
+					SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+					GetPlayer()->SetAimingForDebug(bAim);
+					if ((GetPlayer()->GetShoulderSide() < 0.f) != bLeft)
+					{
+						GetPlayer()->SwapShoulderForDebug();
+					}
+				});
+				WaitWorldSeconds(this, 1.0); // aim and shoulder blends settle
+				for (const float Pitch : { -60.f, -30.f, 0.f, 30.f })
+				{
+					Step([S, Pitch]() { GetPC()->SetControlRotation(FRotator(Pitch, S->Dir.Rotation().Yaw, 0.f)); });
+					WaitWorldSeconds(this, 0.3); // the soft collision settles when the ground pushes the camera in
+					Step([this, S, Index, bAim, bLeft, Pitch]()
+					{
+						const AGSCharacter* Player = GetPlayer();
+						const UCapsuleComponent* Capsule = Player->GetCapsuleComponent();
+						const FVector Up = FVector::UpVector * (Capsule->GetScaledCapsuleHalfHeight() - Capsule->GetScaledCapsuleRadius());
+						const FVector View = GetViewLocation();
+						const FVector RayEnd = View + GetPC()->PlayerCameraManager->GetCameraRotation().Vector() * 10000.f;
+						FVector OnRay, OnAxis;
+						FMath::SegmentDistToSegmentSafe(View, RayEnd, Player->GetActorLocation() - Up, Player->GetActorLocation() + Up, OnRay, OnAxis);
+						const float Clearance = FVector::Dist(OnRay, OnAxis) - Capsule->GetScaledCapsuleRadius();
+						const FString Case = FString::Printf(TEXT("preset %d, %s, %s shoulder, pitch %+.0f"), Index, bAim ? TEXT("aiming") : TEXT("hip"), bLeft ? TEXT("left") : TEXT("right"), Pitch);
+						TestTrue(FString::Printf(TEXT("%s: the crosshair isn't on the player (%.0f cm clear)"), *Case, Clearance), Clearance > 0.f);
+						if (Clearance < S->WorstBodyClearance)
+						{
+							S->WorstBodyClearance = Clearance;
+							S->WorstBodyCase = Case;
+						}
+					});
+				}
+			}
+		}
+	}
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("[camera] crosshair vs the player's capsule: closest %.0f cm clear (%s)"), S->WorstBodyClearance, *S->WorstBodyCase));
+		GetPlayer()->SetAimingForDebug(false);
+		if (GetPlayer()->GetShoulderSide() < 0.f)
+		{
+			GetPlayer()->SwapShoulderForDebug();
+		}
+	});
+
+	// Cover the crosshair clears but the gun's line doesn't (presets 2 and 3, the cop 10 m ahead): the shot goes along
+	// the crosshair's ray and hits the cop. Cover that also blocks the crosshair: the shot hits the cover.
+	for (const int32 Index : { 2, 3 })
+	{
+		Step([S, Index]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+			GetPlayer()->TeleportTo(S->PlayerLocation, S->Dir.Rotation());
+			S->Cop = SpawnToughCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) + S->Dir * 1000.f);
+		});
+		AimAtCopFor(1.0);
+		Step([this, S, Index]()
+		{
+			if (!TestTrue(TEXT("A cop ahead"), S->Cop.IsValid()))
+			{
+				return;
+			}
+			// Where the crosshair's ray and the gun's line pass 2.5 m ahead of the player.
+			const FVector View = GetViewLocation();
+			const FVector Forward = GetPC()->PlayerCameraManager->GetCameraRotation().Vector();
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraCoverTest), false);
+			Params.AddIgnoredActor(GetPlayer());
+			Params.AddIgnoredActor(GetPlayer()->GetWeaponComponent()->GetCurrentWeapon());
+			FHitResult AimHit;
+			GetPIEWorld()->LineTraceSingleByChannel(AimHit, View, View + Forward * 10000.f, ECC_Visibility, Params);
+			const FVector AimPoint = AimHit.ImpactPoint;
+			const FVector Muzzle = GetPlayer()->GetWeaponComponent()->GetCurrentWeapon()->GetMuzzleLocation();
+			const float Ahead = FVector::DotProduct(GetPlayer()->GetActorLocation() - View, S->Dir) + 250.f; // depth from the camera
+			const FVector OnRay = View + Forward * (Ahead / FVector::DotProduct(Forward, S->Dir));
+			const FVector GunDir = (AimPoint - Muzzle).GetSafeNormal();
+			const float GunAhead = FVector::DotProduct(OnRay - Muzzle, S->Dir);
+			const FVector OnGunLine = Muzzle + GunDir * (GunAhead / FVector::DotProduct(GunDir, S->Dir));
+			AddInfo(FString::Printf(TEXT("[camera] preset %d: 2.5 m ahead the crosshair's ray is %.0f cm above the ground, the gun's line %.0f cm"), Index, OnRay.Z, OnGunLine.Z));
+			// Low cover in front of the gun: its top halfway between the two lines.
+			const float Top = (OnRay.Z + OnGunLine.Z) * 0.5f;
+			const bool bAlongY = FMath::Abs(S->Dir.Y) > FMath::Abs(S->Dir.X);
+			const FVector Center(OnGunLine.X, OnGunLine.Y, Top * 0.5f);
+			S->Wall = SpawnTestWall(Center, bAlongY ? FVector(2.f, 0.2f, Top / 100.f) : FVector(0.2f, 2.f, Top / 100.f));
+			FHitResult Check;
+			TestTrue(TEXT("Setup: the cover blocks the gun's line"), GetPIEWorld()->LineTraceSingleByChannel(Check, Muzzle, AimPoint, ECC_Visibility, Params) && Check.GetActor() == S->Wall.Get());
+			TestTrue(TEXT("Setup: the crosshair still sees the cop over it"), GetPIEWorld()->LineTraceSingleByChannel(Check, View, View + Forward * 10000.f, ECC_Visibility, Params) && Check.GetActor() == S->Cop.Get());
+			S->HealthBefore = GetActorHealth(S->Cop.Get());
+			S->AlongBefore = UGSGameplayAbility_Fire::GetShotsAlongCrosshair();
+			TapInput(GSGameplayTags::Ability_Fire);
+			TestEqual(FString::Printf(TEXT("Preset %d: cover the crosshair clears: the shot hits the cop"), Index), S->HealthBefore - GetActorHealth(S->Cop.Get()), 20.f, 0.01f);
+			TestTrue(FString::Printf(TEXT("Preset %d: ... along the crosshair's ray"), Index), UGSGameplayAbility_Fire::WasLastShotAlongCrosshair() && UGSGameplayAbility_Fire::GetShotsAlongCrosshair() == S->AlongBefore + 1);
+		});
+		WaitWorldSeconds(this, 0.2);
+		Step([this, S, Index]()
+		{
+			if (!S->Wall.IsValid() || !S->Cop.IsValid())
+			{
+				return;
+			}
+			// Make the cover tall enough to block the crosshair too: the crosshair is on the cover, the shot hits it.
+			const FVector Scale = S->Wall->GetActorScale3D();
+			S->Wall->SetActorScale3D(FVector(Scale.X, Scale.Y, 6.f));
+			S->Wall->SetActorLocation(FVector(S->Wall->GetActorLocation().X, S->Wall->GetActorLocation().Y, 300.f));
+			S->HealthBefore = GetActorHealth(S->Cop.Get());
+			TapInput(GSGameplayTags::Ability_Fire);
+			TestEqual(FString::Printf(TEXT("Preset %d: cover over the crosshair: the cop is untouched"), Index), S->HealthBefore - GetActorHealth(S->Cop.Get()), 0.f, 0.01f);
+			TestFalse(FString::Printf(TEXT("Preset %d: ... and the shot wasn't moved onto the crosshair's ray"), Index), UGSGameplayAbility_Fire::WasLastShotAlongCrosshair());
+			S->Wall->Destroy();
+			S->Cop->Destroy();
+		});
+		WaitWorldSeconds(this, 0.2);
+	}
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Every shot from every preset hit what the crosshair was on"), S->Hits, S->Cases);
+		TestEqual(TEXT("16 cases (4 presets x hip / aiming x 10 m / 30 m)"), S->Cases, 16);
+		ResetCameraCVars();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCameraTiltShiftTest, "BanditBaller.Camera.TiltShift", GSTests::TestFlags)
+bool FGSCameraTiltShiftTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		ResetCameraCVars();
+		SpeedUpWorld(2.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		const UGSMovementSettings* Settings = GetPlayer()->GetMovementSettings();
+		const UMaterial* Material = Settings ? Cast<UMaterial>(Settings->TiltShiftMaterial.LoadSynchronous()) : nullptr;
+		if (!TestNotNull(TEXT("M_TiltShift on the movement settings"), Material))
+		{
+			return;
+		}
+		TestEqual(TEXT("A post-process material (drawn before the HUD, crosshair and health bars)"), static_cast<int32>(Material->MaterialDomain), static_cast<int32>(MD_PostProcess));
+		TestTrue(TEXT("The top band ends well above the crosshair"), Settings->TiltShiftTopBandEnd < 0.45f);
+		TestTrue(TEXT("The bottom band starts well below the crosshair"), Settings->TiltShiftBottomBandStart > 0.55f);
+
+		TestEqual(TEXT("gs.Camera.TiltShift defaults to 0"), AGSCharacter::GetTiltShiftSetting(), 0.f);
+		TestEqual(TEXT("Off: strength 0"), GetPlayer()->GetTiltShiftStrength(), 0.f);
+		TestFalse(TEXT("Off: no post-process pass"), GetPlayer()->IsTiltShiftPassActive());
+		TestEqual(TEXT("Off: no blendables on the camera"), GetPlayer()->GetFollowCamera()->PostProcessSettings.WeightedBlendables.Array.Num(), 0);
+		SetCameraCVar(TEXT("gs.Camera.TiltShift"), 0.15f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		TestEqual(TEXT("0.15: strength 0.15"), Player->GetTiltShiftStrength(), 0.15f, 0.0001f);
+		TestTrue(TEXT("0.15: the pass is on"), Player->IsTiltShiftPassActive());
+		// The bottom band starts below the player's feet on screen.
+		int32 SizeX = 0, SizeY = 0;
+		GetPC()->GetViewportSize(SizeX, SizeY);
+		const FBox Box = Player->GetMesh()->Bounds.GetBox();
+		float Lowest = 0.f;
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			FVector2D Screen;
+			if (GetPC()->ProjectWorldLocationToScreen(FVector((Corner & 1) ? Box.Max.X : Box.Min.X, (Corner & 2) ? Box.Max.Y : Box.Min.Y, Box.Min.Z), Screen, true) && SizeY > 0)
+			{
+				Lowest = FMath::Max(Lowest, static_cast<float>(Screen.Y / SizeY));
+			}
+		}
+		AddInfo(FString::Printf(TEXT("[tiltshift] the player's feet at %.2f of the screen height, the bottom band starts at %.2f"), Lowest, Player->GetTiltShiftBottomBandStart()));
+		TestTrue(TEXT("0.15: the bottom band starts below the player"), Player->GetTiltShiftBottomBandStart() > Lowest);
+		GetPlayer()->SetAimingForDebug(true);
+	});
+	WaitWorldSeconds(this, 0.1);
+	Step([this]()
+	{
+		const float Strength = GetPlayer()->GetTiltShiftStrength();
+		TestTrue(FString::Printf(TEXT("Aiming: it fades (%.3f)"), Strength), Strength > 0.f && Strength < 0.15f);
+	});
+	WaitWorldSeconds(this, 1.5);
+	Step([this]()
+	{
+		TestEqual(TEXT("Aimed: faded out"), GetPlayer()->GetTiltShiftStrength(), 0.f);
+		TestFalse(TEXT("Aimed: no pass"), GetPlayer()->IsTiltShiftPassActive());
+		GetPlayer()->SetAimingForDebug(false);
+	});
+	WaitWorldSeconds(this, 1.5);
+	Step([this]()
+	{
+		TestEqual(TEXT("Aim released: back to 0.15"), GetPlayer()->GetTiltShiftStrength(), 0.15f, 0.001f);
+		TestTrue(TEXT("Aim released: the pass is back"), GetPlayer()->IsTiltShiftPassActive());
+		SetCameraCVar(TEXT("gs.Camera.TiltShift"), 0.f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestEqual(TEXT("Back to 0: strength 0"), GetPlayer()->GetTiltShiftStrength(), 0.f);
+		TestFalse(TEXT("Back to 0: the pass is removed"), GetPlayer()->IsTiltShiftPassActive());
+		TestEqual(TEXT("Back to 0: no blendables left"), GetPlayer()->GetFollowCamera()->PostProcessSettings.WeightedBlendables.Array.Num(), 0);
+		ResetCameraCVars();
 		RestoreWorldSpeed();
 	});
 	EndPIE();

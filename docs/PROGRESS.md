@@ -70,10 +70,11 @@ Blender placeholder pipeline, the low-poly body and the robber are built (56), a
 Patrol Officer with cop models (57); enemy shots are dodgeable bolts and generated waves are at most 40% ranged (58);
 rounds roll over with a breather every 10 rounds (59); up to 100 cops alive at 60 fps, bigger waves, at most 20 corpses
 (60); the Patrol Officer lost its aim laser (59b, run after 60); the Rusher, the first new enemy type, comes in packs (61);
+the camera is pulled back and up, with four presets to choose from and a tilt-shift setting that is off by default (61b);
 **next is Prompt 62** (the Shield). After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Rusher" (Prompt 61), not pushed. The build is clean and all 74 automation tests pass in about 221 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Pulled-back camera" (Prompt 61b), not pushed. The build is clean and all 77 automation tests pass in about 324 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -152,7 +153,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 59 | Roll-over rounds: phases PreRound (round 1 only) / Combat / Breather / GameOver, no RoundClear; the next round starts at `RollOverRemaining` 3 left; several open rounds in `UGSWaveDirector`, one enemy at a time (20 s window, 0.25–2 s gap), waves from a per-round stream; per-round stats, bonus, vacuum and save at each round's clear; HUD "N enemies left · N alive", ROUND N banner, round-clear pop-up (`WBP_RoundSummary` removed); a 10 s breather after every 10th round; `Round.RollOver`, `Round.Breather`, `Round.RollOverPace` | abce280 |
 | M2d 60 | One hundred enemies: `MaxAliveEnemies` 100, generated budget 5 + 5 × round, `MaxCorpses` 20 (oldest corpse removed first); performance switches on `UGSEnemyData` (no body-mesh collision while alive, no off-screen pose, animation rate optimization, no capsule overlap events), pooled one-shot effects (`GSEffects`, `gs.Debug.NoFXPool`); 100 cops with three area weapons 15.5 → 12.0 ms; the four slowest tests sped up (suite 251 → 214 s); `Round.AliveCap100`, `Round.BiggerWaves`, `Enemies.CorpseLimit` | f9831a1 |
 | M2d 59b | Fix (run after 60): no aim laser on the Patrol Officer (`DA_Enemy_PatrolOfficer.AimLaserMaterial` cleared; the 0.4 s body glow is its warning); the laser code and `M_EnemyLaser` kept for the Sniper and the spawn markers; `Enemies.CopLooks` checks no laser through the aim and burst | 8ff588c |
-| M2d 61 | Rusher (round 4): 30 HP, 780 cm/s, a 5-damage hit after a 0.25 s wind-up, $5 / 5 XP, packs of 4–6 at 0.5 budget each; packs (`PackMin` / `PackMax` / `PackSpread`) and a per-type limit (`MaxAliveOfType`) on `UGSEnemyData`, a pack is one arrival in the wave director (`ArrivalSizes`); DT_Waves rounds 4 and 5 get a pack; lime hi-vis vest and navy headband (Blender), lean body (`MeshScale`); CLAUDE.md "New enemy types"; `Enemies.Rusher` | see git log |
+| M2d 61 | Rusher (round 4): 30 HP, 780 cm/s, a 5-damage hit after a 0.25 s wind-up, $5 / 5 XP, packs of 4–6 at 0.5 budget each; packs (`PackMin` / `PackMax` / `PackSpread`) and a per-type limit (`MaxAliveOfType`) on `UGSEnemyData`, a pack is one arrival in the wave director (`ArrivalSizes`); DT_Waves rounds 4 and 5 get a pack; lime hi-vis vest and navy headband (Blender), lean body (`MeshScale`); CLAUDE.md "New enemy types"; `Enemies.Rusher` | a6a9c65 |
+| M2d 61b | Pulled-back camera: four presets in `DA_PlayerMovementSettings` (0 = the old camera; 1–3 = 1.5 / 2 / 2.5x the distance, 50 / 100 / 150 cm higher pivot; default 2), one aim view for 1–3 (arm 300, FOV 80, half height), `gs.Camera.Preset` / `AimArm` / `AimFOV`; soft camera collision (30 cm probe, eases in and out, takes the boom's snaps into account); cops and corpses ignore the camera channel; a shot whose gun line is blocked by something the crosshair clears flies along the crosshair's ray; the spread cone starts at the old arm behind the player; tilt-shift post-process `M_TiltShift` (`gs.Camera.TiltShift`, 0 = off, no pass); `Camera.Presets`, `Camera.ShotsHitCrosshair`, `Camera.TiltShift` | see git log |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4302,6 +4304,158 @@ types").
   - The look: lime hi-vis vest, navy headband, no cap, 85% width.
 - **Full suite:** 74 tests, all passing, in 221.1 s.
 
+### Prompt 61b — Pulled-back camera
+The camera sits further back and higher, with four presets to choose from by playing, a wider aim view, and a
+tilt-shift setting that is off by default. The game stays third-person: the crosshair, the mouse camera, the shoulder
+swap and where shots go are as before. Movement, mouse sensitivity, spread, recoil, damage, the HUD and the enemies are
+unchanged.
+- **Before** (`DA_PlayerMovementSettings`, the same as the class defaults): arm 350, shoulder offset (0, 60, 60), FOV
+  90; aiming arm 180, FOV 65; blend speed 12.
+- **Presets** (`UGSMovementSettings::CameraPresets`, `FGSCameraPreset`; the class default fills four, the asset uses
+  them; `DefaultCameraPreset` 2). The old camera fields `ArmLength`, `ShoulderOffset`, `DefaultFOV`, `AimArmLength` and
+  `AimFOV` moved into the presets.
+
+  | Preset | Arm | Pivot height | FOV | Aim arm / FOV / pivot | Camera above the player's centre | Looking down to the player |
+  |---|---|---|---|---|---|---|
+  | 0 (the old camera) | 350 | 0 | 90 | 180 / 65 / 0 | 60 cm | 9.7° |
+  | 1 | 525 | +50 | 90 | 300 / 80 / +25 | 110 cm | 11.8° |
+  | 2 (default) | 700 | +100 | 90 | 300 / 80 / +50 | 160 cm | 12.9° |
+  | 3 | 875 | +150 | 90 | 300 / 80 / +75 | 210 cm | 13.5° |
+
+  - **"Higher" is the boom's pivot** (the spring arm's `TargetOffset` Z, world space), on top of the unchanged shoulder
+    offset. The camera stays that much higher at every mouse pitch, the collision probe starts above low cover, and the
+    player sits lower in the frame. The view still points where the mouse points: there is no fixed downward tilt (it
+    would shift every aim and the pitch limits). The aim pivot is half the preset's height.
+  - **One aim blend** (`AimInterpSpeed` 12) drives the arm, the FOV, the pivot height and the tilt-shift fade.
+    FInterpTo is linear in its value, so preset 0 blends along the same curve as before (only FInterpTo's final snap
+    differs, by under 1 mm).
+  - **Console** (plain cvars, read every frame, so they apply at once in the hub and in a run):
+    - `gs.Camera.Preset N` (-1 = the asset's default) switches with no blend.
+    - `gs.Camera.AimArm` / `gs.Camera.AimFOV` override the aim view in any preset (0 = the preset's).
+- **Shots go to what the crosshair is on**, checked from every preset, hip and aiming, at 10 m and 30 m
+  (`Camera.ShotsHitCrosshair`). Found and changed:
+  - **Cover the crosshair clears but the gun doesn't.** From further back and higher, the crosshair's ray passes well
+    above the gun's line. 2.5 m in front of the player it is 2.27 m above the ground in preset 2 and 2.65 m in preset 3,
+    while the gun's line is at about 1 m. So a crate or low wall in front of the player can stop a shot whose
+    crosshair is clear of it.
+    - **Fix** (GA_Fire): when the muzzle's line is blocked more than 25 cm before the aim point, and nothing is between
+      the muzzle and the point where the crosshair's ray passes the player, the shot flies along the crosshair's own
+      ray from there. That stretch is clear up to the aim point by construction.
+    - A gun that is really behind a wall (the muzzle can't reach that point) still hits the wall.
+    - Cover that also blocks the crosshair is hit as before.
+    - `UGSGameplayAbility_Fire::GetShotsAlongCrosshair` / `WasLastShotAlongCrosshair` (tests); `[shot]` logs each one
+      with `gs.Debug.Weapons 1`.
+  - **Spread.** The spread cone started at the camera, so from 7–9 m further back the same 2° covered a much wider patch
+    at the target. `Balance.TimeToKill` caught it: round 10 Beat Cop, 7 rifle shots instead of 6. The cone now starts at
+    most `HipSpreadApexDistance` 350 / `AimSpreadApexDistance` 180 cm behind the player (the old arms, in the movement
+    settings), so spread lands the same at any target in every preset. With preset 0 it is the camera, as before.
+  - **The crosshair never rests on the player.** The camera trace ignores the player, as before. The crosshair's ray
+    always passes the shoulder offset (60 cm) beside the boom's pivot, even when collision shortens the arm (only the
+    arm shortens, not the shoulder offset). The closest it came to the capsule was 18 cm (preset 0, level aim), in every
+    preset, hip and aiming, both shoulders, pitch −60 to +30.
+  - `GSAimAt` and the tests' aim helper solve for the boom (`AGSCharacter::GetControlRotationToAim`), so one call puts
+    the crosshair on a point from any preset. Aiming from the current camera spot misses once a long boom swings round.
+- **Camera collision:**
+  - **Cops and corpses no longer push the camera.** Cop capsules (Pawn profile) and ragdolls blocked the Camera
+    channel, so a cop walking behind the player pulled the camera in. Their capsule and mesh now ignore `ECC_Camera`.
+    Walls still stop the camera.
+  - **Soft probe** (`SoftProbeRadius` 30 cm, `CollisionPullInSpeed` 18, `CollisionPullOutSpeed` 4, in the movement
+    settings). Each frame a sphere wider than the boom's own 12 cm probe is swept from the pivot to the camera, and the
+    arm eases in when it hits and back out when clear. The boom's probe still snaps the camera in when something is
+    closer. Its snaps feed back into the soft arm, so when the obstacle clears the camera eases out from where it
+    actually was.
+  - Measured (`Camera.Presets`):
+    - A wall 4 m behind in preset 2: the camera stops 3.7 m behind the player. Wall gone: on the first frame the camera
+      is still 3.9 m from the pivot (of 7.05 m), and it is back to full in 1.26 s.
+    - Backing into a wall at 6 m/s: at most 5 cm of pull-in per frame, never closer than 30 cm to the wall.
+    - Four narrow spots next to the town's centre cover, a full camera turn at 120°/s each:
+      - Preset 3: pushed in on about 70% of frames; 19 frames pulled in by more than 50 cm in one frame (largest
+        1.2 m), when the boom swings behind a wall edge.
+      - Preset 0: largest 39 cm.
+      - Easing back out never stepped more than 0.1 cm beyond the ease in either preset.
+    - The hub (a 50 × 50 m walled square): looked at in PIE from preset 2 only. The narrow-spot sweep ran in the town.
+  - Tried: a 60 cm probe with pull-in 30 gave more and bigger pull-ins (largest 2 m) and touched the ground in preset 0.
+    Kept 30 cm / 18.
+  - The soft collision applies to preset 0 too. Its distance, height, FOV and aim view are exactly as before.
+- **Tilt-shift** (`gs.Camera.TiltShift 0..1`, default 0):
+  - **How:** a post-process material, `Materials/M_TiltShift` (post-process domain, after tonemapping), with one custom
+    HLSL node.
+    - A blur mask that is 1 at the top and bottom edges and fades to 0 at `TopBandEnd` (0.25 of the screen height) and
+      `BottomBandStart` (0.78), smoothstepped.
+    - A 12-tap disc blur whose radius is the mask × strength × `TiltShiftMaxBlur` (1.2% of the screen height at
+      strength 1). Pixels in the sharp middle return at once.
+    - Taps are mapped with `ViewportUVToSceneTextureUV` and clamped. A first version with `ViewportUVToBufferUV` left a
+      coloured line along the bottom edge.
+  - **Never on the HUD:** a post-process pass runs before the UI, so the HUD, the crosshair, the damage numbers and the
+    screen-space health bars are never blurred.
+  - **Never on the player or what the crosshair is on:** the crosshair is the screen centre, and the bands stop at 0.25
+    and start at 0.55 at the earliest. Every frame the character projects the bottom corners of its mesh bounds, and the
+    bottom band starts at least 3% below the lowest (`TiltShiftPlayerMargin`). Preset 2: feet at 0.83, band from 0.85.
+  - **Off costs nothing:** the material instance is in the follow camera's `WeightedBlendables` only while the strength
+    is above 0.001. At 0 it is removed, so there is no pass.
+  - **While aiming:** strength × (1 − the aim blend), so it fades out with the aim and the pass is removed once fully
+    aimed.
+  - Why not depth of field: it blurs by distance, so the crosshair's target or the player could fall outside the focus,
+    and it has a cost even when subtle. The band shader is cheap and keeps the middle sharp by construction.
+  - At 0.15 the blur is at most about 2 px at the very top and bottom edge (at 1080p) and hard to notice. At 1.0 the
+    clouds and the far top are clearly soft.
+- **Frame time, 100 cops** (PIE, round 27, god mode, no weapons, `gs.Perf 5`, the editor's 120 fps cap, so frames under
+  8.33 ms read 8.33):
+
+  | Camera | Frame avg | p95 | Game avg | Render avg | GPU avg |
+  |---|---|---|---|---|---|
+  | Preset 0, tilt-shift 0 | 8.42 ms (119 fps) | 9.00 | 7.08 | 3.98 | 4.52 |
+  | Preset 3, tilt-shift 0 | 8.43 ms (119 fps) | 8.59 | 6.89 | 3.70 | 4.45 |
+  | Preset 3, tilt-shift 0.15 | 8.42 ms (119 fps) | 8.65 | 7.09 | 4.03 | 4.61 |
+  | Preset 3, tilt-shift 0 (again) | 8.39 ms (119 fps) | 8.45 | 6.86 | 3.68 | 4.47 |
+
+  - The far camera costs nothing measurable here: the 100 cops are within 25 m and on screen either way.
+  - Tilt-shift at 0.15 adds about 0.15 ms of GPU and 0.3 ms of render thread (single samples, close to the noise).
+- **Every preset** (tests and PIE):
+  - **Floating Gun:** the 24 crosshair views (both shoulders, hip and aiming, pitch −70 to +50) in every preset, 96 in
+    all; the gun stays off the crosshair (`Upgrades.FloatingGun`).
+  - **Floating Shields:** orbit the player at chest height as before (they are on the character; PIE, preset 3).
+  - **Damage numbers and enemy health bars:** screen space at a fixed pixel size (numbers 20 / 28 / 36 pt, bars
+    90 × 10 px), so they don't shrink with distance and show at any range. At 25 m in preset 2–3 a bar is about three
+    times as wide as the cop. Nothing changed.
+  - **Spawn markers:** world-space discs that shrink with distance like everything else. Nothing changed.
+  - **Start Run portal:** seen from 16 m in the hub. The "START RUN" text is small and faint against the sand there, as
+    it was.
+  - **After death:** the camera stays on the body (the pivot is on the capsule), behind the run summary.
+- **Readability at 25 m** (screenshots, no model changed):
+  - The Beat Cop (navy with a cap), the Patrol Officer (light blue with a cap) and the Rusher (lime vest, no cap) are
+    easy to tell apart by colour in presets 2 and 3. They are 35–45 px tall in a 1293 × 787 capture (about 50–60 px at
+    1080p). Preset 0 shows them about 1.6 times as tall.
+  - The wind-up / aim glow is very easy to see: a glowing Patrol Officer stands out at 25 m in preset 3.
+  - The magenta bolts are clear in preset 0. In presets 2–3 they weren't caught well in a still capture: small magenta
+    specks at 25 m.
+  - Pickups were only seen near the player, where they are large and clear. Not checked at 25 m.
+- **On screen the player is closer to the crosshair** in the far presets: the shoulder offset is 60 cm whatever the
+  arm, so the player is 9.7° / 6.5° / 4.9° / 3.9° to the side in presets 0–3. In preset 3 the robber's right edge comes
+  within about 20 px of the crosshair in a 1293 px wide capture. It is still to one side, and the crosshair never rests
+  on the player.
+- **Suggestions** (not changed): a shoulder offset Y of about 80 cm for preset 2 and 90 cm for preset 3 would keep the
+  player as far to the side as before. A tilt-shift of 0.4–0.6 is where it starts to read; 0.15 is barely visible. The
+  pull-in snap when the camera swings behind a wall edge (presets 2–3) could be softened with a probe that looks a few
+  degrees ahead of the turn, or by fading walls between the camera and the player.
+- **Screenshots** in `Saved/Screenshots/Prompt61b/` (town, PlayerStart, aimed 25 m ahead at the three cops, `shot
+  showui`):
+  - `Preset0_Hip`, `Preset0_Aim`, `Preset1_Hip`, `Preset1_Aim`, `Preset2_Hip`, `Preset2_Aim`, `Preset3_Hip`,
+    `Preset3_Aim`;
+  - `Preset2_Hip_TiltShift015` and `Preset2_Hip_TiltShift100_reference` (strength 1, to see the bands);
+  - `Hub_Preset2_Portal`, `Run_Preset2_Death`, `Preset3_ShieldsGunsNumbers`.
+  - The cops were held in place with `slomo 0.02`. For the aim shots the aim blend was sped up in memory (not saved).
+- **Tests:**
+  - New `Camera.Presets`, `Camera.ShotsHitCrosshair` and `Camera.TiltShift` (see the test table).
+  - Changed:
+    - `Upgrades.FloatingGun`: its 24 crosshair views run in each of the four presets. It waits for the gun to settle at
+      its rest point instead of a fixed 0.5 s: the camera may still be easing out from cover near the PlayerStart.
+    - `Balance.TimeToKill` and `Upgrades.PiercingRounds`: their shared `AimAt` helper solves on the boom. What they
+      check is unchanged.
+  - Nothing was loosened. The first `Balance.TimeToKill` failure was the spread change above, fixed in the game.
+- **Full suite:** 77 tests, all passing, in 324 s (`Camera.Presets` 54 s, `Camera.ShotsHitCrosshair` 29 s,
+  `Upgrades.FloatingGun` 28 s).
+
 ---
 
 ## Console commands and CVars
@@ -4348,7 +4502,10 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Wave.MaxAlive <N>` (cvar) | Override the alive cap (0 = DA_WaveSettings). |
 | `gs.Cash.Lifetime <s>` (cvar) | Lifetime of uncollected cash pieces (0 = DA_CashSettings). |
 | `GSFire`, `GSPress <InputTag>`, `GSAimAt X Y Z`, `GSJump` | Exec on the controller: drive fire, any ability input, the camera, or a jump tap from the console. |
-| `GSAim 1\|0`, `GSSwapShoulder`, `GSRun <Seconds>` | Exec on the controller (Prompt 56): aim down sights on / off, swap the camera shoulder, hold the move input toward the camera's facing for that long (game time). For camera and animation checks from MCP. |
+| `GSAim 1\|0`, `GSSwapShoulder`, `GSRun <Seconds>` | Exec on the controller (Prompt 56): aim down sights on / off, swap the camera shoulder, hold the move input toward the camera's facing for that long (game time). For camera and animation checks from MCP. Since Prompt 61b `GSAimAt` solves on the camera boom, so one call puts the crosshair on the point from any preset. |
+| `gs.Camera.Preset <N>` (cvar) | Prompt 61b, not a cheat: the camera preset from `DA_PlayerMovementSettings.CameraPresets` (0 = the camera before 61b, 1–3 = further back and higher; -1 = the asset's `DefaultCameraPreset`, 2). Applies at once, in the hub and in a run. |
+| `gs.Camera.AimArm <cm>`, `gs.Camera.AimFOV <deg>` (cvars) | Prompt 61b: the aim view's arm length and FOV, overriding the preset's (any preset); 0 = the preset's. |
+| `gs.Camera.TiltShift <0..1>` (cvar) | Prompt 61b: tilt-shift strength (blur bands at the top and bottom of the picture, sharp middle; fades out while aiming). 0 = off, no post-process pass (the default); 0.15 = very low. |
 
 Launch arg: `-GSSeed=N` fixes the run seed.
 
@@ -4453,14 +4610,14 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (74, all passing, about 221 s)
+## Automation tests (77, all passing, about 324 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
 the area's tests; run the full suite once per prompt before the commit (see **Workflow update — faster test runs**).
 `UI.RoundHUD`, `Round.PhaseLoop`, `Round.ClearBonus`, `Map.TownLayout` and `Upgrades.DashCharge` run game time ×4 and
 `Upgrades.ExtraJump` ×3 (`SpeedUpWorld`). `Economy.HealthOrbs` also runs ×4. `Upgrades.FireRateAndMagnet` measures its shots at ×1 (throttling off) and
-runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLevels` run at ×4. `Weapons.HeldFire` runs at ×4, and ×16 for its slow-frame burst. `Upgrades.MoveSpeedSlideDash` measures at ×1 (throttling off) and `Upgrades.MoveSpeedCover` runs at ×3. `UI.RoundHUD` also shortens its HUD's banners. `Round.RollOver`, `Round.Breather` and `Round.ClearBonus` run at ×4 (Prompt 59); since Prompt 60 `Round.RollOver` and `Round.Breather` also use shorter round timers on a settings copy, `Round.RollOverPace` runs at ×10 and `Enemies.DodgeableShots` at ×2. `Round.AliveCap100` and `Enemies.CorpseLimit` run at ×4.
+runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLevels` run at ×4. `Weapons.HeldFire` runs at ×4, and ×16 for its slow-frame burst. `Upgrades.MoveSpeedSlideDash` measures at ×1 (throttling off) and `Upgrades.MoveSpeedCover` runs at ×3. `UI.RoundHUD` also shortens its HUD's banners. `Round.RollOver`, `Round.Breather` and `Round.ClearBonus` run at ×4 (Prompt 59); since Prompt 60 `Round.RollOver` and `Round.Breather` also use shorter round timers on a settings copy, `Round.RollOverPace` runs at ×10 and `Enemies.DodgeableShots` at ×2. `Round.AliveCap100` and `Enemies.CorpseLimit` run at ×4. `Camera.Presets` runs at ×1 (it checks blends frame by frame); `Camera.ShotsHitCrosshair` and `Camera.TiltShift` at ×2.
 
 | Test | Checks |
 |---|---|
@@ -4509,7 +4666,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Upgrades.DashCharge` | DA_DashSettings MaxCharges 1; DA_Upgrade_DashCharge (Rare, no cap, "+1", GE_Upgrade_DashCharge, in DA_UpgradePool); ExtraDashCharges 0, 1 max charge, icon READY; a dash uses it, a second press inside the recharge is refused, icon shows the countdown with no count; a pick (console) during the recharge: ExtraDashCharges 1, max 2 and one charge ready at once, icon "1/2" a frame later, the second dash works; charges come back one recharge (3 s) after the first dash and one more recharge later; `gs.Upgrade.Grant DashCharge 2` → 3 stacks, 4 charges all ready, icon "4/4", four dashes in a row, the 5th refused, icon "0/4"; a new run → ExtraDashCharges 0, 1 max charge, no stacks. Game time ×4. |
 | `Upgrades.ExtraJump` | DA_Upgrade_ExtraJump (Rare, no cap, "+1"); no air jump without it; ×3 → ExtraJumps 3, JumpMaxCount 4; three air jumps (rising, falling, falling fast) each set AirJumpZVelocity, 4th refused, one puff/sound each; landing resets; coyote jump is the ground jump; late jump after walking off uses an air jump; slide-hop then air jump; jump during an air dash is queued and becomes an air jump at the dash end; jump during a ground dash becomes the ground jump; 25 more stacks (no cap) → ExtraJumps = stacks, JumpMaxCount = 1 + stacks; new run → 0 / 1. |
 | `Upgrades.SecondWind` | DA_Upgrade_SecondWind (Legendary, no cap, "+1", GE class, in the pool); DA_CombatSettings 30% / 2 s; SecondWinds 0, can't save; `gs.Upgrade.Grant SecondWind 2` → 2, Owned 2; with a combo running, a 9999 hit from a cop: not dead, still in the run, Health = 30 (whole points), invulnerable for exactly 2 s (the effect's duration), SecondWinds 1, Owned 1, used once, damage taken += the old Health, combo ended; HUD: strong flash, one sound, "SECOND WIND / 1 left" banner, Health shown as 30, upgrade icon x1; a second killing blow while invulnerable does nothing; the invulnerability doesn't end early; a hit that doesn't kill uses none; a ready Floating Shield blocks a killing blow first (no Second Wind used); the last Second Wind saves again (Health 30, none left, Owned 0, "THAT WAS YOUR LAST", icon gone, two sounds); picked again → 1; a new run → 0, no uses; with none, a killing blow kills (GameOver). Health orbs off. Game time ×4; the HUD flash shortened on this HUD (it fades in real time). |
-| `Upgrades.FloatingGun` | DA_Upgrade_FloatingGun (Epic, no cap, "+1", GE class, in the pool); DA_FloatingGunSettings on the GameMode (8 damage, 1.5 / s, 20 m, 60 m/s, GE_Damage, meshes); level 0: no gun; `gs.Upgrade.Grant FloatingGun` → level 1, one gun on the right: to the right of the player and above the top of the head in the camera's frame, no collision; a frozen cop 10 m ahead: 4 s of shooting with every frame on the exact schedule (shots = 1 + floor(elapsed / interval)), at least 6 shots, every hit 8; Damage ×1.5 and Loaded Dice 20 → a critical "24"; a cop at 25 m isn't targeted; one behind a wall isn't; the nearest of two is; hand-fired projectiles pass through the player and hit a cop behind (7 × Damage 2 = 14), stop at a wall, expire in open air; the pool reuses projectiles (created = prewarm); a safe zone stops it; its kill is the player's (kills, combo 1, XP orb, health orb at chance 1, cash, Leech +1, a Powder Keg blast at 100%); paused: no shots; 24 camera views (shoulder ×2, hip / ADS, pitch −70 to +50): the gun at least 0.9 × the clear radius from the crosshair (logged per view); dead: no shots; a new run → level 0, no projectiles, no gun. Health orbs off except where noted. Game time ×4. |
+| `Upgrades.FloatingGun` | DA_Upgrade_FloatingGun (Epic, no cap, "+1", GE class, in the pool); DA_FloatingGunSettings on the GameMode (8 damage, 1.5 / s, 20 m, 60 m/s, GE_Damage, meshes); level 0: no gun; `gs.Upgrade.Grant FloatingGun` → level 1, one gun on the right: to the right of the player and above the top of the head in the camera's frame, no collision; a frozen cop 10 m ahead: 4 s of shooting with every frame on the exact schedule (shots = 1 + floor(elapsed / interval)), at least 6 shots, every hit 8; Damage ×1.5 and Loaded Dice 20 → a critical "24"; a cop at 25 m isn't targeted; one behind a wall isn't; the nearest of two is; hand-fired projectiles pass through the player and hit a cop behind (7 × Damage 2 = 14), stop at a wall, expire in open air; the pool reuses projectiles (created = prewarm); a safe zone stops it; its kill is the player's (kills, combo 1, XP orb, health orb at chance 1, cash, Leech +1, a Powder Keg blast at 100%); paused: no shots; 24 camera views (shoulder ×2, hip / ADS, pitch −70 to +50) in each of the four camera presets since Prompt 61b (96 views): the gun at least 0.9 × the clear radius from the crosshair (logged per view); since 61b it waits for the gun to settle at its rest point before the placement checks; dead: no shots; a new run → level 0, no projectiles, no gun. Health orbs off except where noted. Game time ×4. |
 | `Upgrades.FloatingGunLevels` | DA_FloatingGunSettings +10% damage and fire rate per level; guns per level 0–6: 0, 1, 2, 2, 2, 2, 2; multipliers x1 at level 2, x1.1 at 3, x1.3 at 5 (added up), 1.95 shots/s at 5; DA_Upgrade_FloatingGun has 3 card texts: "Adds a floating gun…", "Adds a second floating gun…", "+10% floating gun damage and fire rate" (the number matches the settings, damage and fire rate bonus equal), 9 owned repeats the last; the real WBP_UpgradeCard shows the text for 0–3 owned; level 1: one gun; level 2: two guns, the first still right, the second left, mirrored at the same height above the head, no collision, no bonus; one cop in range: both shoot it; a second cop: different targets, each takes one gun's damage (about 12 a second over 4 s); one dies: both go to the other; the level 5 pick mid-burst: every frame of both guns on schedule before and after, the schedule switches to the level 5 interval; level 5: still two guns (and two gun actors), 1.95 shots/s and x1.3 each, every hit 10.4, about 40.6 a second from both; logs one gun's DPS next to the rifle's; a new run → level 0, no guns, no gun actors left. Health orbs off. Game time ×4. |
 | `Upgrades.Offers` | DA_UpgradePool on the GameMode (21 upgrades since Prompt 52; the 20 other than Second Wind come up evenly, weights Stat Boost / Weapon 100/20/6/1, Ability 100/10/3/0.5, Legendary ability chance 0.8%, 3 choices, 3 rerolls), 4 rarities; per-card roll: 30,000 offers all 3 different, Legendary ability cards at ~0.8% and always Legendary, the 14 others even, each category's rarity split, no Rare whole-unit card; chance 1 / 0 for the Legendary ability; Rare-only weights → Rare, but Common for whole units; per-category weights; AppearanceWeight 0 never offered; same seed same offers (with rarities), 2 upgrades → offer of 2, MaxStacks excluded, empty pool → none; a pick gets the card's rolled rarity and value; level-up opens an offer after the MaxHealth reward and heal; double level-up queues 2; 3 rerolls (events 2/1/0, Rerolled) then refused; bad index refused; picks grant a stack, Closed + Opened, last pick only Closed; new run closes the offer, refills rerolls, drops picks; reroll with no offer refused; same run seed → same first offer (with rarities); simulator deterministic, no short offers, Epic and Legendary cards, every card in a category, no Rare Legendary ability, run stream untouched. |
 | `Upgrades.PickValues` | DA_UpgradePool multipliers 1 / 1.5 / 2 / 3 and whole-unit values 1 / – / 2 / 3; all 21 DA_Upgrade_* (Razor Cards since Prompt 46, Barbed Wire since 47, "+10% Barbed Wire damage, +5% size", Dynamite since 49, "+10% Dynamite damage, +5% blast size", Lucky Coin since 50, "+10% Lucky Coin damage", Molotov since 51, "+10% Molotov burn damage, +5% patch size", Tomahawk since 52, "+10% Tomahawk damage"): category, Legendary ability, whole units, BaseValue (= the old per-pick value), AppearanceWeight 1, percent or not, in the pool; Floating Gun WeaponGivingPicks 2; card number and FormatValue; ParseRarity; for every stat boost and ability one pick of each rarity: the attribute = base × (1 + total) or base + total after each, a Common pick = exactly the old pick, whole units refuse Rare, picks and total tracked, one active effect; 6 shields, JumpMaxCount 7, Powder Keg 7.5 stacks = 22.5%, crit 37.5%; `gs.Upgrade.Grant Damage 2 Epic` / `Damage Legendary`, ExtraJump Rare refused; Floating Gun Rare → Legendary → Common → Epic: power 0.5 / 2.5 / 3.5 / 5.5, 4 picks, two guns, ×1.55; Second Wind Common / Legendary / Rare = 3 charges, a killing blow uses one (2 picks, total 2, one effect); a new run removes all. |
@@ -4538,13 +4695,20 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Round.BiggerWaves` | Prompt 60: `DA_WaveSettings` BudgetBase 5, BudgetPerRound 5, no curve, MaxAliveEnemies 100; DT_Waves rounds 1–5 still 4 / 6 / 8 / 10 / 13. Rounds 6–30 for 5 seeds: budget 5 + 5 × round, spent (nothing a Beat Cop could still buy left, or the size cap), at most 40% ranged, and bigger than the old budget's wave from the same round stream. Logs rounds 6–30 before / after: enemies, budget, ranged share and the most one round brings alive (capped). |
 | `Enemies.CorpseLimit` | Prompt 60: `DA_WaveSettings` MaxCorpses 20. 30 still cops; while alive: no body-mesh collision, its bones skip the physics update, no pose off screen, animation rate optimization on, no capsule overlap events, the capsule blocks Visibility. Killed one a frame: the first corpse simulates with collision again and its pelvis body starts within 1 m of where the cop stood; never more than 20 corpses, 20 at the end, the limit removed 10, and those are exactly the 10 oldest; the rest go after CorpseLifetime. Game time ×4. |
 | `Enemies.Rusher` | Prompt 61: `DA_Enemy_Rusher` stats (30 HP, 780 ±10%, MinRound 4, $5, 5 XP, 0.5 budget, packs 4–6, hit 5 / 0.25 s / 0.4 s, not ranged), the Beat Cop's StateTree, ability set, mesh and animations, a lean body, its own top, the vest and headband and no cap, the Prompt 60 switches, in the pool. Generated waves: no Rushers in rounds 1–3; rounds 4–30 for 10 seeds: Rushers only in packs of 4–6, all of one type, all three sizes seen, a pack in most waves. DT_Waves: one Rusher pack in rounds 4 and 5, none in 1–3. Logs enemies by type for rounds 1–10, three seeds. `gs.Spawn Rusher 3`: three, speed within ±10%, 30 HP, the lean body, two props, the Beat Cop's capsule, no body-mesh collision. A still Rusher's hit: the wind-up glows, 5 damage after 0.25–0.4 s; dash i-frames take nothing; a Floating Shield blocks it; Second Wind saves a killing hit; its kill pays $5 and 5 XP. Round 4's pack telegraphs together: 4 at the same moment, at most 4 m apart. Round 5's pack of 6 under an alive cap of 3: the cap holds, the pack is cut short, all 6 come. MaxAliveOfType 3 (this test only): never more than 3, the 4th comes when there is room. Report: a pack of 5 on a player who stands still for 10 s. Game time ×4 from the pack steps. |
+| `Camera.Presets` | Prompt 61b: four presets in `DA_PlayerMovementSettings` with the prompt's numbers (0 = arm 350, pivot 0, shoulder (0, 60, 60), FOV 90, aim 180 / 65 / 0 exactly; 1–3 = 525 / 700 / 875, pivot 50 / 100 / 150, aim 300 / 80 at half the height), default preset 2, `gs.Camera.Preset` -1 by default. On a clear ring-road lane, for every preset via `gs.Camera.Preset`: the boom's arm, pivot height, shoulder offset and the camera's FOV, the camera where the arm puts it (within 2 cm); aiming in and out: every frame moves only toward the target and no further than the blend allows, several frames, then exactly the aim view and back. `gs.Camera.AimArm` 400 / `AimFOV` 70 override the aim view (preset 2 and 0), 0 = the preset's again. A preset change applies on the next frame. A cop 2 m behind the player (preset 0) and its corpse ignore the camera channel and don't push the camera in. A wall 4 m behind (preset 2): the camera eases in and stops in front of it; the wall gone: no jump, every frame within the ease, back to the full arm. Backing into a wall at 6 m/s: under 60 cm of pull-in per frame, never through the wall. Four narrow spots next to the town's centre cover, a full turn at 120°/s in presets 3 and 0: pushed in on some frames, never inside geometry, never steps out beyond the ease (logs the pull-ins). The hub: preset 2 by default, `gs.Camera.Preset` 3 and 0 switch there too. |
+| `Camera.ShotsHitCrosshair` | Prompt 61b, a zero-spread rifle on a clear lane: every preset, hip and aiming, a cop at 10 m and at 30 m: the crosshair is on the cop and the shot hits it (16 of 16). Every preset, hip and aiming, both shoulders, pitch −60 / −30 / 0 / +30: the crosshair's ray clears the player's capsule (logs the closest). Presets 2 and 3: low cover 2.5 m ahead that blocks the gun's line but not the crosshair's ray: the shot hits the cop, along the crosshair's ray; the cover raised over the crosshair too: the cop is untouched and the shot isn't moved. Game time ×2. |
+| `Camera.TiltShift` | Prompt 61b: `M_TiltShift` is a post-process material on the movement settings, its bands stop well clear of the crosshair; `gs.Camera.TiltShift` is 0 by default: strength 0, no pass, no blendables on the camera; 0.15: strength 0.15, the pass is on, the bottom band starts below the player's feet on screen; aiming fades it (between 0 and 0.15 after 0.1 s) and removes the pass once aimed; releasing brings it back; 0 again removes it. Game time ×2. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
 ## Tuning values (current)
 
-- **Player**: walk 900 cm/s, accel 6000, jump 800, air jump 800 (~1.87 m each), gravity ×1.75, coyote 0.12 s; camera arm 350 / FOV 90, ADS 180 /
-  65. Slide: +600 boost, max 1600, end 600, 0.8 s, 1 s cooldown. Dash: 600 cm in 0.15 s, exit 900 cm/s, 0.25 s
+- **Camera** (Prompt 61b; `DA_PlayerMovementSettings`): presets 0–3 = arm 350 / 525 / 700 / 875, pivot +0 / +50 /
+  +100 / +150 cm, shoulder offset (0, 60, 60), FOV 90; aiming 180 / 65 / +0 in preset 0, 300 / 80 at half the pivot
+  height in 1–3; default preset 2; blend speed 12; camera lag 15. Soft collision probe 30 cm, pull in 18, out 4. Spread
+  cone apex at most 350 cm (hip) / 180 cm (aiming) behind the player. Tilt-shift: bands to 0.25 and from 0.78 (or below
+  the player's feet + 0.03), 1.2% of the screen height of blur at strength 1; off (0) by default.
+- **Player**: walk 900 cm/s, accel 6000, jump 800, air jump 800 (~1.87 m each), gravity ×1.75, coyote 0.12 s. Slide: +600 boost, max 1600, end 600, 0.8 s, 1 s cooldown. Dash: 600 cm in 0.15 s, exit 900 cm/s, 0.25 s
   i-frames, 1 charge (+1 per Dash Charge pick), 3 s recharge each, one after another. Since Prompt 44b the slide's boost,
   max and end speed and the dash's distance and exit speed are × the speed ratio (MoveSpeed / 900, at least 1, taken
   when the slide or dash starts): at Move Speed ×2 the slide caps at 3,200 and ends at 1,200 cm/s, the dash covers
@@ -4733,6 +4897,19 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Pulled-back camera (Prompt 61b):
+  - When the camera swings behind a wall edge (turning next to cover), the boom's probe snaps it in, up to about 1.2 m in
+    one frame in preset 3 (39 cm in preset 0). Easing back out is smooth. A probe that looks ahead of the turn, or
+    fading walls between the camera and the player, would soften it.
+  - Shots whose gun line is blocked by cover the crosshair clears fly along the crosshair's ray. From preset 2–3 the
+    player can shoot over cover up to about 2 m tall that stands right in front of them (the gun itself couldn't).
+  - In preset 3 the player is only about 4° from the crosshair on screen (60 cm shoulder offset at 8.75 m): still to one
+    side, but close. Suggested: shoulder Y about 80 / 90 cm for presets 2 / 3.
+  - Health bars and damage numbers are a fixed pixel size, so at 25 m from presets 2–3 a bar is about three times as
+    wide as the cop under it.
+  - Tilt-shift at 0.15 is barely visible (about 2 px of blur at the edges at 1080p); 0.4–0.6 is where it starts to read.
+  - The soft camera collision also applies to preset 0 (its distance, height, FOV and aim view are as before).
+  - The frame-time numbers hit the editor's 120 fps cap; game and GPU time are the useful columns.
 - Rusher (Prompt 61):
   - **Rushers dominate generated waves.** The purchase picks each unlocked, affordable type equally often, and one Rusher
     pick is a whole pack of 4–6. So from round 6 Rushers are about 55–88% of a generated wave by count, and waves are
@@ -5215,6 +5392,8 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 60. ~~**One hundred enemies:** the alive cap to 100 at 60 fps on the user's PC (profile and optimize).~~ Done (see
     Prompt 60).
 61. ~~**Rusher** (unlocks in round 4).~~ Done (see Prompt 61).
+61b. ~~**Pulled-back camera:** presets further back and higher, a wider aim view, tilt-shift off by default.~~ Done (see
+    Prompt 61b). Pick a preset by playing (`gs.Camera.Preset`); the default is 2.
 62. **Shield** (round 6).
 63. **Heavy** (round 10).
 64. **Grenadier** (round 8).

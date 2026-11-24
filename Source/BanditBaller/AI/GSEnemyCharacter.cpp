@@ -82,6 +82,10 @@ AGSEnemyCharacter::AGSEnemyCharacter()
 
 	// Weapon hitscan traces ECC_Visibility; the default Pawn profile ignores it, so block it here.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	// The player's camera boom probes ECC_Camera (Prompt 61b): a cop walking behind the player would pull a long arm
+	// in and out. The camera passes through cops (and, below, their corpses); walls still stop it.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
 	bUseControllerRotationYaw = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
@@ -404,6 +408,7 @@ void AGSEnemyCharacter::OnDeathStarted(AActor* DeadActor, AActor* Killer)
 	MeshComp->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	MeshComp->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipSimulatingBones;
 	MeshComp->SetCollisionProfileName(TEXT("Ragdoll"));
+	MeshComp->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore); // corpses don't push the player's camera in
 	if (EnemyData && EnemyData->bMeshCollisionOnlyWhenDead)
 	{
 		// The bodies didn't follow the animation while alive: rebuild them at the current pose before simulating.

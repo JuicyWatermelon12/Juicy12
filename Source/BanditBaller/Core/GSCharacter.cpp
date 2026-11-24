@@ -31,6 +31,44 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Net/UnrealNetwork.h"
 #include "NiagaraFunctionLibrary.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+
+namespace
+{
+	// Camera settings the player picks by playing (Prompt 61b). Plain cvars (not cheats), read every frame, so a change
+	// applies at once in the hub and in a run.
+	TAutoConsoleVariable<int32> CVarGSCameraPreset(
+		TEXT("gs.Camera.Preset"), -1,
+		TEXT("Camera preset from DA_PlayerMovementSettings CameraPresets: 0 = the camera before Prompt 61b, 1-3 = further back and higher. ")
+		TEXT("-1 = the asset's DefaultCameraPreset."));
+
+	TAutoConsoleVariable<float> CVarGSCameraAimArm(
+		TEXT("gs.Camera.AimArm"), 0.f,
+		TEXT("Arm length (cm) while aiming, overriding the preset's AimArmLength. 0 = the preset's."));
+
+	TAutoConsoleVariable<float> CVarGSCameraAimFOV(
+		TEXT("gs.Camera.AimFOV"), 0.f,
+		TEXT("Field of view while aiming, overriding the preset's AimFOV. 0 = the preset's."));
+
+	TAutoConsoleVariable<float> CVarGSCameraTiltShift(
+		TEXT("gs.Camera.TiltShift"), 0.f,
+		TEXT("Tilt-shift strength 0..1: soft blur in a band at the top and the bottom of the picture (0.15 = very low). ")
+		TEXT("0 = off, no post-process pass. Fades out while aiming."));
+
+	/** Below this effective strength the tilt-shift pass is removed. */
+	constexpr float TiltShiftCharacterMinStrength = 0.001f;
+}
+
+int32 AGSCharacter::GetCameraPresetSetting()
+{
+	return CVarGSCameraPreset.GetValueOnGameThread();
+}
+
+float AGSCharacter::GetTiltShiftSetting()
+{
+	return FMath::Clamp(CVarGSCameraTiltShift.GetValueOnGameThread(), 0.f, 1.f);
+}
 
 AGSCharacter::AGSCharacter()
 {
@@ -433,17 +471,72 @@ void AGSCharacter::ApplyMovementSettings()
 	CMC->GravityScale = S.GravityScale;
 	CMC->JumpZVelocity = S.JumpZVelocity;
 
+	const FGSCameraPreset& Preset = S.GetCameraPreset(GetCameraPresetIndex());
 	USpringArmComponent* Boom = GetCameraBoom();
-	Boom->TargetArmLength = S.ArmLength;
-	Boom->SocketOffset = FVector(S.ShoulderOffset.X, S.ShoulderOffset.Y * ShoulderSide, S.ShoulderOffset.Z);
+	Boom->TargetArmLength = Preset.ArmLength;
+	Boom->SocketOffset = FVector(Preset.ShoulderOffset.X, Preset.ShoulderOffset.Y * ShoulderSide, Preset.ShoulderOffset.Z);
+	Boom->TargetOffset = FVector(0.f, 0.f, Preset.PivotHeight);
 	Boom->bEnableCameraLag = S.bEnableCameraLag;
 	Boom->CameraLagSpeed = S.CameraLagSpeed;
 
-	GetFollowCamera()->SetFieldOfView(S.DefaultFOV);
+	GetFollowCamera()->SetFieldOfView(Preset.DefaultFOV);
 
-	CurrentArmLength = S.ArmLength;
-	CurrentShoulderY = S.ShoulderOffset.Y * ShoulderSide;
-	CurrentFOV = S.DefaultFOV;
+	CurrentAimBlend = 0.f;
+	CurrentArmLength = Preset.ArmLength;
+	CurrentShoulderY = Preset.ShoulderOffset.Y * ShoulderSide;
+	CurrentFOV = Preset.DefaultFOV;
+	CurrentPivotHeight = Preset.PivotHeight;
+	CameraCollisionFraction = 1.f;
+}
+
+int32 AGSCharacter::GetCameraPresetIndex() const
+{
+	if (!MovementSettings)
+	{
+		return 0;
+	}
+	const int32 Setting = GetCameraPresetSetting();
+	const int32 Index = Setting >= 0 ? Setting : MovementSettings->DefaultCameraPreset;
+	return FMath::Clamp(Index, 0, FMath::Max(MovementSettings->GetNumCameraPresets() - 1, 0));
+}
+
+float AGSCharacter::GetTargetAimArmLength(const FGSCameraPreset& Preset)
+{
+	const float Override = CVarGSCameraAimArm.GetValueOnGameThread();
+	return Override > 0.f ? Override : Preset.AimArmLength;
+}
+
+float AGSCharacter::GetTargetAimFOV(const FGSCameraPreset& Preset)
+{
+	const float Override = CVarGSCameraAimFOV.GetValueOnGameThread();
+	return Override > 0.f ? FMath::Clamp(Override, 5.f, 170.f) : Preset.AimFOV;
+}
+
+FVector AGSCharacter::GetCameraPivotLocation() const
+{
+	return GetCameraBoom()->GetComponentLocation() + GetCameraBoom()->TargetOffset;
+}
+
+FRotator AGSCharacter::GetControlRotationToAim(const FVector& Target) const
+{
+	// The view ray always passes through pivot + rotated socket offset (the camera sits on the line behind that point),
+	// so solve for a rotation whose ray through that point meets Target. Converges in a few steps.
+	const USpringArmComponent* Boom = GetCameraBoom();
+	const FVector Pivot = GetCameraPivotLocation();
+	const FVector Socket = Boom->SocketOffset;
+	FRotator Rotation = GetControlRotation();
+	for (int32 Step = 0; Step < 8; ++Step)
+	{
+		const FVector Through = Pivot + FRotationMatrix(Rotation).TransformVector(Socket);
+		const FVector ToTarget = Target - Through;
+		if (ToTarget.IsNearlyZero())
+		{
+			break;
+		}
+		Rotation = ToTarget.Rotation();
+	}
+	Rotation.Roll = 0.f;
+	return Rotation;
 }
 
 void AGSCharacter::UpdateFacingFromInput()
@@ -565,24 +658,139 @@ void AGSCharacter::UpdateCamera(float DeltaSeconds)
 	}
 
 	const UGSMovementSettings& S = *MovementSettings;
+	const FGSCameraPreset& Preset = S.GetCameraPreset(GetCameraPresetIndex());
 
-	const float TargetArm = bAimHeld ? S.AimArmLength : S.ArmLength;
-	const float TargetFOV = bAimHeld ? S.AimFOV : S.DefaultFOV;
-	const float TargetShoulderY = S.ShoulderOffset.Y * ShoulderSide;
+	// One aim blend drives the arm, the FOV and the pivot height. FInterpTo is linear in its value, so blending the
+	// arm and FOV through it follows exactly the curve the old per-value blends did (preset 0 = the old camera).
+	// A preset change applies at once (gs.Camera.Preset).
+	CurrentAimBlend = FMath::FInterpTo(CurrentAimBlend, bAimHeld ? 1.f : 0.f, DeltaSeconds, S.AimInterpSpeed);
+	CurrentArmLength = FMath::Lerp(Preset.ArmLength, GetTargetAimArmLength(Preset), CurrentAimBlend);
+	CurrentFOV = FMath::Lerp(Preset.DefaultFOV, GetTargetAimFOV(Preset), CurrentAimBlend);
+	CurrentPivotHeight = FMath::Lerp(Preset.PivotHeight, Preset.AimPivotHeight, CurrentAimBlend);
 
-	CurrentArmLength = FMath::FInterpTo(CurrentArmLength, TargetArm, DeltaSeconds, S.AimInterpSpeed);
-	CurrentFOV = FMath::FInterpTo(CurrentFOV, TargetFOV, DeltaSeconds, S.AimInterpSpeed);
+	const float TargetShoulderY = Preset.ShoulderOffset.Y * ShoulderSide;
 	CurrentShoulderY = FMath::FInterpTo(CurrentShoulderY, TargetShoulderY, DeltaSeconds, S.ShoulderSwapInterpSpeed);
 
 	// Slide: the shrunk capsule drops the boom; raise it back so the net dip is the slide's CameraDip.
 	CurrentCameraHeightOffset = FMath::FInterpTo(CurrentCameraHeightOffset, bIsCrouched ? TargetCameraHeightOffset : 0.f, DeltaSeconds, 12.f);
 
 	USpringArmComponent* Boom = GetCameraBoom();
-	Boom->TargetArmLength = CurrentArmLength;
-	Boom->SocketOffset = FVector(S.ShoulderOffset.X, CurrentShoulderY, S.ShoulderOffset.Z);
-	Boom->TargetOffset = FVector(0.f, 0.f, CurrentCameraHeightOffset);
+	const FVector Socket(Preset.ShoulderOffset.X, CurrentShoulderY, Preset.ShoulderOffset.Z);
+	Boom->TargetOffset = FVector(0.f, 0.f, CurrentPivotHeight + CurrentCameraHeightOffset);
+
+	// Soft collision: a wider probe than the boom's own sweeps pivot -> camera; the arm eases in when it hits and back
+	// out when clear. Only the arm shortens: the socket offset has no forward part, so the camera still stops at the
+	// depth the probe found, and the crosshair's ray keeps passing the shoulder offset beside the player (it never
+	// lands on the player's body when the ground or a wall pushes the camera in). The boom's own 12 cm probe still
+	// snaps the camera in if something is closer than this has eased to.
+	// If the boom's own probe snapped the camera in last frame, start from where it put the camera, so that when the
+	// obstacle clears the camera eases back out from there instead of jumping to the soft probe's length.
+	if (Boom->IsCollisionFixApplied())
+	{
+		const FVector Pivot = GetCameraPivotLocation();
+		const float Unfixed = FVector::Dist(Boom->GetUnfixedCameraPosition(), Pivot);
+		if (Unfixed > KINDA_SMALL_NUMBER)
+		{
+			const float Fixed = FVector::Dist(GetFollowCamera()->GetComponentLocation(), Pivot);
+			CameraCollisionFraction *= FMath::Clamp(Fixed / Unfixed, 0.f, 1.f);
+		}
+	}
+
+	float TargetFraction = 1.f;
+	if (S.SoftProbeRadius > 0.f && CurrentArmLength > 0.f)
+	{
+		const FVector Origin = GetCameraPivotLocation();
+		const FRotator Rotation = Boom->GetTargetRotation();
+		const FVector Desired = Origin - Rotation.Vector() * CurrentArmLength + FRotationMatrix(Rotation).TransformVector(Socket);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraSoftProbe), false, this);
+		FHitResult Hit;
+		if (GetWorld()->SweepSingleByChannel(Hit, Origin, Desired, FQuat::Identity, Boom->ProbeChannel, FCollisionShape::MakeSphere(S.SoftProbeRadius), Params)
+			&& !Hit.bStartPenetrating)
+		{
+			TargetFraction = FMath::Clamp(Hit.Time, 0.f, 1.f);
+		}
+	}
+	const float PullSpeed = TargetFraction < CameraCollisionFraction ? S.CollisionPullInSpeed : S.CollisionPullOutSpeed;
+	CameraCollisionFraction = PullSpeed > 0.f ? FMath::FInterpTo(CameraCollisionFraction, TargetFraction, DeltaSeconds, PullSpeed) : TargetFraction;
+	CameraSoftProbeFraction = TargetFraction;
+
+	Boom->TargetArmLength = CurrentArmLength * CameraCollisionFraction;
+	Boom->SocketOffset = Socket;
 
 	GetFollowCamera()->SetFieldOfView(CurrentFOV);
+
+	UpdateTiltShift();
+}
+
+void AGSCharacter::UpdateTiltShift()
+{
+	UCameraComponent* Camera = GetFollowCamera();
+	const UGSMovementSettings* S = MovementSettings;
+	TiltShiftStrength = S ? GetTiltShiftSetting() * (1.f - CurrentAimBlend) : 0.f;
+
+	TArray<FWeightedBlendable>& Blendables = Camera->PostProcessSettings.WeightedBlendables.Array;
+	const int32 Existing = TiltShiftMID ? Blendables.IndexOfByPredicate([this](const FWeightedBlendable& B) { return B.Object == TiltShiftMID; }) : INDEX_NONE;
+
+	if (TiltShiftStrength < TiltShiftCharacterMinStrength)
+	{
+		// Off: no blendable at all, so no post-process pass and no cost.
+		TiltShiftStrength = 0.f;
+		if (Existing != INDEX_NONE)
+		{
+			Blendables.RemoveAt(Existing);
+		}
+		return;
+	}
+
+	if (!TiltShiftMID)
+	{
+		UMaterialInterface* Material = S->TiltShiftMaterial.LoadSynchronous();
+		if (!Material)
+		{
+			TiltShiftStrength = 0.f;
+			return;
+		}
+		TiltShiftMID = UMaterialInstanceDynamic::Create(Material, this);
+	}
+	if (Existing == INDEX_NONE)
+	{
+		Blendables.Add(FWeightedBlendable(1.f, TiltShiftMID));
+	}
+
+	// The bottom band starts below the player's lowest point on screen, so the player stays sharp.
+	TiltShiftBottomBandStart = S->TiltShiftBottomBandStart;
+	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		int32 SizeX = 0;
+		int32 SizeY = 0;
+		PC->GetViewportSize(SizeX, SizeY);
+		if (SizeY > 0)
+		{
+			const FBox Box = GetMesh()->Bounds.GetBox();
+			float LowestY = 0.f;
+			for (int32 Corner = 0; Corner < 4; ++Corner)
+			{
+				const FVector Point((Corner & 1) ? Box.Max.X : Box.Min.X, (Corner & 2) ? Box.Max.Y : Box.Min.Y, Box.Min.Z);
+				FVector2D Screen;
+				if (PC->ProjectWorldLocationToScreen(Point, Screen, true))
+				{
+					LowestY = FMath::Max(LowestY, static_cast<float>(Screen.Y / SizeY));
+				}
+			}
+			TiltShiftBottomBandStart = FMath::Clamp(FMath::Max(TiltShiftBottomBandStart, LowestY + S->TiltShiftPlayerMargin), 0.55f, 1.f);
+		}
+	}
+
+	TiltShiftMID->SetScalarParameterValue(TEXT("Strength"), TiltShiftStrength);
+	TiltShiftMID->SetScalarParameterValue(TEXT("TopBandEnd"), FMath::Clamp(S->TiltShiftTopBandEnd, 0.f, 0.45f));
+	TiltShiftMID->SetScalarParameterValue(TEXT("BottomBandStart"), TiltShiftBottomBandStart);
+	TiltShiftMID->SetScalarParameterValue(TEXT("MaxBlur"), S->TiltShiftMaxBlur);
+}
+
+bool AGSCharacter::IsTiltShiftPassActive() const
+{
+	return TiltShiftMID && GetFollowCamera()->PostProcessSettings.WeightedBlendables.Array.ContainsByPredicate(
+		[this](const FWeightedBlendable& B) { return B.Object == TiltShiftMID; });
 }
 
 // ---------------------------------------------------------------------------

@@ -74,12 +74,22 @@ public:
 	 */
 	static FGSShotTrace TraceShot(const UWorld* World, const FVector& Start, const FVector& End, int32 Pierce, const FCollisionQueryParams& Params);
 
+	/**
+	 * Shots (in this process) that flew along the crosshair's ray because the muzzle's line was blocked by something
+	 * the crosshair cleared (Prompt 61b), and whether the last shot did (tests / debug).
+	 */
+	static int32 GetShotsAlongCrosshair() { return ShotsAlongCrosshair; }
+	static bool WasLastShotAlongCrosshair() { return bLastShotAlongCrosshair; }
+
 protected:
 	/** Instant GE using SetByCaller Data.Damage into IncomingDamage (GE_Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
 private:
+	static int32 ShotsAlongCrosshair;
+	static bool bLastShotAlongCrosshair;
+
 	/** What happens when the next shot is due. */
 	enum class ENextShot : uint8
 	{

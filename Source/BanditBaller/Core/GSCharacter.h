@@ -33,6 +33,7 @@ class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
 struct FOnAttributeChangeData;
+struct FGSCameraPreset;
 
 /**
  * Player character. Third-person camera/movement/input come from the template character.
@@ -99,6 +100,37 @@ public:
 	void SwapShoulderForDebug() { OnShoulderSwap(); }
 	/** +1 camera over the right shoulder, -1 over the left. */
 	float GetShoulderSide() const { return ShoulderSide; }
+
+	// --- Camera presets and tilt-shift (Prompt 61b) ---
+
+	/** gs.Camera.Preset as set (-1 = the asset's DefaultCameraPreset). */
+	static int32 GetCameraPresetSetting();
+	/** gs.Camera.TiltShift, clamped to 0..1 (before the fade while aiming). */
+	static float GetTiltShiftSetting();
+	/** The preset in use (gs.Camera.Preset, else DefaultCameraPreset), clamped to the asset's list. */
+	int32 GetCameraPresetIndex() const;
+	/** The aim arm / FOV in use for a preset: gs.Camera.AimArm / AimFOV when above 0, else the preset's. */
+	static float GetTargetAimArmLength(const FGSCameraPreset& Preset);
+	static float GetTargetAimFOV(const FGSCameraPreset& Preset);
+	/** 0 = not aiming, 1 = fully in the aim view (blends at AimInterpSpeed). */
+	float GetAimBlend() const { return CurrentAimBlend; }
+	/** The arm, FOV and pivot height the preset and aim blend give (before camera collision). */
+	float GetCameraArmLength() const { return CurrentArmLength; }
+	float GetCameraFOV() const { return CurrentFOV; }
+	float GetCameraPivotHeight() const { return CurrentPivotHeight; }
+	/** The boom's pivot in the world (component location + TargetOffset). */
+	FVector GetCameraPivotLocation() const;
+	/** The soft collision's arm fraction (1 = full length) and the last soft probe's hit fraction. */
+	float GetCameraCollisionFraction() const { return CameraCollisionFraction; }
+	float GetCameraSoftProbeFraction() const { return CameraSoftProbeFraction; }
+	/** A control rotation whose view ray (crosshair) meets Target, for this boom (debug aim / tests). */
+	FRotator GetControlRotationToAim(const FVector& Target) const;
+	/** The tilt-shift strength applied this frame (setting x the aim fade; 0 = off). */
+	float GetTiltShiftStrength() const { return TiltShiftStrength; }
+	/** True while the tilt-shift material is in the camera's post-process blendables. */
+	bool IsTiltShiftPassActive() const;
+	/** Where the bottom band's blur starts this frame (0..1 of the screen height). */
+	float GetTiltShiftBottomBandStart() const { return TiltShiftBottomBandStart; }
 
 	/** True while the pawn turns to face the camera (aiming or firing). */
 	UFUNCTION(BlueprintPure, Category = "Movement")
@@ -296,6 +328,18 @@ private:
 	float CurrentShoulderY = 0.f;
 	float CurrentArmLength = 0.f;
 	float CurrentFOV = 90.f;
+	float CurrentAimBlend = 0.f;
+	float CurrentPivotHeight = 0.f;
+	float CameraCollisionFraction = 1.f;
+	float CameraSoftProbeFraction = 1.f;
+
+	// Tilt-shift (local only).
+	void UpdateTiltShift();
+	float TiltShiftStrength = 0.f;
+	float TiltShiftBottomBandStart = 1.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TiltShiftMID;
 
 	/** World time when the pawn last left the ground without jumping (for coyote time). */
 	double LastGroundedTime = -1000.0;

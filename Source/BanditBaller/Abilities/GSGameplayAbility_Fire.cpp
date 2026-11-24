@@ -13,6 +13,7 @@
 #include "GSCharacter.h"
 #include "GSCriticalHit.h"
 #include "GSGameplayTags.h"
+#include "GSMovementSettings.h"
 #include "GSWeapon.h"
 #include "GSWeaponComponent.h"
 #include "GSWeaponData.h"
@@ -273,6 +274,9 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 	return Result;
 }
 
+int32 UGSGameplayAbility_Fire::ShotsAlongCrosshair = 0;
+bool UGSGameplayAbility_Fire::bLastShotAlongCrosshair = false;
+
 void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInfo, const UGSWeaponData& WeaponData)
 {
 	AGSCharacter* Character = GetGSCharacter(ActorInfo);
@@ -295,11 +299,21 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 
 	const float SpreadDegrees = Character->IsAiming() ? WeaponData.ADSSpread : WeaponData.HipSpread;
 	// Not on the run stream (UGSRunRandom): spread is rolled wherever the shot is predicted, including clients.
-	const FVector AimDirection = FMath::VRandCone(ViewRotation.Vector(), FMath::DegreesToRadians(SpreadDegrees));
+	const FVector CenterDirection = ViewRotation.Vector();
+	const FVector AimDirection = FMath::VRandCone(CenterDirection, FMath::DegreesToRadians(SpreadDegrees));
+
+	// The spread cone starts at most the pre-61b arm behind the player (Prompt 61b), so the same spread angle covers the
+	// same patch at a target from every camera preset. With the camera that close or closer, this is the camera itself,
+	// as before.
+	const float PawnDistanceOnCenter = FVector::DotProduct(Character->GetActorLocation() - ViewLocation, CenterDirection);
+	const UGSMovementSettings* CameraSettings = Character->GetMovementSettings();
+	const float ApexLimit = CameraSettings ? (Character->IsAiming() ? CameraSettings->AimSpreadApexDistance : CameraSettings->HipSpreadApexDistance) : TNumericLimits<float>::Max();
+	const float ApexBehindPawn = FMath::Clamp(PawnDistanceOnCenter, 0.f, ApexLimit);
+	const FVector SpreadApex = ViewLocation + CenterDirection * (FMath::Max(PawnDistanceOnCenter, 0.f) - ApexBehindPawn);
 
 	// Start the camera trace level with the pawn so objects between camera and pawn are ignored.
-	const float PawnDistanceAlongRay = FVector::DotProduct(Character->GetActorLocation() - ViewLocation, AimDirection);
-	const FVector CameraTraceStart = ViewLocation + AimDirection * FMath::Max(PawnDistanceAlongRay, 0.f);
+	const float PawnDistanceAlongRay = FVector::DotProduct(Character->GetActorLocation() - SpreadApex, AimDirection);
+	const FVector CameraTraceStart = SpreadApex + AimDirection * FMath::Max(PawnDistanceAlongRay, 0.f);
 	const FVector CameraTraceEnd = CameraTraceStart + AimDirection * WeaponData.Range;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSWeaponFire), false);
@@ -319,7 +333,32 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 	const int32 Pierce = SourceASC ? FMath::Max(0, FMath::RoundToInt(SourceASC->GetNumericAttribute(UGSAttributeSet::GetPierceAttribute()))) : 0;
 	const FVector MuzzleTraceEnd = Pierce > 0 ? Muzzle + ShotDirection * WeaponData.Range : AimPoint + ShotDirection * 10.f;
 
-	const FGSShotTrace Shot = TraceShot(World, Muzzle, MuzzleTraceEnd, Pierce, Params);
+	FGSShotTrace Shot = TraceShot(World, Muzzle, MuzzleTraceEnd, Pierce, Params);
+
+	// 2b) Prompt 61b: from a camera far behind and above the player, the muzzle's line to the aim point can clip a
+	//     corner or the top of cover that the crosshair's ray clears (the camera sees past it, the gun doesn't). The
+	//     shot then flies along the crosshair's own ray, from where it passes the player, which is clear up to the aim
+	//     point by construction. Only when the gun can reach that point (nothing between the muzzle and it), so a gun
+	//     that is really behind a wall still hits the wall.
+	bool bAlongCrosshair = false;
+	const float AimDistanceFromMuzzle = FVector::Dist(Muzzle, AimPoint);
+	if (Shot.BlockingHit.bBlockingHit && Shot.BlockingHit.Distance < AimDistanceFromMuzzle - 25.f && Shot.TargetHits.Num() == 0)
+	{
+		FHitResult ToRayStart;
+		if (!World->LineTraceSingleByChannel(ToRayStart, Muzzle, CameraTraceStart, ECC_Visibility, Params))
+		{
+			if (bDebug)
+			{
+				UE_LOG(LogBanditBaller, Log, TEXT("[shot] the muzzle's line was blocked by %s %.0f cm out (aim point %.0f cm); fired along the crosshair's ray"),
+					*GetNameSafe(Shot.BlockingHit.GetActor()), Shot.BlockingHit.Distance, AimDistanceFromMuzzle);
+			}
+			const FVector RayEnd = Pierce > 0 ? CameraTraceStart + AimDirection * WeaponData.Range : AimPoint + AimDirection * 10.f;
+			Shot = TraceShot(World, CameraTraceStart, RayEnd, Pierce, Params);
+			bAlongCrosshair = true;
+		}
+	}
+	bLastShotAlongCrosshair = bAlongCrosshair;
+	ShotsAlongCrosshair += bAlongCrosshair ? 1 : 0;
 
 	// 3) Authority: ammo once per shot, then full damage to every target hit, each with its own crit roll (run stream;
 	//    Loaded Dice) and its own damage spec (so its own damage number at its own impact point).

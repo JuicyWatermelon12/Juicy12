@@ -217,7 +217,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   SpawnCost, cash and XP in data. Cash and XP are the same in every round.
 - It uses `SK_LowPolyBody` with its own colours (`SlotMaterials`) and its own props made in Blender (`MeshAttachments`),
   set in `UGSEnemyData` as the other cops do, and today's animations. It must be easy to tell from every other type at
-  25 m. (`MeshScale` can change its build; the Rusher is 85% wide.)
+  25 m from the default camera. (`MeshScale` can change its build; the Rusher is 85% wide.)
 - It is in the `DA_WaveSettings` pool and appears in generated waves from its MinRound. `gs.Spawn <Name>` spawns it.
   Packs (`PackMin` / `PackMax`, one arrival in the spawn stream) are available to any type.
 - It is damaged, killed and paid for like any enemy: the rifle and pistol, all seven weapons, Powder Keg, crits, the
@@ -284,7 +284,12 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   catches a jump or dash mid-move. MCP calls arrive within a frame or two now, so wait with PowerShell `Start-Sleep`
   between a command and the screenshot (camera blends take ~1 s).
 - Debug execs for camera checks: `GSAim 1|0` (aim down sights), `GSSwapShoulder`, `GSRun <s>` (hold forward input),
-  besides `GSAimAt`, `GSJump`, `GSFire`, `GSPress <InputTag>`.
+  besides `GSAimAt`, `GSJump`, `GSFire`, `GSPress <InputTag>`. `GSAimAt` solves on the camera boom (since Prompt 61b),
+  so one call puts the crosshair on the point from any camera preset.
+- Camera (Prompt 61b): presets in `DA_PlayerMovementSettings.CameraPresets` (0 = the camera before 61b; default 2,
+  2x the distance and 1 m higher), picked with the cvar `gs.Camera.Preset` (-1 = the asset's default); the aim view
+  with `gs.Camera.AimArm` / `gs.Camera.AimFOV`; tilt-shift with `gs.Camera.TiltShift 0..1` (0 = off, no pass).
+  Changes apply at once in the hub and in a run. Screenshots compare best with the same preset.
 - PIE: `remove_from_scene` is refused (teleport below KillZ instead). Round 1 Combat starts 3 s in, so send
   `gs.God 1` / `gs.Round.Pause 1` right after starting PIE. With the editor in the background PIE runs at ~3 FPS:
   set `/Script/UnrealEd.Default__EditorPerformanceSettings` `bThrottleCPUWhenNotForeground` false in memory for
@@ -292,7 +297,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 3.5 minutes (221 s for 74 tests in Prompt 61). The editor console also works:
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 5.5 minutes (324 s for 77 tests in Prompt 61b). The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
   `ObjectTools.get_properties` on `...UEDPIE_0_L_Town_Graybox...:PersistentLevel.BP_GSGameState_C_0` (`RoundPhase`,
