@@ -19,6 +19,8 @@ cash, and the enemies are law enforcement (since M2d; it was "bandits in a bandi
 - **Enemies:** eight law-enforcement types that unlock round by round (Beat Cop and Patrol Officer built, `BeatCop` /
   `PatrolOfficer` in code since Prompt 57; Rusher, Shield, Grenadier, Heavy, Sniper and Drone in M2d). Dodgeable
   projectile shots, at most 40% ranged per generated wave, up to 100 alive.
+- **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.** The crowd test (Prompt 61f) ran 3,000 light
+  cops at 112–122 fps on this PC. They aren't in the game yet (they can't be hit, don't come from waves).
 - **Old enemy names:** entries before Prompt 57 use the old code names. MeleeBandit = Beat Cop (`BeatCop`),
   RangedBandit = Patrol Officer (`PatrolOfficer`), BanditCarbine = `PatrolCarbine`, and "bandit(s)" = cop(s).
 - **Look:** low poly with high-quality shaders and lighting (reference: RevenBlade); placeholders made in Blender
@@ -160,7 +162,7 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61e | Camera preset 3 is the default (`DefaultCameraPreset` 3); the hub checked in preset 3 (a walk along every wall and round the portal, turns at a corner, a wall and the portal, in `Camera.Presets`); `Camera.Presets` 54 → 38 s, `Camera.ShotsHitCrosshair` 29 → 14 s, `Upgrades.FloatingGun` 28 → 14 s (suite 324 → 279 s); Next up gets 61c, 61d, 66b, 66c, 66d | a6c9667 |
 | M2d 61c | Fix (run after 61e): `UGSEnemyData::MaxWaveShare` (0 = no limit), a per-type share of a generated wave by count, with the ranged cap (a pack cut to fit, none below PackMin); the Rusher 0.3; round 10 is 44–46 cops instead of 65–78; `[wave]` line shows the share; `Round.TypeShareCap` | a086201 |
 | M2d 61d | The dash is earned: `DA_DashSettings.MaxCharges` 1 → 0, Dash Charge's first pick gives the first charge (+1 / +2 / +3); with no charge the dash input does nothing (refused before the cooldown check) and the HUD dash icon is hidden; Dash Charge card "Unlocks the dash…" until owned (`DescriptionsByOwnedStacks`); no dash in the hub; `Upgrades.DashCharge` rewritten, a charge granted first in the tests that dash | c82ad00 |
-| M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, see git log |
+| M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, 5266a3d |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4680,6 +4682,31 @@ The goal is 3,000 on screen. Today's enemies, rounds, weapons and tests are unch
   - In PIE next to real Beat Cops they look the same: cap, badge, visor, baton in the right hand, the same blue.
   - Each cop plays the jog loop with its own time offset at play rate = speed / 600. Cops standing at the player keep
     jogging in place (only one loop is baked).
+- **How the look was made (to redo or add a loop):**
+  1. **Blender:**
+     - Open `LowPolyBody.blend` and Save As `CrowdBeatCop.blend` before any change.
+     - Import `Art/Export/Props/SM_PoliceBaton.fbx` (safe mode can't append from Props.blend).
+     - Move the baton's vertices into mesh space by the `hand_r` reference transform × the yaw-90 attachment. The
+       `hand_r` transform comes from composing `describe_ref_pose`'s local bone transforms in UE's row-vector
+       FRotationMatrix convention; the composed translations matched every bone within 0.04 cm. Then mirror Y into
+       Blender.
+     - Duplicate the body and the cap. Give the cap a `head` group and the baton a `hand_r` group (weight 1), join them
+       into the body copy, and export it with the skeletal FBX settings (CLAUDE.md, **Placeholder models**).
+  2. **Import:** `SkeletalMeshTools.import_file` on `SK_Mannequin`.
+     - Check it with `describe_ref_pose`: root scale 1, pelvis (0, 2.38, 98.69), hand_r (−45.47, 14.37, 105.44).
+  3. **Bake** (editor Python through `py`):
+     - `unreal.AnimToTextureBPLibrary.convert_skeletal_mesh_to_static_mesh(sk, path, 0)`.
+     - `set_light_map_index(sm, 0, 0, False)`. The bake refuses a UV channel that the generated lightmap UVs use.
+     - Create three Texture2D assets (`Texture2DFactoryNew`) and an `AnimToTextureDataAsset`: bone mode, `SIXTEEN_BITS`,
+       one influence, sample rate 30, `uv_channel` 1, `auto_play`, the jog in `anim_sequences`, the three textures.
+     - Run `animation_to_texture(da)`. Its `animations[0]` gives the start and end frames for `DA_CrowdSettings`.
+  4. **Material:** `M_CrowdVAT` (material attributes on):
+     - Color / Roughness / Metallic / EmissiveColor × EmissiveStrength → MakeMaterialAttributes →
+       `/AnimToTexture/Materials/MaterialFunctions/MF_BoneAnimation` → the attributes output.
+     - The function reads the auto-play frame from per-instance custom data 0–3.
+     - For each MI: copy the source MI's values, then `update_material_instance_from_data_asset(da, mi)` (textures,
+       bounds, frames, static switches).
+     - The converted static mesh lost its slot names, so the MIs are set by index in the skeletal mesh's slot order.
 - **Commands:**
   - `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
   - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows`
@@ -5065,6 +5092,14 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
   0.3 (at most 30% of a generated wave), the others 0 (no limit). Corpses stay 5 s (at most 20 at
   once since Prompt 60).
+- **Crowd test** (DA_CrowdSettings, Prompt 61f; a test, not used by the game):
+  - grid cells 100 cm, cop radius 35 cm, obstacle band 30–170 cm above the ground;
+  - flow field rebuilt on a player cell change (at most every 0.1 s) and every 0.5 s;
+  - speed from `DA_Enemy_BeatCop` (520 cm/s ±15%), turning 3,000 cm/s² and 720°/s;
+  - cops kept 70 cm apart, 70 cm from the player, and stop inside 90 cm;
+  - spawn ring 20–60 m, at most 10,000 cops;
+  - touch damage 12 within 100 cm, at most every 0.5 s (GE_Damage);
+  - run loop frames 0–53, played at speed / 600; mesh turned −90°; shadows on.
 - **Rounds** (DA_RoundSettings, since Prompt 59): a 3 s PreRound before round 1 only; the next round starts when the
   newest has `RollOverRemaining` 3 or fewer enemies left (after one of its own kills); each round's enemies arrive one
   at a time over `RoundSpawnWindow` 20 s (gap kept within 0.25–2 s: 4 enemies 2 s apart, 13 enemies 1.54 s, 40+ 0.5 s);
@@ -5555,6 +5590,10 @@ player in 9.4 s; the 3 Patrol Officers alone took 19.3 s.
   see CLAUDE.md **Placeholder models**. Props ready for the cops: `SM_PoliceBaton`, `SM_PoliceCap`, `SM_PatrolCarbine`.
 - Enemies (Prompt 57): `SK_LowPolyBody` with `MI_BeatCop_*` / `MI_PatrolOfficer_*` colours, `SM_PoliceCap` (both),
   `SM_PoliceBaton` (Beat Cop) and `SM_PatrolCarbine` (`DA_PatrolCarbine.Mesh`).
+- Crowd test (Prompt 61f), in `/Game/Art/Placeholders/Enemies/Crowd/`:
+  - `SK_CrowdBeatCop` (Blender, `CrowdBeatCop.blend`; body + cap + baton, 1,772 triangles) and `SM_CrowdBeatCop`;
+  - `DA_CrowdBeatCop_VAT` and the textures `T_CrowdBeatCop_BonePosition` / `_BoneRotation` / `_BoneWeight`;
+  - `M_CrowdVAT` and `MI_CrowdBeatCop_*` (the Beat Cop's own colour values).
 - Enemy shots (Prompt 58): `SM_EnemyBolt` (Blender) with `MI_EnemyBolt_Core` / `_Trail`, the Niagara
   `DirectionalBurstLightweight` template on impact, `VR_click2_Cue` / `VR_click1_Cue` (editor sounds).
 - `MI_CashCoin` / `MI_CashBill` are instances of `M_Enemy_BeatCop` (changing that material changes the cash).
@@ -5576,6 +5615,17 @@ player in 9.4 s; the 3 Patrol Officers alone took 19.3 s.
 `ABanditBallerPlayerController`.
 
 **Environment gotchas**:
+- Uncapped frame timing in PIE (Prompt 61f):
+  - The editor caps the tick rate at `UnrealEdEngine_0.SmoothedFrameRateRange` (upper bound 120) whatever `t.MaxFPS`
+    says. Raise it in memory and put it back.
+  - A separate PIE window reports 0 for the render thread time. Measure in the editor viewport: F11 immersive with the
+    editor maximized is 2560 × 1392 on the 2560 × 1440 monitor.
+  - PIE uses the editor's automatic screen percentage. Force 100 with `r.Editor.Viewport.OverridePIEScreenPercentage 0`
+    and `r.ScreenPercentage 100`.
+  - A `shot` costs a few hundred ms in its frame, so take screenshots between timing samples.
+- Editor Python: `console_command("py \"<absolute path>\"")` runs a script file with the full `unreal` module. Output is
+  in the `LogPython` lines of the log. The MCP `ProgrammaticToolset` can only chain tool calls.
+- Blender's safe mode refuses `bpy.data.libraries.load` (appending from another .blend). Import the FBX export instead.
 - Windows Smart App Control blocks freshly built unsigned DLLs: the editor shows "Bad Image … 0xc0e90002" and "The game
   module 'BanditBaller' could not be loaded". Check `Microsoft-Windows-CodeIntegrity/Operational` (events 3077 / 3118). It
   switched to On on 2026-11-22 and the user turned it off. A shipped build needs code signing (release milestone).
@@ -5889,6 +5939,11 @@ Decided (user):
     small pop-up while play goes on. Level-ups still pause for the card pick.
   - A 10-second breather every 10 rounds; a boss goes there later.
   - M2d ends with a checkpoint whose income numbers set the M3 prices.
+- **3,000 enemies on screen (Prompt 61f).** The goal is 3,000 enemies on screen at once, and it is now the project's top
+  priority.
+  - The crowd test came first, as a test that changes nothing in the game. It is done: 3,000 at 112–122 fps.
+  - Turning the light cops into the real Beat Cops and Rushers is suggested next, not scheduled (see Prompt 61f).
+  - Measuring at 2,000 straight after 500 (skipping 1,000) and then 3,000 was the user's call.
 
 Still open from M2: more DA_LevelRewards entries.
 

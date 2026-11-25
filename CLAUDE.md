@@ -24,6 +24,12 @@ single-player is finished or nearly finished.
   Grenadier, Heavy, Sniper and Drone come in M2d (rules for each: **New enemy types** below). Ranged enemies fire visible, dodgeable projectiles (no hit-scan), and at most 40% of a generated wave
   is ranged (and at most 30% Rushers, Prompt 61c). Up to 100 are alive at once, at 60 fps (Prompt 60). Code names: `BeatCop` / `PatrolOfficer`
   (`DA_Enemy_BeatCop`, `gs.Spawn BeatCop`, …; renamed from MeleeBandit / RangedBandit in Prompt 57).
+- **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.**
+  - A full enemy character can't get there: 100 cost about 8.4 ms.
+  - The crowd test (Prompt 61f; see **Crowd** below) ran 3,000 light cops at 112–122 fps on this PC (p95 under 10 ms).
+    They are one manager with a flow field and instanced, VAT-animated meshes.
+  - The light cops aren't in the game yet: they can't be hit and don't come from waves. Turning them into the real Beat
+    Cops and Rushers is the suggested follow-up (the list under Prompt 61f in `docs/PROGRESS.md`).
 - **After death:** a run summary, then back to the hub to spend or gamble cash.
 - **Playthrough progression:** cash, owned items and the gear loadout, saved to a player profile and kept across
   runs and deaths. Everything the player owns is active or usable from the start of the next run; how depends on the
@@ -250,7 +256,16 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
   - Tuning is in `DA_CrowdSettings` on BP_GSGameMode.
   - 3,000 ran at 112–122 fps on this PC.
 - **Commands:** `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
+  - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows` and
+    `gs.Crowd.Draw`.
 - Test `Crowd.Test`. `TODO(co-op)`: single-player only.
+- **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the body with the cap and baton merged, each vertex
+  on one bone) → AnimToTexture.
+  - `ConvertSkeletalMeshToStaticMesh` gives `SM_CrowdBeatCop`.
+  - `DA_CrowdBeatCop_VAT` holds the bake: bone mode, one influence, `MF_Unarmed_Jog_Fwd`, frames 0–53.
+  - `M_CrowdVAT` and one `MI_CrowdBeatCop_*` per colour (`UpdateMaterialInstanceFromDataAsset` fills their VAT
+    parameters).
+  - It all lives in `/Game/Art/Placeholders/Enemies/Crowd/`. To re-bake, see **Prompt 61f** in `docs/PROGRESS.md`.
 
 ## Conventions
 - C++ classes use the `GS` prefix (`AGSGameMode`, `UGSWaveDirector`); asset prefixes `BP_`, `DA_`, `DT_`, `GA_`,
@@ -320,6 +335,10 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
   - Measure in the editor viewport (F11 immersive, editor maximized: 2560 × 1392): a separate PIE window reports 0 render
     thread time.
   - Force native resolution with `r.Editor.Viewport.OverridePIEScreenPercentage 0` and `r.ScreenPercentage 100`.
+- Full editor Python (the `unreal` module: asset creation, `MaterialEditingLibrary`, `AnimToTextureBPLibrary`, …):
+  - Write a script file and run `console_command("py \"<absolute path>\"")`.
+  - Read its output from the `LogPython` lines in `Saved/Logs/BanditBaller.log`.
+  - `ProgrammaticToolset` is only a sandbox for chaining MCP tool calls.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
@@ -343,6 +362,10 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
   only when Claude Code starts; Blender itself is needed only when a prompt uses it).
 - **Save the open .blend file before running code in Blender** (`execute_blender_code` runs Python in the open
   scene, and nothing undoes it). Safe mode blocks file access, network, subprocesses and code that keeps running.
+  It also blocks appending from another .blend (`bpy.data.libraries.load`).
+  - To bring in a mesh from another file, import its FBX from `Art/Export/` (operators are allowed).
+  - To start a new file from an existing one, open it and Save As before changing anything, as
+    `CrowdBeatCop.blend` was made from `LowPolyBody.blend`.
 - **Only this project's Claude Code session uses Blender's MCP server.** Don't connect a second client (Claude
   Desktop, Cursor, another session) to it, and keep it on localhost: the socket has no authentication.
 - **The Claude desktop app runs as a Windows (MSIX) package**: anything it starts that *creates* files under
@@ -364,7 +387,8 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
 - **Origin:** at the base (a cap, a crate) or the grip (a weapon). Props worn on a body sit on their bone's joint.
 - **Names:** meshes `SM_<Name>` / `SK_<Name>`, materials `MI_<Name>` (instances of `M_LowPoly`). A Blender material's
   name becomes the Unreal slot name (`Rubber`, `Top`, …).
-- **Folders:** Blender sources `Art/Blender/<Group>.blend` (`Props.blend`, `LowPolyBody.blend`; one file per group);
+- **Folders:** Blender sources `Art/Blender/<Group>.blend` (`Props.blend`, `LowPolyBody.blend`, `CrowdBeatCop.blend`
+  for the crowd test's merged cop; one file per group);
   exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props,
   Enemies, Weapons or City, and `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.
 - **Units (important):**
@@ -397,4 +421,5 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
   `bModeledInMeshSpace` on): they then sit exactly as modelled, with no hand-tuned offsets.
 
 Enabled plugins of note: ModelContextProtocol + AllToolsets, GameplayAbilities, StateTree, GameplayStateTree,
-EnhancedInput, CommonUI, ModelingToolsEditorMode, PCG. No online subsystems yet.
+EnhancedInput, CommonUI, ModelingToolsEditorMode, PCG, AnimToTexture (Experimental; since Prompt 61f, for the crowd
+test's vertex animation textures). No online subsystems yet.
