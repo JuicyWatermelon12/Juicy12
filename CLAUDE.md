@@ -93,7 +93,8 @@ Source/BanditBaller/
               (optional homing, ignore list, finish callback), floating gun (gun actor + character component +
               settings), razor cards, barbed wire, dynamite, lucky coin, molotov and tomahawk (character component +
               settings each), thrown weapon actors + pool (lobbed throw, fire patch, tomahawk)
-  AI/         enemies, AI controller, StateTree tasks/builder, spawn finder, wave director, spawn telegraph
+  AI/         enemies, AI controller, StateTree tasks/builder, spawn finder, wave director, spawn telegraph;
+              AI/Crowd/ the crowd test (light cops, UGSCrowdSubsystem + settings; Prompt 61f)
   Economy/    enemy-drop pickups: cash pieces, XP orbs and health orbs (actor, pool subsystem, settings)
   UI/         UMG C++ bases (HUD, run summary, ability icon, enemy health bar, upgrade choice screen + card,
               upgrade icon; the round-clear pop-up is part of the HUD since Prompt 59)
@@ -238,6 +239,19 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   to cover the body.
 - It gets a new test, `Enemies.<Name>`, and a row in the enemy table in `docs/PROGRESS.md` (Tuning values).
 
+## Crowd
+A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapons uses it. Details and results are in
+`docs/PROGRESS.md` (**Prompt 61f**).
+- **What it is:** thousands of "light cops" in one manager, `UGSCrowdSubsystem` (`AI/Crowd/`).
+  - No actor, AI or ASC per cop: plain arrays, a 1 m flow field toward the player, spatial-hash separation and touch
+    damage (12 every 0.5 s, GE_Damage).
+  - Drawn with one instanced static mesh that plays a baked run loop (AnimToTexture VAT: `SM_CrowdBeatCop`,
+    `M_CrowdVAT`).
+  - Tuning is in `DA_CrowdSettings` on BP_GSGameMode.
+  - 3,000 ran at 112–122 fps on this PC.
+- **Commands:** `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
+- Test `Crowd.Test`. `TODO(co-op)`: single-player only.
+
 ## Conventions
 - C++ classes use the `GS` prefix (`AGSGameMode`, `UGSWaveDirector`); asset prefixes `BP_`, `DA_`, `DT_`, `GA_`,
   `GE_`, `ST_`, `WBP_`, `M_`, `MI_`, `IA_`, `IMC_`.
@@ -300,10 +314,16 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   `gs.God 1` / `gs.Round.Pause 1` right after starting PIE. With the editor in the background PIE runs at ~3 FPS:
   set `/Script/UnrealEd.Default__EditorPerformanceSettings` `bThrottleCPUWhenNotForeground` false in memory for
   timing work, then restore it.
+- Uncapped frame timing (Prompt 61f):
+  - The editor caps PIE at `/Engine/Transient.UnrealEdEngine_0` `SmoothedFrameRateRange` (upper 120) whatever
+    `t.MaxFPS` says. Raise it in memory and put it back.
+  - Measure in the editor viewport (F11 immersive, editor maximized: 2560 × 1392): a separate PIE window reports 0 render
+    thread time.
+  - Force native resolution with `r.Editor.Viewport.OverridePIEScreenPercentage 0` and `r.ScreenPercentage 100`.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 4.5 minutes (285 s for 78 tests in Prompt 61d). Tests that use the
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 5 minutes (291 s for 79 tests in Prompt 61f). Tests that use the
   real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with

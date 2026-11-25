@@ -72,10 +72,11 @@ rounds roll over with a breather every 10 rounds (59); up to 100 cops alive at 6
 (60); the Patrol Officer lost its aim laser (59b, run after 60); the Rusher, the first new enemy type, comes in packs (61);
 the camera is pulled back and up, with four presets to choose from and a tilt-shift setting that is off by default (61b);
 preset 3 is the default camera (61e); Rushers are at most 30% of a generated wave (61c, run after 61e); the dash is earned
-through Dash Charge, a run starts without it (61d); **next is Prompt 62** (the Shield). After M2d's
+through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000 light cops (one manager, flow field,
+VAT-animated instances) at 112–122 fps on this PC; **next is Prompt 62** (the Shield). After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Dash is earned" (Prompt 61d), not pushed. The build is clean and all 78 automation tests pass in about 285 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Crowd test: results" (Prompt 61f), not pushed. The build is clean and all 79 automation tests pass in about 291 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -158,7 +159,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61b | Pulled-back camera: four presets in `DA_PlayerMovementSettings` (0 = the old camera; 1–3 = 1.5 / 2 / 2.5x the distance, 50 / 100 / 150 cm higher pivot; default 2), one aim view for 1–3 (arm 300, FOV 80, half height), `gs.Camera.Preset` / `AimArm` / `AimFOV`; soft camera collision (30 cm probe, eases in and out, takes the boom's snaps into account); cops and corpses ignore the camera channel; a shot whose gun line is blocked by something the crosshair clears flies along the crosshair's ray; the spread cone starts at the old arm behind the player; tilt-shift post-process `M_TiltShift` (`gs.Camera.TiltShift`, 0 = off, no pass); `Camera.Presets`, `Camera.ShotsHitCrosshair`, `Camera.TiltShift` | 9dda161 |
 | M2d 61e | Camera preset 3 is the default (`DefaultCameraPreset` 3); the hub checked in preset 3 (a walk along every wall and round the portal, turns at a corner, a wall and the portal, in `Camera.Presets`); `Camera.Presets` 54 → 38 s, `Camera.ShotsHitCrosshair` 29 → 14 s, `Upgrades.FloatingGun` 28 → 14 s (suite 324 → 279 s); Next up gets 61c, 61d, 66b, 66c, 66d | a6c9667 |
 | M2d 61c | Fix (run after 61e): `UGSEnemyData::MaxWaveShare` (0 = no limit), a per-type share of a generated wave by count, with the ranged cap (a pack cut to fit, none below PackMin); the Rusher 0.3; round 10 is 44–46 cops instead of 65–78; `[wave]` line shows the share; `Round.TypeShareCap` | a086201 |
-| M2d 61d | The dash is earned: `DA_DashSettings.MaxCharges` 1 → 0, Dash Charge's first pick gives the first charge (+1 / +2 / +3); with no charge the dash input does nothing (refused before the cooldown check) and the HUD dash icon is hidden; Dash Charge card "Unlocks the dash…" until owned (`DescriptionsByOwnedStacks`); no dash in the hub; `Upgrades.DashCharge` rewritten, a charge granted first in the tests that dash | see git log |
+| M2d 61d | The dash is earned: `DA_DashSettings.MaxCharges` 1 → 0, Dash Charge's first pick gives the first charge (+1 / +2 / +3); with no charge the dash input does nothing (refused before the cooldown check) and the HUD dash icon is hidden; Dash Charge card "Unlocks the dash…" until owned (`DescriptionsByOwnedStacks`); no dash in the hub; `Upgrades.DashCharge` rewritten, a charge granted first in the tests that dash | c82ad00 |
+| M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, see git log |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4624,6 +4626,165 @@ A run now starts with running, the slide and one normal jump, and no dash. The D
   - `DA_DashSettings`' class default stays 2. Only the asset is 0.
 - **Full suite:** 78 tests, all passing, in 285.2 s.
 
+### Prompt 61f — Crowd test: light cops
+A test, not the final system: a very light kind of cop, to measure how many this PC can run at 60 fps (p95 ≤ 16.7 ms).
+The goal is 3,000 on screen. Today's enemies, rounds, weapons and tests are unchanged. Parts run: 500, 2,000 and 3,000
+(the user skipped 1,000). **3,000 passes with room to spare.**
+- **Why not the real enemy:** each `AGSEnemyCharacter` is a full character (movement component, StateTree, ASC,
+  skeletal mesh); 100 cost about 8.4 ms.
+- **Approach (plan approved):** one manager with flat arrays, a flow field and instanced static meshes with a vertex
+  animation texture (VAT).
+  - Not Mass: MassCrowd moves along ZoneGraph lanes (sidewalk pedestrians), not toward one player across open ground,
+    and its drawing is ISM + VAT anyway.
+  - Not the instanced skinned mesh: it is built around Anim Banks and Nanite skinning, and it is newer. Every vertex of
+    our body is on one bone, so VAT in bone mode with one influence is the cheapest skinning there is.
+- **`UGSCrowdSubsystem`** (`AI/Crowd/`, a tickable world subsystem that ticks only while it has cops; `TODO(co-op)`:
+  single-player only):
+  - **Data:** positions, velocities, speeds, yaws and animation offsets in arrays. There is no actor per cop.
+  - **Walkable grid:** 1 m cells over the map boundary (300 × 300 = 90,000 cells, 83,415 walkable in the town), built
+    once per map on first use (127–132 ms).
+    - A cell is blocked if WorldStatic / WorldDynamic geometry (not pawns) is within the cop radius (35 cm) of any
+      point of the cell, between 30 and 170 cm above the ground.
+    - The ground height per cell comes from a trace down.
+  - **Flow field:** a bucket-queue Dijkstra (10 / 14 costs, no corner cutting) from the player's cell, over the whole
+    grid. It is rebuilt when the player changes cell (at most every 0.1 s) and every 0.5 s. A cop steps toward its
+    cheapest neighbour cell, and straight at the player inside 3 m.
+  - **Each frame, single-threaded, sub-stepped only on long frames:**
+    - A counting-sort spatial hash on the same grid.
+    - The velocity turns toward the flow direction (3,000 cm/s²); the part of it toward a neighbour within 77 cm or
+      toward the player is removed.
+    - Overlaps under 70 cm are pushed apart, half each.
+    - A move never enters a blocked cell (it slides along one axis).
+    - Height from the cell; the body turns toward the velocity (720°/s).
+  - **Touch damage:** a cop within 1 m (flat) of the player hits for 12, at most once every 0.5 s for the whole crowd.
+    It is GE_Damage from the player's own ASC, so god mode, dash i-frames, shields and Second Wind apply as for any hit.
+  - **Speed:** the Beat Cop's (`DA_Enemy_BeatCop`: 520 cm/s ±15%).
+  - **Spawning:** spawn points come from a stream derived from the run seed; the run stream itself is untouched.
+- **`UGSCrowdSettings` → `Data/DA_CrowdSettings`**, set on BP_GSGameMode (`AGSGameMode::CrowdSettings`, the only change
+  to existing gameplay code). It holds every number above, the mesh, the frames of the run loop and GE_Damage.
+- **The look** (`/Game/Art/Placeholders/Enemies/Crowd/`):
+  - **`SK_CrowdBeatCop`** (`Art/Blender/CrowdBeatCop.blend`, a copy of LowPolyBody.blend's body; LowPolyBody.blend
+    itself is untouched): `SK_LowPolyBody` plus the police cap (weighted to `head`) and the baton (weighted to `hand_r`,
+    placed by the hand's reference pose × the Beat Cop's yaw-90 attachment).
+    - 1,772 triangles, every vertex on exactly one bone.
+    - The FBX is `Art/Export/Enemies/SK_CrowdBeatCop.fbx`.
+  - **The AnimToTexture plugin (Experimental) is enabled.** It converted the mesh to `SM_CrowdBeatCop` and baked
+    `DA_CrowdBeatCop_VAT`:
+    - bone mode, one influence, 16 bit, UV channel 1;
+    - `MF_Unarmed_Jog_Fwd` at 30 fps = frames 0–53;
+    - three bone textures `T_CrowdBeatCop_*`.
+  - **`M_CrowdVAT`:** `M_LowPoly`'s Color / Roughness / Metallic / Emissive as material attributes, through the plugin's
+    `MF_BoneAnimation`. Each instance reads TimeOffset, PlayRate, StartFrame and EndFrame from its own custom data.
+  - **`MI_CrowdBeatCop_*`:** one per colour, copied from the Beat Cop's own MIs (skin, navy top and trousers, shoes,
+    hair, cap navy, visor, gold badge, baton black, rubber, steel).
+  - In PIE next to real Beat Cops they look the same: cap, badge, visor, baton in the right hand, the same blue.
+  - Each cop plays the jog loop with its own time offset at play rate = speed / 600. Cops standing at the player keep
+    jogging in place (only one loop is baked).
+- **Commands:**
+  - `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
+  - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows`
+    (-1 / 0 / 1) and `gs.Crowd.Draw` (0 hides the instances; the crowd keeps moving).
+- **Test** `Crowd.Test` (see the test table). Building it found one real bug and one test bug:
+  - **The bug:** separation let pairs get to 49.7 cm (the minimum is 60). The no-walk-into-a-neighbour rule was applied
+    to the desired velocity, and the real velocity lagged behind it. It is now applied to the real velocity.
+  - **The test bug:** god mode was off while the crowd closed in, so it killed the player before the touch window.
+- **How it was measured:**
+  - Town, PIE in the editor viewport in immersive mode, the editor maximized: **2560 × 1392**. That is 97% of
+    2560 × 1440, the most the window allows over the taskbar.
+  - A separate PIE window reported no render-thread time (GRenderThreadTime is set per Slate window), so it wasn't used.
+  - Screen percentage forced to 100 (`r.Editor.Viewport.OverridePIEScreenPercentage 0`, `r.ScreenPercentage 100`).
+  - Frame-rate cap lifted: `t.MaxFPS 0`, `r.VSync 0`, and the editor's own tick cap. The editor caps at the
+    engine's `SmoothedFrameRateRange` upper bound, 120; it was set to 1000 in memory.
+  - Throttling off, camera preset 3, `gs.God 1`, round paused in PreRound. Everything was set back afterwards.
+  - The player stood on the ring road (0, −83 m). The crowd was given 12–18 s to gather.
+  - Each case is one 20 s `gs.Crowd.Stats` sample:
+    - **standing still**, camera on the crowd (`gs.Crowd.Look -35`);
+    - **running**: `gs.Crowd.RunCircle` along the ring road (an 83 m circle round the town centre, 7.5 flow-field
+      rebuilds a second), the camera kept on the crowd.
+  - Hardware: RTX 5070 Ti, 2560 × 1440 monitor.
+- **Results** (frame: avg / p95 / worst ms; times are averages in ms):
+
+  | Cops | Case | Shadows | fps | Frame avg / p95 / worst | Game | Render | GPU | In view | Crowd game thread (flow / separation / move / instances) |
+  |---|---|---|---|---|---|---|---|---|---|
+  | 500 | still | on | 137.5 | 7.27 / 7.94 / 22.33 | 2.31 | 7.26 | 6.48 | ~295 | 0.185 (0.017 / 0.119 / 0.029 / 0.019) |
+  | 500 | running | on | 144.2 | 6.94 / 7.67 / 9.57 | 2.36 | 6.93 | 6.14 | ~499 | 0.191 (0.062 / 0.080 / 0.030 / 0.017) |
+  | 500 | still | off | 149.8 | 6.68 / 7.45 / 23.33 | 2.29 | 6.66 | 5.87 | ~500 | 0.160 (0.016 / 0.098 / 0.027 / 0.019) |
+  | 500 | running | off | 148.5 | 6.73 / 7.38 / 9.76 | 2.34 | 6.73 | 5.93 | ~497 | 0.192 (0.059 / 0.089 / 0.027 / 0.017) |
+  | 500 | still, not drawn | – | 161.8 | 6.18 / 6.81 / 22.55 | 2.22 | 6.17 | 5.40 | – | 0.160 |
+  | 2,000 | still | on | 125.6 | 7.96 / 8.62 / 22.28 | 3.02 | 7.95 | 7.14 | ~809 | 0.560 (0.018 / 0.387 / 0.105 / 0.047) |
+  | 2,000 | running | on | 123.5 | 8.10 / 8.96 / 11.21 | 3.07 | 8.09 | 7.27 | ~1,566 | 0.453 (0.070 / 0.232 / 0.111 / 0.038) |
+  | 2,000 | still | off | 129.6 | 7.71 / 8.36 / 23.66 | 2.97 | 7.69 | 6.89 | ~1,960 | 0.498 (0.019 / 0.339 / 0.094 / 0.044) |
+  | 2,000 | running | off | 129.5 | 7.72 / 8.52 / 10.85 | 3.01 | 7.72 | 6.90 | ~1,747 | 0.498 (0.068 / 0.284 / 0.104 / 0.041) |
+  | 2,000 | still, not drawn | – | 162.3 | 6.16 / 6.81 / 22.93 | 2.85 | 6.15 | 5.39 | – | 0.486 |
+  | 3,000 | still | on | 111.6 | 8.96 / 9.58 / 13.39 | 3.47 | 8.95 | 8.13 | ~1,654 | 0.813 (0.021 / 0.571 / 0.154 / 0.065) |
+  | 3,000 | running | on | 114.6 | 8.72 / 9.80 / 27.98 | 3.36 | 8.71 | 7.90 | ~2,134 | 0.651 (0.077 / 0.354 / 0.164 / 0.053) |
+  | 3,000 | still | off | 121.6 | 8.23 / 8.92 / 10.65 | 3.39 | 8.22 | 7.42 | ~2,947 | 0.716 (0.019 / 0.500 / 0.136 / 0.060) |
+  | 3,000 | running | off | 121.8 | 8.21 / 9.05 / 16.73 | 3.42 | 8.19 | 7.40 | ~2,519 | 0.718 (0.073 / 0.433 / 0.153 / 0.058) |
+  | 3,000 | still, not drawn | – | 162.6 | 6.15 / 7.90 / 22.24 | 3.28 | 6.03 | 5.39 | – | 0.696 |
+
+  - **Every case passes 60 fps by a wide margin.** The worst p95 is 9.80 ms (3,000, running, shadows on).
+  - **Drawing the crowd** (drawn, shadows on, against not drawn, still): 1.1 ms of frame time at 500 cops, 1.8 ms at
+    2,000 and 2.8 ms at 3,000. The GPU numbers move the same way (1.1 / 1.75 / 2.7 ms). That is roughly 0.9 ms per
+    1,000 cops.
+  - **Cop shadows** (virtual shadow maps) cost 0.25–0.75 ms at every size.
+  - **The crowd's own game-thread work** is 0.19 / 0.56 / 0.81 ms (separation is the largest part).
+    - A flow-field rebuild is 1.3–2.5 ms in one frame, the same at any count (it is a whole-grid search). It happens
+      2 times a second standing and 7.5 times a second running.
+    - Updating the instances is under 0.07 ms.
+  - **The frame is render-thread bound.** With nothing drawn the editor and the town already take about 6.1 ms of
+    render thread and 5.4 ms of GPU, and the frame follows the render thread.
+  - **Memory:** 1.75 / 2.49 / 2.85 MB: the crowd's arrays, the grid (about 1.2 MB of it), the ISM instance data as the
+    engine reports it, the mesh and the VAT textures.
+  - The "worst" frames of about 22 ms in still samples happen right after `gs.Crowd.Look` or a screenshot.
+    - The game thread's p95 (6–8 ms at 2,000–3,000) is inflated by the in-view count. It projects every cop every 10th
+      frame and only runs while sampling.
+    - Frame p95 isn't affected while drawing (render-bound). The not-drawn 3,000 sample's frame p95 of 7.90 is.
+  - A first running sample at 500 was discarded: the circle wasn't centred on the ring road, and a screenshot fell in
+    the window (worst frame 378 ms).
+  - Screenshots: `Saved/Screenshots/Prompt61f/Part1_500_Still.png`, `Part3_2000_Still.png`, `Part4_3000_Still.png`.
+- **No savings were needed or applied:** nothing missed 60 fps, so the "after" columns would equal the "before".
+- **Where the limit is on this PC (an extrapolation, not measured):**
+  - At 3,000 the frame is about 9 ms. Drawing grows by about 0.9 ms per 1,000 cops, and the crowd's game thread by
+    about 0.27 ms per 1,000 (off the critical path while the render thread leads).
+  - The crowd alone would reach 16.7 ms at roughly 10,000–11,000 cops in this town (about one per walkable cell inside
+    60 m).
+  - The real limit in the game will come earlier, from what this test leaves out: hits, kills, drops, damage numbers
+    and health per cop.
+  - The flow-field rebuild spikes (up to 2.5 ms) are the first thing to fix at larger maps (the 500 × 500 m city has
+    250,000 cells).
+- **To make this the real game's Beat Cops and Rushers** (suggestions, not built):
+  1. **Combat against the crowd:**
+     - Player traces, projectiles, Barbed Wire, blasts and the other area weapons query the crowd's spatial hash
+       (a capsule test per candidate), not physics.
+     - Health lives in an array, and damage is a crowd function that keeps the rules: the Damage attribute, crits,
+       damage numbers.
+     - A kill calls the GameMode's kill path (cash, XP orb, health orb, combo, Leech, Powder Keg) with a position
+       instead of an actor.
+     - GAS stays on the player.
+  2. **Waves:** the wave director spawns "light" enemy types (a flag on `UGSEnemyData`) into the crowd, with their
+     telegraph discs instanced too. Rusher packs work the same.
+  3. **Attacks and animation:**
+     - The Beat Cop's wind-up glow and melee hit per cop (the glow as a per-instance custom float on `M_CrowdVAT`).
+     - More baked loops (idle, attack, death) chosen per instance.
+     - Corpses frozen on a death frame and faded, no ragdoll.
+  4. **Speed-ups for bigger crowds:**
+     - Separation and steering with `ParallelFor`.
+     - The flow field rebuilt only within about 80 m of the player, or on a worker thread.
+     - Far cops updated less often, and a lower-poly LOD.
+  5. **Keep the special types** (Shield, Grenadier, Heavy, Sniper, Drone) as full characters: they are few, and they
+     need their own AI.
+  6. **Co-op (M6):** crowd state would need replicating (quantized positions or a deterministic simulation).
+- **Decided here, to confirm:**
+  - 1 m cells.
+  - Cops stop 70–90 cm from the player, and the player walks through them.
+  - Touch damage comes from the player's own ASC.
+  - The colours are per-slot MIs.
+  - `AGSGameMode` gets a `CrowdSettings` property.
+  - The plugin stays enabled.
+  - Part 2 (1,000) was skipped at the user's request.
+  - The measuring resolution was 2560 × 1392.
+- **Full suite:** 79 tests, all passing, in 291.5 s.
+
 ---
 
 ## Console commands and CVars
@@ -4674,6 +4835,10 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Camera.Preset <N>` (cvar) | Prompt 61b, not a cheat: the camera preset from `DA_PlayerMovementSettings.CameraPresets` (0 = the camera before 61b, 1–3 = further back and higher; -1 = the asset's `DefaultCameraPreset`, 3 since Prompt 61e). Applies at once, in the hub and in a run. |
 | `gs.Camera.AimArm <cm>`, `gs.Camera.AimFOV <deg>` (cvars) | Prompt 61b: the aim view's arm length and FOV, overriding the preset's (any preset); 0 = the preset's. |
 | `gs.Camera.TiltShift <0..1>` (cvar) | Prompt 61b: tilt-shift strength (blur bands at the top and bottom of the picture, sharp middle; fades out while aiming). 0 = off, no post-process pass (the default); 0.15 = very low. |
+| `gs.Crowd.Test <N>` | Prompt 61f crowd test: replace the light-cop crowd (`UGSCrowdSubsystem`) with N cops on walkable ground 20–60 m around the player; 0 removes them all. Run map only (needs `DA_CrowdSettings` on the GameMode). |
+| `gs.Crowd.Stats [Seconds]` | No argument / 0: a snapshot (cops, instances, grid, last frame's flow / separation / move / instance times, flow rebuilds, touch hits, memory). N: sample N seconds of real time and log fps, frame avg / p95 / worst, game / render / GPU (avg and p95), cops alive and in view, the crowd's per-step times, flow rebuilds a second and memory. |
+| `gs.Crowd.RunCircle <Seconds> [RadiusM=15]`, `gs.Crowd.Look [Pitch=-35]` | Crowd test measuring aids: the player runs a circle through where they stand (centre to the camera's right) while the camera stays on the crowd; turn the camera to the crowd's centre. |
+| `gs.Crowd.Shadows -1\|0\|1`, `gs.Crowd.Draw 0\|1` (cvars) | Crowd test: light cops' shadows (-1 = DA_CrowdSettings); 0 hides the instances while the crowd keeps moving (to measure the drawing cost). |
 
 Launch arg: `-GSSeed=N` fixes the run seed.
 
@@ -4778,7 +4943,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (78, all passing, about 285 s)
+## Automation tests (79, all passing, about 291 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -4867,6 +5032,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Camera.Presets` | Prompt 61b: four presets in `DA_PlayerMovementSettings` with the prompt's numbers (0 = arm 350, pivot 0, shoulder (0, 60, 60), FOV 90, aim 180 / 65 / 0 exactly; 1–3 = 525 / 700 / 875, pivot 50 / 100 / 150, aim 300 / 80 at half the height), default preset 3 (since Prompt 61e), `gs.Camera.Preset` -1 by default. On a clear ring-road lane, for every preset via `gs.Camera.Preset`: the boom's arm, pivot height, shoulder offset and the camera's FOV, the camera where the arm puts it (within 2 cm); aiming in and out: every frame moves only toward the target and no further than the blend allows, several frames, then exactly the aim view and back. `gs.Camera.AimArm` 400 / `AimFOV` 70 override the aim view (preset 2 and 0), 0 = the preset's again. A preset change applies on the next frame. A cop 2 m behind the player (preset 0) and its corpse ignore the camera channel and don't push the camera in. A wall 4 m behind (preset 2): the camera eases in and stops in front of it; the wall gone: no jump, every frame within the ease, back to the full arm. Backing into a wall at 6 m/s: under 60 cm of pull-in per frame, never through the wall. Four narrow spots next to the town's centre cover, a full turn at 120°/s in presets 3 and 0: pushed in on some frames, never inside geometry, never steps out beyond the ease (logs the pull-ins). The hub: preset 3 by default (arm 875, pivot 150), `gs.Camera.Preset` 2 and 0 switch there too; since Prompt 61e also the hub in preset 3: a full turn at a corner, mid-wall and beside the portal, and a walk 1.5 m inside every wall then round the portal (over 150 m, the portal not entered), plus the same walk round the town's biggest centre cover (most of the loop): never inside geometry, always eases back out (logs the frames pushed in and the pull-ins). Game time ×2, ×3 for the turns and walks. |
 | `Camera.ShotsHitCrosshair` | Prompt 61b, a zero-spread rifle on a clear lane: every preset, hip and aiming, a cop at 10 m and at 30 m: the crosshair is on the cop and the shot hits it (16 of 16). Every preset, hip and aiming, both shoulders, pitch −60 / −30 / 0 / +30: the crosshair's ray clears the player's capsule (logs the closest). Presets 2 and 3: low cover 2.5 m ahead that blocks the gun's line but not the crosshair's ray: the shot hits the cop, along the crosshair's ray; the cover raised over the crosshair too: the cop is untouched and the shot isn't moved. Game time ×4 (×2 before Prompt 61e). |
 | `Camera.TiltShift` | Prompt 61b: `M_TiltShift` is a post-process material on the movement settings, its bands stop well clear of the crosshair; `gs.Camera.TiltShift` is 0 by default: strength 0, no pass, no blendables on the camera; 0.15: strength 0.15, the pass is on, the bottom band starts below the player's feet on screen; aiming fades it (between 0 and 0.15 after 0.1 s) and removes the pass once aimed; releasing brings it back; 0 again removes it. Game time ×2. |
+| `Crowd.Test` | Prompt 61f: DA_CrowdSettings on the GameMode (mesh, GE_Damage, touch 12 every 0.5 s, ring 20–60 m); `gs.Crowd.Test 200` gives 200 light cops and 200 instances and no AGSEnemyCharacter, every one on a walkable cell the flow field reaches, 20–60 m out, none inside geometry; the nearest gets within 3 m in under 20 s of game time; 8 s later none has been inside geometry in any frame, no pair is closer than 70 − 10 cm and at least 15 are within 5 m; god mode off for 2 s: at least one touch hit, each 12, at most 5, at least 0.5 s apart; god mode on for 2 s: no Health lost while touching; 7 cops placed behind the plaza building (the building on the straight line to the player) all go round it to within 3 m, never inside geometry, and keep their spacing; `gs.Crowd.Test 0` removes every cop and instance. Game time ×4, god mode on except the touch window. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5069,6 +5235,20 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Crowd test (Prompt 61f; a test, not used by the game):
+  - The light cops have no health and nothing hits them; they only chase and touch. Standing cops keep jogging in place
+    (one baked loop). They don't block the player.
+  - The flow field is a whole-grid search, 1.3–2.5 ms in the frame it is rebuilt (up to 7.5 times a second while the
+    player runs). On the 500 × 500 m city (250,000 cells) it will cost more.
+  - The crowd's instances have no previous-frame transforms, so motion blur and temporal AA see no motion for them
+    (faint smearing on fast arms).
+  - Measuring in PIE: a separate PIE window reports 0 for the render thread time (it is set per Slate window), and the
+    editor caps the frame rate at its `SmoothedFrameRateRange` upper bound (120) unless that is raised in memory.
+  - `gs.Crowd.Stats` counts cops in view by projecting every cop every 10th frame; at 3,000 that inflates the game
+    thread's p95.
+  - The AnimToTexture plugin is Experimental.
+  - `SM_CrowdBeatCop`'s material slots lost their names in the conversion; the MIs are assigned by index in the skeletal
+    mesh's order.
 - Pulled-back camera (Prompt 61b):
   - When the camera swings behind a wall edge (turning next to cover), the boom's probe snaps it in, up to about 1.2 m in
     one frame in preset 3 (39 cm in preset 0). Easing back out is smooth. A probe that looks ahead of the turn, or
@@ -5569,6 +5749,10 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     view-menu settings later.
 61c. ~~**Rushers are at most 30% of a generated wave.**~~ Done after 61e (see Prompt 61c).
 61d. ~~**The dash is earned.**~~ Done (see Prompt 61d).
+61f. ~~**Crowd test: light cops.**~~ Done (see Prompt 61f): 3,000 at 112–122 fps (p95 under 10 ms). Suggested follow-up,
+    not scheduled: turn the light cops into the real Beat Cops and Rushers (hits and kills through the spatial hash, the
+    wave director spawning light types, wind-up glow and melee per cop, more baked loops, threaded steering and a
+    region-limited flow field); see the list under Prompt 61f.
 62. **Shield** (round 6).
 63. **Heavy** (round 10).
 64. **Grenadier** (round 8).
@@ -5715,6 +5899,10 @@ enemy is a full character (CharacterMovement, a StateTree AI controller with sig
 with animation), and 100 of them cost about 6.7 ms of game thread in PIE. Thousands need a lighter kind of enemy for the
 common types (for example Mass entities with instanced or vertex-animated meshes and simple steering), with full
 characters kept for the few special ones. Nothing about it is decided.
+
+Prompt 61f tested that lighter kind (a manager with arrays, a flow field and VAT-animated instanced meshes; not Mass):
+3,000 light cops run at 112–122 fps on this PC, and the crowd alone would reach 60 fps at roughly 10,000–11,000. What
+building it into the game would take is listed under Prompt 61f.
 
 ## Later — co-op (M6)
 
