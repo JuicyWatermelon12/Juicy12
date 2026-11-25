@@ -15,6 +15,7 @@
 #include "GSAttributeSet.h"
 #include "GSCharacter.h"
 #include "GSComboComponent.h"
+#include "GSCrowdSubsystem.h"
 #include "GSEnemyCharacter.h"
 #include "GSEnemyData.h"
 #include "GSCombatSettings.h"
@@ -1198,6 +1199,38 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 		else
 		{
 			GameMode->SetRound(FCString::Atoi(*Args[0]));
+		}
+	}
+	else if (Command.StartsWith(TEXT("Crowd")))
+	{
+		// Prompt 61f crowd test (UGSCrowdSubsystem; single-player only, TODO(co-op)).
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC);
+		if (!Crowd)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Crowd: no crowd subsystem in this world."));
+		}
+		else if (Command == TEXT("CrowdTest"))
+		{
+			if (Args.Num() < 1)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Crowd.Test <Count> (0 removes them all)"));
+			}
+			else
+			{
+				Crowd->SpawnCrowd(PC, FCString::Atoi(*Args[0]));
+			}
+		}
+		else if (Command == TEXT("CrowdStats"))
+		{
+			Crowd->StartStatsWindow(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f);
+		}
+		else if (Command == TEXT("CrowdRunCircle"))
+		{
+			Crowd->StartRunCircle(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 20.f, (Args.Num() > 1 ? FCString::Atof(*Args[1]) : 15.f) * 100.f);
+		}
+		else if (Command == TEXT("CrowdLook"))
+		{
+			Crowd->LookAtCrowd(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : -35.f);
 		}
 	}
 	else

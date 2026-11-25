@@ -23,6 +23,8 @@
 //   gs.Debug.Boundary 1                                 draw the map boundary (AGSMapBoundary)
 //   gs.Upgrade.Offer / Choose <0-2> / Reroll            queue, pick from and reroll level-up offers (AGSGameMode)
 //   gs.Profile.AddCash <N> / Reset / Save / Print       permanent cash (UGSProfileSubsystem; local, not forwarded)
+//   gs.Crowd.Test <N> / gs.Crowd.Stats [Seconds]        crowd test: light cops (UGSCrowdSubsystem, Prompt 61f);
+//   gs.Crowd.RunCircle <S> [R] / gs.Crowd.Look          measuring aids; cvars gs.Crowd.Shadows, gs.Crowd.Draw
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -91,6 +93,32 @@ namespace GSCheats
 		TEXT("gs.SetAttr"),
 		TEXT("Set a player attribute's base value. Usage: gs.SetAttr <Health|MaxHealth|MoveSpeed|Damage|FireRate|PickupRadius|XPGain|ReloadSpeed> <Value>"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("SetAttr"), Args, World); }),
+		ECVF_Cheat);
+
+	// --- Prompt 61f crowd test (light cops, UGSCrowdSubsystem) ---
+
+	FAutoConsoleCommandWithWorldAndArgs CrowdTestCommand(
+		TEXT("gs.Crowd.Test"),
+		TEXT("Crowd test: replace the light-cop crowd with <Count> cops on walkable ground 20-60 m around the player (0 removes them all). Usage: gs.Crowd.Test 500"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdTest"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs CrowdStatsCommand(
+		TEXT("gs.Crowd.Stats"),
+		TEXT("Crowd test: 0 / no argument = print a snapshot; N = sample N seconds and log fps, frame / game / render / GPU times, cops alive and in view, flow field / separation / move / instance times and memory. Usage: gs.Crowd.Stats 20"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdStats"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs CrowdRunCircleCommand(
+		TEXT("gs.Crowd.RunCircle"),
+		TEXT("Crowd test measuring aid: the player runs a circle (through where they stand, centre to the camera's right) for <Seconds> while the camera stays on the crowd. Usage: gs.Crowd.RunCircle <Seconds=20> [RadiusM=15]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdRunCircle"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs CrowdLookCommand(
+		TEXT("gs.Crowd.Look"),
+		TEXT("Crowd test measuring aid: turn the camera toward the crowd's centre. Usage: gs.Crowd.Look [Pitch=-35]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdLook"), Args, World); }),
 		ECVF_Cheat);
 
 	// --- Hub <-> run map travel (debug shortcuts; the portal is the real way in) ---

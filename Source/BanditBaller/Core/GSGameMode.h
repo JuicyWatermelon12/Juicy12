@@ -21,6 +21,7 @@ class UGSDynamiteSettings;
 class UGSLuckyCoinSettings;
 class UGSMolotovSettings;
 class UGSTomahawkSettings;
+class UGSCrowdSettings;
 class UGSComboSettings;
 class UGSCombatSettings;
 class UGSRoundClearSettings;
@@ -213,6 +214,9 @@ public:
 
 	/** DA_CombatSettings (crit multiplier); may be null (callers fall back to the class defaults). */
 	const UGSCombatSettings* GetCombatSettings() const;
+
+	/** Crowd test tuning (DA_CrowdSettings, Prompt 61f); gs.Crowd.Test refuses if unset. */
+	const UGSCrowdSettings* GetCrowdSettings() const { return CrowdSettings; }
 
 	/** Floating Gun tuning (DA_FloatingGunSettings); no guns if unset. */
 	const UGSFloatingGunSettings* GetFloatingGunSettings() const { return FloatingGunSettings; }
@@ -410,6 +414,10 @@ protected:
 	/** Tomahawk: damage, throw interval, range, flight, tomahawks per throw, power bonuses, look (DA_TomahawkSettings). */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TObjectPtr<UGSTomahawkSettings> TomahawkSettings;
+
+	/** Prompt 61f crowd test (light cops, UGSCrowdSubsystem): grid, steering, touch damage, look (DA_CrowdSettings). */
+	UPROPERTY(EditDefaultsOnly, Category = "Crowd")
+	TObjectPtr<UGSCrowdSettings> CrowdSettings;
 
 	/** Round-clear bonus: base, no damage, fast clear (DA_RoundClearSettings). No bonus if unset. */
 	UPROPERTY(EditDefaultsOnly, Category = "Economy")

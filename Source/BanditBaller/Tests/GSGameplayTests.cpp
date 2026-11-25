@@ -42,6 +42,8 @@
 #include "GSCashSettings.h"
 #include "GSComboComponent.h"
 #include "GSComboSettings.h"
+#include "GSCrowdSettings.h"
+#include "GSCrowdSubsystem.h"
 #include "GSRoundClearSettings.h"
 
 #include "GSRunSummaryWidget.h"
@@ -17071,6 +17073,355 @@ bool FGSRoundTypeShareCapTest::RunTest(const FString& Parameters)
 			Table += FString::Printf(TEXT("\n    rounds 6-20 in total: before %d, after %d"), TotalBefore, TotalAfter);
 		}
 		AddInfo(TEXT("[wave] enemies by type (BC Beat Cop, R Rusher (packs), PO Patrol Officer):") + Table);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 61f: crowd test (light cops in UGSCrowdSubsystem)
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	UGSCrowdSubsystem* GetCrowd()
+	{
+		return GetPIEWorld() ? GetPIEWorld()->GetSubsystem<UGSCrowdSubsystem>() : nullptr;
+	}
+
+	void CrowdConsole(const FString& Command)
+	{
+		GEngine->Exec(GetPIEWorld(), *Command);
+	}
+
+	/** Cops whose body (a capsule a little thinner than the agent radius) overlaps world geometry right now. */
+	int32 CountCopsInsideGeometry(const UGSCrowdSubsystem* Crowd, FVector* OutFirst = nullptr)
+	{
+		const UGSCrowdSettings* Settings = Crowd->GetSettings();
+		const float Radius = FMath::Max(Settings->AgentRadius - 5.f, 5.f);
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Radius, 60.f);
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdTest), false);
+		if (GetPlayer())
+		{
+			Params.AddIgnoredActor(GetPlayer());
+		}
+		int32 Inside = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			// Centre 100 cm up: the capsule spans 40-160 cm above the feet, inside the grid's obstacle band (30-170 cm).
+			if (GetPIEWorld()->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 100.f), FQuat::Identity, Solid, Capsule, Params))
+			{
+				if (Inside == 0 && OutFirst)
+				{
+					*OutFirst = P;
+				}
+				++Inside;
+			}
+		}
+		return Inside;
+	}
+
+	float NearestCopDistance(const UGSCrowdSubsystem* Crowd, const FVector& To)
+	{
+		float Best = TNumericLimits<float>::Max();
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			Best = FMath::Min(Best, FVector::Dist2D(P, To));
+		}
+		return Best;
+	}
+
+	float ClosestCopPair(const UGSCrowdSubsystem* Crowd)
+	{
+		const TConstArrayView<FVector> P = Crowd->GetPositions();
+		float Best = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			for (int32 j = i + 1; j < P.Num(); ++j)
+			{
+				Best = FMath::Min(Best, FVector::Dist2D(P[i], P[j]));
+			}
+		}
+		return Best;
+	}
+
+	struct FCrowdTestState
+	{
+		int32 EnemiesBefore = 0;
+		int32 InsideFrames = 0;
+		int32 InsideCops = 0;
+		FVector FirstInside = FVector::ZeroVector;
+		double WindowStart = 0.0;
+		float LastHealth = 0.f;
+		TArray<double> HitTimes;
+		TArray<float> HitAmounts;
+		FVector BuildingCenter = FVector::ZeroVector;
+		FVector BuildingExtent = FVector::ZeroVector;
+		FString BuildingName;
+		FVector PlayerSpot = FVector::ZeroVector;
+		int32 BehindPlaced = 0;
+	};
+
+	/** Poll every frame: count cops inside geometry (the crowd is never allowed in). */
+	void TrackCrowdInsideGeometry(const TSharedRef<FCrowdTestState>& S)
+	{
+		if (const UGSCrowdSubsystem* Crowd = GetCrowd())
+		{
+			FVector First;
+			const int32 Inside = CountCopsInsideGeometry(Crowd, &First);
+			if (Inside > 0)
+			{
+				if (S->InsideFrames == 0)
+				{
+					S->FirstInside = First;
+				}
+				++S->InsideFrames;
+				S->InsideCops = FMath::Max(S->InsideCops, Inside);
+			}
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdTest, "BanditBaller.Crowd.Test", GSTests::TestFlags)
+bool FGSCrowdTest::RunTest(const FString& Parameters)
+{
+	TSharedRef<FCrowdTestState> S = MakeShared<FCrowdTestState>();
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true); // stay in PreRound: no real cops
+		SpeedUpWorld(4.f);
+		CrowdConsole(TEXT("gs.God 1")); // the crowd would kill the player while closing in; god mode is off only for the touch window
+		TestNotNull(TEXT("DA_CrowdSettings is set on BP_GSGameMode"), GetGameMode()->GetCrowdSettings());
+		const UGSCrowdSettings* Settings = GetGameMode()->GetCrowdSettings();
+		if (Settings)
+		{
+			TestNotNull(TEXT("Crowd mesh set"), Settings->Mesh.Get());
+			TestNotNull(TEXT("Crowd touch damage effect set"), Settings->DamageEffect.Get());
+			TestEqual(TEXT("Touch damage 12"), Settings->TouchDamage, 12.f);
+			TestEqual(TEXT("Touch interval 0.5 s"), Settings->TouchInterval, 0.5f);
+			TestEqual(TEXT("Spawn ring 20-60 m"), FVector2D(Settings->SpawnRingMin, Settings->SpawnRingMax), FVector2D(2000.f, 6000.f));
+		}
+		int32 Enemies = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++Enemies;
+		}
+		S->EnemiesBefore = Enemies;
+		CrowdConsole(TEXT("gs.Crowd.Test 200"));
+
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!TestNotNull(TEXT("Crowd subsystem"), Crowd))
+		{
+			return;
+		}
+		TestEqual(TEXT("gs.Crowd.Test 200 places 200 light cops"), Crowd->GetNumCops(), 200);
+		TestEqual(TEXT("one instance per cop"), Crowd->GetNumInstances(), 200);
+		int32 EnemiesAfter = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++EnemiesAfter;
+		}
+		TestEqual(TEXT("no AGSEnemyCharacter spawned"), EnemiesAfter, S->EnemiesBefore);
+		const FVector PlayerLocation = GetPlayer()->GetActorLocation();
+		int32 OffGround = 0, OutOfRing = 0, Unreachable = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			OffGround += Crowd->IsWalkable(P) ? 0 : 1;
+			Unreachable += Crowd->GetFlowCost(P) >= 0 ? 0 : 1;
+			const float D = FVector::Dist2D(P, PlayerLocation);
+			OutOfRing += (D < Settings->SpawnRingMin - Settings->CellSize || D > Settings->SpawnRingMax + Settings->CellSize) ? 1 : 0;
+		}
+		TestEqual(TEXT("every cop starts on a walkable cell"), OffGround, 0);
+		TestEqual(TEXT("every cop starts where the flow field reaches the player"), Unreachable, 0);
+		TestEqual(TEXT("every cop starts 20-60 m from the player"), OutOfRing, 0);
+		TestEqual(TEXT("no cop starts inside geometry"), CountCopsInsideGeometry(Crowd), 0);
+		AddInfo(FString::Printf(TEXT("[crowd] nearest cop at the start: %.1f m"), NearestCopDistance(Crowd, PlayerLocation) / 100.f));
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	// They move toward the player: the nearest gets within 3 m within 20 s of game time, never inside geometry on the way.
+	WaitUntil(this, TEXT("the nearest light cop within 3 m of the player"), [S]()
+	{
+		TrackCrowdInsideGeometry(S);
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		return Crowd && GetPlayer() && NearestCopDistance(Crowd, GetPlayer()->GetActorLocation()) <= 300.f;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const double Took = GetPIEWorld()->GetTimeSeconds() - S->WindowStart;
+		TestTrue(FString::Printf(TEXT("the nearest gets within 3 m in under 20 s of game time (%.1f s)"), Took), Took <= 20.0);
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	// Let the crowd surround the player (game time), still checking geometry every frame.
+	WaitUntil(this, TEXT("8 s of game time with the crowd closing in"), [S]()
+	{
+		TrackCrowdInsideGeometry(S);
+		return GetPIEWorld()->GetTimeSeconds() - S->WindowStart >= 8.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		TestEqual(FString::Printf(TEXT("no light cop inside geometry while the crowd closes in (first at %s)"), *S->FirstInside.ToCompactString()), S->InsideFrames, 0);
+		const float Sep = Crowd->GetSettings()->SeparationDistance;
+		const float Closest = ClosestCopPair(Crowd);
+		TestTrue(FString::Printf(TEXT("no two cops closer than %.0f cm - 10 cm (closest pair %.1f cm)"), Sep, Closest), Closest >= Sep - 10.f);
+		int32 Near = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			Near += FVector::Dist2D(P, GetPlayer()->GetActorLocation()) <= 500.f ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("[crowd] after 8 s round the player: %d within 5 m, closest pair %.1f cm, %d flow rebuilds"), Near, Closest, Crowd->GetFlowRebuilds()));
+		TestTrue(TEXT("the crowd gathers round the player (at least 15 within 5 m)"), Near >= 15);
+
+		// Touch damage: god off, record every Health loss for 2 s of game time.
+		TestTrue(TEXT("the player is alive and at full health before the touch window"), GetHealth(GetPlayerASC()) >= GetMaxHealth(GetPlayerASC()) - 0.01f);
+		CrowdConsole(TEXT("gs.God 0"));
+		S->LastHealth = GetHealth(GetPlayerASC());
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("2 s of game time touching the crowd, god mode off"), [S]()
+	{
+		const float Health = GetHealth(GetPlayerASC());
+		if (Health < S->LastHealth - 0.01f)
+		{
+			S->HitTimes.Add(GetPIEWorld()->GetTimeSeconds());
+			S->HitAmounts.Add(S->LastHealth - Health);
+		}
+		S->LastHealth = Health;
+		return GetPIEWorld()->GetTimeSeconds() - S->WindowStart >= 2.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestTrue(FString::Printf(TEXT("touch damage hurts the player (%d hits in 2 s)"), S->HitTimes.Num()), S->HitTimes.Num() >= 1);
+		TestTrue(FString::Printf(TEXT("at most one hit every 0.5 s: %d hits in 2 s"), S->HitTimes.Num()), S->HitTimes.Num() <= 5);
+		for (int32 i = 0; i < S->HitAmounts.Num(); ++i)
+		{
+			TestEqual(TEXT("each touch hit is 12"), S->HitAmounts[i], 12.f, 0.01f);
+			if (i > 0)
+			{
+				TestTrue(FString::Printf(TEXT("hits %d and %d at least 0.5 s apart (%.3f s)"), i, i + 1, S->HitTimes[i] - S->HitTimes[i - 1]),
+					S->HitTimes[i] - S->HitTimes[i - 1] >= 0.5 - 0.001);
+			}
+		}
+		// God mode on: no Health lost while they keep touching.
+		CrowdConsole(TEXT("gs.God 1"));
+		S->LastHealth = GetHealth(GetPlayerASC());
+		S->HitTimes.Reset();
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("2 s of game time touching the crowd, god mode on"), [S]()
+	{
+		if (GetHealth(GetPlayerASC()) < S->LastHealth - 0.01f)
+		{
+			S->HitTimes.Add(GetPIEWorld()->GetTimeSeconds());
+		}
+		return GetPIEWorld()->GetTimeSeconds() - S->WindowStart >= 2.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("gs.God 1: no Health lost to touches"), S->HitTimes.Num(), 0);
+		TestTrue(TEXT("still touching (the crowd is at the player)"), NearestCopDistance(GetCrowd(), GetPlayer()->GetActorLocation()) <= GetCrowd()->GetSettings()->TouchRange);
+
+		// A building between them: the player on one side of the plaza building, cops on the far side.
+		UWorld* World = GetPIEWorld();
+		AActor* Building = nullptr;
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (It->GetActorLabel().Contains(TEXT("PlazaBuilding")))
+			{
+				Building = *It;
+				break;
+			}
+		}
+		if (!TestNotNull(TEXT("the town's plaza building"), Building))
+		{
+			return;
+		}
+		Building->GetActorBounds(false, S->BuildingCenter, S->BuildingExtent);
+		S->BuildingName = Building->GetActorLabel();
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		CrowdConsole(TEXT("gs.Crowd.Test 0"));
+		// Player on the -X side, cops on the +X side (first walkable spots 2-8 m out from the faces).
+		auto FindSpot = [&](float Sign, float Y) -> FVector
+		{
+			for (float Out = 200.f; Out <= 800.f; Out += 50.f)
+			{
+				const FVector P(S->BuildingCenter.X + Sign * (S->BuildingExtent.X + Out), S->BuildingCenter.Y + Y, S->BuildingCenter.Z);
+				if (Crowd->IsWalkable(P))
+				{
+					return P;
+				}
+			}
+			return FVector::ZeroVector;
+		};
+		const FVector PlayerSpot = FindSpot(-1.f, 0.f);
+		if (!TestFalse(TEXT("a walkable spot beside the building for the player"), PlayerSpot.IsZero()))
+		{
+			return;
+		}
+		S->PlayerSpot = FVector(PlayerSpot.X, PlayerSpot.Y, GetPlayer()->GetActorLocation().Z + 50.f);
+		GetPlayer()->TeleportTo(S->PlayerSpot, GetPlayer()->GetActorRotation());
+		TArray<FVector> Behind;
+		for (float Y = -300.f; Y <= 300.f; Y += 100.f)
+		{
+			const FVector Spot = FindSpot(1.f, Y);
+			if (!Spot.IsZero())
+			{
+				Behind.Add(Spot);
+			}
+		}
+		S->BehindPlaced = Crowd->SpawnCrowdAt(GetPC(), Behind);
+		TestTrue(FString::Printf(TEXT("cops placed behind %s (%d)"), *S->BuildingName, S->BehindPlaced), S->BehindPlaced >= 5);
+		// The straight line from each cop to the player crosses the building.
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdTestLine), false, GetPlayer());
+		int32 Blocked = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			Blocked += World->LineTraceSingleByObjectType(Hit, P + FVector(0.f, 0.f, 100.f), FVector(S->PlayerSpot.X, S->PlayerSpot.Y, P.Z + 100.f),
+				FCollisionObjectQueryParams(ECC_WorldStatic), Params) ? 1 : 0;
+		}
+		TestEqual(TEXT("the building is between every cop and the player"), Blocked, S->BehindPlaced);
+		S->InsideFrames = 0;
+		S->InsideCops = 0;
+		S->WindowStart = World->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("every cop round the building to within 3 m of the player"), [S]()
+	{
+		TrackCrowdInsideGeometry(S);
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!Crowd || Crowd->GetNumCops() == 0 || !GetPlayer())
+		{
+			return false;
+		}
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			if (FVector::Dist2D(P, GetPlayer()->GetActorLocation()) > 300.f)
+			{
+				return false;
+			}
+		}
+		return true;
+	}, 40.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		AddInfo(FString::Printf(TEXT("[crowd] %d cops went round %s (%.0f x %.0f m) in %.1f s of game time"), S->BehindPlaced, *S->BuildingName,
+			S->BuildingExtent.X / 50.f, S->BuildingExtent.Y / 50.f, GetPIEWorld()->GetTimeSeconds() - S->WindowStart));
+		TestEqual(FString::Printf(TEXT("no cop inside geometry going round the building (first at %s)"), *S->FirstInside.ToCompactString()), S->InsideFrames, 0);
+		const float Closest = ClosestCopPair(Crowd);
+		TestTrue(FString::Printf(TEXT("no two cops closer than the separation distance - 10 cm round the player (%.1f cm)"), Closest),
+			Closest >= Crowd->GetSettings()->SeparationDistance - 10.f);
+
+		// gs.Crowd.Test 0 removes them all.
+		CrowdConsole(TEXT("gs.Crowd.Test 0"));
+		TestEqual(TEXT("gs.Crowd.Test 0 removes every light cop"), GetCrowd()->GetNumCops(), 0);
+		TestEqual(TEXT("and every instance"), GetCrowd()->GetNumInstances(), 0);
+		CrowdConsole(TEXT("gs.God 0"));
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;
