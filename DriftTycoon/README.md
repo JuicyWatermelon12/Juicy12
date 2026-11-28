@@ -63,9 +63,6 @@ of away earnings, and start a Drift run at 5 km.
   tabs, or in the top-right corner of the strip above an open panel). Each panel opens on its own default view and
   closing it goes back to the normal one; the game always opens on the normal view.
   - **The Venue menu** frames the track close up (about twice as close as the full view), so the upgrades show.
-  - **Each venue upgrade you buy** makes the camera glide to what it added. The spot isn't set by hand: the venue
-    is built one level lower and compared with now (the crowd left out, since fans are seated at random), and the
-    camera centres the new pieces in the strip above the panel, a little closer for a single small piece.
 - **Three limits to upgrade:** pits (how many cars run), the cars themselves (style a second), and the crowd
   (how much style it can cheer for, which caps income). The venue's upgrade lines raise the crowd, cash and style.
 - **Venue upgrades** (Venue tab): seven lines, 50 levels at every venue, and every level shows on the venue.
@@ -252,3 +249,6 @@ and earlier venues come back owned with no upgrades.
 
 - **Part steps:** split each part stage into three steps (for example Race I, II and III), each giving a third of the
   stage's bonus, for more frequent, smaller purchases. The part rows would show the stage name and three small steps.
+- **Glide to new upgrades:** tried and taken out. After a venue upgrade was bought the camera glided to what it
+  added. The code is still in `world.js` (`showUpgrade`, not called): it finds the new pieces by building the venue
+  one level lower and comparing (the crowd left out), and centres them in the strip above the panel.

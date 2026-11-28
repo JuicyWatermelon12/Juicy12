@@ -580,7 +580,8 @@
       });
       return out;   // the crowd is left out: fans are seated at random on every build
     }
-    /* After a venue upgrade is bought: find what it added (the venue built one level lower, against now) and glide there. */
+    /* Find what a venue upgrade added (the venue built one level lower, against now) and glide there.
+       Not used for now: the glide after each purchase was taken out (see README, Ideas for later). */
     function showUpgrade(lineId) {
       const lv = state.venue[lineId];
       if (!lv) return false;

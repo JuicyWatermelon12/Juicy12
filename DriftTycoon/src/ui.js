@@ -569,7 +569,6 @@
         changed = G.dismissProspects(state); closeModal();
       }
       if (changed) { actions.changed(); render(); }
-      if (changed && a === 'venue') world.showUpgrade(b.dataset.id);   // glide to what was just built
       else if (b.dataset.cost) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
     }
     // settings sliders: saved as they move
