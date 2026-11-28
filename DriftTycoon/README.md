@@ -43,8 +43,9 @@ of away earnings, and start a Drift run at 5 km.
   - **Empty cars:** a car with nobody to drive it earns nothing. A "Needs a driver" bubble floats over it in its
     pit until the seat is filled (also after letting its driver go), the Team tab shows a red dot, and the car's
     Garage status reads "Needs a driver". Tapping the bubble opens the Team tab and makes the tryout's button pulse.
-  - **Rarity at a glance:** wherever a driver is picked, and on each car in the Garage, a small square in the
-    rarity colour and the driver's level sit beside the name.
+  - **Rarity at a glance:** wherever a driver is picked or named in a list, a small square in the rarity colour and
+    the driver's level sit beside the name: the driver picker, the car picker (its title and each "Swaps with"
+    line), each car in the Garage, and Drift mode's car picker.
 - **Crashes and mechanics:** a drifting car can spin out. A free mechanic runs to it, repairs it and it rejoins
   when the track around it is clear. More mechanics repair more cars at once; training shortens repairs.
 - **Pit stops:** every car drives into its own pit now and then (each car rolls its own times: every 2–3 minutes

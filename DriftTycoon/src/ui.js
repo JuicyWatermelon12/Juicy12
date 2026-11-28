@@ -303,11 +303,11 @@
     }
     function pickCar(driverId) {
       const d = G.getDriver(state, driverId);
-      let h = '<h2>Which car for ' + esc(d.name) + '?</h2><div class="list">';
+      let h = '<h2>Which car for ' + esc(d.name) + ' <span class="rdot">' + rarityDot(d) + '</span>?</h2><div class="list">';
       state.cars.forEach((c, i) => {
         const cur = G.driverOf(state, c);
         h += '<button class="pick' + (cur === d ? ' current' : '') + '" data-act="assign" data-car="' + c.id + '" data-driver="' + driverId + '"><span><strong><i class="swatch" style="background:' +
-          c.color + '"></i> ' + esc(G.model(c.model).name) + '</strong><small>Pit ' + (i + 1) + '</small></span><em>' + (cur === d ? 'Driving it now' : cur ? 'Swaps with ' + esc(cur.name) : 'Empty seat') + '</em></button>';
+          c.color + '"></i> ' + esc(G.model(c.model).name) + '</strong><small>Pit ' + (i + 1) + '</small></span><em>' + (cur === d ? 'Driving it now' : cur ? 'Swaps with ' + esc(cur.name) + ' <span class="rdot">' + rarityDot(cur) + '</span>' : 'Empty seat') + '</em></button>';
       });
       showModal(h + '</div><button class="ghost wide" data-act="close">Cancel</button>');
     }
@@ -437,7 +437,7 @@
         any = true;
         const s = C.carSetup(state, c);
         h += '<button class="pick" data-act="touge-go" data-car="' + c.id + '"><span><strong><i class="swatch" style="background:' + c.color + '"></i> ' +
-          esc(G.model(c.model).name) + '</strong><small>' + esc(d.name) + ' · pit ' + (i + 1) + '</small></span><em>' + Math.round(s.top * 3.6) + ' km/h · ' +
+          esc(G.model(c.model).name) + '</strong><small>' + esc(d.name) + ' <span class="rdot">' + rarityDot(d) + '</span> <span class="rdot">· pit ' + (i + 1) + '</span>' + '</small></span><em>' + Math.round(s.top * 3.6) + ' km/h · ' +
           Math.round(s.maxSlip * 180 / Math.PI) + '° · score x' + s.bonus.toFixed(2) + '</em></button>';
       });
       if (!any) h += '<p class="note">No car has a driver yet.</p>';
