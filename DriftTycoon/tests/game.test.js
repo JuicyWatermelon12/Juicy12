@@ -48,7 +48,7 @@ test('parts: a few big stages that multiply each other, steep prices, a hard top
   const cost0 = G.partCost(car, 'engine');
   assert.ok(G.buyPart(s, car.id, 'engine'));
   near(G.carStyle(s, car) / base, 1 + G.part('engine').per);
-  near(G.partCost(car, 'engine'), cost0 * D.PART_GROWTH);
+  near(G.partCost(car, 'engine'), cost0 * D.PART_STAGE_COST[1] / D.PART_STAGE_COST[0]);
   assert.ok(G.buyPart(s, car.id, 'turbo'));
   near(G.carStyle(s, car) / base, (1 + G.part('engine').per) * (1 + G.part('turbo').per));
   for (let i = 0; i < 100; i++) G.buyPart(s, car.id, 'tires');
@@ -397,7 +397,7 @@ test('prices outrun what they buy, so the economy cannot snowball', () => {
   const steps = (xs) => xs.slice(1).map((x, i) => x / xs[i]);
   const avg = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const modelGain = Math.log(avg(steps(D.MODELS.map((m) => m.base)))) / Math.log(avg(steps(D.MODELS.map((m) => m.cost))));
-  const partsGain = D.PARTS.reduce((t, p) => t + Math.log(1 + p.per * D.PART_MAX), 0) / (D.PART_MAX * Math.log(D.PART_GROWTH));
+  const partsGain = D.PARTS.reduce((t, p) => t + Math.log(1 + p.per * D.PART_MAX), 0) / Math.log(D.PART_STAGE_COST[D.PART_MAX - 1] / D.PART_STAGE_COST[0]);   // log gain over the whole ladder / log price growth over it
   const venueGain = D.VENUE.filter((v) => v.effect === 'cash' || v.effect === 'style').reduce((t, v) => t + Math.log(v.per) / Math.log(v.growth), 0);
   assert.ok(modelGain + partsGain + venueGain < 0.85, 'sum ' + (modelGain + partsGain + venueGain).toFixed(2));
   for (const v of D.VENUE) if (v.effect === 'crowd') assert.ok(v.growth > v.per, v.id);
@@ -1297,4 +1297,14 @@ test('pit stops: their length slides down with mechanic training, and they cost 
   assert.ok(crashFree > 0.85 && crashFree < 0.9);
   s.mech.level = top;
   assert.ok(G.carUptime(s, car) > 1 / (1 + crash + pitShare), 'training shortens stops');
+});
+
+test('part stages: every stage costs more than the last, the Parking Lot keeps its prices, and there is a price for each stage', () => {
+  const k = D.PART_STAGE_COST;
+  assert.equal(k.length, D.PART_MAX);
+  assert.deepEqual(k.slice(0, 2), [1, 50], 'the Parking Lot\'s stages are unchanged');
+  for (let i = 1; i < k.length; i++) assert.ok(k[i] > k[i - 1] * 20, 'stage ' + (i + 1) + ' costs well over the last');
+  const car = G.newState(0).cars[0];
+  car.parts.engine = D.PART_MAX;
+  assert.equal(G.partCost(car, 'engine'), Infinity, 'nothing past the top stage');
 });

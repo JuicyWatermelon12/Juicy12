@@ -69,6 +69,16 @@ function candidates(s) {
 const s = G.newState(0);
 let now = 0, buys = [], log = [], target = null;
 const builtAt = {};
+/* Parts report: at each venue, when the first, half and all of the new stage's parts (a full team's worth) were bought. */
+const arrived = { 0: 0 }, partMarks = {};
+function trackParts() {
+  const p = s.place, stage = D.VENUES[p].stage, need = 6 * G.maxPits(s);
+  const have = s.cars.reduce((t, c) => t + D.PARTS.filter((x) => c.parts[x.id] >= stage).length, 0);
+  const m = partMarks[p] || (partMarks[p] = {});
+  if (have > 0 && m.first == null) m.first = now - arrived[p];
+  if (have >= need / 2 && m.half == null) m.half = now - arrived[p];
+  if (have >= need && m.all == null) m.all = now - arrived[p];
+}
 const buckets = new Array(Math.ceil(minutes / 5)).fill(0);
 const note = (what) => { buys.push(now); buckets[Math.min(buckets.length - 1, Math.floor(now / 300))]++; log.push([now, what]); };
 
@@ -97,6 +107,7 @@ for (now = 0; now < minutes * 60; now++) {
       console.log('== moved to ' + G.place(s).name + ' at ' + G.duration(now) + ' (saved for ' + G.duration(now - builtAt[s.place - 1]) + '); income there $' +
         G.fmt(G.expectedIncome(s), 1) + '/s, crowd full: ' + G.incomeRate(s).full);
       note('move to ' + G.place(s).name);
+      arrived[s.place] = now;
       target = null;
     }
     continue;
@@ -115,12 +126,20 @@ for (now = 0; now < minutes * 60; now++) {
   if (s.mech.count < D.MECH_MAX && G.mechHireCost(s) < s.cash * 0.05) { G.hireMech(s); note('hire mechanic'); }
   // cheap venue upgrades are bought even when they do not pay yet (a grandstand before the crowd is full)
   D.VENUE.forEach((v) => { if (G.venueCost(s, v.id) < s.cash * 0.05 && G.buyVenue(s, v.id)) note(v.name); });
+  if (now % 5 === 0) trackParts();
   if ((now + 1) % 600 === 0) {
     console.log(`\n${(now + 1) / 60} min: $${G.fmt(s.cash)}  income $${G.fmt(G.expectedIncome(s), 1)}/s  pits ${s.slots}  ` +
       `${G.place(s).name}  upgrades ${G.venueProgress(s.venue).done}/${G.venueProgress(s.venue).total}  mech ${s.mech.count}/L${s.mech.level}`);
     s.cars.forEach((c) => { const d = G.driverOf(s, c); console.log(`   ${G.model(c.model).name} [${D.PARTS.map((p) => c.parts[p.id]).join('')}]  ${d ? d.rarity + ' L' + d.level : 'no driver'}`); });
   }
 }
+console.log('\nNew part stage at each venue (time after arriving; share of the time spent there):');
+Object.keys(arrived).map(Number).forEach((p) => {
+  const end = arrived[p + 1] != null ? arrived[p + 1] : builtAt[p] != null ? builtAt[p] : now;
+  const span = end - arrived[p], m = partMarks[p] || {};
+  const f = (t) => (t == null ? 'not yet' : G.duration(t) + ' (' + Math.round(t / span * 100) + '%)');
+  console.log('  ' + D.VENUES[p].name.padEnd(17) + 'stage ' + D.VENUES[p].stage + ', there ' + G.duration(span).padEnd(10) + ' first ' + f(m.first) + ', half ' + f(m.half) + ', all ' + f(m.all));
+});
 console.log('\nPurchases in each 5 minutes:', buckets.join(' '));
 const gaps = buys.slice(1).map((t, i) => t - buys[i]).sort((a, b) => a - b);
 console.log(`Total ${buys.length}. Gap between purchases: median ${gaps[gaps.length >> 1]} s, longest ${gaps[gaps.length - 1]} s`);

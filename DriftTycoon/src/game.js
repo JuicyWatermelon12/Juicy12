@@ -233,7 +233,8 @@
 
   function partCost(car, partId) {
     const p = part(partId);
-    return Math.ceil(p.cost * Math.pow(D.PART_GROWTH, car.parts[partId] || 0));
+    const n = car.parts[partId] || 0;
+    return n >= D.PART_STAGE_COST.length ? Infinity : Math.ceil(p.cost * D.PART_STAGE_COST[n]);
   }
   const slotCost = (state) => (state.slots >= maxPits(state) ? Infinity : D.SLOT_COSTS[state.slots]);
   function venueCost(state, id) {

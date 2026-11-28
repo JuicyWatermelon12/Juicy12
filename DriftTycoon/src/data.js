@@ -9,10 +9,12 @@
     START_CASH: 150,
 
     /* Parts come in a few big stages, not many small levels. Each stage adds `per` to that part's
-       multiplier (parts multiply each other) and costs PART_GROWTH times the last. Parts belong to the
+       multiplier (parts multiply each other). Buying stage n+1 costs the part's `cost` x PART_STAGE_COST[n]: the
+       Parking Lot's two stages are 1x and 50x, and every later stage is priced for the venue that puts it on sale, so
+       a full team's new stage takes about the first half of the time spent there. Parts belong to the
        pit, so they carry over when the car is traded up; their prices do not depend on the car.
        `crash` multiplies the car's crash rate once per stage. */
-    PART_GROWTH: 50,
+    PART_STAGE_COST: [1, 50, 1e4, 7.5e5, 6.25e7, 4.375e9, 1.875e11, 9.375e12],   // was 50x a stage: x4, x6, x10, x14, x12, x12 from the Docks on
     PART_MAX: 8,
     PART_STAGES: ['Stock', 'Street', 'Sport', 'Race', 'Pro', 'Works', 'Prototype', 'Unlimited', 'Legend'],
     PARTS: [

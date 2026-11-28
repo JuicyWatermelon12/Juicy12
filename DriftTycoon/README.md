@@ -20,7 +20,11 @@ of away earnings, and start a Drift run at 5 km.
 
 - **Cars:** eight fictional models (Kumo 180 → Kaiju X). Each pit's car has six parts: engine, turbo, tires,
   suspension, stance, angle kit. A part has big stages (Stock → Street → Sport → Race → Pro → Works →
-  Prototype → Unlimited → Legend; one more goes on sale at each venue), each 50 times the price of the last, so upgrades are occasional and each one shows: stance lowers the car, the angle
+  Prototype → Unlimited → Legend; one more goes on sale at each venue). Each stage has its own price (`PART_STAGE_COST`): the Parking Lot's are 1× and 50× the
+  part's base cost, and every later stage is priced for its venue so that a full team's new stage takes about the first
+  half of the time there (pacing sim: half the new parts by about 12–36% of a venue's time, the last at about 40–53%;
+  it used to be all of them within 8–35%). This made the whole game about 9% longer (29–30½ hours). Upgrades are
+  occasional and each one shows: stance lowers the car, the angle
   kit widens its drift angle, tires add smoke, engine and turbo add wings, an intercooler and exhaust flames.
   Trading a car up to the next model keeps its parts and driver. **Each car of a model costs more than the last:**
   the price is the model's list price × `CAR_PRICE_GROWTH` (1.3) for every car the team already has at that model
@@ -238,3 +242,8 @@ Saves from before venues were kept (same version number) load as they are: the t
 and earlier venues come back owned with no upgrades.
 
 `DT.debug` in the browser console exposes `state`, `world` and `ui` for poking at a running game.
+
+## Ideas for later
+
+- **Part steps:** split each part stage into three steps (for example Race I, II and III), each giving a third of the
+  stage's bonus, for more frequent, smaller purchases. The part rows would show the stage name and three small steps.
