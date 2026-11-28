@@ -7,7 +7,7 @@
   const pct = (x) => '+' + Math.round(x * 100) + '%';
 
   const STATUS = {
-    run: ['Drifting', 'ok'], merge: ['Heading out', 'ok'], queue: ['Waiting for a gap', 'idle'], parked: ['No driver', 'idle'],
+    run: ['Drifting', 'ok'], merge: ['Heading out', 'ok'], queue: ['Waiting for a gap', 'idle'], parked: ['Needs a driver', 'bad'],
     spin: ['Crashed', 'bad'], wait: ['Waiting for a mechanic', 'bad'], repair: ['Being repaired', 'warn'],
     pit: ['Pit stop', 'idle'], pitwork: ['Pit stop: being worked on', 'idle'],
   };
@@ -129,7 +129,7 @@
       if (tryKey === 'p') action = '<button class="buy alt" data-act="view-tryout"><span class="buy-label">' + state.prospects.length + ' waiting</span><span class="buy-cost">Meet them</span></button>';
       else if (tryKey === 'w') action = '<div class="wait"><small>Next tryout</small><b data-tryout-wait>' + G.clock(G.tryoutWait(state, Date.now())) + '</b></div>';
       else action = buy('Hold one', G.tryoutCost(state), 'tryout');
-      let h = '<article class="card"><div class="row"><div><strong>Tryout day</strong><small>' + D.TRYOUT_SIZE +
+      let h = '<article class="card" data-tryout-card><div class="row"><div><strong>Tryout day</strong><small>' + D.TRYOUT_SIZE +
         ' prospects show up. Sign one, or send them all home.</small></div>' + action + '</div><p class="note">Drivers: ' + state.drivers.length + ' of ' + cap +
         ' (one per pit, plus a reserve). With a full team, a signing replaces someone: they retire and pass half their experience to the newcomer.</p></article>';
       const order = D.RARITIES.map((r) => r.id);
@@ -491,6 +491,7 @@
       if (a === 'view-tryout') { armed = ''; viewTryout(); return; }
       if (a === 'bubble') { popBubbleNow(); return; }
       if (a === 'recenter') { world.resetView(); return; }
+      if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
       if (a === 'test-toggle') { state.settings.testing = !state.settings.testing; actions.changed(); showMenu(); return; }
@@ -622,6 +623,37 @@
       marks.forEach((n, id) => { if (!seen.has(id)) { n.remove(); marks.delete(id); } });
     }
 
+    /* "Needs a driver" bubbles over empty cars; a tap opens the Team tab at the tryout. */
+    const seats = new Map();
+    const HELMET = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 1 9 9v5a2 2 0 0 1-2 2h-8a8 8 0 0 1-8-8 8 8 0 0 1 9-8zm1 8v3.500h6V12a7 7 0 0 0-.100-1z"/></svg>';
+    function drawSeats() {
+      const seen = new Set();
+      world.emptySeats().forEach((it) => {
+        let n = seats.get(it.id);
+        if (!n) {
+          n = document.createElement('button');
+          n.className = 'need-driver'; n.dataset.act = 'need-driver';
+          n.innerHTML = HELMET + '<span>Needs a driver</span>';
+          el.popups.appendChild(n); seats.set(it.id, n);
+        }
+        // keep the bubble on screen; its pointer still aims at the car
+        const half = n.offsetWidth / 2, W = el.popups.clientWidth, x = Math.max(half + 6, Math.min(W - half - 6, it.x));
+        n.style.left = x + 'px'; n.style.top = it.y + 'px';
+        n.style.setProperty('--ax', Math.max(-half + 12, Math.min(half - 12, it.x - x)) + 'px');
+        seen.add(it.id);
+      });
+      seats.forEach((n, id) => { if (!seen.has(id)) { n.remove(); seats.delete(id); } });
+      const empty = state.cars.some((c) => c.driver == null);
+      if (teamBtn.classList.contains('alert') !== empty) teamBtn.classList.toggle('alert', empty);
+    }
+    const teamBtn = el.tabs.querySelector('[data-tab=team]');
+    /* Draw the eye to the tryout card's action for a moment. */
+    function pulseTryout() {
+      const t = el.body.querySelector('[data-tryout-card] .buy, [data-tryout-card] .wait');
+      if (!t) return;
+      t.classList.remove('pulse'); void t.offsetWidth; t.classList.add('pulse');
+    }
+
     /* ---------- Tap bubbles ---------- */
     const SPOTS = { wave: [-21, 8, 2], meet: [0, 10, -6] };   // where the crowd and meet bubbles rise from; a perfect-drift one follows a car
     let bubbleIn = G.bubbleGap(null, state), bubbleNow = null;
@@ -684,6 +716,7 @@
       const cash = Math.floor(state.cash);
       if (cash !== shownCash) { shownCash = cash; el.cash.textContent = G.money(state.cash); }
       drawIndicators();
+      drawSeats();
       bubbles(dt);
       const hideRecenter = !!tab || !world.viewMoved();
       if (el.recenter.hidden !== hideRecenter) el.recenter.hidden = hideRecenter;

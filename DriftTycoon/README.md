@@ -40,6 +40,9 @@ of away earnings, and start a Drift run at 5 km.
   - **Letting a driver go:** the × on a driver's tile in the Team tab, then one confirmation. The driver leaves for
     good and passes no experience on. If they had a seat, the best reserve driver takes it, otherwise the car stands
     empty. The last driver can't be let go, so the team is never empty.
+  - **Empty cars:** a car with nobody to drive it earns nothing. A "Needs a driver" bubble floats over it in its
+    pit until the seat is filled (also after letting its driver go), the Team tab shows a red dot, and the car's
+    Garage status reads "Needs a driver". Tapping the bubble opens the Team tab and makes the tryout's button pulse.
   - **Rarity at a glance:** wherever a driver is picked, and on each car in the Garage, a small square in the
     rarity colour and the driver's level sit beside the name.
 - **Crashes and mechanics:** a drifting car can spin out. A free mechanic runs to it, repairs it and it rejoins

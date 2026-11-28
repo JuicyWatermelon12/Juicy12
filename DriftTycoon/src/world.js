@@ -1936,6 +1936,18 @@
       return indicatorList;
     }
 
+    /* Where to show a "Needs a driver" bubble: over every car standing empty in its pit. */
+    const seatList = [];
+    function emptySeats() {
+      seatList.length = 0;
+      cars.forEach((c) => {
+        if (c.sc.driver != null || c.state !== 'parked') return;
+        const p = toScreen(c.x, 4.4, c.z);
+        seatList.push({ id: c.id, x: p.x, y: p.y });
+      });
+      return seatList;
+    }
+
     function runningIds() {
       const out = [];
       cars.forEach((c) => { if (c.state === 'run') out.push(c.id); });
@@ -1948,7 +1960,7 @@
     resize();
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
-      resetView, viewMoved, setViewLocked, _view: view,
+      resetView, viewMoved, setViewLocked, emptySeats, _view: view,
       runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); },
       _pit: (id) => { const c = cars.get(id); if (c && c.state === 'run') startPit(c); } });
     return world;
