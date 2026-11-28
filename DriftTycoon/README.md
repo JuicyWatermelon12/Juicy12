@@ -66,7 +66,8 @@ of away earnings, and start a Drift run at 5 km.
 - **Upgrade cards say what a purchase does and what it earns now.** Upgrades raise one of three things, always in the
   same colour: **style** (orange; what the cars make: parts, Track prep, Surface, drivers, looks), **crowd** (blue; how
   much style can be cheered: Grandstands, Lighting) and **cash** (green; what each cheered point pays: Sponsors, Fan
-  zone). Each card's green line reads, for example, "Stock → Street: +25% style · +$12/s", "Crowd 84.9 → 120 style/s ·
+  zone). The number goes in the same colour as its word ("+25% style" all orange), on the cards, the Customise
+  screen, driver traits, the venue cards and each car's style/s. Each card's line reads, for example, "Stock → Street: +25% style · +$12/s", "Crowd 84.9 → 120 style/s ·
   +$35/s" or "+9% cash · +$8/s". The "+$/s" is the change in the long-run income (`G.gain`: the purchase made on a copy
   of the team, allowing for crashes and pit stops), refreshed every two seconds while a panel is open. A style upgrade
   reads "crowd full" when the crowd can't cheer any more. Trade-ups and new cars show it too ("needs a driver" if nobody
