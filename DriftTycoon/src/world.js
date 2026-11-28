@@ -4,15 +4,29 @@
   const DT = root.DT, THREE = root.THREE, D = DT.data, G = DT.game;
   const V3 = THREE.Vector3;
 
-  const LOT = { hx: 17, hz: 36 };          // half size of the asphalt
-  const VENUE_FRAME_Z = [-28, 22];          // the stretch of the track (z) the Venue menu's framing fits
-  const PIT_X = LOT.hx + 5.2;              // centre line of the pit tents
+  /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
+     so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
+  const FOOTPRINT = { lot: 2 };
+  let FS = 1;
+  const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
+  let VENUE_FRAME_Z = [-28, 22];            // the stretch of the track (z) the Venue menu's framing fits
+  let PIT_X = LOT.hx + 5.2;                // centre line of the pit tents
   const CAR_SCALE = 1.5;                   // cars and people are drawn big, toy-style, so they read on a phone
-  const BOUNDS = { x0: -LOT.hx + 3, x1: LOT.hx - 3, z0: -LOT.hz + 3, z1: LOT.hz - 3 }; // where a spinning car may end up
+  const BOUNDS = { x0: 0, x1: 0, z0: 0, z1: 0 }; // where a spinning car may end up
+  function setFootprint(id) {
+    FS = FOOTPRINT[id] || 1;
+    LOT.hx = 17 * FS; LOT.hz = 36 * FS;
+    VENUE_FRAME_Z = [-28 * FS, 22 * FS];
+    PIT_X = LOT.hx + 5.2;
+    Object.assign(BOUNDS, { x0: -LOT.hx + 3, x1: LOT.hx - 3, z0: -LOT.hz + 3, z1: LOT.hz - 3 });
+  }
+  setFootprint('');
+  const S = (v) => v * FS;                 // a position along the lot, spread out with the footprint
+  const LANE_X = () => PIT_X - 3.4;        // where cars drive down a pit lane
   /* What each venue looks like. All venues share the lot's footprint (so pits, stands and the camera stay put);
      the drift line, the surface and everything around the lot change. The drift lines themselves are in tracks.js. */
   const THEMES = {
-    lot: { sky: 0xa9def2, ground: 0x7cc45c, asphalt: '#414a5c', rim: 0xb9c0cc, pad: 0xc9cfda, edge: 'rgba(255,205,60,0.75)' },
+    lot: { speed: 1.4, pitLane: true, sky: 0xa9def2, ground: 0x7cc45c, asphalt: '#414a5c', rim: 0xb9c0cc, pad: 0xc9cfda, edge: 'rgba(255,205,60,0.75)' },
     docks: { sky: 0xbfd3df, ground: 0x2c7396, asphalt: '#565d6a', rim: 0x8d96a3, pad: 0xaab2bd, edge: 'rgba(255,255,255,0.7)' },
     airfield: { sky: 0xf6dcae, ground: 0xb7bf78, asphalt: '#3a3d47', rim: 0x9a9a8c, pad: 0xbdbba8, edge: 'rgba(255,205,60,0.85)' },
     pro: { sky: 0xa8d8f5, ground: 0x5fb456, asphalt: '#3a404e', rim: 0xd6dbe3, pad: 0xc6ccd6, edge: 'rgba(255,255,255,0.85)' },
@@ -25,7 +39,7 @@
   const DAY_LIGHT = [0xffffff, 0x9bb07a, 0.72, 0xfff1d8, 0.62];
   const themeOf = (state) => THEMES[G.place(state).id] || THEMES.lot;
   /* A venue's drift line as [x, z] points for the curve below. */
-  const trackPoints = (id) => DT.tracks.sample(DT.tracks.LAYOUTS[id] ? id : 'lot', 150).pts.map((p) => [p.x, p.z]);
+  const trackPoints = (id) => DT.tracks.sample(DT.tracks.LAYOUTS[id] ? id : 'lot', 150).pts.map((p) => [p.x * FS, p.z * FS]);
   const YAW = 10 * Math.PI / 180, EL = 52 * Math.PI / 180;
   const TAU = Math.PI * 2;
   const CROWD_COLORS = [0xff5a36, 0x19b3f5, 0xffd23f, 0x7ed957, 0xb56bff, 0xff6fb5, 0xffffff, 0x2a3142, 0xff9f1c];
@@ -159,7 +173,7 @@
   /* ---------- Textures ---------- */
 
   function asphaltTexture(P, theme, kind) {
-    const S = 16, w = LOT.hx * 2 * S, h = LOT.hz * 2 * S;
+    const S = 16 / FS, w = LOT.hx * 2 * S, h = LOT.hz * 2 * S;
     const c = document.createElement('canvas');
     c.width = w; c.height = h;
     const g = c.getContext('2d');
@@ -431,6 +445,7 @@
   function World(canvas, state, hooks) {
     hooks = hooks || {};
     let theme = themeOf(state), themeId = G.place(state).id;
+    setFootprint(themeId);
     let P = buildPath(trackPoints(themeId)), corners = findCorners(P);
     const tmp = { x: 0, z: 0, ang: 0, kap: 0 }, tmp2 = { x: 0, z: 0, ang: 0, kap: 0 };
     const v = new V3();
@@ -451,19 +466,33 @@
     sun.position.set(-55, 90, 40);
     sun.castShadow = true;
     sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
-    Object.assign(sun.shadow.camera, { left: -70, right: 70, top: 80, bottom: -80, near: 10, far: 260 });
+    function fitShadows() {
+      Object.assign(sun.shadow.camera, { left: -70 * FS, right: 70 * FS, top: 80 * FS, bottom: -80 * FS, near: 10, far: 260 * FS });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+    fitShadows();
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
     scene.add(sun);
 
     /* ----- Camera: fit the venue into the part of the screen the UI leaves free ----- */
-    const fx0 = -LOT.hx - 8.5, fx1 = LOT.hx + 11, fz0 = -LOT.hz - 9, fz1 = LOT.hz + 1.5;
-    const FIT = [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1], [fx0, 7, fz0], [fx1, 7, fz0], [2, 10, -LOT.hz - 19], [0, 3, LOT.hz + 7]]
-      .map((p) => new V3(p[0], p[1], p[2]));
-    /* The Venue menu's framing: the track and the ground just around it, so new upgrades are easy to see. */
-    const VZ = VENUE_FRAME_Z;
-    const FIT_VENUE = [[-LOT.hx - 5, 0, VZ[0]], [LOT.hx + 7, 0, VZ[0]], [-LOT.hx - 5, 0, VZ[1]], [LOT.hx + 7, 0, VZ[1]]].map((p) => new V3(p[0], p[1], p[2]));
-    const VENUE_TARGET = new V3(1, 0, (VZ[0] + VZ[1]) / 2);
+    /* The normal framing is the whole venue; on a bigger footprint it is the track's middle (VIEW_FRAME of the lot),
+       so cars stay a good size on screen, and the player pinches out for the rest. */
+    let FIT = [], FIT_VENUE = [];
+    const VENUE_TARGET = new V3();
+    function framings() {
+      const k = FS > 1 ? 0.72 : 1;   // share of the lot the normal view fits on a bigger footprint
+      const fx0 = -LOT.hx * k - 8.5, fx1 = LOT.hx + 11, fz0 = -LOT.hz * k - 9, fz1 = LOT.hz * k + 1.5;
+      FIT = (FS > 1 ? [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1]]
+        : [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1], [fx0, 7, fz0], [fx1, 7, fz0], [2, 10, -LOT.hz - 19], [0, 3, LOT.hz + 7]])
+        .map((p) => new V3(p[0], p[1], p[2]));
+      /* The Venue menu's framing: the track and the ground just around it, so new upgrades are easy to see. */
+      const VZ = VENUE_FRAME_Z, vx = FS > 1 ? 0.62 : 1;
+      FIT_VENUE = [[-LOT.hx * vx - 5, 0, VZ[0] * vx], [LOT.hx * vx + 7, 0, VZ[0] * vx], [-LOT.hx * vx - 5, 0, VZ[1] * vx], [LOT.hx * vx + 7, 0, VZ[1] * vx]].map((p) => new V3(p[0], p[1], p[2]));
+      VENUE_TARGET.set(1, 0, (VZ[0] + VZ[1]) / 2 * vx);
+      VIEW.zoomMin = FS > 1 ? 0.4 : 0.75;
+      VIEW.x = [-48 * FS, 48 * FS]; VIEW.z = [-62 * FS, 46 * FS];
+    }
     let frameMode = 'normal';
     const camDir = new V3(Math.sin(YAW) * Math.cos(EL), Math.sin(EL), Math.cos(YAW) * Math.cos(EL));
     const target = new V3(1, 0, -3);
@@ -477,6 +506,7 @@
       camera.updateMatrixWorld();
     }
     function fit() {
+      framings();
       const w = size.w, h = size.h;
       const uw = w, uh = Math.max(140, h - inset.top - inset.bottom);
       camera.aspect = uw / uh;
@@ -506,7 +536,7 @@
 
     /* ----- The player's own view: pinch or wheel to zoom, drag to scroll. The angle never changes; the normal
        framing above is zoom 1 with no scroll, and the view comes back to it with resetView(). ----- */
-    const VIEW = { zoomMin: 0.75, zoomMax: 3.5, x: [-48, 48], z: [-62, 46] };
+    const VIEW = { zoomMin: 0.75, zoomMax: 3.5, x: [-48, 48], z: [-62, 46] };   // framings() sets these per footprint
     const view = { px: 0, pz: 0, zoom: 1 };
     let baseDist = 100, viewLocked = false;
     const viewTarget = new V3(), ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new V3(0, 1, 0), 0);
@@ -520,6 +550,7 @@
       camera.position.copy(viewTarget).addScaledVector(camDir, baseDist / view.zoom);
       camera.lookAt(viewTarget);
       camera.updateMatrixWorld();
+      scene.fog.near = baseDist / view.zoom + 90 * FS; scene.fog.far = baseDist / view.zoom + 560 * FS;   // the fog keeps its distance from the camera
     }
     /* The point on the ground under a screen position (canvas pixels). */
     function groundAt(sx, sy, out) {
@@ -685,6 +716,12 @@
       lot.receiveShadow = true;
       const pad = box(10.4, 0.3, LOT.hz * 2 - 2, theme.pad, PIT_X + 0.2, -0.12, 0, staticGroup);   // pit lane
       pad.receiveShadow = true;
+      if (theme.pitLane) {   // a dashed line between the lane and the lot, and arrows at the entry and the exit
+        const lines = new Batch();
+        for (let z = -LOT.hz + 2; z < LOT.hz - 2; z += 4) lines.add(0.25, 0.04, 2.2, 0xf4f6fa, PIT_X - 5, 0.05, z);
+        [-LOT.hz + 8, LOT.hz - 8].forEach((z) => { lines.add(0.5, 0.04, 3, 0xffcf33, LANE_X(), 0.05, z).add(1.6, 0.04, 0.5, 0xffcf33, LANE_X(), 0.05, z + 1.4); });
+        lines.build(staticGroup, false);
+      }
 
       const b = new Batch();
       for (let i = 0, x = -LOT.hx + 1.5; x < LOT.hx; x += 3, i++) b.add(2.9, 1, 0.6, i % 2 ? 0xe5484d : 0xf1f3f6, x, 0.5, -LOT.hz - 0.7);
@@ -709,8 +746,8 @@
         const crowns = new Batch(new THREE.IcosahedronGeometry(1, 0), WHITE);
         const greens = [0x3fa84f, 0x4dbb5e, 0x2f9146, 0x66c35a];
         let placed = 0;
-        for (let tries = 0; tries < 900 && placed < 90; tries++) {
-          const x = rand(-150, 130), z = rand(-230, 110);
+        for (let tries = 0; tries < 900 * FS && placed < 90 * FS; tries++) {
+          const x = rand(-150, 130) * FS, z = rand(-230, 110) * FS;
           if (x > -LOT.hx - 17 && x < LOT.hx + 16 && z > -LOT.hz - 34 && z < LOT.hz + 6) continue;
           if (Math.abs(x - roadX) < 8) continue;
           const sc = rand(2.2, 3.8);
@@ -720,6 +757,14 @@
           placed++;
         }
         crowns.build(staticGroup);
+        // the car park beside the lot: rows of parked cars between the stands and the road
+        const parked = [0xe5484d, 0x2f8fff, 0xf1f3f6, 0x2a3142, 0xffcf33, 0x7ed957, 0x9aa4b6, 0xff9f1c];
+        for (let r = 0; r < 2; r++) for (let z = -LOT.hz + 4, k = r * 3; z < LOT.hz - 4; z += 4.2, k++) {
+          if ((k * 7 + r * 3) % 5 === 0) continue;   // a few empty bays
+          const x = -LOT.hx - 14 - r * 6.4, col = parked[(k * 3 + r) % parked.length];
+          b.add(4.2, 1, 1.9, col, x, 0.7, z).add(2.2, 0.75, 1.7, col, x - 0.3, 1.55, z).add(2.1, 0.55, 1.75, 0x9fd3ff, x - 0.3, 1.5, z);
+        }
+        b.add(13, 0.04, LOT.hz * 2 - 4, 0x5b6476, -LOT.hx - 17.2, 0.01, 0);   // the car park's tarmac
       } else if (kind === 'docks') {
         // a concrete quay with water on the near sides, container stacks, gantry cranes, a warehouse and a ship
         const quay = box(250, 1.4, 250, 0x99a2ae, -80, -0.76, -86, staticGroup);
@@ -926,8 +971,9 @@
     crowd.mesh.count = 0;
     scene.add(crowd.mesh);
 
-    const tentZ = (i) => -29 + i * 11.5;
+    const tentZ = (i) => (theme.pitLane ? -LOT.hz + 30 + i * 18 : S(-29 + i * 11.5));   // pit lane garages start a little way down it
     const STAND_MODULES = [['L', -6.5], ['L', 6.5], ['T', -6.5], ['L', -19.5], ['L', 19.5], ['T', 6.5], ['L', -32.5], ['L', 32.5]];
+    const standAt = (mod) => S(mod[1]);
 
     function addPerson(x, y, z, ry) {
       if (crowd.n >= CROWD_MAX) return;
@@ -948,8 +994,24 @@
       const b = new Batch();
       const lvl = state.venue;
 
-      // Pits: one tent per unlocked pit, in its car's colour
-      for (let i = 0; i < state.slots; i++) {
+      // Pits: a garage per pit along the pit lane (closed while the pit is still locked), or one tent per unlocked pit
+      if (theme.pitLane) {
+        for (let i = 0; i < G.maxPits(state); i++) {
+          const z = tentZ(i), car = state.cars[i], open = i < state.slots, x0 = PIT_X - 0.6;
+          const band = car ? car.color : 0xb9c0cc;
+          b.add(7.6, 0.5, 9.4, 0x2a3142, x0 + 3.6, 4.55, z)                          // roof
+            .add(7.8, 0.7, 0.3, band, x0 + 3.6, 4.05, z - 4.6).add(7.8, 0.7, 0.3, band, x0 + 3.6, 4.05, z + 4.6)
+            .add(0.4, 4.3, 9.4, 0xeef1f6, x0 + 7.2, 2.15, z)                          // back wall
+            .add(7.2, 4.3, 0.4, 0xeef1f6, x0 + 3.6, 2.15, z - 4.5).add(7.2, 4.3, 0.4, 0xeef1f6, x0 + 3.6, 2.15, z + 4.5)
+            .add(0.3, 0.8, 9, band, x0 - 0.15, 4.05, z);                               // a stripe in the car's colour over the door
+          if (!open) b.add(0.2, 3.9, 8.6, 0x8d99ad, x0 + 0.1, 1.95, z);                // shutter down: not open yet
+          else {
+            b.add(0.9, 1.2, 1.4, 0xe5484d, x0 + 6.4, 0.6, z - 3.4)                     // tool chest and tire stacks inside
+              .add(1.1, 0.6, 1.1, 0x15181f, x0 + 6.3, 0.3, z + 3.3).add(1.1, 0.6, 1.1, 0x15181f, x0 + 6.3, 0.92, z + 3.3);
+            mesh(new THREE.PlaneGeometry(4.6, 1), new THREE.MeshBasicMaterial({ map: textTexture('PIT ' + (i + 1), '#2a3142', '#ffffff', 256, 56, 40) }), x0 - 0.32, 4.05, z, venueGroup).rotation.y = -Math.PI / 2;
+          }
+        }
+      } else for (let i = 0; i < state.slots; i++) {
         const z = tentZ(i), car = state.cars[i];
         [[-3.6, -3.3], [3.6, -3.3], [-3.6, 3.3], [3.6, 3.3]].forEach((p) => b.add(0.26, 4, 0.26, 0xdfe4ec, PIT_X + p[0], 2, z + p[1]));
         b.add(7.8, 0.4, 7.2, car ? car.color : 0xf1f3f6, PIT_X, 4.2, z);
@@ -1254,7 +1316,7 @@
       STAND_MODULES.forEach((mod, j) => {
         if (standsShown <= j) return;
         const left = mod[0] === 'L', ry = left ? Math.PI / 2 : 0;
-        const place = (lx, lz) => (left ? [-LOT.hx - 2.4 + lz, mod[1] - lx] : [mod[1] + lx, -LOT.hz - 2.4 + lz]);
+        const place = (lx, lz) => (left ? [-LOT.hx - 2.4 + lz, standAt(mod) - lx] : [standAt(mod) + lx, -LOT.hz - 2.4 + lz]);
         for (let k = 0; k < 3; k++) {
           const p = place(0, -k * 1.8 - 0.9);
           b.add(12, 0.9 * (k + 1), 1.8, k % 2 ? 0xcfd5df : 0xe1e6ee, p[0], 0.45 * (k + 1), p[1], ry);
@@ -1277,7 +1339,7 @@
       }
       if (lvl.sponsors >= 5) {
         const tube = mat(0xff6b2c);
-        const az = -12.5, ax = 11.2;
+        const az = S(-12.5), ax = S(11.2);
         [ax - 5.6, ax + 5.6].forEach((x) => mesh(new THREE.CylinderGeometry(0.75, 0.9, 7.4, 10), tube, x, 3.7, az, venueGroup, true));
         const beam = mesh(new THREE.CylinderGeometry(0.8, 0.8, 12.6, 10), tube, ax, 7.6, az, venueGroup, true);
         beam.rotation.z = Math.PI / 2;
@@ -1294,7 +1356,7 @@
       }
       if (lvl.sponsors >= 7) {
         for (let i = 0; i < 7; i++) {
-          const z = -LOT.hz + 4 + i * 11, x = PIT_X + 6;
+          const z = -LOT.hz + 4 + S(i * 11), x = PIT_X + 6;
           b.add(0.16, 7, 0.16, 0xdfe4ec, x, 3.5, z).add(0.1, 3.8, 1.4, CROWD_COLORS[i % 6], x, 5, z + 0.75);
         }
       }
@@ -1323,7 +1385,7 @@
         venueGroup.add(blimp);
         movers.push((t) => {
           const a = t * 0.07;
-          blimp.position.set(Math.cos(a) * 30 - 4, 24, Math.sin(a) * 30 - 22);
+          blimp.position.set(S(Math.cos(a) * 30 - 4), 24, S(Math.sin(a) * 30 - 22));
           blimp.rotation.y = -a - Math.PI / 2;
         });
       }
@@ -1335,7 +1397,7 @@
         box(1.4, 1, 1.4, 0x8a5a3c, 0, -5, 0, bal);
         [-0.6, 0.6].forEach((x) => [-0.6, 0.6].forEach((z) => box(0.06, 2.2, 0.06, 0x2a3142, x, -3.6, z, bal)));
         venueGroup.add(bal);
-        movers.push((t) => bal.position.set(-20 + Math.sin(t * 0.05) * 18, 30 + Math.sin(t * 0.3) * 1.2, -60 + Math.cos(t * 0.05) * 8));
+        movers.push((t) => bal.position.set(S(-20 + Math.sin(t * 0.05) * 18), 30 + Math.sin(t * 0.3) * 1.2, S(-60 + Math.cos(t * 0.05) * 8)));
       }
 
       // Track prep (10): cones always, then tire walls, towers, kerbs, a board, more towers, barriers, marshals,
@@ -1406,8 +1468,8 @@
       // Lighting (5): lamp posts, string lights over the pit lane, floodlight towers, glowing kerbs, a light show
       if (lvl.lights >= 1) {
         const lamp = (x, z) => { b.add(0.25, 6, 0.25, 0x5a6478, x, 3, z).add(1.2, 0.15, 0.25, 0x5a6478, x + 0.5, 6, z); glow.add(0.6, 0.3, 0.6, 0xfff0c2, x + 1, 5.85, z); };
-        [-12, 0, 12].forEach((x) => lamp(x, LOT.hz + 1.6));
-        if (lvl.lights >= 2) [-26, -8, 8, 26].forEach((z) => lamp(PIT_X + 6.9, z));
+        [-12, 0, 12].forEach((x) => lamp(S(x), LOT.hz + 1.6));
+        if (lvl.lights >= 2) [-26, -8, 8, 26].forEach((z) => lamp(PIT_X + 6.9, S(z)));
       }
       if (lvl.lights >= 2) {
         const lx = PIT_X - 4.4, cols = [0xffcf33, 0xff6b2c, 0x3cf0ff, 0xff4fd8, 0x7ed957];
@@ -1481,7 +1543,7 @@
       // Fan zone (5), along the near edge: food stalls, merch tents, a big screen, a stage, fireworks
       const fz = LOT.hz + 6;
       if (lvl.fans >= 1) {
-        [-14, -9, -4].forEach((x, k) => {
+        [-14, -9, -4].map((x) => x + S(-14) + 14).forEach((x, k) => {
           b.add(3.4, 2.2, 2.4, 0xeef1f6, x, 1.1, fz).add(3.6, 0.2, 2.8, 0x2a3142, x, 2.3, fz);
           for (let c = 0; c < 4; c++) b.add(0.9, 0.5, 3, c % 2 ? 0xf4f6fa : CROWD_COLORS[k], x - 1.35 + c * 0.9, 2.7, fz + 0.2);
           person(x - 0.8, fz + 2, Math.PI); person(x + 0.9, fz + 2.6, Math.PI);
@@ -1489,7 +1551,7 @@
       }
       if (lvl.fans >= 2) {
         const tent = new Batch(new THREE.ConeGeometry(1, 1, 4), WHITE);
-        [13, 17.5, 22].forEach((x, k) => {
+        [13, 17.5, 22].map((x) => x + S(13) - 13).forEach((x, k) => {
           tent.add(3.2, 2.8, 3.2, [0xb56bff, 0x19b3f5, 0xff6fb5][k], x, 1.4, fz, Math.PI / 4);
           b.add(2, 0.8, 0.8, 0xdfe4ec, x, 0.4, fz + 2);
           person(x + 1, fz + 3, Math.PI);
@@ -1497,12 +1559,12 @@
         tent.build(venueGroup);
       }
       if (lvl.fans >= 3) {
-        const sx = -21, sz = fz + 2;
+        const sx = S(-21), sz = fz + 2;
         b.add(0.4, 6, 0.4, 0x2a3142, sx - 3.2, 3, sz).add(0.4, 6, 0.4, 0x2a3142, sx + 3.2, 3, sz).add(7.4, 4.4, 0.5, 0x15181f, sx, 7.2, sz);
         mesh(new THREE.PlaneGeometry(6.8, 3.8), new THREE.MeshBasicMaterial({ map: textTexture('LIVE', '#e5484d', '#ffffff', 256, 144, 80) }), sx, 7.2, sz + 0.27, venueGroup);
       }
       if (lvl.fans >= 4) {   // a stage with a truss, speakers and lights
-        const st = 4;
+        const st = S(4);
         b.add(9, 1, 4.4, 0x2a3142, st, 0.5, fz + 1).add(9.4, 0.3, 0.3, 0x8d99ad, st, 5.2, fz - 1);
         [-4.6, 4.6].forEach((dx) => b.add(0.3, 5.2, 0.3, 0x8d99ad, st + dx, 2.6, fz - 1).add(1.2, 2.4, 1, 0x15181f, st + dx, 2.2, fz + 2));
         for (let k = 0; k < 6; k++) glow.add(0.5, 0.4, 0.4, CROWD_COLORS[k], st - 3.5 + k * 1.4, 4.9, fz - 0.8);
@@ -1520,7 +1582,7 @@
           const dt = last == null ? 0 : Math.min(0.05, t - last); last = t;
           if (t >= nextBurst) {
             nextBurst = t + rand(1.1, 2.2);
-            const cx = rand(-16, 16), cy = rand(16, 22), cz = rand(-46, -30), col = CROWD_COLORS[Math.floor(rand(0, 6))];
+            const cx = S(rand(-16, 16)), cy = rand(16, 22), cz = S(rand(-46, -30)), col = CROWD_COLORS[Math.floor(rand(0, 6))];
             for (let k = 0; k < 30; k++) {
               const o = next * 8, th = rand(0, TAU), ph = Math.acos(rand(-1, 1)), sp = rand(7, 11);
               pp.set([cx, cy, cz, Math.sin(ph) * Math.cos(th) * sp, Math.cos(ph) * sp, Math.sin(ph) * Math.sin(th) * sp, 0, rand(1, 1.6)], o);
@@ -1554,8 +1616,8 @@
       if (lvl.media >= 1) camTower(-LOT.hx - 4, LOT.hz + 1, -0.5);
       if (lvl.media >= 2) {
         camTower(PIT_X + 9, -LOT.hz - 4, 2.4);
-        b.add(0.6, 0.5, 0.9, 0x2a3142, 9, 1.6, LOT.hz + 1.6);
-        person(9.5, LOT.hz + 1.6, Math.PI);
+        b.add(0.6, 0.5, 0.9, 0x2a3142, S(9), 1.6, LOT.hz + 1.6);
+        person(S(9) + 0.5, LOT.hz + 1.6, Math.PI);
       }
       if (lvl.media >= 3) {   // the commentary box, up on legs at the far corner
         const cx = -LOT.hx - 10, cz = -LOT.hz - 10;
@@ -1592,7 +1654,7 @@
         venueGroup.add(heli);
         movers.push((t) => {
           const a = t * 0.12;
-          heli.position.set(Math.cos(a) * 42, 34, Math.sin(a) * 42 - 10);
+          heli.position.set(S(Math.cos(a) * 42), 34, S(Math.sin(a) * 42 - 10));
           heli.rotation.y = -a;
           blade.rotation.y = t * 25; tail.rotation.x = t * 30;
         });
@@ -1665,7 +1727,8 @@
     const cars = new Map();
     let time = 0, speed0 = 15, spread = 0;
 
-    function tentSpot(i) { return { x: PIT_X, z: tentZ(i), h: Math.PI }; }
+    /* With a pit lane the car stops nose-in at its garage; otherwise it stands at its tent facing the lot. */
+    function tentSpot(i) { return { x: PIT_X, z: tentZ(i), h: theme.pitLane ? 0 : Math.PI }; }
 
     function ensureCar(sc, index) {
       let c = cars.get(sc.id);
@@ -1695,6 +1758,38 @@
     /* Seconds of drifting until a car's next pit stop: each car rolls its own. */
     function nextPit() { return rand(D.PIT_EVERY[0], D.PIT_EVERY[1]); }
     /* Leave the line and drive into this car's own pit to be worked on. */
+    /* Pit lane venues: the car turns off the track at the top of the lane, drives down it to its garage and later on to
+       the lane's far end, where it waits for a gap like any car rejoining. */
+    let sEntry = theme.pitLane ? nearestS(P, LANE_X(), -LOT.hz + 4) : 0;
+    const laneEntry = () => ({ x: LANE_X(), z: -LOT.hz + 8 });
+    function laneRoute(c, pts, then) {
+      c.state = 'pitdrive'; c.route = pts; c.rIdx = 0; c.then = then; c.t = 0;
+    }
+    function startLanePit(c) {
+      const g = tentSpot(c.index), e = laneEntry();
+      c.pit = true;
+      laneRoute(c, [{ x: e.x, z: Math.max(e.z, c.z + 3) }, { x: LANE_X(), z: g.z - 5 }, { x: g.x, z: g.z }], 'wait');
+    }
+    function startLaneOut(c) {
+      const g = tentSpot(c.index);
+      laneRoute(c, [{ x: LANE_X(), z: g.z + 5 }, { x: LANE_X(), z: LOT.hz - 6 }], 'queue');
+    }
+    function driveRoute(c, dt) {
+      const q = c.route[c.rIdx], dx = q.x - c.x, dz = q.z - c.z, d = Math.hypot(dx, dz);
+      const last = c.rIdx === c.route.length - 1, v = (last && c.then === 'wait' ? 6 : 11) * (theme.speed || 1);
+      if (d > 0.05) {
+        const step = Math.min(d, v * dt);
+        c.x += dx / d * step; c.z += dz / d * step;
+        c.heading += wrapPi(Math.atan2(-dz, dx) - c.heading) * (1 - Math.exp(-dt * 8));
+      }
+      if (d <= 0.3) {
+        if (!last) { c.rIdx++; return; }
+        c.route = null;
+        if (c.then === 'wait') { c.state = 'wait'; c.t = 0; c.waitSince = time; c.heading = tentSpot(c.index).h; }
+        else { c.state = 'queue'; c.to = null; }
+      }
+    }
+
     function startPit(c) {
       const spot = tentSpot(c.index), dist = Math.hypot(spot.x - c.x, spot.z - c.z);
       c.state = 'pitin'; c.pit = true; c.t = 0; c.dur = clamp(dist / 14, 1.4, 4);
@@ -1714,7 +1809,7 @@
         seen.add(sc.id);
         if (sc.driver == null && (c.state === 'run' || c.state === 'queue' || c.state === 'merge')) park(c);
         if (sc.driver == null && c.state === 'parked') park(c);
-        if (sc.driver != null && c.state === 'parked') { c.state = 'queue'; c.to = null; }
+        if (sc.driver != null && c.state === 'parked') { if (theme.pitLane) startLaneOut(c); else { c.state = 'queue'; c.to = null; } }
       });
       cars.forEach((c, id) => {
         if (seen.has(id)) return;
@@ -1791,7 +1886,10 @@
         if (c.grace <= 0 && smokeAmt > 0.4 && Math.random() < G.carCrashRate(state, sc) * 1.5 * dt) startCrash(c);
         // pit stop: due after some drifting, taken out of a drift's middle rather than in it
         c.pitIn -= dt;
-        if (c.state === 'run' && c.pitIn <= 0 && smokeAmt < 0.3) startPit(c);
+        if (c.state === 'run' && c.pitIn <= 0) {
+          if (!theme.pitLane) { if (smokeAmt < 0.3) startPit(c); }
+          else if ((((sEntry - c.s) % P.L) + P.L) % P.L < v0 * dt * 1.5 + 0.5) startLanePit(c);   // as it passes the lane's entry
+        }
         // earnings pop-ups
         c.popT -= dt;
         if (c.popT <= 0 && c.accrued >= 0.1) {
@@ -1809,6 +1907,9 @@
         c.slip *= d;
         if (c.t < 0.6 && Math.random() < 40 * dt) puff(c.x, 0.5, c.z, rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.6, 1), rand(0.6, 1.1), 0xdfe3ea);
         if (c.t > 1.2) { c.state = 'wait'; c.t = 0; c.waitSince = time; }
+      } else if (c.state === 'pitdrive') {
+        driveRoute(c, dt);
+        smokeAmt = 0;
       } else if (c.state === 'pitin') {
         c.t += dt;
         const k = ease(Math.min(1, c.t / c.dur));
@@ -1826,7 +1927,8 @@
             if (c.mech) { c.mech.state = 'back'; c.mech.car = null; c.mech = null; }
             c.state = 'queue'; c.to = null;
             c.pitIn = nextPit();   // a fresh timer after a pit stop or a crash repair alike
-            if (c.pit) c.pit = false;
+            if (c.pit && theme.pitLane) { c.pit = false; startLaneOut(c); }
+            else if (c.pit) c.pit = false;
             else {
               if (hooks.repaired) hooks.repaired(sc);
               if (hooks.popup) hooks.popup(c.x, 2.6, c.z, 'Fixed!', 'good');
@@ -1945,7 +2047,11 @@
     function setTheme() {
       themeId = G.place(state).id;
       theme = themeOf(state);   // buildStatic sets the lights for it
+      setFootprint(themeId);
       P = buildPath(trackPoints(themeId));
+      sEntry = theme.pitLane ? nearestS(P, LANE_X(), -LOT.hz + 4) : 0;
+      fitShadows();
+      needFit = true;
       corners = findCorners(P);
       scene.background.set(theme.sky);
       scene.fog.color.set(theme.sky);
@@ -1981,7 +2087,7 @@
       // one pace for the whole field, so cars keep their gaps; engines and turbos speed everyone up a little
       let lv = 0, n = 0;
       cars.forEach((c) => { if (c.state === 'run') { lv += c.sc.parts.engine + c.sc.parts.turbo; n++; } });
-      speed0 = lerp(speed0, 15 + Math.min(7, n ? (lv / n) * 0.7 : 0), 1 - Math.exp(-dt));
+      speed0 = lerp(speed0, (15 + Math.min(7, n ? (lv / n) * 0.7 : 0)) * (theme.speed || 1), 1 - Math.exp(-dt));
 
       // Spacing. Normally the cars keep the gaps they have; in a drift meet they close up behind the
       // leader into a tandem train, and afterwards they ease back out round the lap.
@@ -2039,14 +2145,14 @@
       cars.forEach((c) => { if (c.state === 'run') out.push(c.id); });
       return out;
     }
-    function status(id) { const c = cars.get(id); return !c ? 'parked' : c.pit ? (c.state === 'repair' ? 'pitwork' : 'pit') : c.state; }
+    function status(id) { const c = cars.get(id); return !c ? 'parked' : c.pit ? (c.state === 'repair' ? 'pitwork' : 'pit') : c.state === 'pitdrive' ? 'merge' : c.state; }
     function addEarnings(id, amount) { const c = cars.get(id); if (c) c.accrued += amount; }
     function pos(id) { const c = cars.get(id); return c ? { x: c.x, z: c.z } : null; }
 
     resize();
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
-      resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, _view: view,
+      resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, footprint: () => FS, _view: view,
       runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); },
       _pit: (id) => { const c = cars.get(id); if (c && c.state === 'run') startPit(c); } });
     return world;

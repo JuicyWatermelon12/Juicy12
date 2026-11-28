@@ -58,6 +58,18 @@ of away earnings, and start a Drift run at 5 km.
   waits in its pit. Then it waits for a gap and rejoins, as after a crash. A car in the pit earns nothing, and the
   away and Street payouts count that too (`carUptime` includes the pit share). A crash repair also resets the
   car's pit timer. They are part of the scene only: no bonus afterwards.
+- **Venue footprints:** each venue has its own size (`FOOTPRINT` in `world.js`). The Parking Lot is twice the old size
+  (about 68 × 144 m); the other venues keep the old 34 × 72 m for now. On a bigger footprint the lot, the track's
+  points and every placement along the lot spread out while the pieces keep their size, so there is more room, not
+  bigger things. The Parking Lot also has:
+  - a pit lane with three garages (shutters down until a pit is opened) and painted entry and exit arrows. A car
+    due a pit stop turns into the lane as it passes the entry, drives down to its garage, and afterwards on to the
+    lane's far end, where it waits for a gap;
+  - a car park with rows of parked cars beside the stands, and more trees;
+  - cars about 40% faster (`speed` in its theme), so a lap of the bigger track doesn't take twice as long.
+  The default view frames the track's middle with the pits (cars about three-quarters of their old size on screen);
+  pinch out to see the whole venue. Drift mode's tracks are unchanged (the layouts in `tracks.js` are the same; only
+  the venue view scales them).
 - **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll, also while a panel is open. The angle stays
   the same and the view stays inside the venue. It stays where you leave it until you press **Re-centre** (above the
   tabs, or in the top-right corner of the strip above an open panel). Each panel opens on its own default view and

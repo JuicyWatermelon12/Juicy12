@@ -711,7 +711,8 @@
     el.hud.appendChild(fxEl);
     function bubblePoint(b) {
       if (b.id === 'perfect') { const p = world.pos(b.car); return p ? [p.x, 6, p.z] : null; }
-      return SPOTS[b.id];
+      const sp = SPOTS[b.id], k = world.footprint ? world.footprint() : 1;   // the spots spread out with a bigger venue
+      return sp && [sp[0] * k, sp[1], sp[2] * k];
     }
     function spawnBubble(id) {
       const ids = world.runningIds();
