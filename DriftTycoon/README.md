@@ -58,9 +58,14 @@ of away earnings, and start a Drift run at 5 km.
   waits in its pit. Then it waits for a gap and rejoins, as after a crash. A car in the pit earns nothing, and the
   away and Street payouts count that too (`carUptime` includes the pit share). A crash repair also resets the
   car's pit timer. They are part of the scene only: no bonus afterwards.
-- **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll. The angle stays the same and the view
-  stays inside the venue. It stays where you leave it until you press **Re-centre**; opening a panel snaps it back
-  to the normal framing (and it can't be moved while a panel is open), and the game always opens on the normal view.
+- **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll, also while a panel is open. The angle stays
+  the same and the view stays inside the venue. It stays where you leave it until you press **Re-centre** (above the
+  tabs, or in the top-right corner of the strip above an open panel). Each panel opens on its own default view and
+  closing it goes back to the normal one; the game always opens on the normal view.
+  - **The Venue menu** frames the track close up (about twice as close as the full view), so the upgrades show.
+  - **Each venue upgrade you buy** makes the camera glide to what it added. The spot isn't set by hand: the venue
+    is built one level lower and compared with now (the crowd left out, since fans are seated at random), and the
+    camera centres the new pieces in the strip above the panel, a little closer for a single small piece.
 - **Three limits to upgrade:** pits (how many cars run), the cars themselves (style a second), and the crowd
   (how much style it can cheer for, which caps income). The venue's upgrade lines raise the crowd, cash and style.
 - **Venue upgrades** (Venue tab): seven lines, 50 levels at every venue, and every level shows on the venue.

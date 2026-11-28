@@ -5,6 +5,7 @@
   const V3 = THREE.Vector3;
 
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt
+  const VENUE_FRAME_Z = [-28, 22];          // the stretch of the track (z) the Venue menu's framing fits
   const PIT_X = LOT.hx + 5.2;              // centre line of the pit tents
   const CAR_SCALE = 1.5;                   // cars and people are drawn big, toy-style, so they read on a phone
   const BOUNDS = { x0: -LOT.hx + 3, x1: LOT.hx - 3, z0: -LOT.hz + 3, z1: LOT.hz - 3 }; // where a spinning car may end up
@@ -459,14 +460,20 @@
     const fx0 = -LOT.hx - 8.5, fx1 = LOT.hx + 11, fz0 = -LOT.hz - 9, fz1 = LOT.hz + 1.5;
     const FIT = [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1], [fx0, 7, fz0], [fx1, 7, fz0], [2, 10, -LOT.hz - 19], [0, 3, LOT.hz + 7]]
       .map((p) => new V3(p[0], p[1], p[2]));
+    /* The Venue menu's framing: the track and the ground just around it, so new upgrades are easy to see. */
+    const VZ = VENUE_FRAME_Z;
+    const FIT_VENUE = [[-LOT.hx - 5, 0, VZ[0]], [LOT.hx + 7, 0, VZ[0]], [-LOT.hx - 5, 0, VZ[1]], [LOT.hx + 7, 0, VZ[1]]].map((p) => new V3(p[0], p[1], p[2]));
+    const VENUE_TARGET = new V3(1, 0, (VZ[0] + VZ[1]) / 2);
+    let frameMode = 'normal';
     const camDir = new V3(Math.sin(YAW) * Math.cos(EL), Math.sin(EL), Math.cos(YAW) * Math.cos(EL));
     const target = new V3(1, 0, -3);
     const inset = { top: 0, bottom: 0, topT: 0, bottomT: 0 };
     let size = { w: 1, h: 1 }, needFit = true;
 
     function placeCamera(dist) {
-      camera.position.copy(target).addScaledVector(camDir, dist);
-      camera.lookAt(target);
+      const t = frameMode === 'venue' ? VENUE_TARGET : target;
+      camera.position.copy(t).addScaledVector(camDir, dist);
+      camera.lookAt(t);
       camera.updateMatrixWorld();
     }
     function fit() {
@@ -479,7 +486,7 @@
         placeCamera(dist);
         x0 = y0 = Infinity; x1 = y1 = -Infinity;
         let ok = true;
-        for (const p of FIT) {
+        for (const p of (frameMode === 'venue' ? FIT_VENUE : FIT)) {
           v.copy(p).project(camera);
           if (Math.abs(v.z) > 1) ok = false;
           x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
@@ -505,9 +512,11 @@
     const viewTarget = new V3(), ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new V3(0, 1, 0), 0);
     function placeView() {
       view.zoom = clamp(view.zoom, VIEW.zoomMin, VIEW.zoomMax);
-      view.px = clamp(view.px, VIEW.x[0] - target.x, VIEW.x[1] - target.x);
-      view.pz = clamp(view.pz, VIEW.z[0] - target.z, VIEW.z[1] - target.z);
-      viewTarget.set(target.x + view.px, 0, target.z + view.pz);
+      const t0 = frameMode === 'venue' ? VENUE_TARGET : target;
+      view.px = clamp(view.px, VIEW.x[0] - t0.x, VIEW.x[1] - t0.x);
+      view.pz = clamp(view.pz, VIEW.z[0] - t0.z, VIEW.z[1] - t0.z);
+      const t = frameMode === 'venue' ? VENUE_TARGET : target;
+      viewTarget.set(t.x + view.px, 0, t.z + view.pz);
       camera.position.copy(viewTarget).addScaledVector(camDir, baseDist / view.zoom);
       camera.lookAt(viewTarget);
       camera.updateMatrixWorld();
@@ -526,7 +535,79 @@
       placeView();
     }
     const viewMoved = () => Math.abs(view.zoom - 1) > 0.01 || Math.abs(view.px) > 0.3 || Math.abs(view.pz) > 0.3;
-    function resetView() { view.px = 0; view.pz = 0; view.zoom = 1; placeView(); }
+    function resetView() { glide = null; view.px = 0; view.pz = 0; view.zoom = 1; placeView(); }
+    /* 'normal' frames the whole venue; 'venue' the track close up (the Venue menu). Each starts from its own default. */
+    function setFrame(mode) {
+      if (mode === frameMode) return;
+      frameMode = mode;
+      fit();
+      resetView();
+    }
+
+    /* A smooth move of the view to a spot (used to show an upgrade just bought). Any touch stops it. */
+    let glide = null;
+    function glideTo(px, pz, zoom, dur) {
+      glide = { from: { px: view.px, pz: view.pz, zoom: view.zoom }, to: { px, pz, zoom }, t: 0, dur: dur || 0.9 };
+    }
+    function stepGlide(dt) {
+      if (!glide) return;
+      glide.t += dt;
+      const k = ease(Math.min(1, glide.t / glide.dur)), f = glide.from, g = glide.to;
+      view.px = lerp(f.px, g.px, k); view.pz = lerp(f.pz, g.pz, k);
+      view.zoom = Math.exp(lerp(Math.log(f.zoom), Math.log(g.zoom), k));
+      placeView();
+      if (k >= 1) glide = null;
+    }
+
+    /* Where the venue's pieces are: every box and mesh, as rounded positions. */
+    const vp = new V3();
+    function venuePoints() {
+      venueGroup.updateMatrixWorld(true);
+      const out = [];
+      const put = (x, y, z) => out.push(Math.round(x * 2) / 2 + ',' + Math.round(y * 2) / 2 + ',' + Math.round(z * 2) / 2);
+      const inst = (o, n) => {
+        const a = o.instanceMatrix.array;
+        for (let i = 0; i < n; i++) {
+          const q = i * 16;
+          if (!a[q] && !a[q + 5] && !a[q + 10]) continue;   // hidden (particle pools, unused slots)
+          vp.set(a[q + 12], a[q + 13], a[q + 14]).applyMatrix4(o.matrixWorld); put(vp.x, vp.y, vp.z);
+        }
+      };
+      venueGroup.traverse((o) => {
+        if (!o.isMesh) return;
+        if (o.isInstancedMesh) inst(o, o.count);
+        else { o.getWorldPosition(vp); put(vp.x, vp.y, vp.z); }
+      });
+      return out;   // the crowd is left out: fans are seated at random on every build
+    }
+    /* After a venue upgrade is bought: find what it added (the venue built one level lower, against now) and glide there. */
+    function showUpgrade(lineId) {
+      const lv = state.venue[lineId];
+      if (!lv) return false;
+      state.venue[lineId] = lv - 1; buildVenue();
+      const before = new Map();
+      venuePoints().forEach((k) => before.set(k, (before.get(k) || 0) + 1));
+      state.venue[lineId] = lv; buildVenue(); venueSig = venueSignature();
+      const added = [];
+      venuePoints().forEach((k) => { const n = before.get(k) || 0; if (n) before.set(k, n - 1); else added.push(k.split(',').map(Number)); });
+      if (!added.length) return false;
+      // a tall piece shows up higher on screen: aim at the ground point that sits behind it in the picture
+      const onGround = added.map((p) => [p[0] - camDir.x * p[1] / camDir.y, p[2] - camDir.z * p[1] / camDir.y]);
+      const xs = onGround.map((p) => p[0]).sort((a, b) => a - b), zs = onGround.map((p) => p[1]).sort((a, b) => a - b);
+      const pick = (arr, f) => arr[Math.min(arr.length - 1, Math.floor(arr.length * f))];
+      const cx = pick(xs, 0.5), cz = pick(zs, 0.5);
+      const tall = added.reduce((m, p) => Math.max(m, p[1]), 0);   // tall pieces need room above them
+      const ext = Math.max(pick(xs, 0.9) - pick(xs, 0.1), pick(zs, 0.9) - pick(zs, 0.1), tall * 2, 20);
+      // where the view must sit for (cx, cz) to land in the middle of the free strip: try it there, then correct
+      const keep = { px: view.px, pz: view.pz, zoom: view.zoom }, zoom = clamp(36 / ext, 1, 1.6);
+      const t = frameMode === 'venue' ? VENUE_TARGET : target;
+      view.px = cx - t.x; view.pz = cz - t.z; view.zoom = zoom; placeView();
+      const mid = groundAt(size.w / 2, inset.top + (size.h - inset.top - inset.bottom) / 2, new V3());
+      const goal = { px: view.px + (mid ? cx - mid.x : 0), pz: view.pz + (mid ? cz - mid.z : 0) };
+      Object.assign(view, keep); placeView();
+      glideTo(goal.px, goal.pz, zoom);
+      return { x: cx, z: cz, ext, pieces: added.length };
+    }
     function setViewLocked(on) { viewLocked = !!on; if (on) { pointers.clear(); grab0 = null; } }
 
     const pointers = new Map();
@@ -545,6 +626,7 @@
     canvas.style.touchAction = 'none';
     canvas.addEventListener('pointerdown', (e) => {
       if (viewLocked || pointers.size >= 2) return;
+      glide = null;
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
       pointers.set(e.pointerId, local(e));
       regrab();
@@ -562,6 +644,7 @@
     canvas.addEventListener('wheel', (e) => {
       if (viewLocked) return;
       e.preventDefault();
+      glide = null;
       const p = local(e), grab = groundAt(p.x, p.y, new V3());
       view.zoom *= Math.exp(-e.deltaY * 0.0015);
       placeView();
@@ -1873,9 +1956,10 @@
       venueSig = '';
     }
 
+    function venueSignature() { return [state.slots].concat(D.VENUE.map((v) => state.venue[v.id])).join('|') + '|' + state.cars.map((c) => c.color).join(','); }
     function sync() {
       if (G.place(state).id !== themeId) setTheme();
-      const sig = [state.slots].concat(D.VENUE.map((v) => state.venue[v.id])).join('|') + '|' + state.cars.map((c) => c.color).join(',');
+      const sig = venueSignature();
       if (sig !== venueSig) { venueSig = sig; buildVenue(); }
       syncCars();
       syncMechs();
@@ -1891,6 +1975,7 @@
         needFit = true;
       }
       if (needFit) fit();
+      stepGlide(dt);
 
       // one pace for the whole field, so cars keep their gaps; engines and turbos speed everyone up a little
       let lv = 0, n = 0;
@@ -1960,7 +2045,7 @@
     resize();
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
-      resetView, viewMoved, setViewLocked, emptySeats, _view: view,
+      resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, _view: view,
       runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); },
       _pit: (id) => { const c = cars.get(id); if (c && c.state === 'run') startPit(c); } });
     return world;

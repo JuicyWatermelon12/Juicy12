@@ -227,7 +227,9 @@
       const blocker = tab ? el.sheet : el.tabs;
       const bottom = app.bottom - blocker.getBoundingClientRect().top;
       world.setInsets(top + 4, bottom + 4, instant);
-      el.recenter.style.bottom = bottom + 10 + 'px';
+      // above the tabs on the main screen; with a panel open, in the top-right corner of the strip above it
+      if (tab) { el.recenter.style.bottom = 'auto'; el.recenter.style.top = top + 10 + 'px'; }
+      else { el.recenter.style.top = 'auto'; el.recenter.style.bottom = bottom + 10 + 'px'; }
     }
     function openTab(name) {
       tab = tab === name ? null : name;
@@ -235,8 +237,8 @@
       el.sheet.hidden = !tab;
       el.tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
       if (tab) { el.body.scrollTop = 0; render(); }
-      world.setViewLocked(!!tab);   // a panel brings back the normal view, and the venue can't be scrolled under it
-      if (tab) world.resetView();
+      world.setFrame(tab === 'venue' ? 'venue' : 'normal');   // the Venue menu frames the track close up
+      world.resetView();   // every panel (and closing one) starts from its own default view
       layout();
     }
 
@@ -567,6 +569,7 @@
         changed = G.dismissProspects(state); closeModal();
       }
       if (changed) { actions.changed(); render(); }
+      if (changed && a === 'venue') world.showUpgrade(b.dataset.id);   // glide to what was just built
       else if (b.dataset.cost) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
     }
     // settings sliders: saved as they move
@@ -718,7 +721,7 @@
       drawIndicators();
       drawSeats();
       bubbles(dt);
-      const hideRecenter = !!tab || !world.viewMoved();
+      const hideRecenter = !world.viewMoved();
       if (el.recenter.hidden !== hideRecenter) el.recenter.hidden = hideRecenter;
       slow -= dt;
       if (slow > 0) return;
