@@ -1253,3 +1253,48 @@ test('cosmetic tiers and old saves: a car keeps everything it owns and gets the 
   near(G.looksMult(c), 1 + G.cosmeticTier('paint', 'custom').style + G.cosmeticTier('rims', 'sport').style + G.cosmeticTier('kit', 'street').style);
   assert.ok(G.tierOwned(c, 'paint', 'street') && G.tierOwned(c, 'paint', 'custom') && !G.tierOwned(c, 'paint', 'show'));
 });
+
+test('car prices: each car of a model costs more than the last, counting cars at that model or better', () => {
+  const s = rich(), g = D.CAR_PRICE_GROWTH, kumo = G.model('kumo').cost, hachi = G.model('hachi').cost;
+  assert.ok(g > 1);
+  s.cars.forEach((c) => (c.model = 'kumo'));
+  s.cash = 1e12;
+  const n = s.cars.length;
+  near(G.carCost(s, 'kumo'), kumo * Math.pow(g, n));
+  near(G.carCost(s, 'hachi'), hachi, 1e-9, 'the first car of a model costs its list price');
+  G.buySlot(s);
+  let cash = s.cash;
+  assert.ok(G.buyCar(s, 'hachi'));
+  near(cash - s.cash, hachi);
+  near(G.carCost(s, 'hachi'), hachi * g, 1e-9, 'the second costs more');
+  near(G.carCost(s, 'kumo'), kumo * Math.pow(g, n + 1), 1e-9, 'a better car counts toward the cheaper model too');
+  // a trade-up pays the same ladder as a new car, and trading the first one further up doesn't make the model cheaper
+  cash = s.cash;
+  const want = G.carCost(s, 'hachi');
+  assert.ok(G.tradeCar(s, s.cars[0].id, 'hachi'));
+  near(cash - s.cash, want);
+  near(G.carCost(s, 'hachi'), hachi * g * g);
+  assert.ok(G.tradeCar(s, s.cars[0].id, 'kaze'));
+  near(G.carCost(s, 'hachi'), hachi * g * g, 1e-9, 'still two cars at Hachi or better');
+  // price ratios stay sane for the economy: six of a model cost less than 4x six at list price
+  let six = 0; for (let k = 0; k < 6; k++) six += Math.pow(g, k);
+  assert.ok(six / 6 < 4);
+});
+
+test('pit stops: their length slides down with mechanic training, and they cost uptime', () => {
+  const s = G.newState(0), car = s.cars[0], top = G.mechTopLevel();
+  assert.deepEqual(G.pitTime(s, 0), D.PIT_TIME);
+  assert.deepEqual(G.pitTime(s, top).map((x) => Math.round(x * 1e9) / 1e9), D.PIT_TIME_TRAINED);
+  assert.deepEqual(D.PIT_TIME, [10, 20]); assert.deepEqual(D.PIT_TIME_TRAINED, [5, 15]); assert.deepEqual(D.PIT_EVERY, [120, 180]);
+  const mid = G.pitTime(s, Math.floor(top / 2));
+  assert.ok(mid[0] < 10 && mid[0] > 5 && mid[1] < 20 && mid[1] > 15);
+  assert.ok(G.repairTime(s, top) <= D.REPAIR_MIN && G.repairTime(s, top - 1) > D.REPAIR_MIN, 'top level = repairs at their shortest');
+  // a car that never crashes still loses its pit time
+  const pitShare = (15 + D.PIT_OVERHEAD) / 150;
+  const crashFree = 1 / (1 + pitShare);
+  const r = G.carCrashRate(s, car), crash = r * (G.carRepairTime(s, car) + D.REJOIN_OVERHEAD);
+  near(G.carUptime(s, car), 1 / (1 + crash + pitShare), 1e-9);
+  assert.ok(crashFree > 0.85 && crashFree < 0.9);
+  s.mech.level = top;
+  assert.ok(G.carUptime(s, car) > 1 / (1 + crash + pitShare), 'training shortens stops');
+});

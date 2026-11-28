@@ -492,8 +492,81 @@
       const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;   // slide the picture so it sits in the middle of the free area
       camera.setViewOffset(uw, uh, cx * uw / 2, -inset.top - cy * uh / 2, w, h);
       scene.fog.near = hi + 90; scene.fog.far = hi + 560;
+      baseDist = hi;
+      placeView();
       needFit = false;
     }
+
+    /* ----- The player's own view: pinch or wheel to zoom, drag to scroll. The angle never changes; the normal
+       framing above is zoom 1 with no scroll, and the view comes back to it with resetView(). ----- */
+    const VIEW = { zoomMin: 0.75, zoomMax: 3.5, x: [-48, 48], z: [-62, 46] };
+    const view = { px: 0, pz: 0, zoom: 1 };
+    let baseDist = 100, viewLocked = false;
+    const viewTarget = new V3(), ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), ground = new THREE.Plane(new V3(0, 1, 0), 0);
+    function placeView() {
+      view.zoom = clamp(view.zoom, VIEW.zoomMin, VIEW.zoomMax);
+      view.px = clamp(view.px, VIEW.x[0] - target.x, VIEW.x[1] - target.x);
+      view.pz = clamp(view.pz, VIEW.z[0] - target.z, VIEW.z[1] - target.z);
+      viewTarget.set(target.x + view.px, 0, target.z + view.pz);
+      camera.position.copy(viewTarget).addScaledVector(camDir, baseDist / view.zoom);
+      camera.lookAt(viewTarget);
+      camera.updateMatrixWorld();
+    }
+    /* The point on the ground under a screen position (canvas pixels). */
+    function groundAt(sx, sy, out) {
+      ndc.set(sx / size.w * 2 - 1, 1 - sy / size.h * 2);
+      ray.setFromCamera(ndc, camera);
+      return ray.ray.intersectPlane(ground, out);
+    }
+    /* Move the view so the ground point `grab` sits under screen position (sx, sy) again. */
+    const nowPt = new V3();
+    function pin(grab, sx, sy) {
+      if (!grab || !groundAt(sx, sy, nowPt)) return;
+      view.px += grab.x - nowPt.x; view.pz += grab.z - nowPt.z;
+      placeView();
+    }
+    const viewMoved = () => Math.abs(view.zoom - 1) > 0.01 || Math.abs(view.px) > 0.3 || Math.abs(view.pz) > 0.3;
+    function resetView() { view.px = 0; view.pz = 0; view.zoom = 1; placeView(); }
+    function setViewLocked(on) { viewLocked = !!on; if (on) { pointers.clear(); grab0 = null; } }
+
+    const pointers = new Map();
+    let grab0 = null, pinch0 = 0;
+    const local = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    function gesture() {   // the centre of the fingers, and their spread
+      const ps = [...pointers.values()];
+      const c = ps.reduce((a, p) => ({ x: a.x + p.x / ps.length, y: a.y + p.y / ps.length }), { x: 0, y: 0 });
+      return { c, spread: ps.length > 1 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0 };
+    }
+    function regrab() {
+      const g = gesture();
+      grab0 = pointers.size ? groundAt(g.c.x, g.c.y, new V3()) : null;
+      pinch0 = g.spread;
+    }
+    canvas.style.touchAction = 'none';
+    canvas.addEventListener('pointerdown', (e) => {
+      if (viewLocked || pointers.size >= 2) return;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+      pointers.set(e.pointerId, local(e));
+      regrab();
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, local(e));
+      const g = gesture();
+      if (pointers.size > 1 && pinch0 > 0) { view.zoom *= g.spread / pinch0; pinch0 = g.spread; placeView(); }
+      pin(grab0, g.c.x, g.c.y);   // pinning the grabbed point after a zoom zooms about the fingers
+    });
+    const lift = (e) => { if (pointers.delete(e.pointerId)) regrab(); };
+    canvas.addEventListener('pointerup', lift);
+    canvas.addEventListener('pointercancel', lift);
+    canvas.addEventListener('wheel', (e) => {
+      if (viewLocked) return;
+      e.preventDefault();
+      const p = local(e), grab = groundAt(p.x, p.y, new V3());
+      view.zoom *= Math.exp(-e.deltaY * 0.0015);
+      placeView();
+      pin(grab, p.x, p.y);
+    }, { passive: false });
     function resize() {
       const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
       if (w === size.w && h === size.h) return;
@@ -1517,6 +1590,7 @@
         const spot = tentSpot(index);
         c = { id: sc.id, state: 'parked', s: 0, slip: 0, x: spot.x, z: spot.z, heading: spot.h, vx: 0, vz: 0, spin: 0, t: 0,
           accrued: 0, popT: rand(0.6, 1.6), grace: 4, markD: 0, flameT: 0, lastSign: 0, repairT: 0, repairDur: 1, mech: null,
+          pit: false, pitIn: nextPit(),
           from: null, to: null, dur: 1, m: null, sig: '' };
         cars.set(sc.id, c);
       }
@@ -1534,8 +1608,18 @@
       return c;
     }
 
+    /* Seconds of drifting until a car's next pit stop: each car rolls its own. */
+    function nextPit() { return rand(D.PIT_EVERY[0], D.PIT_EVERY[1]); }
+    /* Leave the line and drive into this car's own pit to be worked on. */
+    function startPit(c) {
+      const spot = tentSpot(c.index), dist = Math.hypot(spot.x - c.x, spot.z - c.z);
+      c.state = 'pitin'; c.pit = true; c.t = 0; c.dur = clamp(dist / 14, 1.4, 4);
+      c.from = { x: c.x, z: c.z, h: c.heading }; c.to = { x: spot.x, z: spot.z, h: spot.h };
+    }
+
     function park(c) {
       const spot = tentSpot(c.index);
+      c.pit = false;
       c.state = 'parked'; c.x = spot.x; c.z = spot.z; c.heading = spot.h; c.slip = 0;
     }
 
@@ -1621,6 +1705,9 @@
         // crash roll: only mid-drift, after a grace period
         c.grace -= dt;
         if (c.grace <= 0 && smokeAmt > 0.4 && Math.random() < G.carCrashRate(state, sc) * 1.5 * dt) startCrash(c);
+        // pit stop: due after some drifting, taken out of a drift's middle rather than in it
+        c.pitIn -= dt;
+        if (c.state === 'run' && c.pitIn <= 0 && smokeAmt < 0.3) startPit(c);
         // earnings pop-ups
         c.popT -= dt;
         if (c.popT <= 0 && c.accrued >= 0.1) {
@@ -1638,16 +1725,28 @@
         c.slip *= d;
         if (c.t < 0.6 && Math.random() < 40 * dt) puff(c.x, 0.5, c.z, rand(-2, 2), rand(1, 3), rand(-2, 2), rand(0.6, 1), rand(0.6, 1.1), 0xdfe3ea);
         if (c.t > 1.2) { c.state = 'wait'; c.t = 0; c.waitSince = time; }
+      } else if (c.state === 'pitin') {
+        c.t += dt;
+        const k = ease(Math.min(1, c.t / c.dur));
+        const dirH = Math.atan2(-(c.to.z - c.from.z), c.to.x - c.from.x);
+        c.x = lerp(c.from.x, c.to.x, k); c.z = lerp(c.from.z, c.to.z, k);
+        c.heading += wrapPi((k < 0.75 ? dirH : c.to.h) - c.heading) * (1 - Math.exp(-dt * 7));
+        c.slip *= Math.exp(-dt * 6);
+        if (c.t >= c.dur) { c.state = 'wait'; c.t = 0; c.waitSince = time; c.heading = c.to.h; c.to = null; }
       } else if (c.state === 'wait' || c.state === 'repair') {
         c.t += dt;
-        if (c.t > 0.3) { c.t = 0; wheelWorld(c, m.len * 0.35, 0, tmp2); puff(tmp2.x, 1.1, tmp2.z, rand(-0.4, 0.4), rand(1.5, 2.6), rand(-0.4, 0.4), rand(0.4, 0.7), rand(0.9, 1.5), 0x3b404c); }
+        if (c.t > 0.3 && !c.pit) { c.t = 0; wheelWorld(c, m.len * 0.35, 0, tmp2); puff(tmp2.x, 1.1, tmp2.z, rand(-0.4, 0.4), rand(1.5, 2.6), rand(-0.4, 0.4), rand(0.4, 0.7), rand(0.9, 1.5), 0x3b404c); }
         if (c.state === 'repair') {
           c.repairT += dt;
           if (c.repairT >= c.repairDur) {
             if (c.mech) { c.mech.state = 'back'; c.mech.car = null; c.mech = null; }
             c.state = 'queue'; c.to = null;
-            if (hooks.repaired) hooks.repaired(sc);
-            if (hooks.popup) hooks.popup(c.x, 2.6, c.z, 'Fixed!', 'good');
+            c.pitIn = nextPit();   // a fresh timer after a pit stop or a crash repair alike
+            if (c.pit) c.pit = false;
+            else {
+              if (hooks.repaired) hooks.repaired(sc);
+              if (hooks.popup) hooks.popup(c.x, 2.6, c.z, 'Fixed!', 'good');
+            }
           }
         }
       } else if (c.state === 'queue') {
@@ -1745,7 +1844,9 @@
             moving = true;
           } else if (mm.state === 'go') {
             mm.state = 'work';
-            mm.car.state = 'repair'; mm.car.repairT = 0; mm.car.repairDur = G.carRepairTime(state, mm.car.sc);
+            const pt = G.pitTime(state);
+            mm.car.state = 'repair'; mm.car.repairT = 0;
+            mm.car.repairDur = mm.car.pit ? rand(pt[0], pt[1]) : G.carRepairTime(state, mm.car.sc);
           } else { mm.state = 'idle'; mm.g.rotation.y = Math.PI; }
         }
         mm.hop += dt * (moving ? 16 : mm.state === 'work' ? 11 : 0);
@@ -1840,14 +1941,16 @@
       cars.forEach((c) => { if (c.state === 'run') out.push(c.id); });
       return out;
     }
-    function status(id) { const c = cars.get(id); return c ? c.state : 'parked'; }
+    function status(id) { const c = cars.get(id); return !c ? 'parked' : c.pit ? (c.state === 'repair' ? 'pitwork' : 'pit') : c.state; }
     function addEarnings(id, amount) { const c = cars.get(id); if (c) c.accrued += amount; }
     function pos(id) { const c = cars.get(id); return c ? { x: c.x, z: c.z } : null; }
 
     resize();
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
-      runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); } });
+      resetView, viewMoved, setViewLocked, _view: view,
+      runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); },
+      _pit: (id) => { const c = cars.get(id); if (c && c.state === 'run') startPit(c); } });
     return world;
   }
 

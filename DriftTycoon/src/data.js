@@ -190,6 +190,18 @@
     MECH_HIRE: 2500, MECH_HIRE_GROWTH: 5,
     MECH_TRAIN: 1000, MECH_TRAIN_GROWTH: 5,
     MECH_NAMES: ['Gus', 'Bea', 'Mo', 'Tilly', 'Rex'],
+    /* Pit stops: every car drives into its pit now and then to be worked on by a mechanic. It earns nothing
+       meanwhile. Each car rolls its own times: the next stop comes after PIT_EVERY seconds of drifting, and the
+       stop lasts PIT_TIME seconds, sliding down to PIT_TIME_TRAINED as the mechanics are trained to the top.
+       PIT_OVERHEAD is the time a stop costs besides the work (driving in, the mechanic's walk, waiting to rejoin). */
+    PIT_EVERY: [120, 180],
+    PIT_TIME: [10, 20],
+    PIT_TIME_TRAINED: [5, 15],
+    PIT_OVERHEAD: 6,
+
+    /* Each car of a model costs CAR_PRICE_GROWTH times more than the one before: the price is the model's cost x
+       CAR_PRICE_GROWTH ^ (cars the team already has at that model or a better one). Trade-ups and new cars alike. */
+    CAR_PRICE_GROWTH: 1.3,
 
     /* Venue. Pits = how many cars can run. */
     SLOT_COSTS: [0, 1200, 80000, 2e7, 2e9, 2e11],

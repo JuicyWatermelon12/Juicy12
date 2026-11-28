@@ -9,6 +9,7 @@
   const STATUS = {
     run: ['Drifting', 'ok'], merge: ['Heading out', 'ok'], queue: ['Waiting for a gap', 'idle'], parked: ['No driver', 'idle'],
     spin: ['Crashed', 'bad'], wait: ['Waiting for a mechanic', 'bad'], repair: ['Being repaired', 'warn'],
+    pit: ['Pit stop', 'idle'], pitwork: ['Pit stop: being worked on', 'idle'],
   };
   const TITLES = { garage: 'Garage', team: 'Team', venue: 'Venue' };
 
@@ -19,7 +20,7 @@
     const el = {
       cash: $('cash'), rate: $('rate'), meterFill: $('meter-fill'), meterText: $('meter-text'), meter: $('meter'),
       sheet: $('sheet'), body: $('sheet-body'), title: $('sheet-title'), tabs: $('tabs'), modal: $('modal'),
-      popups: $('popups'), toast: $('toast'), hud: $('hud'),
+      popups: $('popups'), toast: $('toast'), hud: $('hud'), recenter: $('recenter'),
     };
 
     /* ---------- Small pieces ---------- */
@@ -76,7 +77,7 @@
         if (next && G.modelUnlocked(state, next.id)) {
           h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">Base style ' +
             G.fmt(m.base) + ' → ' + G.fmt(next.base) + '. Parts and driver move across.</small></div>' +
-            buy('', next.cost, 'trade', { car: car.id, model: next.id }, 'alt') + '</div>';
+            buy('', G.carCost(state, next.id), 'trade', { car: car.id, model: next.id }, 'alt') + '</div>';
         } else if (next) {
           h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>On sale at ' + placeName(G.modelPlace(next.id)) + '.</small></div></div>';
         }
@@ -94,7 +95,7 @@
         D.MODELS.forEach((m) => {
           const open = G.modelUnlocked(state, m.id);
           h += '<div class="row' + (open ? '' : ' dim') + '"><div><strong>' + esc(m.name) + '</strong><small>' + esc(m.blurb) + ' Base style ' + G.fmt(m.base) + '/s.' +
-            (open ? '' : ' On sale at ' + placeName(G.modelPlace(m.id)) + '.') + '</small></div>' + (open ? buy('', m.cost, 'buy-car', { model: m.id }) : '') + '</div>';
+            (open ? '' : ' On sale at ' + placeName(G.modelPlace(m.id)) + '.') + '</small></div>' + (open ? buy('', G.carCost(state, m.id), 'buy-car', { model: m.id }) : '') + '</div>';
         });
         h += '</article>';
       } else if (state.slots < G.maxPits(state)) {
@@ -226,6 +227,7 @@
       const blocker = tab ? el.sheet : el.tabs;
       const bottom = app.bottom - blocker.getBoundingClientRect().top;
       world.setInsets(top + 4, bottom + 4, instant);
+      el.recenter.style.bottom = bottom + 10 + 'px';
     }
     function openTab(name) {
       tab = tab === name ? null : name;
@@ -233,6 +235,8 @@
       el.sheet.hidden = !tab;
       el.tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
       if (tab) { el.body.scrollTop = 0; render(); }
+      world.setViewLocked(!!tab);   // a panel brings back the normal view, and the venue can't be scrolled under it
+      if (tab) world.resetView();
       layout();
     }
 
@@ -486,6 +490,7 @@
       if (a === 'pick-car') { if (state.cars.length) pickCar(driverId); return; }
       if (a === 'view-tryout') { armed = ''; viewTryout(); return; }
       if (a === 'bubble') { popBubbleNow(); return; }
+      if (a === 'recenter') { world.resetView(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
       if (a === 'test-toggle') { state.settings.testing = !state.settings.testing; actions.changed(); showMenu(); return; }
@@ -680,6 +685,8 @@
       if (cash !== shownCash) { shownCash = cash; el.cash.textContent = G.money(state.cash); }
       drawIndicators();
       bubbles(dt);
+      const hideRecenter = !!tab || !world.viewMoved();
+      if (el.recenter.hidden !== hideRecenter) el.recenter.hidden = hideRecenter;
       slow -= dt;
       if (slow > 0) return;
       slow = 0.25;

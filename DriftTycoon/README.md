@@ -22,7 +22,10 @@ of away earnings, and start a Drift run at 5 km.
   suspension, stance, angle kit. A part has big stages (Stock → Street → Sport → Race → Pro → Works →
   Prototype → Unlimited → Legend; one more goes on sale at each venue), each 50 times the price of the last, so upgrades are occasional and each one shows: stance lowers the car, the angle
   kit widens its drift angle, tires add smoke, engine and turbo add wings, an intercooler and exhaust flames.
-  Trading a car up to the next model keeps its parts and driver. In Drift mode, stages past Works change
+  Trading a car up to the next model keeps its parts and driver. **Each car of a model costs more than the last:**
+  the price is the model's list price × `CAR_PRICE_GROWTH` (1.3) for every car the team already has at that model
+  or a better one, for trade-ups and new cars alike (the sixth car of a model costs about 3.7× list). This made the
+  whole game about 10% slower together with pit stops (pacing sim: about 27–28 hours, from 24–26). In Drift mode, stages past Works change
   handling by only 0.4 of a stage each (`HANDLING_EXTRA`), so the latest builds stay drivable; they still add
   their full style at the venue and their score bonus.
 - **Drivers:** a small team, one driver per pit plus one reserve. Each has a rarity (Common, Rare, Epic,
@@ -41,6 +44,15 @@ of away earnings, and start a Drift run at 5 km.
     rarity colour and the driver's level sit beside the name.
 - **Crashes and mechanics:** a drifting car can spin out. A free mechanic runs to it, repairs it and it rejoins
   when the track around it is clear. More mechanics repair more cars at once; training shortens repairs.
+- **Pit stops:** every car drives into its own pit now and then (each car rolls its own times: every 2–3 minutes
+  of drifting, `PIT_EVERY`), a mechanic walks over and works on it for 10–20 seconds (`PIT_TIME`), sliding down to
+  5–15 seconds as the mechanics are trained to the top (`PIT_TIME_TRAINED`). If every mechanic is busy the car
+  waits in its pit. Then it waits for a gap and rejoins, as after a crash. A car in the pit earns nothing, and the
+  away and Street payouts count that too (`carUptime` includes the pit share). A crash repair also resets the
+  car's pit timer. They are part of the scene only: no bonus afterwards.
+- **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll. The angle stays the same and the view
+  stays inside the venue. It stays where you leave it until you press **Re-centre**; opening a panel snaps it back
+  to the normal framing (and it can't be moved while a panel is open), and the game always opens on the normal view.
 - **Three limits to upgrade:** pits (how many cars run), the cars themselves (style a second), and the crowd
   (how much style it can cheer for, which caps income). The venue's upgrade lines raise the crowd, cash and style.
 - **Venue upgrades** (Venue tab): seven lines, 50 levels at every venue, and every level shows on the venue.

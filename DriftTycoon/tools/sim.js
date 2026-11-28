@@ -46,14 +46,14 @@ function candidates(s) {
       if (c.parts[p.id] < G.partCap(s)) consider(G.model(c.model).name + ' ' + p.name, G.partCost(c, p.id), (t) => G.buyPart(t, c.id, p.id));
     });
     const next = D.MODELS[G.modelIndex(c.model) + 1];
-    if (next) consider('trade to ' + next.name, next.cost, (t) => G.tradeCar(t, c.id, next.id));
+    if (next) consider('trade to ' + next.name, G.carCost(s, next.id), (t) => G.tradeCar(t, c.id, next.id));
   });
   D.VENUE.forEach((v) => consider(v.name, G.venueCost(s, v.id), (t) => G.buyVenue(t, v.id)));
   if (!G.mechTrainMaxed(s)) consider('mechanic training', G.mechTrainCost(s), (t) => G.trainMech(t));
   if (s.slots < G.maxPits(s) && s.cars.length >= s.slots) {
     const best = s.cars.reduce((m, c) => Math.max(m, G.modelIndex(c.model)), 0);
     const m = D.MODELS[Math.max(0, best - 1)];
-    consider('pit + ' + m.name, G.slotCost(s) + m.cost, (t) => {
+    consider('pit + ' + m.name, G.slotCost(s) + G.carCost(s, m.id), (t) => {
       if (!G.buySlot(t) || !G.buyCar(t, m.id)) return false;
       const car = t.cars[t.cars.length - 1];
       if (car.driver == null) {   // assume an average common turns up at the tryout

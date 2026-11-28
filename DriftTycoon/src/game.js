@@ -168,10 +168,19 @@
     Math.max(D.REPAIR_MIN, D.REPAIR_BASE * Math.pow(D.REPAIR_STEP, level == null ? state.mech.level : level));
   const carRepairTime = (state, car) => repairTime(state) * (trait(driverOf(state, car)).repair || 1);
 
-  /* Share of the time a car spends drifting, given its crash rate and the repair time. */
+  /* The top mechanic training level (repairs are as short as they get). */
+  const mechTopLevel = () => Math.max(1, Math.ceil(Math.log(D.REPAIR_MIN / D.REPAIR_BASE) / Math.log(D.REPAIR_STEP) - 1e-9));
+  /* How long a pit stop lasts, [shortest, longest] seconds: it slides from PIT_TIME to PIT_TIME_TRAINED with training. */
+  function pitTime(state, level) {
+    const f = Math.min(1, (level == null ? state.mech.level : level) / mechTopLevel());
+    return [0, 1].map((i) => D.PIT_TIME[i] + (D.PIT_TIME_TRAINED[i] - D.PIT_TIME[i]) * f);
+  }
+  const mean = (r) => (r[0] + r[1]) / 2;
+
+  /* Share of the time a car spends drifting, given its crashes (and their repairs) and its pit stops. */
   function carUptime(state, car) {
     const r = carCrashRate(state, car);
-    return 1 / (1 + r * (carRepairTime(state, car) + D.REJOIN_OVERHEAD));
+    return 1 / (1 + r * (carRepairTime(state, car) + D.REJOIN_OVERHEAD) + (mean(pitTime(state)) + D.PIT_OVERHEAD) / mean(D.PIT_EVERY));
   }
 
   /* Income for the cars that are drifting right now. Style above the crowd's capacity is wasted. */
@@ -265,9 +274,17 @@
     return true;
   }
 
+  /* What the next car of this model costs: dearer for each car the team already has at that model or a better one. */
+  function carCost(state, modelId) {
+    const m = model(modelId), i = modelIndex(modelId);
+    if (!m) return Infinity;
+    const n = state.cars.filter((c) => modelIndex(c.model) >= i).length;
+    return m.cost * Math.pow(D.CAR_PRICE_GROWTH, n);
+  }
+
   function buyCar(state, modelId) {
     const m = model(modelId);
-    if (!m || !modelUnlocked(state, modelId) || state.cars.length >= state.slots || !spend(state, m.cost)) return false;
+    if (!m || !modelUnlocked(state, modelId) || state.cars.length >= state.slots || !spend(state, carCost(state, modelId))) return false;
     const car = addCar(state, modelId);
     const bench = benchDrivers(state).sort((a, b) => driverMult(b) - driverMult(a))[0];
     if (bench) car.driver = bench.id;
@@ -278,7 +295,7 @@
   function tradeCar(state, carId, modelId) {
     const car = getCar(state, carId);
     const m = model(modelId);
-    if (!car || !m || !modelUnlocked(state, modelId) || modelIndex(modelId) <= modelIndex(car.model) || !spend(state, m.cost)) return false;
+    if (!car || !m || !modelUnlocked(state, modelId) || modelIndex(modelId) <= modelIndex(car.model) || !spend(state, carCost(state, modelId))) return false;
     car.model = modelId;
     car.owned.kit = []; car.kit = 'stock';   // a kit is made for one model; paint, rims and underglow stay on the car
     return true;
@@ -692,7 +709,7 @@
     SAVE_VERSION, MAX_SLOTS, steerSens, setSteerSens, testFillPits, testUnlockVenues, testLegendaryTryout, testSkipTime, seeded, model, part, rarity, trait, modelIndex, newState, load, serialize,
     getCar, getDriver, driverOf, carOfDriver, benchDrivers, seatedDrivers,
     driverStats, driverMult, levelCap, xpForLevel, xpToNext, totalXP, addXP, tickXP, awayXP,
-    partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carUptime,
+    partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carUptime, mechTopLevel, pitTime, carCost,
     incomeRate, expectedIncome, offlineEarnings,
     partCost, slotCost, venueCost, tryoutCost, mechHireCost, mechTrainCost, mechTrainMaxed,
     earn, buyPart, buySlot, buyCar, tradeCar, buyVenue, rollDriver, assignDriver, hireMech, trainMech,
