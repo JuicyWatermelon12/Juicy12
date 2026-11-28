@@ -1308,3 +1308,45 @@ test('part stages: every stage costs more than the last, the Parking Lot keeps i
   car.parts.engine = D.PART_MAX;
   assert.equal(G.partCost(car, 'engine'), Infinity, 'nothing past the top stage');
 });
+
+test('upgrade gains: what a purchase adds to the long-run income, worked out on a copy', () => {
+  const s = rich();
+  s.cash = 1e12;
+  const car = s.cars[0], before = JSON.stringify(s);
+  // a part, a grandstand, a sponsor, mechanic training: the gain matches really buying it
+  const cases = [
+    (t) => G.buyPart(t, t.cars[0].id, 'engine'),
+    (t) => G.buyVenue(t, 'stands'),
+    (t) => G.buyVenue(t, 'sponsors'),
+    (t) => G.trainMech(t),
+  ];
+  for (const f of cases) {
+    const g = G.gain(s, f);
+    assert.equal(JSON.stringify(s), before, 'working out a gain never changes the team');
+    const real = JSON.parse(before); real.cash = 1e30;
+    const r = G.load(JSON.stringify(real), 0);
+    const inc = G.expectedIncome(r);
+    assert.ok(f(r));
+    near(g, G.expectedIncome(r) - inc, 1e-6);
+  }
+  assert.equal(G.gain(s, () => false), null, 'a purchase that can\'t be made has no gain');
+  // a full crowd (three cars at the Parking Lot with no grandstands): style upgrades earn nothing, crowd and cash upgrades do
+  const f = G.newState(0);
+  f.cash = 1e9;
+  G.buySlot(f); G.buyCar(f, 'kumo'); G.buySlot(f); G.buyCar(f, 'kumo');
+  let seed = 3; const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  f.cars.forEach((c) => {
+    if (c.driver == null) { const d = G.rollDriver(f, rng, f.drivers.map((x) => x.name)); f.drivers.push(d); c.driver = d.id; }
+    for (const p of D.PARTS) c.parts[p.id] = G.partCap(f) - 1;
+  });
+  assert.ok(G.expectedFull(f));
+  near(G.gain(f, (t) => G.buyPart(t, t.cars[0].id, 'engine')), 0, 1e-9);
+  near(G.gain(f, (t) => G.buyVenue(t, 'prep')), 0, 1e-9);
+  assert.ok(G.gain(f, (t) => G.buyVenue(t, 'stands')) > 0);
+  assert.ok(G.gain(f, (t) => G.buyVenue(t, 'sponsors')) > 0);
+  // room in the crowd: style upgrades earn
+  f.venue.stands = 10; f.venue.lights = 5;
+  assert.ok(!G.expectedFull(f));
+  assert.ok(G.gain(f, (t) => G.buyVenue(t, 'prep')) > 0);
+  assert.ok(G.gain(f, (t) => G.buyPart(t, t.cars[0].id, 'engine')) > 0);
+});

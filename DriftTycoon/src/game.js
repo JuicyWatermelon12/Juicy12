@@ -202,6 +202,21 @@
     return Math.min(style, crowdCap(state)) * cashMult(state);
   }
 
+  /* Is the crowd full on the long-run income (the cars' style, allowing for crashes and pit stops, at or over the cap)? */
+  function expectedFull(state) {
+    let style = 0;
+    state.cars.forEach((c) => (style += carStyle(state, c) * carUptime(state, c)));
+    return style >= crowdCap(state) * 0.999;
+  }
+  /* What a purchase would add to the long-run income, in cash a second: `apply` runs on a copy of the team with
+     unlimited cash. null when the purchase can't be made. The real team is never touched. */
+  function gain(state, apply) {
+    const t = JSON.parse(JSON.stringify(state));
+    t.cash = Infinity;
+    if (!apply(t)) return null;
+    return expectedIncome(t) - expectedIncome(state);
+  }
+
   function offlineEarnings(state, now) {
     const seconds = Math.max(0, (now - (state.lastSeen || now)) / 1000);
     if (seconds < D.OFFLINE_MIN) return { seconds, paidSeconds: 0, cash: 0 };
@@ -711,7 +726,7 @@
     getCar, getDriver, driverOf, carOfDriver, benchDrivers, seatedDrivers,
     driverStats, driverMult, levelCap, xpForLevel, xpToNext, totalXP, addXP, tickXP, awayXP,
     partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carUptime, mechTopLevel, pitTime, carCost,
-    incomeRate, expectedIncome, offlineEarnings,
+    incomeRate, expectedIncome, expectedFull, gain, offlineEarnings,
     partCost, slotCost, venueCost, tryoutCost, mechHireCost, mechTrainCost, mechTrainMaxed,
     earn, buyPart, buySlot, buyCar, tradeCar, buyVenue, rollDriver, assignDriver, hireMech, trainMech,
     bubble, boost, fxLeft, bubbleGap, rollBubble, popBubble, tickFx,

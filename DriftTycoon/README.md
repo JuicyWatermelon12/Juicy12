@@ -63,6 +63,17 @@ of away earnings, and start a Drift run at 5 km.
   tabs, or in the top-right corner of the strip above an open panel). Each panel opens on its own default view and
   closing it goes back to the normal one; the game always opens on the normal view.
   - **The Venue menu** frames the track close up (about twice as close as the full view), so the upgrades show.
+- **Upgrade cards say what a purchase does and what it earns now.** Upgrades raise one of three things, always in the
+  same colour: **style** (orange; what the cars make: parts, Track prep, Surface, drivers, looks), **crowd** (blue; how
+  much style can be cheered: Grandstands, Lighting) and **cash** (green; what each cheered point pays: Sponsors, Fan
+  zone). Each card's green line reads, for example, "Stock → Street: +25% style · +$12/s", "Crowd 84.9 → 120 style/s ·
+  +$35/s" or "+9% cash · +$8/s". The "+$/s" is the change in the long-run income (`G.gain`: the purchase made on a copy
+  of the team, allowing for crashes and pit stops), refreshed every two seconds while a panel is open. A style upgrade
+  reads "crowd full" when the crowd can't cheer any more. Trade-ups and new cars show it too ("needs a driver" if nobody
+  can drive the car), as do mechanic training and the cosmetic tiers. Hiring a mechanic has no amount: the long-run
+  income already assumes a mechanic is free. Media keeps its bubble line. The top meter fills orange (style) inside a
+  blue ring (the crowd's limit) and reads "1.75K style/s · crowd cheers up to 2.43K", or "Crowd full · Build
+  Grandstands and Lighting". Venue upgrade descriptions only say what gets built ("Seats for more fans.").
 - **Three limits to upgrade:** pits (how many cars run), the cars themselves (style a second), and the crowd
   (how much style it can cheer for, which caps income). The venue's upgrade lines raise the crowd, cash and style.
 - **Venue upgrades** (Venue tab): seven lines, 50 levels at every venue, and every level shows on the venue.

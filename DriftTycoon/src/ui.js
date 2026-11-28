@@ -24,6 +24,43 @@
     };
 
     /* ---------- Small pieces ---------- */
+    /* The three things an upgrade can raise, always in the same colour: what the cars make (style), how much of it
+       the crowd can cheer (crowd), and what each cheered point pays (cash). */
+    const W = { style: '<b class="w-style">style</b>', crowd: '<b class="w-crowd">Crowd</b>', cash: '<b class="w-cash">cash</b>' };
+    const ws = (word) => W[word];
+    const fmtPct = (x) => '+' + (Math.round(x * 1000) / 10).toString() + '%';
+    /* What a purchase adds to the long-run income now, as a tagged element that refresh() keeps current.
+       spec: part|car|partId, venue|lineId, trade|car|model, newcar|model, train, cos|car|kind|id */
+    function gainOf(spec) {
+      const a = spec.split('|'), id = +a[1];
+      switch (a[0]) {
+        case 'part': return G.gain(state, (t) => G.buyPart(t, id, a[2]));
+        case 'venue': return G.gain(state, (t) => G.buyVenue(t, a[1]));
+        case 'trade': return G.gain(state, (t) => G.tradeCar(t, id, a[2]));
+        case 'newcar': return G.gain(state, (t) => G.buyCar(t, a[1]));
+        case 'train': return G.gain(state, (t) => G.trainMech(t));
+        case 'cos': return G.gain(state, (t) => G.buyCosmetic(t, id, a[2], a[3]));
+        default: return null;
+      }
+    }
+    function gainText(spec, styleOnly) {
+      const g = gainOf(spec);
+      if (g == null) return '';
+      if (g > G.expectedIncome(state) * 1e-6 + 1e-9) return '+' + G.money(g, 1) + '/s';
+      if (styleOnly && G.expectedFull(state)) return '<span class="full">crowd full</span>';
+      return '';
+    }
+    const gainTag = (spec, styleOnly) => {
+      const t = gainText(spec, styleOnly);
+      return '<span class="gain" data-gain="' + spec + '"' + (styleOnly ? ' data-style="1"' : '') + '>' + (t ? ' · ' + t : '') + '</span>';
+    };
+    /* Keep every shown gain current (income changes as drivers level up, cars crash, upgrades land). */
+    function updateGains() {
+      document.querySelectorAll('#sheet-body [data-gain], #modal [data-gain]').forEach((n) => {
+        const t = gainText(n.dataset.gain, !!n.dataset.style), html = t ? ' · ' + t : '';
+        if (n.innerHTML !== html) n.innerHTML = html;
+      });
+    }
     function buy(label, cost, act, attrs, cls) {
       const data = Object.keys(attrs || {}).map((k) => ' data-' + k + '="' + esc(attrs[k]) + '"').join('');
       if (!isFinite(cost)) return '<button class="buy maxed" disabled>Max</button>';
@@ -68,15 +105,15 @@
         D.PARTS.forEach((p) => {
           const lv = car.parts[p.id], maxed = lv >= G.partCap(state), last = lv >= D.PART_MAX;
           h += '<div class="row part"><div><strong>' + p.name + '</strong> <span class="lv">' + D.PART_STAGES[lv] + '</span>' + pips(lv) + '<small>' + p.blurb +
-            '</small><small class="delta">' + (last ? 'Style ' + pct(lv * p.per) : maxed ? 'Style ' + pct(lv * p.per) + '. ' + D.PART_STAGES[lv + 1] + ' goes on sale at ' + stagePlace(lv + 1)
-              : D.PART_STAGES[lv + 1] + ': style ' + pct(lv * p.per) + ' → ' + pct((lv + 1) * p.per)) +
+            '</small><small class="delta">' + (last ? pct(lv * p.per) + ' ' + ws('style') : maxed ? pct(lv * p.per) + ' ' + ws('style') + '. ' + D.PART_STAGES[lv + 1] + ' goes on sale at ' + stagePlace(lv + 1)
+              : D.PART_STAGES[lv] + ' → ' + D.PART_STAGES[lv + 1] + ': ' + pct(p.per) + ' ' + ws('style') + gainTag('part|' + car.id + '|' + p.id, true)) +
             '</small></div>' + buy('', maxed ? Infinity : G.partCost(car, p.id), 'part', { car: car.id, part: p.id }) + '</div>';
         });
         h += '</div>';
         const next = D.MODELS[G.modelIndex(car.model) + 1];
         if (next && G.modelUnlocked(state, next.id)) {
-          h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">Base style ' +
-            G.fmt(m.base) + ' → ' + G.fmt(next.base) + '. Parts and driver move across.</small></div>' +
+          h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">Base ' + ws('style') + ' ' +
+            G.fmt(m.base) + ' → ' + G.fmt(next.base) + (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '. Keeps parts and driver.</small></div>' +
             buy('', G.carCost(state, next.id), 'trade', { car: car.id, model: next.id }, 'alt') + '</div>';
         } else if (next) {
           h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>On sale at ' + placeName(G.modelPlace(next.id)) + '.</small></div></div>';
@@ -94,8 +131,8 @@
         h += '<article class="card"><h3>Pit ' + (state.cars.length + 1) + ' is empty</h3><p class="note">Pick a car for it.</p>';
         D.MODELS.forEach((m) => {
           const open = G.modelUnlocked(state, m.id);
-          h += '<div class="row' + (open ? '' : ' dim') + '"><div><strong>' + esc(m.name) + '</strong><small>' + esc(m.blurb) + ' Base style ' + G.fmt(m.base) + '/s.' +
-            (open ? '' : ' On sale at ' + placeName(G.modelPlace(m.id)) + '.') + '</small></div>' + (open ? buy('', G.carCost(state, m.id), 'buy-car', { model: m.id }) : '') + '</div>';
+          h += '<div class="row' + (open ? '' : ' dim') + '"><div><strong>' + esc(m.name) + '</strong><small>' + esc(m.blurb) + ' Base ' + ws('style') + ' ' + G.fmt(m.base) + '/s' +
+            (open ? (G.benchDrivers(state).length ? gainTag('newcar|' + m.id, true) : ' · needs a driver') + '.' : '. On sale at ' + placeName(G.modelPlace(m.id)) + '.') + '</small></div>' + (open ? buy('', G.carCost(state, m.id), 'buy-car', { model: m.id }) : '') + '</div>';
         });
         h += '</article>';
       } else if (state.slots < G.maxPits(state)) {
@@ -140,7 +177,7 @@
         '<div class="row"><div><strong>Crew: ' + state.mech.count + ' of ' + D.MECH_MAX + '</strong><small>Each mechanic fixes one crashed car at a time.</small></div>' +
         buy('Hire', G.mechHireCost(state), 'hire') + '</div>' +
         '<div class="row"><div><strong>Training</strong> <span class="lv">Lv ' + state.mech.level + '</span><small>Repairs take ' + t.toFixed(1) + ' s' +
-        (G.mechTrainMaxed(state) ? '' : ' → ' + t2.toFixed(1) + ' s') + '</small></div>' +
+        (G.mechTrainMaxed(state) ? '' : ' → ' + t2.toFixed(1) + ' s' + gainTag('train')) + '</small></div>' +
         buy('', G.mechTrainMaxed(state) ? Infinity : G.mechTrainCost(state), 'train') + '</div></article>';
       return h;
     }
@@ -148,8 +185,8 @@
     /* ---------- Venue ---------- */
     function renderVenue() {
       const inc = G.incomeRate(state), here = G.place(state), next = G.nextPlace(state);
-      let h = '<article class="card"><h3>' + esc(here.name) + '</h3><p class="note">' + esc(here.blurb) + ' Style from the cars turns into cash only as fast as the crowd can cheer: right now ' +
-        G.fmt(inc.cap, 1) + ' style/s.' + (here.style > 1 ? ' Everything scores x' + here.style + ' style here.' : '') + '</p></article>';
+      let h = '<article class="card"><h3>' + esc(here.name) + '</h3><p class="note">' + esc(here.blurb) + ' ' + ws('crowd') + ' cheers up to ' +
+        G.fmt(inc.cap, 1) + ' ' + ws('style') + '/s' + (here.style > 1 ? ' · x' + here.style + ' ' + ws('style') + ' here' : '') + '.</p></article>';
       const prog = G.venueProgress(state.venue);
       h += '<article class="card"><div class="row"><div><strong>Venue upgrades: ' + prog.done + ' of ' + prog.total + '</strong><small>' +
         (prog.done >= prog.total ? 'Fully built. Every line is at its top level.' : 'Every level shows on the venue.' +
@@ -157,16 +194,23 @@
         '</small></div></div><i class="progress"><b style="width:' + Math.round(prog.done / prog.total * 100) + '%"></b></i></article>';
       // what one more level of a line does, next to what the line gives now
       const line = (v, lv) => Math.pow(v.per, lv);
-      const show = (v, lv) => v.effect === 'crowd' ? G.fmt(G.crowdCap(state) / line(v, state.venue[v.id]) * line(v, lv), 1) + ' style/s cheered'
-        : v.effect === 'cash' ? 'Cash x' + line(v, lv).toFixed(2) : v.effect === 'style' ? 'Style x' + line(v, lv).toFixed(2)
-        : 'Bubbles ' + Math.round((1 - v.per * lv) * 100) + '% as far apart, pay x' + (1 + 2 * v.per * lv).toFixed(2);
+      const cap = (v, lv) => G.fmt(G.crowdCap(state) / line(v, state.venue[v.id]) * line(v, lv), 1);
+      const bubbles = (v, lv) => 'Bubbles ' + Math.round((1 - v.per * lv) * 100) + '% as far apart, pay x' + (1 + 2 * v.per * lv).toFixed(2);
+      /* what the line gives: at the top level what it gives now; otherwise what one more level adds, and what that earns */
+      const show = (v, lv, top) => {
+        if (v.effect === 'media') return bubbles(v, lv) + (top ? '' : ' → ' + bubbles(v, lv + 1).replace(/^Bubbles /, ''));
+        if (v.effect === 'crowd') return ws('crowd') + ' ' + cap(v, lv) + (top ? '' : ' → ' + cap(v, lv + 1)) + ' ' + ws('style') + '/s' + (top ? '' : gainTag('venue|' + v.id));
+        const word = v.effect === 'cash' ? 'cash' : 'style';
+        if (top) return '+' + Math.round((line(v, lv) - 1) * 100) + '% ' + ws(word);
+        return fmtPct(v.per - 1) + ' ' + ws(word) + gainTag('venue|' + v.id, word === 'style');
+      };
       D.VENUE.forEach((v) => {
         const lv = state.venue[v.id], top = lv >= v.max;
         h += '<article class="card"><div class="row"><div><strong>' + v.name + '</strong> <span class="lv">Lv ' + lv + ' / ' + v.max + '</span><small>' + v.blurb +
-          '</small><small class="delta">' + show(v, lv) + (top ? '' : ' → ' + show(v, lv + 1).replace(/^(Cash |Style )/, '')) + '</small></div>' +
+          '</small><small class="delta">' + show(v, lv, top) + '</small></div>' +
           buy('', G.venueCost(state, v.id), 'venue', { id: v.id }) + '</div></article>';
       });
-      h += '<article class="card"><div class="row"><div><strong>Pits: ' + state.slots + ' of ' + G.maxPits(state) + '</strong><small>Each pit is one more car on track.</small></div>' +
+      h += '<article class="card"><div class="row"><div><strong>Pits: ' + state.slots + ' of ' + G.maxPits(state) + '</strong><small>Room for one more car.</small></div>' +
         buy('', G.slotCost(state), 'slot') + '</div></article>';
       if (state.placeOwned > 0) {   // every venue bought is kept, with its own upgrades
         h += '<h3 class="section">Your venues</h3>';
@@ -373,7 +417,8 @@
         D.COSMETIC_TIERS[kind].forEach((t) => {
           const open = G.rank(state).index >= t.rank, has = G.tierOwned(car, kind, t.id);
           const price = G.money(t.cost * (kind === 'kit' ? G.model(car.model).kitScale : 1));
-          h += '<div class="tier-head' + (open ? '' : ' locked') + (best === t ? ' best' : '') + '"><b>' + esc(t.name) + '</b><span class="delta">+' + Math.round(t.style * 100) + '% style</span><small>' +
+          h += '<div class="tier-head' + (open ? '' : ' locked') + (best === t ? ' best' : '') + '"><b>' + esc(t.name) + '</b><span class="delta">+' + Math.round(t.style * 100) + '% ' + ws('style') +
+            (open && (!best || t.style > best.style) ? gainTag('cos|' + car.id + '|' + kind + '|' + list.find((c) => c.tier === t.id).id, true) : '') + '</span><small>' +
             (has ? (best === t ? 'Owned · this car gets this bonus' : 'Owned') : open ? price + ' each · one gives the bonus' : 'Rank ' + t.rank + ' · ' + D.RANKS[t.rank].name) + '</small></div>' +
             grid(list.filter((c) => c.tier === t.id));
         });
@@ -713,7 +758,7 @@
     }
 
     /* ---------- Per-frame ---------- */
-    let slow = 0, shownCash = -1;
+    let slow = 0, shownCash = -1, gainT = 2;
     function frame(inc, dt) {
       const cash = Math.floor(state.cash);
       if (cash !== shownCash) { shownCash = cash; el.cash.textContent = G.money(state.cash); }
@@ -726,10 +771,12 @@
       if (slow > 0) return;
       slow = 0.25;
       el.rate.textContent = G.money(inc.cash, 1) + '/s';
+      gainT -= 0.25;
+      if (gainT <= 0) { gainT = 2; if (tab || !el.modal.hidden) updateGains(); }
       el.meterFill.style.width = Math.min(100, inc.cap ? (inc.style / inc.cap) * 100 : 0) + '%';
       el.meter.classList.toggle('full', inc.full);
-      el.meterText.textContent = inc.full ? 'Crowd maxed: ' + G.fmt(inc.style, 1) + ' of ' + G.fmt(inc.cap, 1) + ' style/s. Build grandstands'
-        : 'Style ' + G.fmt(inc.style, 1) + ' / ' + G.fmt(inc.cap, 1) + ' the crowd can cheer';
+      el.meterText.textContent = inc.full ? 'Crowd full · Build Grandstands and Lighting'
+        : G.fmt(inc.style, 1) + ' style/s · crowd cheers up to ' + G.fmt(inc.cap, 1);
       refresh();
     }
 

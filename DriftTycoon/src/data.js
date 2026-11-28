@@ -216,19 +216,19 @@
        A level costs cost x the venue's `scale` x growth^level, so the top levels are a real share of what the
        next venue costs and arrive late in a venue's life. Every level shows on the venue. */
     VENUE: [
-      { id: 'stands', name: 'Grandstands', blurb: 'More fans can watch. Raises how much style turns into cash.',
+      { id: 'stands', name: 'Grandstands', blurb: 'Seats for more fans.',
         effect: 'crowd', per: Math.SQRT2, max: 10, cost: 3500, growth: 2 },
-      { id: 'sponsors', name: 'Sponsors', blurb: 'Banners, an arch, flags and one day a blimp. More cash for every point.',
+      { id: 'sponsors', name: 'Sponsors', blurb: 'Banners, an arch, flags, a blimp.',
         effect: 'cash', per: 1.09, max: 10, cost: 3300, growth: 2 },
-      { id: 'prep', name: 'Track prep', blurb: 'Cones, tire walls, kerbs, barriers and marshals. Every car scores more style.',
+      { id: 'prep', name: 'Track prep', blurb: 'Cones, kerbs, barriers, marshals.',
         effect: 'style', per: 1.054, max: 10, cost: 2600, growth: 2 },
-      { id: 'lights', name: 'Lighting', blurb: 'Light poles, floodlights, lit kerbs and a light show. The crowd can cheer more.',
+      { id: 'lights', name: 'Lighting', blurb: 'Floodlights, lit kerbs, a light show.',
         effect: 'crowd', per: 1.5, max: 5, cost: 12000, growth: 3.5 },
-      { id: 'surface', name: 'Track surface', blurb: 'Fresh tarmac, painted run-off, drift-line markings and logos. More style.',
+      { id: 'surface', name: 'Track surface', blurb: 'Fresh tarmac, run-off paint, drift lines.',
         effect: 'style', per: 1.08, max: 5, cost: 18000, growth: 3.5 },
-      { id: 'fans', name: 'Fan zone', blurb: 'Food stalls, merch tents, a big screen, a stage and fireworks. More cash.',
+      { id: 'fans', name: 'Fan zone', blurb: 'Food stalls, merch, a big screen, fireworks.',
         effect: 'cash', per: 1.1, max: 5, cost: 24000, growth: 3.5 },
-      { id: 'media', name: 'Media', blurb: 'Camera towers, a commentary box, a drone and a helicopter. Bubbles come more often and pay more.',
+      { id: 'media', name: 'Media', blurb: 'Camera towers, a drone, a helicopter.',
         effect: 'media', per: 0.08, max: 5, cost: 9000, growth: 3.5 },
     ],
 
