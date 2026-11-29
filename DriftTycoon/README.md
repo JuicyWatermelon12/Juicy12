@@ -72,6 +72,14 @@ of away earnings, and start a Drift run at 5 km.
   The default view frames the track's middle with the pits (cars about three-quarters of their old size on screen);
   pinch out to see the whole venue. Drift mode's tracks are unchanged (the layouts in `tracks.js` are the same; only
   the venue view scales them).
+- **Garage view** (`src/garage.js`): the Garage tab shows one pit's garage in 3D in the top part of the screen, in
+  the venue's garage colours with its "PIT N" sign, with a copy of that pit's car and its driver standing beside it in
+  their helmet colour. The real car keeps drifting and earning; the venue keeps running but isn't drawn meanwhile.
+  Drag on the view to turn round the car (with a little tilt), pinch or the wheel to zoom; after a few idle seconds
+  it turns slowly by itself; Re-centre resets it. Whatever wall is between the camera and the car is hidden, with
+  everything standing along it. The panel below shows just that pit: swipe on it, or tap the arrows or the pit dots,
+  to switch. It opens on pit 1; after the last car comes the next pit, empty (buy a car) or locked (shutter down,
+  "Open pit"). Parts, looks, trade-ups and driver changes show on the car as they happen.
 - **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll, also while a panel is open. The angle stays
   the same and the view stays inside the venue. It stays where you leave it until you press **Re-centre** (above the
   tabs, or in the top-right corner of the strip above an open panel). Each panel opens on its own default view and

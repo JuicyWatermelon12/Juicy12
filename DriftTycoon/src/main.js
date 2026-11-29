@@ -30,7 +30,9 @@
       document.getElementById('nogl').hidden = false;
       return;
     }
+    const garage = DT.Garage(world, state, { carLook: (car) => (ui && ui.carLook ? ui.carLook(car) : car) });
     ui = DT.UI(state, world, {
+      garage,
       changed: () => { world.sync(); writeSave(state); },
       tougeStart: (carId, where, startKm) => touge.start(carId, where, startKm),
       tougeActive: () => touge.active(),
@@ -92,7 +94,8 @@
       G.tickFx(state, dt);
       world.hype = G.boost(state).crowd > 1 ? 1 : inc.cap ? Math.min(1, inc.style / inc.cap) : 0;
       ui.frame(inc, dt);
-      world.render();
+      if (garage.active()) { const ins = ui.insets(); garage.frame(dt, ins.top, ins.bottom); }   // the venue runs on, unseen
+      else world.render();
       saveT += dt;
       if (saveT > 5) { saveT = 0; writeSave(state); }
       root.requestAnimationFrame(frame);

@@ -15,6 +15,7 @@
 
   function UI(state, world, actions) {
     let tab = null, openCar = state.cars[0] ? state.cars[0].id : null, armed = '', tryKey = '';
+    const garage = actions.garage;   // the 3D garage view shown with the Garage tab
     const drift = { kind: 'street', street: D.STREET_MAPS[0].id, track: '' };   // what the Drift menu last chose
     let testKm = 0;   // testing: the next Drift run starts this many km down the road
     const el = {
@@ -89,10 +90,10 @@
 
     /* ---------- Garage ---------- */
     function carCard(car, i) {
-      const m = G.model(car.model), d = G.driverOf(state, car), open = openCar === car.id;
+      const m = G.model(car.model), d = G.driverOf(state, car), open = true;
       const st = STATUS[world.status(car.id)] || STATUS.parked;
       let h = '<article class="card car' + (open ? ' open' : '') + '">' +
-        '<button class="car-head" data-act="toggle-car" data-car="' + car.id + '" aria-expanded="' + open + '">' +
+        '<button class="car-head" tabindex="-1">' +
         '<span class="swatch" style="background:' + car.color + '"></span>' +
         '<span class="car-name"><strong>' + esc(m.name) + '</strong><small>Pit ' + (i + 1) + ' · ' +
         (d ? esc(d.name) + ' ' + rarityDot(d) : 'no driver') + '</small></span>' +
@@ -126,10 +127,15 @@
       return h + '</article>';
     }
 
+    /* The Garage: one pit at a time, the one the 3D view shows. Arrows, the pit dots or a swipe on the panel switch pits;
+       after the last car comes the next pit, empty (buy a car) or locked (open it). */
     function renderGarage() {
-      let h = '';
-      state.cars.forEach((c, i) => (h += carCard(c, i)));
-      if (state.cars.length < state.slots) {
+      const ps = garage.pages(), cur = garage.current(), at = garage.pit();
+      let h = '<div class="pit-nav"><button class="ghost arrow" data-act="gpit" data-dir="-1" aria-label="Previous pit">&lsaquo;</button><div class="dots">' +
+        ps.map((p, k) => '<button data-act="gpit-to" data-i="' + k + '" class="' + p.kind + (k === at ? ' on' : '') + '" aria-label="Pit ' + (p.i + 1) + '"></button>').join('') +
+        '</div><button class="ghost arrow" data-act="gpit" data-dir="1" aria-label="Next pit">&rsaquo;</button></div>';
+      if (cur.kind === 'car') return h + carCard(state.cars[cur.i], cur.i);
+      if (cur.kind === 'empty') {
         h += '<article class="card"><h3>Pit ' + (state.cars.length + 1) + ' is empty</h3><p class="note">Pick a car for it.</p>';
         D.MODELS.forEach((m) => {
           const open = G.modelUnlocked(state, m.id);
@@ -137,12 +143,9 @@
             (open ? (G.benchDrivers(state).length ? gainTag('newcar|' + m.id, true) : ' · needs a driver') + '.' : '. On sale at ' + placeName(G.modelPlace(m.id)) + '.') + '</small></div>' + (open ? buy('', G.carCost(state, m.id), 'buy-car', { model: m.id }) : '') + '</div>';
         });
         h += '</article>';
-      } else if (state.slots < G.maxPits(state)) {
+      } else if (cur.kind === 'locked') {
         h += '<article class="card"><div class="row"><div><strong>Open pit ' + (state.slots + 1) + '</strong><small>Room for one more car on track, and one more driver on the team.</small></div>' +
           buy('', G.slotCost(state), 'slot') + '</div></article>';
-      } else if (G.nextPlace(state)) {
-        h += '<article class="card"><p class="note">' + esc(G.place(state).name) + ' has ' + G.maxPits(state) + ' pits, all open. ' + esc(G.nextPlace(state).name) + ' has ' +
-          G.nextPlace(state).pits + '.</p></article>';
       }
       return h;
     }
@@ -267,12 +270,14 @@
     }
 
     /* ---------- Sheet and camera room ---------- */
+    let insetNow = { top: 0, bottom: 0 };
     function layout(instant) {
       const app = $('app').getBoundingClientRect();
       const top = el.hud.getBoundingClientRect().bottom - app.top;
       const blocker = tab ? el.sheet : el.tabs;
       const bottom = app.bottom - blocker.getBoundingClientRect().top;
       world.setInsets(top + 4, bottom + 4, instant);
+      insetNow = { top: top + 4, bottom: bottom + 4 };
       // above the tabs on the main screen; with a panel open, in the top-right corner of the strip above it
       if (tab) { el.recenter.style.bottom = 'auto'; el.recenter.style.top = top + 10 + 'px'; }
       else { el.recenter.style.top = 'auto'; el.recenter.style.bottom = bottom + 10 + 'px'; }
@@ -282,7 +287,12 @@
       armed = '';
       el.sheet.hidden = !tab;
       el.tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
+      const inGarage = tab === 'garage';
+      garage.setOpen(inGarage);
+      if (inGarage) garage.setPit(0);   // the Garage always opens on pit 1
+      $('app').classList.toggle('in-garage', inGarage);
       if (tab) { el.body.scrollTop = 0; render(); }
+      world.setViewLocked(inGarage);   // the venue isn't shown in the Garage, so it doesn't take the drags
       world.setFrame(tab === 'venue' ? 'venue' : 'normal');   // the Venue menu frames the track close up
       world.resetView();   // every panel (and closing one) starts from its own default view
       layout();
@@ -562,7 +572,8 @@
       if (a === 'pick-car') { if (state.cars.length) pickCar(driverId); return; }
       if (a === 'view-tryout') { armed = ''; viewTryout(); return; }
       if (a === 'bubble') { popBubbleNow(); return; }
-      if (a === 'recenter') { world.resetView(); return; }
+      if (a === 'recenter') { if (tab === 'garage') garage.resetView(); else world.resetView(); return; }
+      if (a === 'gpit' || a === 'gpit-to') { garage.setPit(a === 'gpit' ? garage.pit() + +b.dataset.dir : +b.dataset.i); el.body.scrollTop = 0; render(); return; }
       if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
@@ -796,7 +807,7 @@
       drawIndicators();
       drawSeats();
       bubbles(dt);
-      const hideRecenter = !world.viewMoved();
+      const hideRecenter = tab === 'garage' ? !garage.moved() : !world.viewMoved();
       if (el.recenter.hidden !== hideRecenter) el.recenter.hidden = hideRecenter;
       slow -= dt;
       if (slow > 0) return;
@@ -812,7 +823,19 @@
     }
 
     layout(true);
-    return { spawnBubble, frame, render, popup, toast, showAway, showTougeResult, levelUp, layout, openTab, isOpen: () => tab };
+    /* A swipe left or right on the Garage panel switches pits. */
+    let swipe = null;
+    el.body.addEventListener('pointerdown', (e) => { if (tab === 'garage') swipe = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    el.body.addEventListener('pointerup', (e) => {
+      if (!swipe || tab !== 'garage') return;
+      const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, quick = performance.now() - swipe.t < 700;
+      swipe = null;
+      if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) { garage.setPit(garage.pit() + (dx < 0 ? 1 : -1)); el.body.scrollTop = 0; render(); }
+    });
+    el.body.addEventListener('pointercancel', () => { swipe = null; });
+
+    return { spawnBubble, frame, render, popup, toast, showAway, showTougeResult, levelUp, layout, openTab, isOpen: () => tab,
+      insets: () => insetNow, carLook: (car) => car };
   }
 
   DT.UI = UI;
