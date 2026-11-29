@@ -6,7 +6,7 @@
 
   /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
      so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
-  const FOOTPRINT = { lot: 2, docks: 2 };
+  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2 };
   const BIG_SPEED = 1.4;                   // cars on a 2x footprint drive this much faster, so a lap doesn't take twice as long
   let FS = 1;
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
@@ -30,7 +30,7 @@
   const THEMES = {
     lot: { sky: 0xa9def2, ground: 0x7cc45c, asphalt: '#414a5c', rim: 0xb9c0cc, pad: 0xc9cfda, edge: 'rgba(255,205,60,0.75)' },
     docks: { garage: [0x2f8fff, 0x2a3142], sky: 0xbfd3df, ground: 0x2c7396, asphalt: '#565d6a', rim: 0x8d96a3, pad: 0xaab2bd, edge: 'rgba(255,255,255,0.7)' },
-    airfield: { sky: 0xf6dcae, ground: 0xb7bf78, asphalt: '#3a3d47', rim: 0x9a9a8c, pad: 0xbdbba8, edge: 'rgba(255,205,60,0.85)' },
+    airfield: { garage: [0x9aa894, 0x6f7a6c], sky: 0xf6dcae, ground: 0xb7bf78, asphalt: '#3a3d47', rim: 0x9a9a8c, pad: 0xbdbba8, edge: 'rgba(255,205,60,0.85)' },
     pro: { sky: 0xa8d8f5, ground: 0x5fb456, asphalt: '#3a404e', rim: 0xd6dbe3, pad: 0xc6ccd6, edge: 'rgba(255,255,255,0.85)' },
     stadium: { sky: 0xf2cfa6, ground: 0x3f8f45, asphalt: '#454b59', rim: 0x7d8494, pad: 0xb5bbc6, edge: 'rgba(255,255,255,0.8)' },
     // night: the light is cool and dim, and lit things glow (light: hemisphere sky, ground, strength; moon colour, strength)
@@ -239,7 +239,7 @@
       g.strokeStyle = 'rgba(255,205,60,0.7)'; g.lineWidth = 4;
       g.beginPath(); g.moveTo(X(0), Z(-LOT.hz)); g.lineTo(X(0), Z(LOT.hz)); g.stroke();
       g.setLineDash([18, 14]);
-      [-30, 30].forEach((z) => { g.beginPath(); g.moveTo(X(-LOT.hx), Z(z)); g.lineTo(X(LOT.hx), Z(z)); g.stroke(); });
+      [-30, 30].forEach((z) => { g.beginPath(); g.moveTo(X(-LOT.hx), Z(z * FS)); g.lineTo(X(LOT.hx), Z(z * FS)); g.stroke(); });
       g.setLineDash([]);
     }
     g.strokeStyle = theme.edge; g.lineWidth = 4;   // edge line
@@ -931,14 +931,15 @@
         const rx = -LOT.hx - 46;
         b.add(34, 0.06, 900, 0x3a3d47, rx, -0.01, -80);
         for (let z = -500; z < 340; z += 16) b.add(0.7, 0.07, 8, 0xf1f3f6, rx, 0, z);
-        for (let k = -3; k <= 3; k++) b.add(1.6, 0.07, 12, 0xf1f3f6, rx + k * 4, 0, 60);                       // threshold bars
-        b.add(30, 0.06, 12, 0x3a3d47, -LOT.hx - 16, -0.01, -20).add(30, 0.07, 0.4, 0xffcf33, -LOT.hx - 16, 0, -20);   // taxiway to the apron
-        [[-12, 0x9aa894], [20, 0xa7a08c]].forEach((hg) => {   // hangars
+        for (let k = -3; k <= 3; k++) b.add(1.6, 0.07, 12, 0xf1f3f6, rx + k * 4, 0, LOT.hz + 24);              // threshold bars
+        b.add(30, 0.06, 12, 0x3a3d47, -LOT.hx - 16, -0.01, S(-20)).add(30, 0.07, 0.4, 0xffcf33, -LOT.hx - 16, 0, S(-20));   // taxiway to the apron
+        [[S(-12), 0x9aa894], [S(20), 0xa7a08c]].forEach((hg) => {   // hangars
           building(hg[0], hqz - 2, 26, 9, 16, hg[1], 0xf1f3f6, 0x6f7a6c);
           b.add(20, 7, 0.3, 0x39445a, hg[0], 3.5, hqz + 6.1);
         });
-        signOn('HANGAR 3', '#6f7a6c', '#ffffff', -12, 7.6, hqz + 6.15, 10);
-        b.add(4.4, 18, 4.4, 0xdfe4ec, 44, 9, hqz + 8).add(7.4, 3, 7.4, 0x22304a, 44, 19.5, hqz + 8).add(8.2, 0.6, 8.2, 0xe5484d, 44, 21.3, hqz + 8);   // control tower
+        signOn('HANGAR 3', '#6f7a6c', '#ffffff', S(-12), 7.6, hqz + 6.15, 10);
+        const twx = PIT_X + 21.8;
+        b.add(4.4, 18, 4.4, 0xdfe4ec, twx, 9, hqz + 8).add(7.4, 3, 7.4, 0x22304a, twx, 19.5, hqz + 8).add(8.2, 0.6, 8.2, 0xe5484d, twx, 21.3, hqz + 8);   // control tower
         const plane = (x, z, ry, col) => {
           const c = Math.cos(ry), sn = Math.sin(ry), at = (lx, lz) => [x + lx * c + lz * sn, z - lx * sn + lz * c];
           let q = at(0, 0); b.add(10, 1.5, 1.5, 0xf1f3f6, q[0], 1.9, q[1], ry);
@@ -947,13 +948,17 @@
           q = at(5.3, 0); b.add(0.3, 2.6, 0.2, 0x2a3142, q[0], 1.9, q[1], ry);
           q = at(1.5, 0); b.add(0.2, 1.2, 0.2, 0x2a3142, q[0], 0.6, q[1], ry);
         };
-        plane(-LOT.hx - 20, -44, 0.5, 0xe5484d); plane(-LOT.hx - 24, 6, -0.3, 0x2f8fff); plane(-LOT.hx - 18, 34, 0.9, 0xffc233); plane(30, hqz - 26, 1.6, 0x22b573);
+        plane(-LOT.hx - 20, S(-44), 0.5, 0xe5484d); plane(-LOT.hx - 24, S(6), -0.3, 0x2f8fff); plane(-LOT.hx - 18, S(34), 0.9, 0xffc233); plane(S(30), hqz - 26, 1.6, 0x22b573);
+        // the extra touch: a row of light aircraft parked along the apron, nose to the lot
+        const lights = [0xf1f3f6, 0xe5484d, 0x2f8fff, 0xffcf33, 0x7ed957, 0xff9f1c];
+        const taken = [S(-44), S(6), S(34)];   // the bigger planes already parked there
+        for (let k = 0, z = S(-30); z <= S(24); z += 9, k++) if (k % 4 !== 2 && taken.every((t) => Math.abs(t - z) > 9)) plane(-LOT.hx - 15, z, Math.PI, lights[k % lights.length]);
         b.add(0.25, 7, 0.25, 0xf1f3f6, PIT_X + 9, 3.5, -LOT.hz + 2);                                           // windsock
         const sock = mesh(new THREE.ConeGeometry(0.7, 3.4, 8), mat(0xff6b2c), PIT_X + 10.8, 6.8, -LOT.hz + 2, staticGroup);
         sock.rotation.z = -Math.PI / 2;
         const tufts = new Batch(new THREE.IcosahedronGeometry(1, 0), WHITE);                                    // scrub and a few far trees
-        for (let i = 0; i < 70; i++) {
-          const x = rand(-170, 150), z = rand(-240, 110);
+        for (let i = 0; i < 70 * FS; i++) {
+          const x = rand(-170, 150) * FS, z = rand(-240, 110) * FS;
           if (x > rx - 22 && x < LOT.hx + 20 && z > -LOT.hz - 44 && z < LOT.hz + 6) continue;
           if (Math.abs(x - rx) < 22) continue;
           const sc = rand(0.8, 2);
@@ -1157,7 +1162,7 @@
             g.add(pl);
             box(14, 0.06, 0.06, 0x2a3142, -9.5, 0, 0, g);
             mesh(new THREE.PlaneGeometry(18, 3), new THREE.MeshBasicMaterial({ map: textTexture('TOFU EXPRESS', '#22b573', '#ffffff', 512, 96, 64), side: THREE.DoubleSide }), -25.5, 0, 0, g);
-            movers.push((t) => { const a = t * 0.12; g.position.set(Math.cos(a) * 55, 28, Math.sin(a) * 40 - 30); g.rotation.y = -a - Math.PI / 2; });
+            movers.push((t) => { const a = t * 0.12; g.position.set(S(Math.cos(a) * 55), 28, S(Math.sin(a) * 40 - 30)); g.rotation.y = -a - Math.PI / 2; });
           },
           media() {   // a stunt biplane looping and trailing smoke
             const g = add(new THREE.Group()), pl = plane(0xffcf33);
@@ -1167,7 +1172,7 @@
             let last = null, puff = 0;
             movers.push((t) => {
               const dt = last == null ? 0 : Math.min(0.05, t - last); last = t;
-              const a = t * 0.55, x = -4 + Math.cos(a) * 12, y = 24 + Math.sin(a) * 10, z = -LOT.hz - 30 + Math.sin(t * 0.13) * 10;
+              const a = t * 0.55, x = S(-4) + Math.cos(a) * 12, y = 24 + Math.sin(a) * 10, z = -LOT.hz - 30 + Math.sin(t * 0.13) * 10;
               g.position.set(x, y, z);
               g.rotation.set(0, Math.PI / 2, -a - Math.PI / 2);
               if ((puff -= dt) <= 0) { puff = 0.05; smoke.emit(x, y, z, 0, 0.3, 0, 3, 0xffffff); }
@@ -1177,7 +1182,7 @@
           lights() {   // approach lights down the runway, flashing towards the threshold in a chase
             const rx = -LOT.hx - 46, bulbs = [];
             for (let i = 0; i < 18; i++) {
-              const z = 30 - i * 9;
+              const z = S(30 - i * 9);
               [-6, 0, 6].forEach((dx) => { const m = mesh(new THREE.BoxGeometry(0.9, 0.4, 0.9), new THREE.MeshBasicMaterial({ color: 0xffffff }), rx + dx, 0.3, z, venueGroup); bulbs.push([m, i]); });
             }
             movers.push((t) => { const lead = Math.floor(t * 9) % 18; bulbs.forEach(([m, i]) => { const on = i === lead || i === (lead + 17) % 18; m.material.color.set(on ? 0xffffff : 0x5a5f6b); m.scale.setScalar(on ? 1.8 : 1); }); });
