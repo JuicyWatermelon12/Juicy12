@@ -6,7 +6,7 @@
 
   /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
      so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
-  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2 };
+  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2, stadium: 2 };
   const BIG_SPEED = 1.4;                   // cars on a 2x footprint drive this much faster, so a lap doesn't take twice as long
   let FS = 1;
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
@@ -32,7 +32,7 @@
     docks: { garage: [0x2f8fff, 0x2a3142], sky: 0xbfd3df, ground: 0x2c7396, asphalt: '#565d6a', rim: 0x8d96a3, pad: 0xaab2bd, edge: 'rgba(255,255,255,0.7)' },
     airfield: { garage: [0x9aa894, 0x6f7a6c], sky: 0xf6dcae, ground: 0xb7bf78, asphalt: '#3a3d47', rim: 0x9a9a8c, pad: 0xbdbba8, edge: 'rgba(255,205,60,0.85)' },
     pro: { garage: [0xeef1f6, 0x2f8fff], sky: 0xa8d8f5, ground: 0x5fb456, asphalt: '#3a404e', rim: 0xd6dbe3, pad: 0xc6ccd6, edge: 'rgba(255,255,255,0.85)' },
-    stadium: { sky: 0xf2cfa6, ground: 0x3f8f45, asphalt: '#454b59', rim: 0x7d8494, pad: 0xb5bbc6, edge: 'rgba(255,255,255,0.8)' },
+    stadium: { garage: [0xcfd5df, 0x26579a], sky: 0xf2cfa6, ground: 0x3f8f45, asphalt: '#454b59', rim: 0x7d8494, pad: 0xb5bbc6, edge: 'rgba(255,255,255,0.8)' },
     // night: the light is cool and dim, and lit things glow (light: hemisphere sky, ground, strength; moon colour, strength)
     neon: { sky: 0x10153a, ground: 0x1b1f30, asphalt: '#262b3d', rim: 0x3a4058, pad: 0x4b5170, edge: 'rgba(255,80,210,0.95)',
       light: [0x8f9cff, 0x2a1f40, 0.62, 0xb7c0ff, 0.42] },
@@ -233,8 +233,9 @@
     } else if (kind === 'stadium') { // the football pitch's lines, still showing under the temporary surface
       g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 6;
       g.beginPath(); g.moveTo(X(-LOT.hx), Z(0)); g.lineTo(X(LOT.hx), Z(0)); g.stroke();
-      g.beginPath(); g.arc(X(0), Z(0), 9 * S, 0, Math.PI * 2); g.stroke();
-      [-1, 1].forEach((e) => { g.strokeRect(X(-10), Z(e < 0 ? -LOT.hz : LOT.hz - 14), 20 * S, 14 * S); g.strokeRect(X(-4.5), Z(e < 0 ? -LOT.hz : LOT.hz - 5.5), 9 * S, 5.5 * S); });
+      const k = FS;
+      g.beginPath(); g.arc(X(0), Z(0), 9 * k * S, 0, Math.PI * 2); g.stroke();
+      [-1, 1].forEach((e) => { g.strokeRect(X(-10 * k), Z(e < 0 ? -LOT.hz : LOT.hz - 14 * k), 20 * k * S, 14 * k * S); g.strokeRect(X(-4.5 * k), Z(e < 0 ? -LOT.hz : LOT.hz - 5.5 * k), 9 * k * S, 5.5 * k * S); });
     } else {                         // a taxiway centre line and hold bars across the apron
       g.strokeStyle = 'rgba(255,205,60,0.7)'; g.lineWidth = 4;
       g.beginPath(); g.moveTo(X(0), Z(-LOT.hz)); g.lineTo(X(0), Z(LOT.hz)); g.stroke();
@@ -910,24 +911,38 @@
         }
       } else if (kind === 'stadium') {
         // the pitch, mown in stripes, and a bowl of stands round it under a roof, with floodlights and a big screen
-        for (let z = -LOT.hz - 12, k = 0; z < LOT.hz + 30; z += 6, k++) {
-          if (k % 2) b.add(150, 0.04, 6, 0x4b9f50, 0, -0.03, z + 3);
-        }
         const tiers = 9, seat = [0x2f6fb5, 0x26579a], bowl = { left: -LOT.hx - 15, top: -LOT.hz - 16, right: PIT_X + 11 };
+        for (let z = -LOT.hz - 12, k = 0; z < LOT.hz + 30; z += 6, k++) {
+          if (k % 2) b.add(bowl.right - bowl.left + 60, 0.04, 6, 0x4b9f50, (bowl.left + bowl.right) / 2, -0.03, z + 3);
+        }
+        const sideZ0 = bowl.top - tiers * 3 - 30, sideZ1 = LOT.hz + 44, sideLen = sideZ1 - sideZ0, sideZ = (sideZ0 + sideZ1) / 2;   // the long stands' reach
         for (let k = 0; k < tiers; k++) {
           const h = 1.2 + k * 1.5, y = h / 2, c = seat[k % 2];
-          b.add(3, h, 220, c, bowl.left - k * 3, y, -30);                       // left
-          b.add(3, h, 220, c, bowl.right + k * 3, y, -30);                      // right, behind the pits
+          b.add(3, h, sideLen, c, bowl.left - k * 3, y, sideZ);                // left
+          b.add(3, h, sideLen, c, bowl.right + k * 3, y, sideZ);               // right, behind the pits
           b.add(bowl.right - bowl.left + k * 6 + 3, h, 3, c, (bowl.left + bowl.right) / 2, y, bowl.top - k * 3);   // top
-          for (let i = 0; i < 90; i++) {                                         // a full house
-            const z = -100 + i * 2.2 + rand(-0.3, 0.3), x = (bowl.left + bowl.right) / 2 + (i - 45) * 1.2;
+          for (let i = 0; i < 90 * FS; i++) {                                    // a full house
+            const f = i / (90 * FS), z = sideZ0 + 10 + f * (sideLen - 20) + rand(-0.3, 0.3), x = bowl.left - k * 3 + 2 + f * (bowl.right - bowl.left + k * 6 - 4);
             if (Math.random() < 0.75) b.add(0.6, 0.9, 0.6, CROWD_COLORS[(i + k) % 9], bowl.left - k * 3, h + 0.45, z);
             if (Math.random() < 0.75) b.add(0.6, 0.9, 0.6, CROWD_COLORS[(i * 3 + k) % 9], bowl.right + k * 3, h + 0.45, z);
             if (Math.random() < 0.75) b.add(0.6, 0.9, 0.6, CROWD_COLORS[(i * 5 + k) % 9], x, h + 0.45, bowl.top - k * 3);
           }
         }
         const back = tiers * 3, roofY = 1.2 + tiers * 1.5 + 6;
-        b.add(5, roofY + 2, 220, 0x2a3142, bowl.left - back - 1, (roofY + 2) / 2, -30).add(5, roofY + 2, 220, 0x2a3142, bowl.right + back + 1, (roofY + 2) / 2, -30);
+        b.add(5, roofY + 2, sideLen, 0x2a3142, bowl.left - back - 1, (roofY + 2) / 2, sideZ).add(5, roofY + 2, sideLen, 0x2a3142, bowl.right + back + 1, (roofY + 2) / 2, sideZ);
+        // the extra touch: a car park and a coach park outside the bowl, on the left
+        const pc = [0xe5484d, 0x2f8fff, 0xf1f3f6, 0x2a3142, 0xffcf33, 0x7ed957, 0x9aa4b6];
+        const px0 = bowl.left - back - 12;
+        b.add(40, 0.04, sideLen - 40, 0x5b6476, px0 - 16, 0.01, sideZ);
+        for (let r = 0; r < 3; r++) for (let z = sideZ0 + 26, k = r; z < sideZ1 - 20; z += 4.2, k++) {
+          if ((k * 5 + r) % 6 === 0) continue;
+          const x = px0 - 4 - r * 6.4, col = pc[(k * 3 + r) % pc.length];
+          b.add(4.2, 1, 1.9, col, x, 0.7, z).add(2.2, 0.75, 1.7, col, x - 0.3, 1.55, z).add(2.1, 0.55, 1.75, 0x9fd3ff, x - 0.3, 1.5, z);
+        }
+        for (let z = sideZ0 + 30, k = 0; z < sideZ1 - 30; z += 16, k++) {   // coaches, nose out
+          const x = px0 - 30;
+          b.add(12, 3.4, 2.6, [0xf1f3f6, 0xff9f1c, 0x2f8fff][k % 3], x, 1.9, z).add(11.6, 0.9, 2.7, 0x9fd3ff, x, 2.6, z).add(12, 0.6, 2.6, 0x2a3142, x, 0.3, z);
+        }
         b.add(bowl.right - bowl.left + back * 2 + 12, roofY + 2, 5, 0x2a3142, (bowl.left + bowl.right) / 2, (roofY + 2) / 2, bowl.top - back - 1);
         const lights = new Batch(null, new THREE.MeshBasicMaterial({ color: 0xffffff }));
         [[bowl.left - back + 2, bowl.top - back + 2], [bowl.right + back - 2, bowl.top - back + 2]].forEach((q) => {   // floodlight banks on the back corners
@@ -1243,8 +1258,8 @@
           },
           lights() {   // strobes flashing along the roof
             const strobes = [];
-            for (let i = 0; i < 10; i++) { const m = mesh(new THREE.BoxGeometry(1.6, 1.4, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), -30 + i * 7, 2.6, -LOT.hz - 16 + 1.6, venueGroup); strobes.push(m); }
-            for (let i = 0; i < 8; i++) { const m = mesh(new THREE.BoxGeometry(1, 1.4, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff }), -LOT.hx - 15 + 1.6, 2.6, -40 + i * 10, venueGroup); strobes.push(m); }
+            for (let i = 0; i < 10; i++) { const m = mesh(new THREE.BoxGeometry(1.6, 1.4, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), S(-30 + i * 7), 2.6, -LOT.hz - 16 + 1.6, venueGroup); strobes.push(m); }
+            for (let i = 0; i < 8; i++) { const m = mesh(new THREE.BoxGeometry(1, 1.4, 1.6), new THREE.MeshBasicMaterial({ color: 0xffffff }), -LOT.hx - 15 + 1.6, 2.6, S(-40 + i * 10), venueGroup); strobes.push(m); }
             movers.push((t) => strobes.forEach((m, k) => { m.visible = Math.sin(t * 13 + k * 2.3) > 0.6; }));
           },
           fans() {   // confetti cannons in the lot's corners
