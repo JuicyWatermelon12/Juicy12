@@ -6,7 +6,7 @@
 
   /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
      so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
-  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2 };
+  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2 };
   const BIG_SPEED = 1.4;                   // cars on a 2x footprint drive this much faster, so a lap doesn't take twice as long
   let FS = 1;
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
@@ -31,7 +31,7 @@
     lot: { sky: 0xa9def2, ground: 0x7cc45c, asphalt: '#414a5c', rim: 0xb9c0cc, pad: 0xc9cfda, edge: 'rgba(255,205,60,0.75)' },
     docks: { garage: [0x2f8fff, 0x2a3142], sky: 0xbfd3df, ground: 0x2c7396, asphalt: '#565d6a', rim: 0x8d96a3, pad: 0xaab2bd, edge: 'rgba(255,255,255,0.7)' },
     airfield: { garage: [0x9aa894, 0x6f7a6c], sky: 0xf6dcae, ground: 0xb7bf78, asphalt: '#3a3d47', rim: 0x9a9a8c, pad: 0xbdbba8, edge: 'rgba(255,205,60,0.85)' },
-    pro: { sky: 0xa8d8f5, ground: 0x5fb456, asphalt: '#3a404e', rim: 0xd6dbe3, pad: 0xc6ccd6, edge: 'rgba(255,255,255,0.85)' },
+    pro: { garage: [0xeef1f6, 0x2f8fff], sky: 0xa8d8f5, ground: 0x5fb456, asphalt: '#3a404e', rim: 0xd6dbe3, pad: 0xc6ccd6, edge: 'rgba(255,255,255,0.85)' },
     stadium: { sky: 0xf2cfa6, ground: 0x3f8f45, asphalt: '#454b59', rim: 0x7d8494, pad: 0xb5bbc6, edge: 'rgba(255,255,255,0.8)' },
     // night: the light is cool and dim, and lit things glow (light: hemisphere sky, ground, strength; moon colour, strength)
     neon: { sky: 0x10153a, ground: 0x1b1f30, asphalt: '#262b3d', rim: 0x3a4058, pad: 0x4b5170, edge: 'rgba(255,80,210,0.95)',
@@ -813,8 +813,18 @@
         b.add(58, 0.5, 20, 0x2a3142, 2, 16, hqz - 16);
         for (let i = 0; i < 6; i++) b.add(0.4, 16, 0.4, 0xdfe4ec, -24 + i * 10.4, 8, hqz - 6);
         for (let k = 0; k < 6; k++) for (let x = -25; x <= 29; x += 1.25) if (Math.random() < 0.7) b.add(0.6, 0.9, 0.6, CROWD_COLORS[(x * 7 + k) & 7], x, 2.6 + k * 2.2, hqz - 9 - k * 3);
-        b.add(2.2, 18, 2.2, 0x2a3142, 34, 9, hqz + 4);                                                 // timing tower
-        for (let r = 0; r < 6; r++) b.add(2.4, 1.6, 0.4, [0xff6b2c, 0xffcf33, 0x19b3f5, 0xffffff, 0x7ed957, 0xe5484d][r], 34, 9 + r * 1.9, hqz + 5.2);
+        const ttx = PIT_X + 11.8;
+        b.add(2.2, 18, 2.2, 0x2a3142, ttx, 9, hqz + 4);                                                // timing tower
+        for (let r = 0; r < 6; r++) b.add(2.4, 1.6, 0.4, [0xff6b2c, 0xffcf33, 0x19b3f5, 0xffffff, 0x7ed957, 0xe5484d][r], ttx, 9 + r * 1.9, hqz + 5.2);
+        // the extra touch: the paddock behind the pit garages, team trucks with awnings out
+        const teams = [0xe5484d, 0x2f8fff, 0xffcf33, 0x22b573, 0x8a4dff, 0xff9f1c];
+        for (let k = 0, z = -LOT.hz + 22; z < LOT.hz - 10; z += 19, k++) {
+          const x = PIT_X + 17, col = teams[k % teams.length];
+          b.add(3, 3.6, 14, col, x, 2.1, z).add(3, 0.9, 14, 0x2a3142, x, 0.45, z)                                      // trailer
+            .add(3, 3, 3.6, col, x, 1.8, z - 9).add(3.1, 1.2, 3.7, 0x9fd3ff, x, 2.6, z - 9)                              // cab
+            .add(4.6, 0.2, 10, 0xf4f6fa, x - 3.9, 3.3, z + 1).add(0.15, 3.2, 0.15, 0x8d99ad, x - 6, 1.6, z - 3.5).add(0.15, 3.2, 0.15, 0x8d99ad, x - 6, 1.6, z + 5.5);   // awning
+          b.add(1.4, 0.9, 0.9, 0x2a3142, x - 4, 0.45, z + 1);   // a workbench under it
+        }
         const cx = -LOT.hx - 30;                                                                       // the circuit
         b.add(13, 0.06, 800, 0x3a404e, cx, -0.01, -80);
         for (let z = -460; z < 320; z += 3) {
@@ -823,11 +833,12 @@
         }
         b.add(10, 0.05, 800, 0xd9c48f, cx - 13, -0.02, -80).add(6, 0.05, 800, 0xd9c48f, cx + 10.5, -0.02, -80);   // gravel traps
         for (let z = -300; z < 200; z += 2.2) b.add(1.4, 0.8, 1.4, 0x15181f, cx - 18.5, 0.4, z).add(1.4, 0.8, 1.4, 0x15181f, cx + 14, 0.4, z);   // tire walls
-        b.add(0.8, 9, 0.8, 0x2a3142, cx - 10, 4.5, -22).add(0.8, 9, 0.8, 0x2a3142, cx + 10, 4.5, -22).add(22, 2.4, 1.2, 0x2a3142, cx, 9.5, -22);   // a gantry
-        signOn('TURN 1', '#2a3142', '#ffcf33', cx, 9.5, -21.3, 10);
+        b.add(0.8, 9, 0.8, 0x2a3142, cx - 10, 4.5, S(-22)).add(0.8, 9, 0.8, 0x2a3142, cx + 10, 4.5, S(-22)).add(22, 2.4, 1.2, 0x2a3142, cx, 9.5, S(-22));   // a gantry
+        signOn('TURN 1', '#2a3142', '#ffcf33', cx, 9.5, S(-22) + 0.7, 10);
         const crowns = new Batch(new THREE.IcosahedronGeometry(1, 0), WHITE);
-        for (let i = 0, placed = 0; i < 700 && placed < 60; i++) {
-          const x = rand(-170, 150), z = rand(-240, 110);
+        for (let i = 0, placed = 0; i < 700 * FS && placed < 60 * FS; i++) {
+          const x = rand(-170, 150) * FS, z = rand(-240, 110) * FS;
+          if (x > PIT_X + 6 && x < PIT_X + 24 && Math.abs(z) < LOT.hz) continue;   // the paddock
           if (x > cx - 24 && x < LOT.hx + 20 && z > hqz - 40) continue;
           if (x > cx - 24 && x < cx + 18) continue;
           const sc = rand(2.4, 4);
@@ -1195,7 +1206,7 @@
             [-1, 1].forEach((sd) => { const m = mesh(new THREE.PlaneGeometry(w - 1, 1.8), new THREE.MeshBasicMaterial({ map: textTexture('KUMO TIRES  ·  APEX OIL', '#ffffff', '#e5484d', 1024, 128, 80) }), 0, 8.8, z + sd * 0.82, venueGroup); m.rotation.y = sd > 0 ? 0 : Math.PI; });
           },
           prep() {   // the winners' podium by the pit lane, champagne spraying
-            const px = 15, pz = -LOT.hz - 12;
+            const px = S(15), pz = -LOT.hz - 12;
             [[0, 2.2, 0xffcf33], [-2.6, 1.5, 0xc9d2e0], [2.6, 1, 0xd9651a]].forEach((q) => b.add(2.4, q[1], 2.4, 0xeef1f6, px + q[0], q[1] / 2, pz).add(2.5, 0.3, 2.5, q[2], px + q[0], q[1] - 0.15, pz));
             [[0, 2.2], [-2.6, 1.5], [2.6, 1]].forEach((q) => addPerson(px + q[0], q[1], pz, 0));
             b.add(0.5, 0.9, 0.5, 0xffcf33, px, 4.6, pz + 0.3);
