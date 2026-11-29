@@ -105,25 +105,25 @@
     function levelRow(d) {
       const cap = G.levelCap(d), top = d.level >= cap;
       return '<div class="level"><span>Lv ' + d.level + '<small> / ' + cap + '</small></span><i><b data-xp="' + d.id + '" style="width:' + xpPct(d) +
-        '%"></b></i><em>' + (top ? 'Top level' : 'Levels up with seat time') + '</em></div>';
+        '%"></b></i><em>' + (top ? 'Top level' : '') + '</em></div>';
     }
     const statLine = (d) => { const s = G.driverStats(d); return 'Lv ' + d.level + ' · Skill ' + s.skill + ' · Control ' + s.control + ' · Flair ' + s.flair; };
 
     /* The car's style from looks, and what more the looks on sale could add. */
     function looksLine(car) {
       const have = Math.round((G.looksMult(car) - 1) * 100), more = Math.round(G.looksToBuy(state, car) * 100);
-      if (!have) return more ? 'Buy looks for up to ' + tw('style', '+' + more + '% more style') : tw('style', '+0% style') + ' from looks';
-      return tw('style', '+' + have + '% style') + ' from looks' + (more ? ' · up to ' + tw('style', '+' + more + '% more') : '');
+      if (!have) return more ? 'Up to ' + tw('style', '+' + more + '% style') : tw('style', '+0% style');
+      return tw('style', '+' + have + '% style') + (more ? ' · up to ' + tw('style', '+' + more + '% more') : '');
     }
     /* The style a trade-up gives this car at once, e.g. "+82% style for this car". */
     function tradeTag(car, modelId) {
       const r = G.tradeStyle(state, car.id, modelId);
-      return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') + ' for this car' : '';
+      return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') : '';
     }
     /* What your next model would score with this car's parts, e.g. "+190% style with the same parts". */
     function myNextTag(car, modelId) {
       const r = G.myNextStyle(state, car.id, modelId);
-      return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') + ' with the same parts · starts on stock parts' : '';
+      return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') + ' at equal parts · starts stock' : '';
     }
     /* Pit 1: a strip of your cars, to look at any of them; the one racing is marked. */
     function myStrip() {
@@ -145,11 +145,10 @@
         '<div class="chip ' + st[1] + '"' + (racing ? ' data-status="' + car.id + '"' : '') + '>' + st[0] + '</div>';
       if (open) {
         h += previewBar(car);
-        if (mine && !racing) h += '<div class="row race-row"><div><strong>Race this one at the venue</strong><small>It takes pit 1; the ' + esc(G.model(state.cars[0].model).name) +
-          ' goes back to your garage. ' + tw('style', G.fmt(G.carStyle(state, car), 1) + ' style/s') + ' against ' + tw('style', G.fmt(G.carStyle(state, state.cars[0]), 1)) + ' now.</small></div>' +
+        if (mine && !racing) h += '<div class="row race-row"><div><strong>Race it at the venue</strong><small>' +
+          tw('style', G.fmt(G.carStyle(state, car), 1) + ' style/s') + ' vs ' + tw('style', G.fmt(G.carStyle(state, state.cars[0]), 1)) + ' now</small></div>' +
           '<button class="buy" data-act="race-mine" data-car="' + car.id + '"><span class="buy-label">Race it</span></button></div>';
-        if (mine) h += '<div class="row driver-row"><div><small>Driver</small><div>' + rarityTag(d) + ' <b class="lv">Lv ' + d.level + '</b></div>' +
-          '<small>Your level is your street cred rank + 1.</small></div></div>';
+        if (mine) h += '<div class="row driver-row"><div><small>Driver</small><div>' + rarityTag(d) + ' <b class="lv">Lv ' + d.level + '</b></div></div></div>';
         else h += '<div class="row driver-row"><div><small>Driver</small><div>' + (d ? esc(d.name) + ' ' + rarityTag(d) : 'Empty seat — this car is parked') +
           '</div></div><button class="ghost" data-act="pick-driver" data-car="' + car.id + '">' + (d ? 'Change' : 'Choose') + '</button></div>';
         h += '<div class="row driver-row"><div><small>Looks</small><div>' + esc(G.cosmetic('paint', car.paint).name) + ' · ' + esc(G.cosmetic('rims', car.rims).name) +
@@ -158,27 +157,24 @@
         D.PARTS.forEach((p) => {
           const lv = car.parts[p.id], maxed = lv >= G.partCap(state), last = lv >= D.PART_MAX;
           h += '<div class="row part"><div><strong>' + p.name + '</strong> <span class="lv">' + D.PART_STAGES[lv] + '</span>' + pips(lv) + '<small>' + p.blurb +
-            '</small><small class="delta">' + (last ? tw('style', pct(lv * p.per) + ' style') : maxed ? tw('style', pct(lv * p.per) + ' style') + '. ' + D.PART_STAGES[lv + 1] + ' goes on sale at ' + stagePlace(lv + 1)
-              : D.PART_STAGES[lv] + ' → ' + D.PART_STAGES[lv + 1] + ': ' + tw('style', pct(p.per) + ' style') + gainTag('part|' + car.id + '|' + p.id, true)) +
+            '</small><small class="delta">' + (last ? tw('style', pct(lv * p.per) + ' style') : maxed ? tw('style', pct(lv * p.per) + ' style') + ' · next stage at ' + stagePlace(lv + 1)
+              : tw('style', pct(p.per) + ' style') + gainTag('part|' + car.id + '|' + p.id, true)) +
             '</small></div>' + buy('', maxed ? Infinity : G.partCost(car, p.id), 'part', { car: car.id, part: p.id }) + '</div>';
         });
         h += '</div>';
         const next = mine ? G.myNextModel(state) : D.MODELS[G.modelIndex(car.model) + 1];
         if (mine && next && G.modelUnlocked(state, next.id)) {   // your cars: buy the next model, keep this one
-          h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">' + myNextTag(car, next.id) +
-            '. You keep the ' + esc(m.name) + '.</small></div>' +
+          h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">' + myNextTag(car, next.id) + '</small></div>' +
             '<div class="trade-btns">' + (preview && preview.car === car.id && preview.trade ? '' : '<button class="ghost" data-act="trade-preview" data-car="' + car.id + '" data-model="' + next.id + '">Preview</button>') +
             buy('Buy', G.myCarCost(state, next.id), 'buy-mine', { car: car.id, model: next.id }, 'alt') + '</div></div>';
         } else if (!mine && next && G.modelUnlocked(state, next.id)) {
           h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">' + tradeTag(car, next.id) +
-            (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '. Keeps parts and driver.</small></div>' +
+            (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '</small></div>' +
             '<div class="trade-btns">' + (preview && preview.car === car.id && preview.trade ? '' : '<button class="ghost" data-act="trade-preview" data-car="' + car.id + '" data-model="' + next.id + '">Preview</button>') +
             buy('', G.carCost(state, next.id), 'trade', { car: car.id, model: next.id }, 'alt') + '</div></div>';
         } else if (next) {
           h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>On sale at ' + placeName(G.modelPlace(next.id)) + '.</small></div></div>';
         }
-        const rate = G.carCrashRate(state, car);
-        if (rate > 0) h += '<p class="note">Crashes about once every ' + G.duration(1 / rate) + ' of drifting.</p>';
       }
       return h + '</article>';
     }
@@ -195,15 +191,15 @@
         return h + (car.mine && gMode !== 'looks' && G.myCars(state).length > 1 ? myStrip() : '') + (gMode === 'looks' ? looksHtml(car) : carCard(car, cur.i));
       }
       if (cur.kind === 'empty') {
-        h += '<article class="card"><h3>Pit ' + (state.cars.length + 1) + ' is empty</h3><p class="note">Pick a car for it.</p>';
+        h += '<article class="card"><h3>Pit ' + (state.cars.length + 1) + ': pick a car</h3>';
         D.MODELS.forEach((m) => {
           const open = G.modelUnlocked(state, m.id);
-          h += '<div class="row' + (open ? '' : ' dim') + '"><div><strong>' + esc(m.name) + '</strong><small>' + esc(m.blurb) + ' Base ' + tw('style', 'style ' + G.fmt(m.base) + '/s') +
+          h += '<div class="row' + (open ? '' : ' dim') + '"><div><strong>' + esc(m.name) + '</strong><small>' + esc(m.blurb) + ' ' + tw('style', 'Style ' + G.fmt(m.base) + '/s') +
             (open ? (G.benchDrivers(state).length ? gainTag('newcar|' + m.id, true) : ' · needs a driver') + '.' : '. On sale at ' + placeName(G.modelPlace(m.id)) + '.') + '</small></div>' + (open ? buy('', G.carCost(state, m.id), 'buy-car', { model: m.id }) : '') + '</div>';
         });
         h += '</article>';
       } else if (cur.kind === 'locked') {
-        h += '<article class="card"><div class="row"><div><strong>Open pit ' + (state.slots + 1) + '</strong><small>Room for one more car on track, and one more driver on the team.</small></div>' +
+        h += '<article class="card"><div class="row"><div><strong>Open pit ' + (state.slots + 1) + '</strong><small>One more car and driver.</small></div>' +
           buy('', G.slotCost(state), 'slot') + '</div></article>';
       }
       return h;
@@ -217,7 +213,7 @@
     function driverCard(d) {
       const car = G.carOfDriver(state, d.id);
       return '<article class="card driver" style="--r:' + G.rarity(d.rarity).color + '"><div class="row"><div><strong>' + esc(d.name) + '</strong> ' + rarityTag(d) +
-        '<small>' + (car ? 'Drives the ' + esc(G.model(car.model).name) + ' (pit ' + (state.cars.indexOf(car) + 1) + ')' : 'Reserve driver. Only seat time earns experience') + '</small></div>' +
+        '<small>' + (car ? 'Pit ' + (state.cars.indexOf(car) + 1) + ' · ' + esc(G.model(car.model).name) : 'Reserve · no experience') + '</small></div>' +
         '<button class="ghost" data-act="pick-car" data-driver="' + d.id + '">' + (car ? 'Move' : 'Assign') + '</button>' +
         (state.drivers.length > 1 ? '<button class="x" data-act="release" data-driver="' + d.id + '" aria-label="Let ' + esc(d.name) + ' go">&times;</button>' : '') + '</div>' +
         levelRow(d) + traitLine(d) + '<div class="stats">' + stats(d) + '</div></article>';
@@ -230,14 +226,14 @@
       if (tryKey === 'p') action = '<button class="buy alt" data-act="view-tryout"><span class="buy-label">' + state.prospects.length + ' waiting</span><span class="buy-cost">Meet them</span></button>';
       else if (tryKey === 'w') action = '<div class="wait"><small>Next tryout</small><b data-tryout-wait>' + G.clock(G.tryoutWait(state, Date.now())) + '</b></div>';
       else action = buy('Hold one', G.tryoutCost(state), 'tryout');
-      let h = '<article class="card" data-tryout-card><div class="row"><div><strong>Tryout day</strong><small>' + D.TRYOUT_SIZE +
-        ' prospects show up. Sign one, or send them all home.</small></div>' + action + '</div><p class="note">Drivers: ' + state.drivers.length + ' of ' + cap +
-        ' (one per team pit, plus a reserve; you drive pit 1). With a full team, a signing replaces someone: they retire and pass half their experience to the newcomer.</p></article>';
+      let h = '<article class="card" data-tryout-card><div class="row"><div><strong>Tryout</strong><small>' + D.TRYOUT_SIZE +
+        ' prospects · sign one or none</small></div>' + action + '</div><p class="note">Drivers ' + state.drivers.length + ' / ' + cap +
+        ' (a pit each plus a reserve). When full, a signing replaces someone and gets half their experience.</p></article>';
       const me = G.you(state), myCar = state.cars[0];
       h += '<article class="card driver you"><div class="row"><div>' + rarityTag(me) +
-        '<small>Drives your ' + esc(G.model(myCar.model).name) + ' (pit 1), and your cars in Drift mode</small></div></div>' +
+        '<small>Pit 1 · ' + esc(G.model(myCar.model).name) + ' · and Drift runs</small></div></div>' +
         '<div class="level"><span>Lv ' + me.level + '<small> / ' + D.RANKS.length + '</small></span><i><b style="width:' + Math.round(G.rank(state).progress * 100) + '%"></b></i>' +
-        '<em>Levels up with street cred rank</em></div><div class="stats">' + stats(me) + '</div></article>';
+        '<em>From street cred rank</em></div><div class="stats">' + stats(me) + '</div></article>';
       const order = D.RARITIES.map((r) => r.id);
       state.drivers.slice().sort((a, b) => order.indexOf(b.rarity) - order.indexOf(a.rarity) || G.driverMult(b) - G.driverMult(a))
         .forEach((d) => (h += driverCard(d)));
@@ -245,12 +241,12 @@
       const staffed = Math.min(state.mech.count, state.slots), canHire = state.mech.count < Math.min(D.MECH_MAX, state.slots);
       const atCap = !G.mechTrainMaxed(state) && state.mech.level >= G.mechTrainCap(state);
       h += '<h3 class="section">Mechanics</h3><article class="card">' +
-        '<div class="row"><div><strong>Crew: ' + staffed + ' of ' + state.slots + (state.slots === 1 ? ' pit' : ' pits') + ' staffed</strong><small>' +
-        (canHire ? 'Pit ' + (state.mech.count + 1) + ' has no mechanic of its own: its repairs and pit stops take twice as long.' + gainTag('hire')
-          : state.slots < D.MECH_MAX ? 'One mechanic per pit: open another pit to hire the next.' : 'Every pit has its own mechanic.') + '</small></div>' +
+        '<div class="row"><div><strong>Crew ' + staffed + ' / ' + state.slots + '</strong><small>' +
+        (canHire ? 'Pit ' + (state.mech.count + 1) + ' works at half speed' + gainTag('hire')
+          : state.slots < D.MECH_MAX ? 'Open a pit to hire the next.' : 'Every pit staffed.') + '</small></div>' +
         (canHire ? buy('Hire', G.mechHireCost(state), 'hire') : '') + '</div>' +
-        '<div class="row"><div><strong>Training</strong> <span class="lv">Lv ' + state.mech.level + ' / ' + G.mechTopLevel() + '</span><small>Repairs take ' + t.toFixed(1) + ' s' +
-        (G.mechTrainMaxed(state) ? '. Top level.' : atCap ? '. The next level goes on sale at ' + placeName(D.VENUES.indexOf(G.mechTrainVenue(state.mech.level))) + '.'
+        '<div class="row"><div><strong>Training</strong> <span class="lv">Lv ' + state.mech.level + ' / ' + G.mechTopLevel() + '</span><small>Repairs ' + t.toFixed(1) + ' s' +
+        (G.mechTrainMaxed(state) ? ' · top level' : atCap ? ' · next level at ' + placeName(D.VENUES.indexOf(G.mechTrainVenue(state.mech.level)))
           : ' → ' + t2.toFixed(1) + ' s' + gainTag('train')) + '</small></div>' +
         (atCap || G.mechTrainMaxed(state) ? '' : buy('', G.mechTrainCost(state), 'train')) + '</div></article>';
       return h;
@@ -259,33 +255,37 @@
     /* ---------- Venue ---------- */
     function renderVenue() {
       const inc = G.incomeRate(state), here = G.place(state), next = G.nextPlace(state);
-      let h = '<article class="card"><h3>' + esc(here.name) + '</h3><p class="note">' + esc(here.blurb) + ' ' + tw('crowd', 'Crowd cheers up to ' +
-        G.fmt(inc.cap, 1) + ' style/s') + (here.style > 1 ? ' · ' + tw('style', 'x' + here.style + ' style') + ' here' : '') + '.</p></article>';
+      let h = '<article class="card"><h3>' + esc(here.name) + '</h3><p class="note">' + esc(here.blurb) + '</p><p class="note">' + tw('crowd', 'Crowd cheers up to ' +
+        G.fmt(inc.cap, 1) + ' style/s') + (here.style > 1 ? ' · ' + tw('style', 'x' + here.style + ' style') : '') + '</p></article>';
+      h += '<article class="card"><div class="row"><div><strong>Pits ' + state.slots + ' / ' + G.maxPits(state) + '</strong><small>' +
+        (state.slots < G.maxPits(state) ? 'One more car and driver.' : 'All open.') + '</small></div>' + buy('', G.slotCost(state), 'slot') + '</div></article>';
       const prog = G.venueProgress(state.venue);
-      h += '<article class="card"><div class="row"><div><strong>Venue upgrades: ' + prog.done + ' of ' + prog.total + '</strong><small>' +
-        (prog.done >= prog.total ? 'Fully built. Every line is at its top level.' : 'Every level shows on the venue.' +
-          (G.nextPlace(state) && state.place === state.placeOwned ? ' The next venue goes on sale once all of them are bought.' : '')) +
+      h += '<article class="card"><div class="row"><div><strong>Upgrades ' + prog.done + ' / ' + prog.total + '</strong><small>' +
+        (prog.done >= prog.total ? 'Fully built.' : next && state.place === state.placeOwned ? 'Max them all to unlock the ' + esc(next.name) + '.' : '') +
         '</small></div></div><i class="progress"><b style="width:' + Math.round(prog.done / prog.total * 100) + '%"></b></i></article>';
       // what one more level of a line does, next to what the line gives now
       const line = (v, lv) => Math.pow(v.per, lv);
       const cap = (v, lv) => G.fmt(G.crowdCap(state) / line(v, state.venue[v.id]) * line(v, lv), 1);
-      const bubbles = (v, lv) => 'Bubbles ' + Math.round((1 - v.per * lv) * 100) + '% as far apart, pay x' + (1 + 2 * v.per * lv).toFixed(2);
       /* what the line gives: at the top level what it gives now; otherwise what one more level adds, and what that earns */
       const show = (v, lv, top) => {
-        if (v.effect === 'media') return bubbles(v, lv) + (top ? '' : ' → ' + bubbles(v, lv + 1).replace(/^Bubbles /, ''));
+        if (v.effect === 'media') return top ? 'Bubbles ' + Math.round(v.per * lv * 100) + '% sooner, pay +' + Math.round(2 * v.per * lv * 100) + '%'
+          : 'Bubbles ' + Math.round(v.per * 100) + '% sooner, pay +' + Math.round(2 * v.per * 100) + '%';
         if (v.effect === 'crowd') return tw('crowd', 'Crowd ' + cap(v, lv) + (top ? '' : ' → ' + cap(v, lv + 1)) + ' style/s') + (top ? '' : gainTag('venue|' + v.id));
         const word = v.effect === 'cash' ? 'cash' : 'style';
         if (top) return tw(word, '+' + Math.round((line(v, lv) - 1) * 100) + '% ' + word);
         return tw(word, fmtPct(v.per - 1) + ' ' + word) + gainTag('venue|' + v.id, word === 'style');
       };
-      D.VENUE.forEach((v) => {
-        const lv = state.venue[v.id], top = lv >= v.max;
-        h += '<article class="card"><div class="row"><div><strong>' + v.name + '</strong> <span class="lv">Lv ' + lv + ' / ' + v.max + '</span><small>' + v.blurb +
-          '</small><small class="delta">' + show(v, lv, top) + '</small></div>' +
-          buy('', G.venueCost(state, v.id), 'venue', { id: v.id }) + '</div></article>';
+      // the upgrade lines, grouped by what they do
+      [['crowd', 'Crowd', 'How much style the crowd can cheer.'], ['style', 'Style', 'More style from every car.'],
+        ['cash', 'Cash', 'More cash from the same style.'], ['media', 'Bubbles', 'More tap bubbles, paying more.']].forEach(([effect, title, sub]) => {
+        h += '<h3 class="section">' + title + '<small>' + sub + '</small></h3>';
+        D.VENUE.filter((v) => v.effect === effect).forEach((v) => {
+          const lv = state.venue[v.id], top = lv >= v.max;
+          h += '<article class="card"><div class="row"><div><strong>' + v.name + '</strong> <span class="lv">Lv ' + lv + ' / ' + v.max + '</span><small>' + v.blurb +
+            '</small><small class="delta">' + show(v, lv, top) + '</small></div>' +
+            buy('', G.venueCost(state, v.id), 'venue', { id: v.id }) + '</div></article>';
+        });
       });
-      h += '<article class="card"><div class="row"><div><strong>Pits: ' + state.slots + ' of ' + G.maxPits(state) + '</strong><small>Room for one more car.</small></div>' +
-        buy('', G.slotCost(state), 'slot') + '</div></article>';
       if (state.placeOwned > 0) {   // every venue bought is kept, with its own upgrades
         h += '<h3 class="section">Your venues</h3>';
         D.VENUES.forEach((v, n) => {
@@ -297,20 +297,16 @@
             (at ? '<span class="tag">Team is here</span>' : '<button class="buy alt" data-act="move-place" data-place="' + n + '"><span class="buy-cost">Move team</span></button>') +
             '</div></article>';
         });
-        h += '<p class="note">The team drifts for the crowd at one venue at a time. Each venue keeps its own upgrades, ' +
-          'and every track you own can be driven in Drift mode.</p>';
       }
       if (next) {
         const cars = next.cars.map((id) => G.model(id).name).join(', '), best = G.bestPlace(state), locked = G.placeLocked(state);
         const bp = G.venueProgress(state.levels[state.placeOwned]);
         h += '<h3 class="section">Next venue</h3><article class="card next-place"><div class="row"><div><strong>' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small>' +
           '<small class="delta">' + next.pits + ' pits · ' + tw('style', 'x' + (next.style / best.style) + ' style') + ' · ' + D.PART_STAGES[next.stage] + ' parts · new car: ' + esc(cars) + '</small></div>' +
-          (locked ? '<span class="tag off">' + bp.done + ' / ' + bp.total + '</span>' : buy('Buy venue', next.cost, 'buy-place')) + '</div><p class="note">' +
-          (locked ? '<b>On sale once the ' + esc(best.name) + ' is fully built:</b> every upgrade there at its top level (' + bp.done + ' of ' + bp.total + ' so far). It will cost ' + G.money(next.cost) + '. ' : '') +
-          'Yours for good once bought, along with everything you already own. Its car, pits and parts go on sale at once, and its track opens in Drift mode. ' +
-          'Move the team there when you are ready: its upgrades start from zero.</p></article>';
+          (locked ? '<span class="tag off">' + bp.done + ' / ' + bp.total + '</span>' : buy('Buy venue', next.cost, 'buy-place')) + '</div>' +
+          (locked ? '<p class="note">Max the ' + esc(best.name) + ' to unlock · ' + G.money(next.cost) + '</p>' : '') + '</article>';
       } else {
-        h += '<article class="card"><p class="note">You own every venue there is for now. More are on the way.</p></article>';
+        h += '<article class="card"><p class="note">You own every venue.</p></article>';
       }
       return h;
     }
@@ -502,16 +498,15 @@
           const price = G.money(G.cosmeticCost(kind, list.find((c) => c.tier === t.id).id, car.model));
           h += '<div class="tier-head' + (open ? '' : ' locked') + (best === t ? ' best' : '') + '"><b>' + esc(t.name) + '</b><span class="delta">' + tw('style', '+' + Math.round(t.style * 100) + '% style') +
             (open && (!best || t.style > best.style) ? gainTag('cos|' + car.id + '|' + kind + '|' + list.find((c) => c.tier === t.id).id, true) : '') + '</span><small>' +
-            (has ? (best === t ? 'Owned · this car gets this bonus' : 'Owned') : open ? price + ' each · one gives the bonus' : 'Rank ' + t.rank + ' · ' + D.RANKS[t.rank].name) + '</small></div>' +
+            (has ? (best === t ? 'Owned · active' : 'Owned') : open ? price + ' each' : 'Rank ' + t.rank + ' · ' + D.RANKS[t.rank].name) + '</small></div>' +
             grid(list.filter((c) => c.tier === t.id));
         });
         return h;
       };
       return '<div class="row"><button class="ghost" data-act="looks-back">&lsaquo; Back to the car</button></div>' + previewBar(car) +
-        '<h3>' + esc(G.model(car.model).name) + ' looks</h3><p class="note">This car has ' + tw('style', '+' +
-        Math.round((G.looksMult(car) - 1) * 100) + '% style') + ' from its looks. Tap anything to see it on the car first. ' +
-        'Every item in a tier gives the same bonus, and in each category the car gets the bonus of the <b>best tier it owns</b>, whatever it is wearing. ' +
-        '<b>Made for this car, the ' + esc(G.model(car.model).name) + '.</b> Street cred rank puts whole tiers on sale.</p>' + rankBar() +
+        '<h3>' + esc(G.model(car.model).name) + ' looks · ' + tw('style', '+' +
+        Math.round((G.looksMult(car) - 1) * 100) + '% style') + '</h3><p class="note">Tap to preview. Each category gives the bonus of the <b>best tier owned</b>. ' +
+        'For this car only; street cred rank unlocks tiers.</p>' + rankBar() +
         sec('Paint', 'A new colour for the body.', 'paint', D.PAINTS, 'small') +
         sec('Rims', 'Spokes, dishes and mesh.', 'rims', D.RIMS, '') +
         sec('Body kit', 'Lips, skirts, arches and wings.', 'kit', D.KITS, 'wide') +
@@ -555,12 +550,11 @@
       return m ? m.name : 'Street';
     }
     function tougeMenu() {
-      const income = G.expectedIncome(state), sel = driftMap(), track = sel.kind === 'track';
-      let h = '<h2>Drift</h2>' + (testKm ? '<p class="note"><b>Testing: this run starts at ' + testKm + ' km.</b></p>' : '') + '<p class="note">Drift one of your cars yourself. The car drives; you slide a finger left and right to steer. ' +
-        'Hold it sideways to build the multiplier. ' + (T.MAX_HITS === 1 ? 'Touching a barrier ends the run' : 'Barrier touch number ' + T.MAX_HITS + ' ends the run') +
-        ', and you keep everything you scored.</p><p class="note"><b>The money is far down the road.</b> Points pay in team income (now ' + G.money(income, 1) +
-        '/s), and the pay rate rises every kilometre: x' + T.PAY_PER_KM[0] + ' in the first, x' + T.PAY_PER_KM[2] + ' in the third, x' +
-        T.PAY_PER_KM[T.PAY_PER_KM.length - 1] + ' from the ' + T.PAY_PER_KM.length + 'th on. Runs of about ' + G.place(state).bar + ' km keep you on pace at the ' + esc(G.place(state).name) + '.</p>' +
+      const sel = driftMap(), track = sel.kind === 'track';
+      let h = '<h2>Drift</h2>' + (testKm ? '<p class="note"><b>Testing: this run starts at ' + testKm + ' km.</b></p>' : '') + '<p class="note">Slide a finger to steer. Stay sideways to build the multiplier. ' +
+        (T.MAX_HITS === 1 ? 'Touching a barrier ends the run' : 'Barrier touch number ' + T.MAX_HITS + ' ends the run') +
+        '; you keep what you scored.</p><p class="note"><b>Pay rises every km:</b> x' + T.PAY_PER_KM[0] + ' in the first, up to x' +
+        T.PAY_PER_KM[T.PAY_PER_KM.length - 1] + ' from km ' + T.PAY_PER_KM.length + '. Aim for about ' + G.place(state).bar + ' km here.</p>' +
         '<div class="seg"><button data-act="drift-kind" data-kind="street" aria-pressed="' + !track + '">Street</button>' +
         '<button data-act="drift-kind" data-kind="track" aria-pressed="' + track + '">Track</button></div><div class="list">';
       if (track) {

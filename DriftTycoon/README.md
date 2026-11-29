@@ -149,6 +149,12 @@ of away earnings, and start a Drift run at 5 km.
   (how much style it can cheer for, which caps income). The venue's upgrade lines raise the crowd, cash and style.
 - **Venue upgrades** (Venue tab): seven lines, 50 levels at every venue, and every level shows on the venue.
 
+  The Venue tab opens with the venue (its blurb and the crowd's limit), then **Pits** (open the next one), then the
+  upgrade progress ("Upgrades 5 / 50 · Max them all to unlock the Airfield"). The seven lines come in four groups,
+  each with a one-line subtitle: **Crowd** (Grandstands, Lighting: how much style the crowd can cheer), **Style**
+  (Track prep, Track surface: more style from every car), **Cash** (Sponsors, Fan zone: more cash from the same
+  style) and **Bubbles** (Media: more tap bubbles, paying more).
+
   | Line | Levels | Does | You see |
   |---|---|---|---|
   | Grandstands | 10 | crowd x1.41 a level | a stand module each level, then roofs on half, then all |
@@ -351,6 +357,15 @@ of away earnings, and start a Drift run at 5 km.
   and Drift mode payouts ignore them.
 
 Planned next: more venues. Not built yet: sound.
+
+- **Short menu text:** the Garage, Team, Venue and Drift menus say what is upgraded and what it does in as few words
+  as possible: a part shows "+25% style · +$9.5/s", a trade-up "+82% style", your next car "+300% style at equal
+  parts · starts stock", the crew "Crew 1 / 3 · Pit 2 works at half speed", training "Repairs 14.0 s → 12.2 s",
+  a driver "Pit 2 · Kumo 180" or "Reserve · no experience", the tryout "3 prospects · sign one or none". The
+  crash-rate note and the longer explanations are gone. The flavour lines (venues, upgrade lines, parts, car
+  models) and the "+$X/s" gain tags are kept. The Drift menu's two notes read: "Slide a finger to steer. Stay
+  sideways to build the multiplier. Touching a barrier ends the run; you keep what you scored." and "Pay rises
+  every km: x1 in the first, up to x31 from km 10. Aim for about 3 km here."
 
 ## Layout
 
