@@ -665,6 +665,14 @@
         if (k >= 0) { garage.setPit(k); preview = null; el.body.scrollTop = 0; render(); }
         return;
       }
+      if (a === 'need-mech') {   // the Team tab, at the crew card, its Hire button pulsing
+        if (tab !== 'team') openTab('team');
+        const card = el.body.querySelector('h3.section');
+        if (card) el.body.scrollTop = card.offsetTop - 8;
+        const hire = el.body.querySelector('[data-act=hire]');
+        if (hire) { hire.classList.remove('pulse'); void hire.offsetWidth; hire.classList.add('pulse'); }
+        return;
+      }
       if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
@@ -846,12 +854,28 @@
         n.style.setProperty('--ax', Math.max(-half + 12, Math.min(half - 12, it.x - x)) + 'px');
         seen.add(it.id);
       });
+      // "Needs a mechanic" over every pit whose car has its driver but no mechanic of its own; a tap opens the crew card
+      const needMech = world.pitsNeedingMechanic();
+      needMech.forEach((it) => {
+        let n = seats.get(it.id);
+        if (!n) {
+          n = document.createElement('button');
+          n.className = 'need-driver need-mech'; n.dataset.act = 'need-mech';
+          n.innerHTML = WRENCH + '<span>Needs a mechanic</span>';
+          el.popups.appendChild(n); seats.set(it.id, n);
+        }
+        const half = n.offsetWidth / 2, W = el.popups.clientWidth, x = Math.max(half + 6, Math.min(W - half - 6, it.x));
+        n.style.left = x + 'px'; n.style.top = it.y + 'px';
+        n.style.setProperty('--ax', Math.max(-half + 12, Math.min(half - 12, it.x - x)) + 'px');
+        seen.add(it.id);
+      });
       seats.forEach((n, id) => { if (!seen.has(id)) { n.remove(); seats.delete(id); } });
-      const empty = state.cars.some((c) => c.driver == null), noCar = state.cars.length < state.slots;
+      const empty = state.cars.some((c) => c.driver == null) || needMech.length > 0, noCar = state.cars.length < state.slots;
       if (teamBtn.classList.contains('alert') !== empty) teamBtn.classList.toggle('alert', empty);
       if (garageBtn.classList.contains('alert') !== noCar) garageBtn.classList.toggle('alert', noCar);
     }
     const teamBtn = el.tabs.querySelector('[data-tab=team]'), garageBtn = el.tabs.querySelector('[data-tab=garage]');
+    const WRENCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.7 6.3a5.5 5.5 0 0 1-7.4 6.6l-7.8 7.8a2.1 2.1 0 0 1-3-3l7.8-7.8a5.5 5.5 0 0 1 6.6-7.4l-3.4 3.4.8 2.6 2.6.8z"/></svg>';
     const CAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11h.5A1.5 1.5 0 0 1 21 12.5V16a1 1 0 0 1-1 1h-1a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0H4a1 1 0 0 1-1-1v-3.5A1.5 1.5 0 0 1 4.5 11zm2.2 0h9.6l-1.1-3H8.3z"/></svg>';
     /* Draw the eye to the tryout card's action for a moment. */
     function pulseTryout() {

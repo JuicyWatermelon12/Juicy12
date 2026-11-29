@@ -69,6 +69,10 @@ of away earnings, and start a Drift run at 5 km.
   - **Pits on the map:** only the pits the team has opened are drawn (a new game shows just pit 1); opening one makes
     its garage pop up out of the ground. An opened pit with no car has a "Needs a car" bubble over it, and the
     Garage button a red dot; tapping the bubble opens the Garage on that empty pit, where the cars are on sale.
+    Once its car has a driver, a pit with no mechanic of its own gets a "Needs a mechanic" bubble (a wrench) over
+    its garage and the Team button a red dot; tapping it opens the Team tab at the Mechanics card with the Hire
+    button pulsing. It shows even before the team can afford the hire. So a pit goes: needs a car, a driver, a
+    mechanic.
   - **Rarity at a glance:** wherever a driver is picked or named in a list, a small square in the rarity colour and
     the driver's level sit beside the name: the driver picker, the car picker (its title and each "Swaps with"
     line), each car in the Garage, and Drift mode's car picker.
