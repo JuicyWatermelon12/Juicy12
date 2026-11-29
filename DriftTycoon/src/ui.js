@@ -440,7 +440,7 @@
       showModal('<h2>Menu</h2><h3>Drift steering</h3><p class="note">How far you slide your finger to steer. Lower is smoother, higher reacts to smaller slides.</p>' +
         '<div class="slider"><span>Smooth</span><input type="range" data-set="steer" min="' + lo + '" max="' + hi + '" step="0.05" value="' + sens + '" aria-label="Drift steering sensitivity"><span>Quick</span></div>' +
         '<p class="note slider-val" id="steer-val">' + Math.round(sens * 100) + '%' + (Math.abs(sens - 1) < 0.001 ? ' (default)' : '') + '</p>' +
-        '<h3>Testing</h3>' + (state.settings.testing
+        '<h3>Testing</h3>' + (state.settings.tools
           ? '<p class="note">Shortcuts for testing on this save.</p>' +
             '<button class="ghost wide" data-act="test-cash">Add $500T</button>' +
             '<button class="ghost wide" data-act="test-cred">Max street cred (' + D.RANKS[D.RANKS.length - 1].name + ')</button>' +
@@ -656,7 +656,7 @@
       if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
-      if (a === 'test-toggle') { state.settings.testing = !state.settings.testing; actions.changed(); showMenu(); return; }
+      if (a === 'test-toggle') { state.settings.tools = !state.settings.tools; actions.changed(); showMenu(); return; }
       if (a === 'test-pits') { G.testFillPits(state, Math.random); actions.changed(); if (tab) render(); toast('Every pit running a ' + G.model(state.cars[0].model).name + ' with a driver.'); return; }
       if (a === 'test-venues') { G.testUnlockVenues(state); actions.changed(); if (tab) render(); toast('Every venue is yours. Move the team from the Venue tab.'); return; }
       if (a === 'test-tryout') {

@@ -106,7 +106,7 @@
       place: 0, placeOwned: 0,   // the venue the team is at, and the furthest venue it has bought (indexes into D.VENUES)
       street: { runs: 0, cred: 0, best: {} },   // Drift mode: runs, street cred, and the best { score, dist } on each map
       fx: [],   // tap-bubble effects running at the venue: { id, left }. Not carried across a reload
-      settings: { steer: 1, testing: true },   // the player's settings: Drift steering sensitivity (1 = default), testing tools shown
+      settings: { steer: 1, tools: false },   // the player's settings: Drift steering sensitivity (1 = default), testing tools shown (hidden by default)
       lastSeen: now || 0,
     };
     s.venue = s.levels[0];
@@ -725,7 +725,9 @@
     s.slots = Math.max(1, Math.floor(num(raw.slots, 1)));   // capped to the venue's pits below, once the venue is known
     s.lastSeen = num(raw.lastSeen, now || 0);
     s.settings.steer = steerSensOf(num(raw.settings && raw.settings.steer, 1));
-    s.settings.testing = !(raw.settings && raw.settings.testing === false);
+    // testing tools are hidden unless turned on. They were shown by default before (saved as `testing`), so that old
+    // setting is ignored and every save starts with them hidden
+    s.settings.tools = !!(raw.settings && raw.settings.tools === true);
     s.tryouts = Math.floor(num(raw.tryouts, 0));
     s.nextTryoutAt = num(raw.nextTryoutAt, 0);
     s.mech.count = Math.min(D.MECH_MAX, Math.max(1, Math.floor(num(raw.mech && raw.mech.count, 1))));

@@ -1241,9 +1241,12 @@ test('testing tools: fill the pits, own every venue, a Legendary tryout, skip an
   for (let i = 0; i < HZ * 20 && !run.done; i++) C.step(run, C.steady(run), 1 / HZ);
   assert.ok(run.dist > 5200 && C.payout(s, run).perKm.slice(-1)[0].rate === C.payRate(5), 'it drives on from there');
   // the tools can be hidden; the setting is kept
-  s.settings.testing = false;
-  assert.equal(G.load(G.serialize(s), 0).settings.testing, false);
-  assert.equal(teamStart(G.newState(0)).settings.testing, true);
+  // the tools are hidden by default; turned on, they stay on through a save; an old save (shown by default then) starts hidden
+  assert.equal(G.newState(0).settings.tools, false);
+  s.settings.tools = true;
+  assert.equal(G.load(G.serialize(s), 0).settings.tools, true);
+  const old = JSON.parse(G.serialize(s)); delete old.settings.tools; old.settings.testing = true;
+  assert.equal(G.load(old, 0).settings.tools, false);
 });
 
 /* ---------- Tap bubbles ---------- */
