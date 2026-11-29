@@ -320,10 +320,16 @@
     const late = KIT_ORDER.indexOf(kitId) >= 4 ? kitId : null, dark = 0x1b2130, rear = -b.len / 2, front = b.len / 2;
     const roofX = b.cabOff + (b.tr - b.tf) / 2, roofY = 0.92 + b.cabH;
     const wing = late === 'kaido' || late === 'timeattack' ? 0 : kit >= 2 ? 2 : Math.max(b.wing, kit >= 1 ? 1 : 0);
-    if (wing === 1) pbox(0.36, 0.09, b.wid * 0.92, rear + 0.24, 0.98, 0);
+    // every wing and spoiler is tilted front edge down, back edge up (rotation.z < 0, since +x is the front)
+    const TILT = 0.17;                                                                                              // about 10 degrees
+    const onBoot = (d, h, x, y, a) => {   // a part on the boot lid, tilted about its front edge so the front stays on the lid
+      const m = pbox(d, h, b.wid * 0.92, x + d / 2 - (d / 2) * Math.cos(a), y + (d / 2) * Math.sin(a), 0);
+      m.rotation.z = -a; return m;
+    };
+    if (wing === 1) onBoot(0.36, 0.09, rear + 0.24, 0.98, TILT);                                                    // lip spoiler
     if (wing === 2) {
       const big = kit >= 3, tall = late === 'widebody', wy = tall ? 1.9 : big ? 1.68 : 1.5;
-      box(big ? 0.75 : 0.6, 0.08, b.wid + (big ? 0.3 : 0.1), dark, rear + 0.3, wy, 0, body, true);
+      box(big ? 0.75 : 0.6, 0.08, b.wid + (big ? 0.3 : 0.1), dark, rear + 0.3, wy, 0, body, true).rotation.z = -TILT;
       [-1, 1].forEach((s) => box(0.12, wy - 0.94, 0.08, dark, rear + 0.34, (wy + 0.94) / 2, s * b.wid * 0.3, body));
       if (big) [-1, 1].forEach((s) => pbox(0.8, 0.34, 0.06, rear + 0.3, wy + 0.05, s * (b.wid / 2 + 0.15)));
     }
@@ -348,11 +354,13 @@
     if (late === 'widebody') {
       box(0.5, 0.06, b.wid + 0.5, dark, front + 0.22, 0.14, 0, body);                                              // deep splitter
       [-1, 1].forEach((s) => [-0.3, 0.3].forEach((x) => box(0.05, 0.16, 0.12, dark, x * b.len, 0.3, s * (b.wid / 2 + 0.1), body)));   // skirt fins
-      pbox(0.5, 0.12, b.wid * 0.94, rear + 0.2, 0.98, 0);                                                         // ducktail
+      onBoot(0.5, 0.12, rear + 0.2, 0.98, TILT).scale.z = 0.94 / 0.92;                                            // ducktail
     }
     if (late === 'timeattack') {
       const wy = 2.05, wx = rear + 0.1;                                                                             // two-element wing on tall end plates
-      box(0.85, 0.08, b.wid + 0.5, dark, wx, wy, 0, body, true).add(box(0.5, 0.06, b.wid + 0.5, dark, -0.25, 0.22, 0));
+      const main = box(0.85, 0.08, b.wid + 0.5, dark, wx, wy, 0, body, true), flap = box(0.5, 0.06, b.wid + 0.5, dark, -0.25, 0.22, 0, main);
+      main.rotation.z = -0.14;                                                                                      // about 8 degrees
+      flap.rotation.z = -(0.44 - 0.14);                                                                             // the flap about 25 degrees, above and behind
       [-1, 1].forEach((s) => { pbox(1.2, 0.8, 0.06, wx, wy, s * (b.wid / 2 + 0.25)); box(0.1, wy - 0.94, 0.08, dark, wx + 0.1, (wy + 0.94) / 2, s * b.wid * 0.25, body); });
       [-1, 1].forEach((s) => { const m = box(0.3, 0.05, 0.26, dark, front - 0.25, 0.4, s * (b.wid / 2 + 0.12), body); m.rotation.z = -0.35; });   // second canards
       [-0.25, 0.25].forEach((z) => box(0.6, 0.04, 0.14, 0x15181f, front - 0.7, 0.93, z * b.wid, body));          // bonnet vents
@@ -371,7 +379,7 @@
       });
       const wy = 2.45, wx = rear + 0.4;                                                                            // a tall wing on long posts
       const blade = box(0.8, 0.08, b.wid + 0.3, dark, wx, wy, 0, body, true);
-      blade.rotation.z = 0.12;                                                                                     // front edge up a little
+      blade.rotation.z = -0.21;                                                                                    // about 12 degrees, front edge down
       [-1, 1].forEach((s) => {
         box(0.12, wy - 0.94, 0.08, dark, wx + 0.05, (wy + 0.94) / 2, s * b.wid * 0.3, body);                      // posts
         pbox(0.95, 0.42, 0.06, wx, wy + 0.04, s * (b.wid / 2 + 0.18));                                            // end plates, in the body colour
