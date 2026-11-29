@@ -392,3 +392,18 @@ h2 .lv { font-size: 0.5em; vertical-align: 0.2em; }
 .pit-nav .dots button.empty, .pit-nav .dots button.locked { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
 .pit-nav .dots button.empty.on, .pit-nav .dots button.locked.on { box-shadow: inset 0 0 0 2px var(--accent); }
 .car-head { cursor: default; }
+
+/* Previews in the Garage: the bar at the panel's top, the tile being shown, the tag over the 3D view */
+.preview-bar { position: sticky; top: -2px; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 12px; border-radius: 14px;
+  background: #fff4cc; box-shadow: 0 0 0 2px #f5c400, 0 6px 14px rgba(20, 30, 50, 0.12); }
+.preview-bar > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.preview-bar small { font-size: 11px; font-weight: 700; color: #8a6400; }
+.preview-bar > div > small:first-child { text-transform: uppercase; letter-spacing: 0.08em; font-weight: 800; }
+.preview-bar b { font-family: var(--display); font-weight: 600; font-size: 16px; }
+.cos.previewing { outline: 3px dashed #f5c400; outline-offset: -2px; }
+.cos em.prev { color: #8a6400; font-weight: 800; }
+.trade-btns { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+#preview-tag { position: absolute; left: 16px; z-index: 3; padding: 5px 12px; border-radius: 999px; background: #ffd23f; color: #1d2433;
+  font-weight: 800; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; box-shadow: 0 3px 0 rgba(0, 0, 0, 0.2); pointer-events: none; }
+#preview-tag[hidden] { display: none; }
+#app.in-touge #preview-tag { display: none; }

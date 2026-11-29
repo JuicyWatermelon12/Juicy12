@@ -16,12 +16,22 @@
   function UI(state, world, actions) {
     let tab = null, openCar = state.cars[0] ? state.cars[0].id : null, armed = '', tryKey = '';
     const garage = actions.garage;   // the 3D garage view shown with the Garage tab
+    /* The Garage panel shows a car ('car') or its looks ('looks'). A preview is a look shown on the car in the 3D view
+       before it is bought: { car, kind, id } for a cosmetic, { car, trade } for the next model. It is never saved. */
+    let gMode = 'car', preview = null;
+    function carLook(car) {
+      if (!preview || preview.car !== car.id) return car;
+      const v = Object.assign({}, car);
+      if (preview.trade) { v.model = preview.trade; v.kit = 'stock'; }   // a kit is made for one model: the next one comes stock
+      else { v[preview.kind] = preview.id; if (preview.kind === 'paint') v.color = G.cosmetic('paint', preview.id).color; }
+      return v;
+    }
     const drift = { kind: 'street', street: D.STREET_MAPS[0].id, track: '' };   // what the Drift menu last chose
     let testKm = 0;   // testing: the next Drift run starts this many km down the road
     const el = {
       cash: $('cash'), rate: $('rate'), meterFill: $('meter-fill'), meterText: $('meter-text'), meter: $('meter'),
       sheet: $('sheet'), body: $('sheet-body'), title: $('sheet-title'), tabs: $('tabs'), modal: $('modal'),
-      popups: $('popups'), toast: $('toast'), hud: $('hud'), recenter: $('recenter'),
+      popups: $('popups'), toast: $('toast'), hud: $('hud'), recenter: $('recenter'), previewTag: $('preview-tag'),
     };
 
     /* ---------- Small pieces ---------- */
@@ -100,6 +110,7 @@
         '<span class="car-num w-style"><strong>' + G.fmt(G.carStyle(state, car), 1) + '</strong><small>style/s</small></span></button>' +
         '<div class="chip ' + st[1] + '" data-status="' + car.id + '">' + st[0] + '</div>';
       if (open) {
+        h += previewBar(car);
         h += '<div class="row driver-row"><div><small>Driver</small><div>' + (d ? esc(d.name) + ' ' + rarityTag(d) : 'Empty seat — this car is parked') +
           '</div></div><button class="ghost" data-act="pick-driver" data-car="' + car.id + '">' + (d ? 'Change' : 'Choose') + '</button></div>';
         h += '<div class="row driver-row"><div><small>Looks</small><div>' + esc(G.cosmetic('paint', car.paint).name) + ' · ' + esc(G.cosmetic('rims', car.rims).name) +
@@ -117,7 +128,8 @@
         if (next && G.modelUnlocked(state, next.id)) {
           h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">Base ' + tw('style', 'style ' +
             G.fmt(m.base) + ' → ' + G.fmt(next.base)) + (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '. Keeps parts and driver.</small></div>' +
-            buy('', G.carCost(state, next.id), 'trade', { car: car.id, model: next.id }, 'alt') + '</div>';
+            '<div class="trade-btns">' + (preview && preview.car === car.id && preview.trade ? '' : '<button class="ghost" data-act="trade-preview" data-car="' + car.id + '" data-model="' + next.id + '">Preview</button>') +
+            buy('', G.carCost(state, next.id), 'trade', { car: car.id, model: next.id }, 'alt') + '</div></div>';
         } else if (next) {
           h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>On sale at ' + placeName(G.modelPlace(next.id)) + '.</small></div></div>';
         }
@@ -134,7 +146,7 @@
       let h = '<div class="pit-nav"><button class="ghost arrow" data-act="gpit" data-dir="-1" aria-label="Previous pit">&lsaquo;</button><div class="dots">' +
         ps.map((p, k) => '<button data-act="gpit-to" data-i="' + k + '" class="' + p.kind + (k === at ? ' on' : '') + '" aria-label="Pit ' + (p.i + 1) + '"></button>').join('') +
         '</div><button class="ghost arrow" data-act="gpit" data-dir="1" aria-label="Next pit">&rsaquo;</button></div>';
-      if (cur.kind === 'car') return h + carCard(state.cars[cur.i], cur.i);
+      if (cur.kind === 'car') return h + (gMode === 'looks' ? looksHtml(state.cars[cur.i]) : carCard(state.cars[cur.i], cur.i));
       if (cur.kind === 'empty') {
         h += '<article class="card"><h3>Pit ' + (state.cars.length + 1) + ' is empty</h3><p class="note">Pick a car for it.</p>';
         D.MODELS.forEach((m) => {
@@ -288,6 +300,7 @@
       el.sheet.hidden = !tab;
       el.tabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tab === tab)));
       const inGarage = tab === 'garage';
+      gMode = 'car'; preview = null;
       garage.setOpen(inGarage);
       if (inGarage) garage.setPit(0);   // the Garage always opens on pit 1
       $('app').classList.toggle('in-garage', inGarage);
@@ -411,15 +424,15 @@
       const art = kind === 'paint' ? '<i class="dot' + (c.finish ? ' ' + c.finish : '') + '" style="background:' + c.color + ';--c2:' + (c.color2 || c.color) + '"></i>'
         : kind === 'rims' ? '<i class="wheel' + (c.spokes ? ' spoked' : '') + '" style="--c:' + c.color + '"></i>'
         : kind === 'glow' ? '<i class="glow' + (c.rainbow ? ' rainbow' : '') + (c.cost ? '' : ' off') + '" style="--c:' + c.color + '"></i>' : '';
-      const foot = worn ? '<em class="on">On the car</em>' : owned ? '<em>Owned · tap to fit</em>'
+      const shown = preview && preview.car === car.id && preview.kind === kind && preview.id === c.id;
+      const foot = worn ? '<em class="on">On the car</em>' : owned ? '<em>Owned · tap to fit</em>' : shown ? '<em class="prev">Previewing</em>'
         : open ? '<em class="price">' + G.money(cost) + '</em>' : '<em class="lock">Locked</em>';
-      return '<button class="cos' + (worn ? ' worn' : '') + (!owned && !open ? ' locked' : '') + '" data-act="cos" data-car="' + car.id + '" data-kind="' + kind +
+      return '<button class="cos' + (worn ? ' worn' : '') + (shown ? ' previewing' : '') + (!owned && !open ? ' locked' : '') + '" data-act="cos" data-car="' + car.id + '" data-kind="' + kind +
         '" data-id="' + c.id + '"' + (!owned && open ? ' data-cost="' + cost + '"' : '') + '>' + art + '<span>' + esc(c.name) +
         (kind === 'kit' ? '<small>' + esc(c.blurb) + '</small>' : '') + '</span>' + foot + '</button>';
     }
-    function styleCar(carId) {
-      const car = G.getCar(state, carId);
-      if (!car) return;
+    /* The looks of one car, for the Garage panel: tap what you own to fit it, anything else to preview it on the car. */
+    function looksHtml(car) {
       /* Free items, then one group per tier: its bonus, its price and whether this car has it. */
       const sec = (title, note, kind, list, cls) => {
         const grid = (items) => '<div class="cos-grid ' + cls + '">' + items.map((c) => cosTile(car, kind, c)).join('') + '</div>';
@@ -436,15 +449,29 @@
         });
         return h;
       };
-      showModal('<h2>' + esc(G.model(car.model).name) + ' looks</h2><p class="note">The crowd pays for a good-looking car: paint, rims, kit and underglow each add style at the venue. This car has ' + tw('style', '+' +
-        Math.round((G.looksMult(car) - 1) * 100) + '% style') + ' from its looks. They do not change how it drives on the street. ' +
-        'Items come in tiers: every item in a tier gives the same bonus, and in each category the car gets the bonus of the <b>best tier it owns</b>, whatever it is wearing. ' +
-        '<b>Everything is bought for this car only.</b> Street cred rank puts whole tiers on sale; you earn it in Drift mode.</p>' + rankBar() +
+      return '<div class="row"><button class="ghost" data-act="looks-back">&lsaquo; Back to the car</button></div>' + previewBar(car) +
+        '<h3>' + esc(G.model(car.model).name) + ' looks</h3><p class="note">This car has ' + tw('style', '+' +
+        Math.round((G.looksMult(car) - 1) * 100) + '% style') + ' from its looks. Tap anything to see it on the car first. ' +
+        'Every item in a tier gives the same bonus, and in each category the car gets the bonus of the <b>best tier it owns</b>, whatever it is wearing. ' +
+        '<b>Bought for this car only.</b> Street cred rank puts whole tiers on sale.</p>' + rankBar() +
         sec('Paint', 'Stays with this car, also when it is traded up.', 'paint', D.PAINTS, 'small') +
         sec('Rims', 'Stay with this car, also when it is traded up.', 'rims', D.RIMS, '') +
         sec('Body kit', 'Made for this model, the ' + esc(G.model(car.model).name) + ': a trade-up needs a new kit.', 'kit', D.KITS, 'wide') +
-        sec('Underglow', 'A coloured light under the car. Stays with this car.', 'glow', D.GLOWS, 'small') +
-        '<button class="ghost wide" data-act="close">Done</button>');
+        sec('Underglow', 'A coloured light under the car. Stays with this car.', 'glow', D.GLOWS, 'small');
+    }
+    /* What is being previewed on this car, with its Buy (or Trade up) button and a cross to take it off. Sticky at the panel's top. */
+    function previewBar(car) {
+      if (!preview || preview.car !== car.id) return '';
+      if (preview.trade) {
+        const m = G.model(preview.trade);
+        return '<div class="preview-bar"><div><small>Previewing</small><b>' + esc(m.name) + '</b><small>stock body · paint, rims and underglow come along</small></div>' +
+          buy('Trade up', G.carCost(state, m.id), 'trade', { car: car.id, model: m.id }, 'alt') + '<button class="x" data-act="preview-off" aria-label="Stop previewing">&times;</button></div>';
+      }
+      const c = G.cosmetic(preview.kind, preview.id), open = G.cosmeticUnlocked(state, preview.kind, preview.id);
+      return '<div class="preview-bar"><div><small>Previewing</small><b>' + esc(c.name) + '</b>' + (c.style ? '<small>' + tw('style', '+' + Math.round(c.style * 100) + '% style') + ' tier</small>' : '') + '</div>' +
+        (open ? buy('Buy', G.cosmeticCost(preview.kind, preview.id, car.model), 'cos-buy', { car: car.id, kind: preview.kind, id: preview.id })
+          : '<span class="tag off">Rank ' + c.rank + '</span>') +
+        '<button class="x" data-act="preview-off" aria-label="Stop previewing">&times;</button></div>';
     }
 
     /* ---------- Drift mode: Street maps, or the Track of any venue owned ---------- */
@@ -573,7 +600,7 @@
       if (a === 'view-tryout') { armed = ''; viewTryout(); return; }
       if (a === 'bubble') { popBubbleNow(); return; }
       if (a === 'recenter') { if (tab === 'garage') garage.resetView(); else world.resetView(); return; }
-      if (a === 'gpit' || a === 'gpit-to') { garage.setPit(a === 'gpit' ? garage.pit() + +b.dataset.dir : +b.dataset.i); el.body.scrollTop = 0; render(); return; }
+      if (a === 'gpit' || a === 'gpit-to') { preview = null; garage.setPit(a === 'gpit' ? garage.pit() + +b.dataset.dir : +b.dataset.i); el.body.scrollTop = 0; render(); return; }
       if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
@@ -598,16 +625,23 @@
         actions.changed(); if (tab) render(); toast('Street cred maxed: ' + top.name + '. Every cosmetic is on sale.');
         return;
       }
-      if (a === 'style') { styleCar(carId); return; }
-      if (a === 'cos') {
+      if (a === 'style') { gMode = 'looks'; preview = null; el.body.scrollTop = 0; render(); return; }
+      if (a === 'looks-back') { gMode = 'car'; preview = null; el.body.scrollTop = 0; render(); return; }
+      if (a === 'cos') {   // own it: fit it; otherwise: show it on the car, with a Buy button
         const kind = b.dataset.kind, id = b.dataset.id, car = G.getCar(state, carId);
-        if (!car || car[kind] === id) return;
-        const keep = el.modal.firstChild.scrollTop;
-        const done = G.ownsCosmetic(car, kind, id) ? G.applyCosmetic(state, carId, kind, id) : G.buyCosmetic(state, carId, kind, id);
-        if (done) { actions.changed(); render(); styleCar(carId); el.modal.firstChild.scrollTop = keep; }
-        else if (b.dataset.cost) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+        if (!car || car[kind] === id) { preview = null; render(); return; }
+        if (G.ownsCosmetic(car, kind, id)) { preview = null; if (G.applyCosmetic(state, carId, kind, id)) actions.changed(); }
+        else preview = { car: carId, kind, id };
+        render();
         return;
       }
+      if (a === 'cos-buy') {
+        if (G.buyCosmetic(state, carId, b.dataset.kind, b.dataset.id)) { preview = null; actions.changed(); render(); }
+        else { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+        return;
+      }
+      if (a === 'preview-off') { preview = null; render(); return; }
+      if (a === 'trade-preview') { preview = { car: carId, trade: b.dataset.model }; el.body.scrollTop = 0; render(); return; }
       if (a === 'touge-menu') {
         if (actions.tougeActive()) { actions.tougeExit(); shownCash = -1; if (tab) render(); layout(true); }   // from a result: leave the run first
         if (!drift.track) drift.track = G.place(state).id;
@@ -619,8 +653,9 @@
       if (a === 'touge-again') { closeModal(); actions.tougeAgain(); return; }
       if (a === 'touge-quit') { actions.tougeQuit(); return; }
       if (a === 'touge-customise') {   // leave Drift mode, then open the first car's looks
-        closeModal(); actions.tougeExit(); shownCash = -1; if (tab) render(); layout(true);
-        if (state.cars[0]) styleCar(state.cars[0].id);
+        closeModal(); actions.tougeExit(); shownCash = -1;
+        if (tab !== 'garage') openTab('garage');
+        gMode = 'looks'; preview = null; el.body.scrollTop = 0; render(); layout(true);
         return;
       }
       if (a === 'touge-exit') { closeModal(); actions.tougeExit(); shownCash = -1; if (tab) render(); layout(true); return; }
@@ -629,7 +664,7 @@
         actions.reset(); afterReset(); return;
       }
       if (a === 'part') changed = G.buyPart(state, carId, b.dataset.part);
-      else if (a === 'trade') changed = G.tradeCar(state, carId, b.dataset.model);
+      else if (a === 'trade') { changed = G.tradeCar(state, carId, b.dataset.model); if (changed) preview = null; }
       else if (a === 'buy-car') { changed = G.buyCar(state, b.dataset.model); if (changed) openCar = state.cars[state.cars.length - 1].id; }
       else if (a === 'slot') changed = G.buySlot(state);
       else if (a === 'buy-place') { changed = G.buyPlace(state); if (changed) toast(G.bestPlace(state).name + ' bought. Move the team when you are ready.'); }
@@ -808,6 +843,8 @@
       drawSeats();
       bubbles(dt);
       const hideRecenter = tab === 'garage' ? !garage.moved() : !world.viewMoved();
+      const tagOn = tab === 'garage' && !!preview;
+      if (el.previewTag.hidden === tagOn) { el.previewTag.hidden = !tagOn; el.previewTag.style.top = insetNow.top + 10 + 'px'; }
       if (el.recenter.hidden !== hideRecenter) el.recenter.hidden = hideRecenter;
       slow -= dt;
       if (slow > 0) return;
@@ -830,12 +867,12 @@
       if (!swipe || tab !== 'garage') return;
       const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, quick = performance.now() - swipe.t < 700;
       swipe = null;
-      if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) { garage.setPit(garage.pit() + (dx < 0 ? 1 : -1)); el.body.scrollTop = 0; render(); }
+      if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) { preview = null; garage.setPit(garage.pit() + (dx < 0 ? 1 : -1)); el.body.scrollTop = 0; render(); }
     });
     el.body.addEventListener('pointercancel', () => { swipe = null; });
 
     return { spawnBubble, frame, render, popup, toast, showAway, showTougeResult, levelUp, layout, openTab, isOpen: () => tab,
-      insets: () => insetNow, carLook: (car) => car };
+      insets: () => insetNow, carLook };
   }
 
   DT.UI = UI;

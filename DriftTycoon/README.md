@@ -80,6 +80,11 @@ of away earnings, and start a Drift run at 5 km.
   everything standing along it. The panel below shows just that pit: swipe on it, or tap the arrows or the pit dots,
   to switch. It opens on pit 1; after the last car comes the next pit, empty (buy a car) or locked (shutter down,
   "Open pit"). Parts, looks, trade-ups and driver changes show on the car as they happen.
+  - **Customise** opens inside the panel, so the car stays in view. Tapping a look the car owns fits it at once;
+    tapping any other look shows it on the car first: a "Preview · not bought" tag over the view, a dashed outline
+    on the tile, and a bar at the top of the panel with its Buy button (or the rank that puts it on sale) and a ×.
+    The trade-up row has a Preview button too: the next model with this car's paint, rims and underglow, stock body.
+    A preview is never saved; switching pits, going back, closing the Garage or buying clears it.
 - **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll, also while a panel is open. The angle stays
   the same and the view stays inside the venue. It stays where you leave it until you press **Re-centre** (above the
   tabs, or in the top-right corner of the strip above an open panel). Each panel opens on its own default view and

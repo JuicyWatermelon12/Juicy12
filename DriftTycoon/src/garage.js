@@ -123,9 +123,9 @@
       camera.position.set(target.x + Math.cos(ORB.yaw) * cp * ORB.dist, target.y + Math.sin(ORB.pitch) * ORB.dist, target.z + Math.sin(ORB.yaw) * cp * ORB.dist);
       camera.lookAt(target);
     }
-    const moved = () => Math.abs(ORB.dist - DEF.dist) > 0.3 || Math.abs(ORB.pitch - DEF.pitch) > 0.02 ||
-      Math.abs(((ORB.yaw - DEF.yaw) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI) > 0.05;
-    function resetView() { Object.assign(ORB, DEF); idle = 0; }
+    let touched = false;   // the player turned or zoomed the camera (the slow idle turn doesn't count)
+    const moved = () => touched;
+    function resetView() { Object.assign(ORB, DEF); idle = 0; touched = false; }
 
     const pts = new Map();
     let pinch0 = 0;
@@ -140,7 +140,7 @@
       if (!open || !pts.has(e.pointerId)) return;
       const was = pts.get(e.pointerId), now = local(e);
       pts.set(e.pointerId, now);
-      idle = 0;
+      idle = 0; touched = true;
       if (pts.size === 2) {
         const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
         if (pinch0 > 0) ORB.dist = clamp(ORB.dist * pinch0 / d, LIM.dist[0], LIM.dist[1]);
@@ -157,7 +157,7 @@
       if (!open) return;
       e.preventDefault();
       ORB.dist = clamp(ORB.dist * Math.exp(e.deltaY * 0.0012), LIM.dist[0], LIM.dist[1]);
-      idle = 0;
+      idle = 0; touched = true;
     }, { passive: false });
 
     /* ----- Frame: fit the view in the strip the panels leave free ----- */
