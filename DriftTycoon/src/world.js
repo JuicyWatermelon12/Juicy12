@@ -626,7 +626,7 @@
     const radar = o.radar;
     return {
       group, bounds: { x0: x0 - 0.16 * W - 14 * k, x1: x1 + 14 * k, z0: tip, z1: stern + wakeLen },
-      update: (t) => { wakeTex.offset.y = -t * 0.06; if (radar) radar.rotation.y = t * 1.4; },
+      update: (t) => { wakeTex.offset.y = t * 0.06; if (radar) radar.rotation.y = t * 1.4; },   // + moves the foam away from the stern
     };
   }
   /* An escort ship: a grey hull with a pointed bow, a superstructure and a mast, and a short wake. */
