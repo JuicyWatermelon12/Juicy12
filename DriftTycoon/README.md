@@ -83,7 +83,8 @@ of away earnings, and start a Drift run at 5 km.
   - **Customise** opens inside the panel, so the car stays in view. Tapping a look the car owns fits it at once;
     tapping any other look shows it on the car first: a "Preview · not bought" tag over the view, a dashed outline
     on the tile, and a bar at the top of the panel with its Buy button (or the rank that puts it on sale) and a ×.
-    The trade-up row has a Preview button too: the next model with this car's paint, rims and underglow, stock body.
+    The trade-up row has a Preview button too: the next model on free looks. The row and the preview bar show the
+    style the trade gives this car at once ("+190% style for this car"), never what it leaves behind.
     A preview is never saved; switching pits, going back, closing the Garage or buying clears it.
 - **Venue camera:** pinch (or the mouse wheel) to zoom, drag to scroll, also while a panel is open. The angle stays
   the same and the view stays inside the venue. It stays where you leave it until you press **Re-centre** (above the
@@ -185,12 +186,17 @@ of away earnings, and start a Drift run at 5 km.
   wearing**, so the look is free to choose; the four categories add up. A car with a top-tier item in every
   category has +166% style.
 
-  | Category | Tiers (bonus, rank, price each) |
+  | Category | Tiers (bonus, rank, price each on a Kumo; × the model's kitScale on other cars) |
   |---|---|
-  | Paint | Street +6% (rank 1, $25K): white, black, gunmetal, forest, midnight, burnt orange · Custom +18% (rank 6, $20M): purple, teal, gold, magenta, silver, blood red · Show +27% (rank 13, $2T): Matte Black, Pearl Frost, Mirror Chrome · Legend +36% (rank 17, $10Q): Violet Shift, Gold Chrome, Inferno Shift |
-  | Rims | Sport +8% (rank 2, $100K): five-spoke, six-spoke, bronze mesh, deep dish · Pro +20% (rank 7, $15M): gold five-spoke, neon six-spoke · Show +30% (rank 13, $3T): carbon, chrome dish, gold mesh · Legend +38% (rank 17, $10Q): neon pink twin-five, forged titanium |
-  | Body kits | Street +12% (rank 3, $150K × the model's kitScale): Street, Drift · Pro +35% (rank 10, $100M ×): Pro, Widebody · Top +70% (rank 17, $100B ×): Time Attack, Kaido Racer |
-  | Underglow | Underglow +12% (rank 12, $400B): cyan, pink, violet · Show +22% (rank 16, $1Q): gold, rainbow |
+  | Paint | Street +6% (rank 1, $275K): white, black, gunmetal, forest, midnight, burnt orange · Custom +18% (rank 6, $27.5M): purple, teal, gold, magenta, silver, blood red · Show +27% (rank 13, $22B): Matte Black, Pearl Frost, Mirror Chrome · Legend +36% (rank 17, $1.1T): Violet Shift, Gold Chrome, Inferno Shift |
+  | Rims | Sport +8% (rank 2, $660K): five-spoke, six-spoke, bronze mesh, deep dish · Pro +20% (rank 7, $66M): gold five-spoke, neon six-spoke · Show +30% (rank 13, $22B): carbon, chrome dish, gold mesh · Legend +38% (rank 17, $1.1T): neon pink twin-five, forged titanium |
+  | Body kits | Street +12% (rank 3, $1.65M): Street, Drift · Pro +35% (rank 10, $1.1B): Pro, Widebody · Top +70% (rank 17, $1.1T): Time Attack, Kaido Racer |
+  | Underglow | Underglow +12% (rank 12, $7.7B): cyan, pink, violet · Show +22% (rank 16, $44B): gold, rainbow |
+
+  - **Prices:** every look costs its tier's price for a Kumo times the car model's kitScale (Hachi ×6, Kaze ×40,
+    Rotor ×250, Skyward ×1,500, Shogun ×10,000, Raijin ×60,000, Kaiju ×400,000). The four kinds are priced alike: a
+    tier costs about what the body kit that goes on sale at the same rank does. One knob, `LOOKS_PRICE` (11) in
+    `data.js`, scales them all; it is tuned with the pacing sim to a whole game of about 23 hours.
 
   - The late paints have finishes (matte, pearl, chrome) and two shift between colours as the car moves.
   - Widebody has bolt-on overfenders, a deep splitter, finned skirts, a ducktail and a tall wing; Time Attack a huge
@@ -210,9 +216,13 @@ of away earnings, and start a Drift run at 5 km.
   - Underglow is a soft light under the car; the rainbow cycles through every colour.
   - Saves from before the tiers keep everything each car owned; its bonus becomes that of the best tiers among them.
   They change nothing about how the car drives or scores in Drift mode. **Everything is bought per car:** each
-  car owns only what was bought for it, so another car has to buy its own. Paint, rims and underglow stay on the
-  car when it is traded up; a body kit is made for one model (its price depends on the model), so a trade-up
-  needs a new kit. Saves from when cosmetics belonged to the team give every car what the team owned. The kit decides the car's wing,
+  car owns only what was bought for it, so another car has to buy its own. **Looks are made for one model:** a
+  traded-up car starts on free ones (stock body, Steelies, no underglow, and its factory colour, or Factory Red if
+  its paint was a paid one) and earns their bonuses again as it buys new ones. A trade-up still always pays: even a
+  car with every top look, traded up with nothing, scores at least 1.5× its old style (each model has 4× the base
+  style and the parts move across); in the pacing sim the smallest jump was 1.8× (Raijin to Kaiju). The car's Looks
+  row then reads "Buy looks for up to +X% more style": what the tiers on sale at the current rank would add. Cars in
+  saves from before this keep what they own; only later trade-ups start on free looks. Saves from when cosmetics belonged to the team give every car what the team owned. The kit decides the car's wing,
   lip, skirts, arches and intercooler; parts no longer add those (stance height, smoke and exhaust flames still
   come from parts).
 
@@ -236,10 +246,10 @@ of away earnings, and start a Drift run at 5 km.
     Circuit up to 8 km on the Aircraft Carrier. Each venue's cash rate (`cash`: x1.7, x1.15, x1.3, x1.1, x0.75,
     x0.78, x0.45) sets its pace; a player below the bar still progresses, only slower.
   The Docks cost $40M, the Airfield $6B, the Pro Circuit $700B, the Stadium $60T, Neon City $2Q and the Carrier
-  $80Q. For a player at each bar (from moving in to moving on): the Parking Lot about 15 to 20 minutes, the Docks
-  35 to 45, the Airfield about an hour, the Pro Circuit about 2¼ hours, the Stadium about 3¾, Neon City about 6½,
-  and the Aircraft Carrier about 10 hours to build out: about 25 hours in all (with every venue built out before
-  the next one). Each venue after the hook takes
+  $80Q. For a player at each bar who also buys looks (from moving in to moving on; pacing sim, seed 1): the
+  Parking Lot about 25 minutes, the Docks about 50, the Airfield about an hour, the Pro Circuit about 2 hours, the
+  Stadium about 3, Neon City about 5, and the Aircraft Carrier about 10½ hours to build out: about 23 hours in all
+  (22 h 40 min to 23 h 20 min over three seeds; with every venue built out before the next one). Each venue after the hook takes
   about 1.75 times the one before.
   - **Scenery:** the Pro Circuit has pit garages and race control under a main grandstand, a timing tower, and
     the circuit running past with kerbs, gravel and tire walls. The Stadium sits on a football pitch (its lines
@@ -288,7 +298,12 @@ node --test tests/game.test.js
 Prices are set for a team that drifts in Drift mode. `node tools/sim.js [minutes] [seed] [--bar | --active=N]`
 plays a simple player and prints how many purchases they make in each five minutes. `--bar` is the reference:
 the player drifts with an average run of each venue's distance bar, and the sim works out what that is worth
-from the pay rates and a model of points per kilometre measured from the test drivers. `--active=N` instead adds
+from the pay rates and a model of points per kilometre measured from the test drivers. With `--bar` the player also
+buys looks when they pay back fastest, like everything else, and earns street cred from a Drift run every 100
+seconds at the venue's bar distance (distance cred only). That pace puts Icon (rank 12) at about the end of the Pro
+Circuit and The GOAT (rank 19) late on the Aircraft Carrier, as the rank table intends, and prints when each rank
+arrives. Before looks were in the sim (it never bought them) the same player took about 29 hours; buying looks
+under the old rules (paint, rims and underglow kept through trade-ups, flat prices) took about 19. `--active=N` instead adds
 a flat N times the venue's income (5 was the reference before pay rose with distance). The rule that keeps the economy from snowballing: every price ladder
 grows faster than what it buys (a test checks the sum).
 

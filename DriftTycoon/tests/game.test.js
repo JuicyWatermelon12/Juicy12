@@ -860,7 +860,7 @@ test('cosmetics: locked until the rank, bought once with cash; looks add venue s
   }
 });
 
-test('cosmetics are bought per car: another car has to buy its own; paint, rims and underglow survive a trade-up, kits do not', () => {
+test('cosmetics are bought per car and made for one model: a trade-up starts the car on free looks', () => {
   const s = rich();
   G.addCred(s, 1e6);
   G.buySlot(s); G.buyCar(s, 'kumo');
@@ -880,15 +880,28 @@ test('cosmetics are bought per car: another car has to buy its own; paint, rims 
   // free items are everyone's, and a car swaps between what it owns for nothing
   assert.ok(G.applyCosmetic(s, b.id, 'paint', 'blue') && G.applyCosmetic(s, b.id, 'kit', 'stock') && G.applyCosmetic(s, b.id, 'paint', 'black'));
   assert.equal(s.cash, cash, 'applying is free');
-  // a trade-up keeps the car's paint, rims and underglow; the kit was made for the old model
-  G.tradeCar(s, a.id, 'hachi');
-  assert.deepEqual([a.paint, a.rims, a.glow, a.kit], ['black', 'six', 'cyan', 'stock']);
-  assert.deepEqual(a.owned.kit, []);
-  assert.ok(G.ownsCosmetic(b, 'kit', 'street'), 'the other car keeps its own kit');
-  cash = s.cash;
-  assert.ok(G.buyCosmetic(s, a.id, 'kit', 'street'));
-  near(cash - s.cash, G.cosmeticCost('kit', 'street', 'hachi'));
-  assert.ok(G.cosmeticCost('kit', 'street', 'hachi') > G.cosmeticCost('kit', 'street', 'kumo'));
+  // a trade-up: every look was made for the old model, so the car starts on free ones and loses their bonus
+  const styleBefore = G.carStyle(s, a), ratio = G.tradeStyle(s, a.id, 'hachi');
+  assert.ok(G.tradeCar(s, a.id, 'hachi'));
+  assert.deepEqual([a.paint, a.rims, a.glow, a.kit], ['red', 'steel', 'none', 'stock']);
+  assert.equal(a.color, G.cosmetic('paint', 'red').color, 'a paid paint falls back to Factory Red');
+  assert.deepEqual(a.owned, { paint: [], rims: [], kit: [], glow: [] });
+  assert.equal(G.looksMult(a), 1);
+  near(G.carStyle(s, a) / styleBefore, ratio, 1e-9, 'tradeStyle is the style straight after the trade');
+  assert.ok(ratio > 1, 'the new car beats the old one even with its looks gone');
+  assert.ok(G.ownsCosmetic(b, 'kit', 'street') && G.ownsCosmetic(b, 'paint', 'black'), 'the other car keeps its own looks');
+  // every kind is priced for the model, the same way
+  for (const [k, id] of [['paint', 'black'], ['rims', 'six'], ['kit', 'street'], ['glow', 'cyan']]) {
+    near(G.cosmeticCost(k, id, 'hachi'), G.cosmetic(k, id).cost * G.model('hachi').kitScale, 1e-9, k);
+    assert.ok(G.cosmeticCost(k, id, 'hachi') > G.cosmeticCost(k, id, 'kumo'), k + ' costs more on a better car');
+    cash = s.cash;
+    assert.ok(G.buyCosmetic(s, a.id, k, id));
+    near(cash - s.cash, G.cosmeticCost(k, id, 'hachi'));
+  }
+  // a free factory colour stays through a trade-up
+  G.applyCosmetic(s, b.id, 'paint', 'blue');
+  assert.ok(G.tradeCar(s, b.id, 'hachi'));
+  assert.equal(b.paint, 'blue');
   // saved and loaded; anything a car does not own falls back
   const back = G.load(G.serialize(s), 0);
   assert.deepEqual(back.cars.map((c) => [c.paint, c.rims, c.kit, c.glow, c.owned]), s.cars.map((c) => [c.paint, c.rims, c.kit, c.glow, c.owned]));
@@ -901,7 +914,7 @@ test('cosmetics are bought per car: another car has to buy its own; paint, rims 
   const old = JSON.parse(G.serialize(s));
   old.cars.forEach((c) => delete c.owned);
   old.owned = { paints: ['red', 'black', 'gold'], rims: ['steel', 'six'], glows: ['none', 'cyan'], kits: { kumo: ['street'], hachi: ['drift'] } };
-  old.cars[0].paint = 'gold'; old.cars[0].kit = 'drift';
+  old.cars[0].paint = 'gold'; old.cars[0].kit = 'drift'; old.cars[1].model = 'kumo';
   const conv = G.load(old, 0);
   assert.deepEqual(conv.cars[0].owned, { paint: ['black', 'gold'], rims: ['six'], glow: ['cyan'], kit: ['drift'] });
   assert.deepEqual(conv.cars[1].owned, { paint: ['black', 'gold'], rims: ['six'], glow: ['cyan'], kit: ['street'] });
@@ -1252,6 +1265,23 @@ test('cosmetic tiers and old saves: a car keeps everything it owns and gets the 
   assert.equal(c.paint, 'gunmetal');
   near(G.looksMult(c), 1 + G.cosmeticTier('paint', 'custom').style + G.cosmeticTier('rims', 'sport').style + G.cosmeticTier('kit', 'street').style);
   assert.ok(G.tierOwned(c, 'paint', 'street') && G.tierOwned(c, 'paint', 'custom') && !G.tierOwned(c, 'paint', 'show'));
+});
+
+test('trading up always pays in style, even from a car with every top look onto a bare new one', () => {
+  const s = rich();
+  G.addCred(s, 1e9);
+  const car = s.cars[0];
+  for (let i = 0; i < D.MODELS.length - 1; i++) {
+    car.model = D.MODELS[i].id;
+    for (const [k, list] of [['paint', D.PAINTS], ['rims', D.RIMS], ['kit', D.KITS], ['glow', D.GLOWS]]) car.owned[k] = [list.filter((c) => c.cost > 0).pop().id];
+    const r = G.tradeStyle(s, car.id, D.MODELS[i + 1].id);
+    assert.ok(r >= 1.5, D.MODELS[i].id + ' -> ' + D.MODELS[i + 1].id + ': x' + r.toFixed(2));
+  }
+  // and the looks on sale show what more a bare car could get
+  car.owned = { paint: [], rims: [], kit: [], glow: [] };
+  const all = Object.keys(D.COSMETIC_TIERS).reduce((t, k) => t + D.COSMETIC_TIERS[k][D.COSMETIC_TIERS[k].length - 1].style, 0);
+  near(G.looksToBuy(s, car), all);
+  assert.equal(G.looksToBuy(G.newState(0), G.newState(0).cars[0]), 0, 'nothing on sale at the first rank');
 });
 
 test('car prices: each car of a model costs more than the last, counting cars at that model or better', () => {

@@ -1,7 +1,8 @@
 /* Pacing check: a simple player plays for an hour and we count how often they buy something.
    Run: node tools/sim.js [minutes=60] [seed=1] [--active=5 | --bar]
-   The player always saves for whatever pays itself back fastest, holds a tryout when one is ready and
-   cheap next to their cash, and signs a prospect when they beat the weakest driver. */
+   The player always saves for whatever pays itself back fastest (looks included), holds a tryout when one is ready
+   and cheap next to their cash, and signs a prospect when they beat the weakest driver. With --bar they also drift:
+   a run every RUN_EVERY seconds at the venue's bar distance, which earns its street cred. */
 require('../src/data.js');
 require('../src/game.js');
 const { data: D, game: G } = globalThis.DT;
@@ -27,6 +28,10 @@ const useBar = process.argv.includes('--bar');
 const activeAt = (s) => (useBar ? ACTIVE_REF * payVsOld(G.place(s).bar || 3) : fixedActive);
 if (useBar) console.log('Drift pay at each venue\'s bar, as times venue income: ' + D.VENUES.map((v) => v.name + ' ' + v.bar + ' km x' + (ACTIVE_REF * payVsOld(v.bar)).toFixed(1)).join(', '));
 const rng = G.seeded(seed);
+/* Street cred: a Drift run every RUN_EVERY seconds at the venue's bar distance, paid as the game pays a run's distance
+   (points are left out). The pace is set so the late ranks arrive from about the end of the Pro Circuit to late on
+   the Aircraft Carrier, as the rank table intends. Without --bar the player never drifts and never ranks up. */
+const RUN_EVERY = 100, rankAt = [];
 const clone = (s) => JSON.parse(JSON.stringify(s));
 const potential = (d) => { const c = Object.assign({}, d, { level: G.levelCap(d) }); return G.driverMult(c); };
 
@@ -44,6 +49,12 @@ function candidates(s) {
   s.cars.forEach((c) => {
     D.PARTS.forEach((p) => {
       if (c.parts[p.id] < G.partCap(s)) consider(G.model(c.model).name + ' ' + p.name, G.partCost(c, p.id), (t) => G.buyPart(t, c.id, p.id));
+    });
+    // looks: the cheapest item of the next tier up in each category, if the rank has put it on sale
+    [['paint', D.PAINTS], ['rims', D.RIMS], ['kit', D.KITS], ['glow', D.GLOWS]].forEach(([kind, list]) => {
+      const have = G.looksBonus(c, kind);
+      const item = list.filter((x) => (x.style || 0) > have && G.cosmeticUnlocked(s, kind, x.id)).sort((a, b) => a.style - b.style)[0];
+      if (item) consider(G.model(c.model).name + ' ' + kind + ' (' + item.tier + ')', G.cosmeticCost(kind, item.id, c.model), (t) => G.buyCosmetic(t, c.id, kind, item.id));
     });
     const next = D.MODELS[G.modelIndex(c.model) + 1];
     if (next) consider('trade to ' + next.name, G.carCost(s, next.id), (t) => G.tradeCar(t, c.id, next.id));
@@ -84,6 +95,10 @@ const note = (what) => { buys.push(now); buckets[Math.min(buckets.length - 1, Ma
 
 for (now = 0; now < minutes * 60; now++) {
   G.earn(s, G.expectedIncome(s) * (1 + activeAt(s)));
+  if (useBar && now % RUN_EVERY === 0 && now) {
+    const r = G.addCred(s, G.credFor((G.place(s).bar || 3) * 1000, 0, 0));
+    for (let i = r.before.index + 1; i <= r.after.index; i++) rankAt.push([i, now, G.place(s).name]);
+  }
   G.awayXP(s, 1);
   // tryouts
   if (!s.prospects && G.tryoutWait(s, now * 1000) === 0 && (G.needsDriver(s) || G.tryoutCost(s) < s.cash * 0.25) && G.holdTryout(s, now * 1000, rng)) {
@@ -140,6 +155,7 @@ Object.keys(arrived).map(Number).forEach((p) => {
   const f = (t) => (t == null ? 'not yet' : G.duration(t) + ' (' + Math.round(t / span * 100) + '%)');
   console.log('  ' + D.VENUES[p].name.padEnd(17) + 'stage ' + D.VENUES[p].stage + ', there ' + G.duration(span).padEnd(10) + ' first ' + f(m.first) + ', half ' + f(m.half) + ', all ' + f(m.all));
 });
+if (rankAt.length) console.log('\nRanks (street cred): ' + rankAt.map(([i, t, v]) => i + ' ' + D.RANKS[i].name + ' ' + G.duration(t) + ' (' + v + ')').join(', '));
 console.log('\nPurchases in each 5 minutes:', buckets.join(' '));
 const gaps = buys.slice(1).map((t, i) => t - buys[i]).sort((a, b) => a - b);
 console.log(`Total ${buys.length}. Gap between purchases: median ${gaps[gaps.length >> 1]} s, longest ${gaps[gaps.length - 1]} s`);

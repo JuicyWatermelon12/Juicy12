@@ -22,7 +22,10 @@
     function carLook(car) {
       if (!preview || preview.car !== car.id) return car;
       const v = Object.assign({}, car);
-      if (preview.trade) { v.model = preview.trade; v.kit = 'stock'; }   // a kit is made for one model: the next one comes stock
+      if (preview.trade) {   // looks are made for one model: the next one comes with free ones
+        v.model = preview.trade;
+        ['paint', 'rims', 'kit', 'glow'].forEach((k) => { const f = G.freeLook(k, car[k]); v[k] = f.id; if (k === 'paint') v.color = f.color; });
+      }
       else { v[preview.kind] = preview.id; if (preview.kind === 'paint') v.color = G.cosmetic('paint', preview.id).color; }
       return v;
     }
@@ -98,6 +101,17 @@
     }
     const statLine = (d) => { const s = G.driverStats(d); return 'Lv ' + d.level + ' · Skill ' + s.skill + ' · Control ' + s.control + ' · Flair ' + s.flair; };
 
+    /* The car's style from looks, and what more the looks on sale could add. */
+    function looksLine(car) {
+      const have = Math.round((G.looksMult(car) - 1) * 100), more = Math.round(G.looksToBuy(state, car) * 100);
+      if (!have) return more ? 'Buy looks for up to ' + tw('style', '+' + more + '% more style') : tw('style', '+0% style') + ' from looks';
+      return tw('style', '+' + have + '% style') + ' from looks' + (more ? ' · up to ' + tw('style', '+' + more + '% more') : '');
+    }
+    /* The style a trade-up gives this car at once, e.g. "+82% style for this car". */
+    function tradeTag(car, modelId) {
+      const r = G.tradeStyle(state, car.id, modelId);
+      return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') + ' for this car' : '';
+    }
     /* ---------- Garage ---------- */
     function carCard(car, i) {
       const m = G.model(car.model), d = G.driverOf(state, car), open = true;
@@ -114,7 +128,7 @@
         h += '<div class="row driver-row"><div><small>Driver</small><div>' + (d ? esc(d.name) + ' ' + rarityTag(d) : 'Empty seat — this car is parked') +
           '</div></div><button class="ghost" data-act="pick-driver" data-car="' + car.id + '">' + (d ? 'Change' : 'Choose') + '</button></div>';
         h += '<div class="row driver-row"><div><small>Looks</small><div>' + esc(G.cosmetic('paint', car.paint).name) + ' · ' + esc(G.cosmetic('rims', car.rims).name) +
-          ' · ' + esc(G.cosmetic('kit', car.kit).name) + (car.glow !== 'none' ? ' · ' + esc(G.cosmetic('glow', car.glow).name) : '') + '</div><small class="delta">' + tw('style', '+' + Math.round((G.looksMult(car) - 1) * 100) + '% style') + ' from looks</small></div><button class="ghost" data-act="style" data-car="' + car.id + '">Customise</button></div>';
+          ' · ' + esc(G.cosmetic('kit', car.kit).name) + (car.glow !== 'none' ? ' · ' + esc(G.cosmetic('glow', car.glow).name) : '') + '</div><small class="delta">' + looksLine(car) + '</small></div><button class="ghost" data-act="style" data-car="' + car.id + '">Customise</button></div>';
         h += '<div class="parts">';
         D.PARTS.forEach((p) => {
           const lv = car.parts[p.id], maxed = lv >= G.partCap(state), last = lv >= D.PART_MAX;
@@ -126,8 +140,8 @@
         h += '</div>';
         const next = D.MODELS[G.modelIndex(car.model) + 1];
         if (next && G.modelUnlocked(state, next.id)) {
-          h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">Base ' + tw('style', 'style ' +
-            G.fmt(m.base) + ' → ' + G.fmt(next.base)) + (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '. Keeps parts and driver.</small></div>' +
+          h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">' + tradeTag(car, next.id) +
+            (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '. Keeps parts and driver.</small></div>' +
             '<div class="trade-btns">' + (preview && preview.car === car.id && preview.trade ? '' : '<button class="ghost" data-act="trade-preview" data-car="' + car.id + '" data-model="' + next.id + '">Preview</button>') +
             buy('', G.carCost(state, next.id), 'trade', { car: car.id, model: next.id }, 'alt') + '</div></div>';
         } else if (next) {
@@ -441,7 +455,7 @@
           grid(list.filter((c) => !c.tier));
         D.COSMETIC_TIERS[kind].forEach((t) => {
           const open = G.rank(state).index >= t.rank, has = G.tierOwned(car, kind, t.id);
-          const price = G.money(t.cost * (kind === 'kit' ? G.model(car.model).kitScale : 1));
+          const price = G.money(G.cosmeticCost(kind, list.find((c) => c.tier === t.id).id, car.model));
           h += '<div class="tier-head' + (open ? '' : ' locked') + (best === t ? ' best' : '') + '"><b>' + esc(t.name) + '</b><span class="delta">' + tw('style', '+' + Math.round(t.style * 100) + '% style') +
             (open && (!best || t.style > best.style) ? gainTag('cos|' + car.id + '|' + kind + '|' + list.find((c) => c.tier === t.id).id, true) : '') + '</span><small>' +
             (has ? (best === t ? 'Owned · this car gets this bonus' : 'Owned') : open ? price + ' each · one gives the bonus' : 'Rank ' + t.rank + ' · ' + D.RANKS[t.rank].name) + '</small></div>' +
@@ -453,18 +467,18 @@
         '<h3>' + esc(G.model(car.model).name) + ' looks</h3><p class="note">This car has ' + tw('style', '+' +
         Math.round((G.looksMult(car) - 1) * 100) + '% style') + ' from its looks. Tap anything to see it on the car first. ' +
         'Every item in a tier gives the same bonus, and in each category the car gets the bonus of the <b>best tier it owns</b>, whatever it is wearing. ' +
-        '<b>Bought for this car only.</b> Street cred rank puts whole tiers on sale.</p>' + rankBar() +
-        sec('Paint', 'Stays with this car, also when it is traded up.', 'paint', D.PAINTS, 'small') +
-        sec('Rims', 'Stay with this car, also when it is traded up.', 'rims', D.RIMS, '') +
-        sec('Body kit', 'Made for this model, the ' + esc(G.model(car.model).name) + ': a trade-up needs a new kit.', 'kit', D.KITS, 'wide') +
-        sec('Underglow', 'A coloured light under the car. Stays with this car.', 'glow', D.GLOWS, 'small');
+        '<b>Made for this car, the ' + esc(G.model(car.model).name) + '.</b> Street cred rank puts whole tiers on sale.</p>' + rankBar() +
+        sec('Paint', 'A new colour for the body.', 'paint', D.PAINTS, 'small') +
+        sec('Rims', 'Spokes, dishes and mesh.', 'rims', D.RIMS, '') +
+        sec('Body kit', 'Lips, skirts, arches and wings.', 'kit', D.KITS, 'wide') +
+        sec('Underglow', 'A coloured light under the car.', 'glow', D.GLOWS, 'small');
     }
     /* What is being previewed on this car, with its Buy (or Trade up) button and a cross to take it off. Sticky at the panel's top. */
     function previewBar(car) {
       if (!preview || preview.car !== car.id) return '';
       if (preview.trade) {
         const m = G.model(preview.trade);
-        return '<div class="preview-bar"><div><small>Previewing</small><b>' + esc(m.name) + '</b><small>stock body · paint, rims and underglow come along</small></div>' +
+        return '<div class="preview-bar"><div><small>Previewing</small><b>' + esc(m.name) + '</b><small>' + tradeTag(car, m.id) + '</small></div>' +
           buy('Trade up', G.carCost(state, m.id), 'trade', { car: car.id, model: m.id }, 'alt') + '<button class="x" data-act="preview-off" aria-label="Stop previewing">&times;</button></div>';
       }
       const c = G.cosmetic(preview.kind, preview.id), open = G.cosmeticUnlocked(state, preview.kind, preview.id);

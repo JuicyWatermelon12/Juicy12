@@ -3,6 +3,9 @@
   'use strict';
   const DT = (root.DT = root.DT || {});
 
+  /* One knob for the price of every look, tuned with the pacing sim (tools/sim.js --bar) to a whole game of
+     about 23 hours. */
+  const LOOKS_PRICE = 11;
   DT.data = {
     /* Prices are set for a team that goes Street Drifting: a decent run pays several times what the
        venue earns over the same time, so a team that only idles moves about five times slower. */
@@ -53,8 +56,7 @@
        same street cred `rank`, and gives the same `style` bonus at the venue. A car gets, in each category
        (paint, rims, kit, underglow), the bonus of the best tier it owns, whatever it is wearing, so the look is free
        to choose. Bonuses of the four categories add up. Looks do nothing on the street.
-       Paint, rims and underglow stay with the car when it is traded up; a body kit is made for one model
-       (price x the model's kitScale) and a trade-up needs a new one. A paint's `finish` changes how it is drawn:
+       Looks are made for one car model (price x the model's kitScale): a traded-up car starts with free ones. A paint's `finish` changes how it is drawn:
        matte, pearl, chrome, or shift (it slides between `color` and `color2`). */
     PAINTS: [
       { id: 'red', name: 'Factory Red', color: '#ff5a36', cost: 0, rank: 0 },
@@ -118,28 +120,30 @@
     ],
 
     /* Cosmetic tiers, by kind, cheapest first. An item's `tier` names one of these; the tier's style, cost and
-       rank are copied onto the item when the data loads. Kit costs are x the car model's kitScale. */
+       rank are copied onto the item when the data loads. The cost is for a Kumo: every look costs that times the car
+       model's kitScale. The four kinds are priced alike: a tier costs about what the body kit that goes on sale at
+       the same rank would. */
     COSMETIC_TIERS: {
       paint: [
-        { id: 'street', name: 'Street paints', style: 0.06, cost: 25000, rank: 1 },
-        { id: 'custom', name: 'Custom paints', style: 0.18, cost: 2e7, rank: 6 },
-        { id: 'show', name: 'Show paints', style: 0.27, cost: 2e12, rank: 13 },
-        { id: 'legend', name: 'Legend paints', style: 0.36, cost: 1e16, rank: 17 },
+        { id: 'street', name: 'Street paints', style: 0.06, cost: 25000 * LOOKS_PRICE, rank: 1 },
+        { id: 'custom', name: 'Custom paints', style: 0.18, cost: 2.5e6 * LOOKS_PRICE, rank: 6 },
+        { id: 'show', name: 'Show paints', style: 0.27, cost: 2e9 * LOOKS_PRICE, rank: 13 },
+        { id: 'legend', name: 'Legend paints', style: 0.36, cost: 1e11 * LOOKS_PRICE, rank: 17 },
       ],
       rims: [
-        { id: 'sport', name: 'Sport rims', style: 0.08, cost: 1e5, rank: 2 },
-        { id: 'pro', name: 'Pro rims', style: 0.2, cost: 1.5e7, rank: 7 },
-        { id: 'show', name: 'Show rims', style: 0.3, cost: 3e12, rank: 13 },
-        { id: 'legend', name: 'Legend rims', style: 0.38, cost: 1e16, rank: 17 },
+        { id: 'sport', name: 'Sport rims', style: 0.08, cost: 6e4 * LOOKS_PRICE, rank: 2 },
+        { id: 'pro', name: 'Pro rims', style: 0.2, cost: 6e6 * LOOKS_PRICE, rank: 7 },
+        { id: 'show', name: 'Show rims', style: 0.3, cost: 2e9 * LOOKS_PRICE, rank: 13 },
+        { id: 'legend', name: 'Legend rims', style: 0.38, cost: 1e11 * LOOKS_PRICE, rank: 17 },
       ],
       kit: [
-        { id: 'street', name: 'Street kits', style: 0.12, cost: 1.5e5, rank: 3 },
-        { id: 'pro', name: 'Pro kits', style: 0.35, cost: 1e8, rank: 10 },
-        { id: 'top', name: 'Top kits', style: 0.7, cost: 1e11, rank: 17 },
+        { id: 'street', name: 'Street kits', style: 0.12, cost: 1.5e5 * LOOKS_PRICE, rank: 3 },
+        { id: 'pro', name: 'Pro kits', style: 0.35, cost: 1e8 * LOOKS_PRICE, rank: 10 },
+        { id: 'top', name: 'Top kits', style: 0.7, cost: 1e11 * LOOKS_PRICE, rank: 17 },
       ],
       glow: [
-        { id: 'glow', name: 'Underglow', style: 0.12, cost: 4e11, rank: 12 },
-        { id: 'show', name: 'Show underglow', style: 0.22, cost: 1e15, rank: 16 },
+        { id: 'glow', name: 'Underglow', style: 0.12, cost: 7e8 * LOOKS_PRICE, rank: 12 },
+        { id: 'show', name: 'Show underglow', style: 0.22, cost: 4e10 * LOOKS_PRICE, rank: 16 },
       ],
     },
 

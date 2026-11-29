@@ -307,15 +307,46 @@
     return true;
   }
 
-  /* Swap a car for a better model. Its parts and driver move across. */
+  /* Swap a car for a better model. Its parts and driver move across. Looks are made for one model, so the new car
+     starts with free ones: stock body, Steelies, no underglow, and the factory colour it had (Factory Red if its
+     paint was a paid one). */
   function tradeCar(state, carId, modelId) {
     const car = getCar(state, carId);
     const m = model(modelId);
     if (!car || !m || !modelUnlocked(state, modelId) || modelIndex(modelId) <= modelIndex(car.model) || !spend(state, carCost(state, modelId))) return false;
     car.model = modelId;
-    car.owned.kit = []; car.kit = 'stock';   // a kit is made for one model; paint, rims and underglow stay on the car
+    stockLooks(car);
     return true;
   }
+  function stockLooks(car) {
+    Object.keys(LOOKS).forEach((kind) => {
+      car.owned[kind] = [];
+      applyLook(car, kind, freeLook(kind, car[kind]));
+    });
+  }
+  /* The free look a traded-up car falls back to: what it wears if that is free, else the first free item. */
+  function freeLook(kind, id) {
+    const on = byId(LOOKS[kind], id);
+    return on && on.cost === 0 ? on : LOOKS[kind].find((c) => c.cost === 0);
+  }
+  /* How many times this car's style the next model would score, straight after the trade (free looks, same parts). */
+  function tradeStyle(state, carId, modelId) {
+    const t = JSON.parse(JSON.stringify(state)), car = getCar(t, carId);
+    if (!car) return 0;
+    const before = carStyle(t, car);
+    t.cash = Infinity;
+    return before > 0 && tradeCar(t, carId, modelId) ? carStyle(t, getCar(t, carId)) / before : 0;
+  }
+  /* What more this car could get from looks on sale at the current rank: the best tier on sale in each category,
+     over what it has. */
+  function looksToBuy(state, car) {
+    const r = rank(state).index;
+    return Object.keys(LOOKS).reduce((t, k) => {
+      const best = D.COSMETIC_TIERS[k].filter((x) => x.rank <= r).reduce((m, x) => Math.max(m, x.style), 0);
+      return t + Math.max(0, best - looksBonus(car, k));
+    }, 0);
+  }
+  function applyLook(car, kind, c) { if (kind === 'paint') { car.paint = c.id; car.color = c.color; } else car[kind] = c.id; }
 
   function buyVenue(state, id) {
     if (!byId(D.VENUE, id) || !spend(state, venueCost(state, id))) return false;
@@ -418,10 +449,10 @@
 
   const COSMETICS = LOOKS;
   const cosmetic = (kind, id) => (COSMETICS[kind] ? byId(COSMETICS[kind], id) : undefined);
-  /* Set price: it depends on the item (and, for a kit, the car model), never on the car's upgrades. */
+  /* Set price: the tier's price for a Kumo times the car model's kitScale; never the car's upgrades. */
   function cosmeticCost(kind, id, modelId) {
     const c = cosmetic(kind, id);
-    return c ? c.cost * (kind === 'kit' ? model(modelId).kitScale : 1) : Infinity;
+    return c ? c.cost * (modelId ? model(modelId).kitScale : 1) : Infinity;
   }
   /* Cosmetics are bought per car: each car owns only what was bought for it (free items are everyone's). */
   function ownsCosmetic(car, kind, id) {
@@ -434,7 +465,7 @@
   function applyCosmetic(state, carId, kind, id) {
     const car = getCar(state, carId), c = cosmetic(kind, id);
     if (!car || !c || !ownsCosmetic(car, kind, id)) return false;
-    if (kind === 'paint') { car.paint = id; car.color = c.color; } else car[kind] = id;
+    applyLook(car, kind, c);
     return true;
   }
   /* Buy a cosmetic (for this car's model, if it is a kit) and put it on the car. */
@@ -732,7 +763,7 @@
     bubble, boost, fxLeft, bubbleGap, rollBubble, popBubble, tickFx,
     place, bestPlace, nextPlace, ownsPlace, partCap, modelPlace, modelUnlocked, maxPits, venueMaxed, levelsMaxed, venueProgress, lineMult, mediaLevel, bubblePay,
     placeLocked, buyPlace, movePlace,
-    rankOf, rank, credFor, addCred, cosmetic, cosmeticCost, ownsCosmetic, looksBonus, bestTier, cosmeticTier, tierOwned, releaseDriver, cosmeticUnlocked, applyCosmetic, buyCosmetic,
+    rankOf, rank, credFor, addCred, cosmetic, cosmeticCost, freeLook, tradeStyle, looksToBuy, ownsCosmetic, looksBonus, bestTier, cosmeticTier, tierOwned, releaseDriver, cosmeticUnlocked, applyCosmetic, buyCosmetic,
     rosterCap, rosterFull, needsDriver, tryoutWait, holdTryout, mentored, signProspect, dismissProspects,
     fmt, money, duration, clock,
   };
