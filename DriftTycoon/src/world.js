@@ -1332,6 +1332,7 @@
     const venueGroup = new THREE.Group();
     scene.add(venueGroup);
     let venueSig = '', movers = [];   // movers: things on the venue that move, run every frame
+    let poppedFrom = null;            // { place, slots } the pits were last built for: newer pits pop up
     const crowd = { mesh: null, n: 0, baseY: null, phase: null };
     const CROWD_MAX = 320;
     crowd.mesh = new THREE.InstancedMesh(UNIT_BOX, WHITE, CROWD_MAX);
@@ -1366,23 +1367,34 @@
       const b = new Batch();
       const lvl = state.venue;
 
-      // Pits: a garage per pit along the pit lane, its shutter down while the pit is still locked
+      // Pits: a garage for each pit the team has opened, along the pit lane (pits not opened yet aren't there). A pit
+      // opened since the last build pops up out of the ground.
       {
-        for (let i = 0; i < G.maxPits(state); i++) {
-          const z = tentZ(i), car = state.cars[i], open = i < state.slots, x0 = PIT_X - 0.6;
+        const fresh = poppedFrom != null && poppedFrom.place === state.place ? poppedFrom.slots : state.slots;
+        poppedFrom = { place: state.place, slots: state.slots };
+        for (let i = 0; i < state.slots; i++) {
+          const z = tentZ(i), car = state.cars[i], open = true, x0 = PIT_X - 0.6;
           const band = car ? car.color : 0xb9c0cc;
           const gw = (theme.garage || [])[0] || 0xeef1f6, gr = (theme.garage || [])[1] || 0x2a3142;
-          b.add(7.6, 0.5, 9.4, gr, x0 + 3.6, 4.55, z)                                // roof
+          const pop = i >= fresh ? new THREE.Group() : null;   // a new pit: built in its own group, which grows up out of the ground
+          const pb = pop ? new Batch() : b, signParent = pop || venueGroup;
+          if (pop) {
+            pop.position.set(0, 0, 0); venueGroup.add(pop);
+            let t = 0;
+            pop.scale.set(1, 0.001, 1);
+            movers.push((time, dt) => { if (t >= 1) return; t = Math.min(1, t + (dt || 0) / 0.5); const e = 1 - Math.pow(1 - t, 3); pop.scale.set(1, Math.max(0.001, e * (1 + 0.12 * Math.sin(t * Math.PI))), 1); });
+          }
+          pb.add(7.6, 0.5, 9.4, gr, x0 + 3.6, 4.55, z)                                // roof
             .add(7.8, 0.7, 0.3, band, x0 + 3.6, 4.05, z - 4.6).add(7.8, 0.7, 0.3, band, x0 + 3.6, 4.05, z + 4.6)
             .add(0.4, 4.3, 9.4, gw, x0 + 7.2, 2.15, z)                                // back wall
             .add(7.2, 4.3, 0.4, gw, x0 + 3.6, 2.15, z - 4.5).add(7.2, 4.3, 0.4, gw, x0 + 3.6, 2.15, z + 4.5)
             .add(0.3, 0.8, 9, band, x0 - 0.15, 4.05, z);                               // a stripe in the car's colour over the door
-          if (!open) b.add(0.2, 3.9, 8.6, 0x8d99ad, x0 + 0.1, 1.95, z);                // shutter down: not open yet
-          else {
-            b.add(0.9, 1.2, 1.4, 0xe5484d, x0 + 6.4, 0.6, z - 3.4)                     // tool chest and tire stacks inside
+          if (open) {
+            pb.add(0.9, 1.2, 1.4, 0xe5484d, x0 + 6.4, 0.6, z - 3.4)                    // tool chest and tire stacks inside
               .add(1.1, 0.6, 1.1, 0x15181f, x0 + 6.3, 0.3, z + 3.3).add(1.1, 0.6, 1.1, 0x15181f, x0 + 6.3, 0.92, z + 3.3);
-            mesh(new THREE.PlaneGeometry(4.6, 1), new THREE.MeshBasicMaterial({ map: textTexture('PIT ' + (i + 1), '#2a3142', '#ffffff', 256, 56, 40) }), x0 - 0.32, 4.05, z, venueGroup).rotation.y = -Math.PI / 2;
+            mesh(new THREE.PlaneGeometry(4.6, 1), new THREE.MeshBasicMaterial({ map: textTexture('PIT ' + (i + 1), '#2a3142', '#ffffff', 256, 56, 40) }), x0 - 0.32, 4.05, z, signParent).rotation.y = -Math.PI / 2;
           }
+          if (pop) pb.build(pop);
         }
       }
 
@@ -2388,7 +2400,9 @@
     const mechs = [];
     const MECH_COLORS = [0xff8a1f, 0x19b3f5, 0x7ed957, 0xffd23f, 0xb56bff, 0xff6fb5];
     /* Mechanic i works pit i, and waits by its garage. */
-    function mechHome(i) { return { x: PIT_X - 4.4, z: tentZ(i) + 4.4 }; }
+    function mechHome(i) {   // (a mechanic whose pit isn't open yet, in an old save, waits by pit 1)
+      return i < state.slots ? { x: PIT_X - 4.4, z: tentZ(i) + 4.4 } : { x: PIT_X - 4.4, z: tentZ(0) + 6.6 + (i - state.slots) * 2.2 };
+    }
     function syncMechs() {
       while (mechs.length > state.mech.count) {   // only after a reset
         const mm = mechs.pop();
@@ -2528,6 +2542,16 @@
       return indicatorList;
     }
 
+    /* Where to show a "Needs a car" bubble: over every pit the team has opened that has no car yet. */
+    const pitList = [];
+    function emptyPits() {
+      pitList.length = 0;
+      for (let i = state.cars.length; i < state.slots; i++) {
+        const p = toScreen(PIT_X + 3, 5.6, tentZ(i));
+        pitList.push({ id: 'pit' + i, i, x: p.x, y: p.y });
+      }
+      return pitList;
+    }
     /* Where to show a "Needs a driver" bubble: over every car standing empty in its pit. */
     const seatList = [];
     function emptySeats() {
@@ -2552,7 +2576,7 @@
     resize();
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
-      resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, footprint: () => FS, _view: view,
+      resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, emptyPits, footprint: () => FS, _view: view,
       runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); } });
     return world;
   }

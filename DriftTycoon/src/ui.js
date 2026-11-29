@@ -659,6 +659,12 @@
       if (a === 'bubble') { popBubbleNow(); return; }
       if (a === 'recenter') { if (tab === 'garage') garage.resetView(); else world.resetView(); return; }
       if (a === 'gpit' || a === 'gpit-to') { preview = null; garage.setPit(a === 'gpit' ? garage.pit() + +b.dataset.dir : +b.dataset.i); el.body.scrollTop = 0; render(); return; }
+      if (a === 'need-car') {   // the Garage, on the empty pit's page
+        if (tab !== 'garage') openTab('garage');
+        const k = garage.pages().findIndex((p) => p.kind === 'empty');
+        if (k >= 0) { garage.setPit(k); preview = null; el.body.scrollTop = 0; render(); }
+        return;
+      }
       if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
@@ -826,11 +832,27 @@
         n.style.setProperty('--ax', Math.max(-half + 12, Math.min(half - 12, it.x - x)) + 'px');
         seen.add(it.id);
       });
+      // "Needs a car" over every opened pit without one; a tap opens the Garage at that pit
+      world.emptyPits().forEach((it) => {
+        let n = seats.get(it.id);
+        if (!n) {
+          n = document.createElement('button');
+          n.className = 'need-driver need-car'; n.dataset.act = 'need-car';
+          n.innerHTML = CAR + '<span>Needs a car</span>';
+          el.popups.appendChild(n); seats.set(it.id, n);
+        }
+        const half = n.offsetWidth / 2, W = el.popups.clientWidth, x = Math.max(half + 6, Math.min(W - half - 6, it.x));
+        n.style.left = x + 'px'; n.style.top = it.y + 'px';
+        n.style.setProperty('--ax', Math.max(-half + 12, Math.min(half - 12, it.x - x)) + 'px');
+        seen.add(it.id);
+      });
       seats.forEach((n, id) => { if (!seen.has(id)) { n.remove(); seats.delete(id); } });
-      const empty = state.cars.some((c) => c.driver == null);
+      const empty = state.cars.some((c) => c.driver == null), noCar = state.cars.length < state.slots;
       if (teamBtn.classList.contains('alert') !== empty) teamBtn.classList.toggle('alert', empty);
+      if (garageBtn.classList.contains('alert') !== noCar) garageBtn.classList.toggle('alert', noCar);
     }
-    const teamBtn = el.tabs.querySelector('[data-tab=team]');
+    const teamBtn = el.tabs.querySelector('[data-tab=team]'), garageBtn = el.tabs.querySelector('[data-tab=garage]');
+    const CAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11l1.6-4.2A2 2 0 0 1 8.5 5.5h7a2 2 0 0 1 1.9 1.3L19 11h.5A1.5 1.5 0 0 1 21 12.5V16a1 1 0 0 1-1 1h-1a2 2 0 0 1-4 0H9a2 2 0 0 1-4 0H4a1 1 0 0 1-1-1v-3.5A1.5 1.5 0 0 1 4.5 11zm2.2 0h9.6l-1.1-3H8.3z"/></svg>';
     /* Draw the eye to the tryout card's action for a moment. */
     function pulseTryout() {
       const t = el.body.querySelector('[data-tryout-card] .buy, [data-tryout-card] .wait');

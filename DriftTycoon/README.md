@@ -66,6 +66,9 @@ of away earnings, and start a Drift run at 5 km.
   - **Empty cars:** a car with nobody to drive it earns nothing. A "Needs a driver" bubble floats over it in its
     pit until the seat is filled (also after letting its driver go), the Team tab shows a red dot, and the car's
     Garage status reads "Needs a driver". Tapping the bubble opens the Team tab and makes the tryout's button pulse.
+  - **Pits on the map:** only the pits the team has opened are drawn (a new game shows just pit 1); opening one makes
+    its garage pop up out of the ground. An opened pit with no car has a "Needs a car" bubble over it, and the
+    Garage button a red dot; tapping the bubble opens the Garage on that empty pit, where the cars are on sale.
   - **Rarity at a glance:** wherever a driver is picked or named in a list, a small square in the rarity colour and
     the driver's level sit beside the name: the driver picker, the car picker (its title and each "Swaps with"
     line), each car in the Garage, and Drift mode's car picker.
