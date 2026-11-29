@@ -768,11 +768,11 @@
         b.add(13, 0.04, LOT.hz * 2 - 4, 0x5b6476, -LOT.hx - 17.2, 0.01, 0);   // the car park's tarmac
       } else if (kind === 'docks') {
         // a concrete quay with water on the near sides, container stacks, gantry cranes, a warehouse and a ship
-        const qx0 = -LOT.hx - 190 * FS, qx1 = PIT_X + 23, qz0 = -LOT.hz - 175 * FS, qz1 = LOT.hz + 3;   // the quay the lot stands on
+        const qx0 = -LOT.hx - 190 * FS, qx1 = PIT_X + 23, qz0 = -LOT.hz - 175 * FS, qz1 = LOT.hz + 19;   // the quay the lot stands on, with room below it for the fan zone
         const quay = box(qx1 - qx0, 1.4, qz1 - qz0, 0x99a2ae, (qx0 + qx1) / 2, -0.76, (qz0 + qz1) / 2, staticGroup);
         quay.receiveShadow = true;
-        for (let z = -LOT.hz + 2; z <= LOT.hz + 2; z += 8) b.add(0.9, 0.9, 0.9, 0xffc233, PIT_X + 21.8, 0.4, z);   // bollards along the water
-        for (let x = -LOT.hx + 5; x <= PIT_X + 18; x += 8) b.add(0.9, 0.9, 0.9, 0xffc233, x, 0.4, LOT.hz + 2.2);
+        for (let z = -LOT.hz + 2; z <= LOT.hz + 18; z += 8) b.add(0.9, 0.9, 0.9, 0xffc233, PIT_X + 21.8, 0.4, z);   // bollards along the water
+        for (let x = -LOT.hx + 5; x <= PIT_X + 18; x += 8) b.add(0.9, 0.9, 0.9, 0xffc233, x, 0.4, LOT.hz + 18.2);
         const crate = [0xe5484d, 0x2f8fff, 0x22b573, 0xff9f1c, 0xf1f3f6, 0x8a4dff, 0x19b3f5];
         let n = 0;
         const stack = (x, z, along) => {
@@ -1102,6 +1102,27 @@
           },
         };
       };
+      /* Point a flying model (nose along +x) the way it is moving: it turns smoothly to face its path, dips its nose
+         a little with speed and banks into the turns, like a helicopter. Call the returned function every frame. */
+      const flyForward = (obj) => {
+        obj.rotation.order = 'YZX';   // heading, then pitch, then roll, each about the model's own axes
+        let px = null, pz = null, last = null, yaw = 0, bank = 0, pitch = 0;
+        return (t) => {
+          const p = obj.position, dt = last == null ? 0 : Math.min(0.1, t - last);
+          last = t;
+          if (px != null && dt > 0) {
+            const vx = (p.x - px) / dt, vz = (p.z - pz) / dt, sp = Math.hypot(vx, vz);
+            if (sp > 0.3) {
+              const want = Math.atan2(-vz, vx), turn = wrapPi(want - yaw);
+              yaw += turn * Math.min(1, dt * 3);
+              bank += (clamp(-turn * 2.2, -0.4, 0.4) - bank) * Math.min(1, dt * 2.5);   // roll into the turn
+              pitch += (-Math.min(0.2, sp * 0.008) - pitch) * Math.min(1, dt * 2);       // nose down with speed
+            }
+          } else if (px == null) yaw = obj.rotation.y;
+          px = p.x; pz = p.z;
+          obj.rotation.set(bank, yaw, pitch);
+        };
+      };
       const leadCar = () => { let lead = null; cars.forEach((c) => { if (!lead && c.state === 'run' && c.m) lead = c; }); return lead; };
       const beamCone = (len, r, color, opacity) => {
         const g = new THREE.ConeGeometry(r, len, 16, 1, true);
@@ -1303,15 +1324,16 @@
             box(3.2, 1.6, 1.6, 0x2a3142, 0, 0, 0, heli); box(4, 0.4, 0.4, 0x2a3142, -3.4, 0.3, 0, heli); box(1.6, 0.8, 1.5, 0x9fd3ff, 1.3, 0.2, 0, heli);
             const blade = box(9, 0.08, 0.4, 0x15181f, 0, 1.1, 0, heli);
             glow.add(0.1, 0.1, 0.1, 0xffffff, 0, -100, 0);
-            const spot = add(beamCone(1, 1, 0xfff6d8, 0.22));
-            movers.push((t, dt) => {
+            const spot = add(beamCone(1, 1, 0xfff6d8, 0.22));   // narrow at the tip, wide at the far end
+            const face = flyForward(heli);
+            movers.push((t) => {
               const a = t * 0.18, lead = leadCar(), w = lead ? lead.m.g.position : { x: 0, y: 0, z: 0 };
-              heli.position.set(w.x * 0.3 + Math.cos(a) * 16, 26, w.z * 0.3 + Math.sin(a) * 16 - 6);
-              heli.rotation.y = -a; blade.rotation.y = t * 25;
-              const h = heli.position, d = new V3(w.x - h.x, -h.y, w.z - h.z), len = d.length();
-              spot.position.copy(w); spot.position.y = 0.1;
+              heli.position.set(w.x * 0.3 + Math.cos(a) * 16 * FS, 26, w.z * 0.3 + Math.sin(a) * 16 * FS - 6);
+              face(t); blade.rotation.y = t * 25;
+              const h = heli.position, len = Math.hypot(w.x - h.x, h.y - 1, w.z - h.z);
+              spot.position.set(h.x, h.y - 1, h.z);   // the tip at the helicopter...
               spot.scale.set(3, len, 3);
-              spot.lookAt(h.x, h.y, h.z); spot.rotateX(Math.PI / 2);
+              spot.lookAt(w.x, 0.1, w.z); spot.rotateX(Math.PI / 2);   // ...the wide end on the car
             });
           },
         },
@@ -1716,10 +1738,11 @@
         box(1.6, 0.8, 1.5, 0x9fd3ff, 1.3, 0.2, 0, heli);
         heli.scale.setScalar(0.9);
         venueGroup.add(heli);
+        const face = flyForward(heli);
         movers.push((t) => {
           const a = t * 0.12;
           heli.position.set(S(Math.cos(a) * 42), 34, S(Math.sin(a) * 42 - 10));
-          heli.rotation.y = -a;
+          face(t);
           blade.rotation.y = t * 25; tail.rotation.x = t * 30;
         });
       }
