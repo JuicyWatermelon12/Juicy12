@@ -493,28 +493,51 @@
       showModal(h + '</div><button class="ghost wide" data-act="close">Not now</button>');
     }
     /* What each kilometre of a run paid, as small bars: the money is far down the road. */
-    function kmChart(res) {
-      const list = res.perKm.slice(-12), top = Math.max(1e-9, ...list.map((k) => k.cash));
-      if (!list.length) return '';
-      const best = list.reduce((a, b) => (b.cash > a.cash ? b : a));
-      return '<p class="note">Pay by kilometre: the further you go, the more every point pays. ' +
-        (res.perKm.length > 1 ? 'Kilometre ' + best.km + ' paid most: ' + G.money(best.cash, 1) + ' at x' + best.rate + '.' : '') + '</p>' +
-        '<div class="km-chart">' + list.map((k, i) => '<div' + (i === list.length - 1 && res.dist < k.km * 1000 ? ' class="part"' : '') + ' title="Km ' + k.km + ': ' +
-          G.money(k.cash, 1) + ' at x' + k.rate + '"><i style="height:' + Math.max(2, Math.round(k.cash / top * 46)) + 'px"></i><span>' + k.km + '</span></div>').join('') + '</div>';
-    }
+    /* The end of a run: the cash, distance and points, then the street cred it earned, on the rank bar. */
     function showTougeResult(res) {
-      const d = res.driver, row = (a, b) => '<div><span>' + a + '</span><b>' + b + '</b></div>';
+      const row = (a, b) => '<div><span>' + a + '</span><b>' + b + '</b></div>';
       const best = (on) => (on ? ' <span class="rarity" style="--r:var(--accent)">New best</span>' : '');
-      const track = res.map.indexOf('track:') === 0;
+      const r0 = res.rank.before, r1 = res.rank.after, up = r1.index > r0.index;
+      const KIND = { paint: 'paint', rims: 'rims', kit: 'kit', glow: 'glow' };
+      const unlock = up ? '<div class="unlock"><small>New rank</small><b>' + esc(r1.name) + '</b>' +
+        (res.rank.unlocked.length ? '<div class="chips">' + res.rank.unlocked.map((u) => '<span class="chip-unlock" data-kind="' + KIND[u.kind] + '">' + esc(u.tier.name) +
+          ' · ' + tw('style', '+' + Math.round(u.tier.style * 100) + '% style') + '</span>').join('') + '</div>' +
+          (state.cars.length ? '<button class="ghost" data-act="touge-customise">Customise</button>' : '') : '') + '</div>' : '';
+      // the bar starts as it was before the run; credBar() then grows it to now (over a rank-up, to the end first)
       showModal('<div class="reveal away"><small>' + esc(mapName(res.map)) + ' · ' + (res.out ? 'hit the barrier' : 'run banked') + '</small><h2>' + G.money(res.cash, 1) + '</h2>' +
-        '<div class="result-rows">' + row('Points' + best(res.bestScore), res.score.toLocaleString('en-US')) +
-        row('Distance' + best(res.bestDist), (res.dist / 1000).toFixed(2) + ' km') + (track ? row('Laps', res.laps) : '') + row('Best multiplier', 'x' + res.bestMult.toFixed(1)) +
-        row('Worth', G.duration(res.seconds) + ' of team income') + '</div>' + kmChart(res) +
-        '<p class="note">+' + res.cred + ' street cred' + (res.rank.after.index > res.rank.before.index ? '. New rank: <b>' + res.rank.after.name + '</b>' +
-          (res.rank.unlocked.length ? '. Now on sale: ' + res.rank.unlocked.map((u) => esc(u.tier.name)).join(', ') : '') : '') + '.</p>' + rankBar() +
-        (d ? '<p class="note">' + esc(d.name) + ' banked ' + G.duration(res.xp) + ' of seat time' + (res.levels ? ' and reached level ' + d.level : '') + '.</p>' : '') +
+        '<div class="result-rows">' + row('Distance' + best(res.bestDist), (res.dist / 1000).toFixed(2) + ' km') +
+        row('Points' + best(res.bestScore), res.score.toLocaleString('en-US')) + '</div>' +
+        '<div class="cred-gain"><b>+' + res.cred.toLocaleString('en-US') + '</b><span>street cred</span></div>' +
+        '<div class="rankbar cred-bar"><div><b data-rank-name>Rank ' + r0.index + ' · ' + esc(r0.name) + '</b><small data-rank-count></small></div>' +
+        '<i><b class="was" style="width:' + Math.round(r0.progress * 100) + '%"></b><b class="gain" style="left:' + Math.round(r0.progress * 100) + '%;width:0"></b></i></div>' +
+        unlock +
         '<button class="buy wide" data-act="touge-again">Go again</button><button class="ghost wide" data-act="touge-menu">Change map or car</button>' +
         '<button class="ghost wide" data-act="touge-exit">Back to the venue</button></div>');
+      credBar(res);
+    }
+    /* Grow the rank bar from before the run to now: the part this run added in a brighter colour. Over a rank-up the
+       bar fills to the end and flashes, then starts again from empty for the new rank. */
+    function credBar(res) {
+      const card = el.modal.querySelector('.cred-bar');
+      if (!card) return;
+      const was = card.querySelector('.was'), gain = card.querySelector('.gain'), name = card.querySelector('[data-rank-name]'), count = card.querySelector('[data-rank-count]');
+      const r0 = res.rank.before, r1 = res.rank.after, up = r1.index > r0.index;
+      const label = (r) => (r.next ? Math.floor(r.cred).toLocaleString('en-US') + ' / ' + r.next.cred.toLocaleString('en-US') + ' street cred' : 'Top rank · ' + Math.floor(r.cred).toLocaleString('en-US') + ' street cred');
+      const grow = (from, to) => { gain.style.left = from * 100 + '%'; requestAnimationFrame(() => { gain.style.width = Math.max(0, to - from) * 100 + '%'; }); };
+      count.textContent = label(up ? { cred: D.RANKS[r1.index].cred, next: D.RANKS[r0.index + 1] } : r1);
+      setTimeout(() => {
+        if (!up) { grow(r0.progress, r1.progress); count.textContent = label(r1); return; }
+        grow(r0.progress, 1);
+        setTimeout(() => {
+          if (!card.isConnected) return;
+          card.classList.add('flash');
+          name.textContent = 'Rank ' + r1.index + ' · ' + r1.name;
+          count.textContent = label(r1);
+          gain.style.transition = 'none'; gain.style.width = '0'; was.style.width = '0';
+          void gain.offsetWidth; gain.style.transition = '';
+          grow(0, r1.progress);
+        }, 750);
+      }, 250);
     }
     function showAway(info) {
       showModal('<div class="reveal away"><small>While you were away</small><h2>' + G.money(info.cash) + '</h2><p class="note">The team kept drifting for ' +
@@ -584,6 +607,11 @@
       if (a === 'touge-go') { const where = driftMap(), km = testKm; testKm = 0; closeModal(); actions.tougeStart(carId, where, km); return; }
       if (a === 'touge-again') { closeModal(); actions.tougeAgain(); return; }
       if (a === 'touge-quit') { actions.tougeQuit(); return; }
+      if (a === 'touge-customise') {   // leave Drift mode, then open the first car's looks
+        closeModal(); actions.tougeExit(); shownCash = -1; if (tab) render(); layout(true);
+        if (state.cars[0]) styleCar(state.cars[0].id);
+        return;
+      }
       if (a === 'touge-exit') { closeModal(); actions.tougeExit(); shownCash = -1; if (tab) render(); layout(true); return; }
       if (a === 'reset') {
         if (armed !== 'reset') { armed = 'reset'; showMenu(); return; }
@@ -722,7 +750,7 @@
       node.className = 'bubble ' + id;
       node.dataset.act = 'bubble';
       node.setAttribute('aria-label', G.bubble(id).name);
-      node.innerHTML = '<i></i><b>' + (id === 'perfect' ? '$' : id === 'wave' ? 'Wave' : 'Meet') + '</b>';
+      node.innerHTML = '<i></i><b>' + (id === 'perfect' ? '$' : id === 'wave' ? 'Wave' : 'Tandem') + '</b>';
       el.popups.appendChild(node);
       bubbleNow = { id, node, left: D.BUBBLE_LIFE, car: ids[Math.floor(Math.random() * ids.length)] };
       return true;
@@ -734,7 +762,7 @@
       const def = G.bubble(b.id), at = bubblePoint(b) || [0, 6, 0];
       const cash = G.popBubble(state, b.id);
       popup(at[0], at[1], at[2], cash ? '+' + G.money(cash, 1) : def.name + '!', 'good big');
-      if (def.time) toast(def.id === 'meet' ? 'Drift meet! The cars run as a train and cash is doubled for ' + def.time + ' s.'
+      if (def.time) toast(def.id === 'meet' ? 'Tandem! The cars line up in a train and cash is doubled for ' + def.time + ' s.'
         : 'Crowd wave: the crowd cheers twice as much for ' + def.time + ' s.');
       dropBubble();
       actions.changed();

@@ -341,7 +341,7 @@
     BUBBLES: [
       { id: 'perfect', name: 'Perfect drift', weight: 62, cash: 20 },
       { id: 'wave', name: 'Crowd wave', weight: 30, crowd: 2, boost: 1.25, time: 30 },
-      { id: 'meet', name: 'Drift meet', weight: 8, crowd: 2, boost: 2, time: 60, train: true },
+      { id: 'meet', name: 'Tandem', weight: 8, crowd: 2, boost: 2, time: 60, train: true },
     ],
 
     OFFLINE_MIN: 30,          // seconds away before away-earnings are paid

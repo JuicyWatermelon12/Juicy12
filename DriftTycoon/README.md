@@ -145,8 +145,11 @@ of away earnings, and start a Drift run at 5 km.
     x21, x23, x25, x27, x29, and x31 from the tenth kilometre on (at x1, 330 points pay one second). Against the
     flat pay runs had before (60 points a second, +20% per clean kilometre), a run that ends at 1 km pays about
     15%, 2 km about half, 3 km the same, 5 km about twice and 8 km about three times as much. The run's cash and
-    the current rate show under "End run", each kilometre marker announces the new rate, and the result card
-    shows what each kilometre paid. The driver earns double seat time.
+    the current rate show under "End run", each kilometre marker announces the new rate. The driver earns double seat time.
+  - **Result card:** only what matters: the cash, the distance and the points (with "New best" tags), then the
+    street cred earned in large gold figures over the rank bar, which grows from where it was (the part this run
+    added glows). Over a rank-up the bar fills, flashes and starts again for the new rank, and a gold "New rank" card
+    lists the tiers it put on sale, with a Customise button that leaves Drift mode and opens the first car's looks.
   - **Steering:** a slide of about a quarter of the screen width (`STEER_DRAG`, up to 520 px) gives full lock, and
     the wheel follows the finger in about an eighth of a second (`STEER_RESPONSE`). Menu → Drift steering sets the
     sensitivity from 60% (smoother, longer slides) to 150% (quicker); it is saved and survives a progress reset.
@@ -225,7 +228,7 @@ of away earnings, and start a Drift run at 5 km.
   if ignored. None appear while you are away or in Drift mode.
   - **Perfect drift** (most common, over a car): pays 20 seconds of team income at once.
   - **Crowd wave** (over the stands): for 30 seconds the crowd can cheer twice as much style and cash is x1.25.
-  - **Drift meet** (rare): for 60 seconds the crowd can cheer twice as much, cash is doubled and the cars close up
+  - **Tandem** (rare): for 60 seconds the crowd can cheer twice as much, cash is doubled and the cars close up
     into a tandem train; afterwards they ease apart again.
   Effects show as timers under the money bar. They lift only what the venue earns while you watch: away earnings
   and Drift mode payouts ignore them.

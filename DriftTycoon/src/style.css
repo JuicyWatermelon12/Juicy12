@@ -361,3 +361,22 @@ h2 .lv { font-size: 0.5em; vertical-align: 0.2em; }
 .w-cash { color: var(--w-cash); }
 .gain { white-space: nowrap; }
 .gain .full { color: var(--ink-2); font-weight: 700; }
+
+/* End of a Drift run: the street cred earned, the rank bar growing, and what a new rank puts on sale */
+.cred-gain { display: flex; align-items: baseline; justify-content: center; gap: 8px; margin-top: 4px; }
+.cred-gain b { font-family: var(--display); font-weight: 700; font-size: 34px; color: #f5a400; line-height: 1; }
+.cred-gain span { font-weight: 800; font-size: 14px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.06em; }
+.cred-bar i { position: relative; height: 12px; }
+.cred-bar i b { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; }
+.cred-bar i b.was { background: var(--cash); opacity: 0.55; }
+.cred-bar i b.gain { background: #ffd23f; box-shadow: 0 0 10px rgba(255, 210, 63, 0.9); transition: width 0.7s ease-out; }
+.cred-bar.flash { animation: cred-flash 0.6s ease-out; }
+@keyframes cred-flash { 0% { box-shadow: 0 0 0 0 rgba(255, 210, 63, 0.9); } 100% { box-shadow: 0 0 0 14px rgba(255, 210, 63, 0); } }
+.unlock { width: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px; border-radius: 16px;
+  background: linear-gradient(135deg, #fff4cc, #ffe08a); box-shadow: 0 0 0 2px #f5c400, 0 0 22px rgba(255, 196, 0, 0.55); animation: unlock-in 0.5s ease-out 1s both; }
+.unlock > small { text-transform: uppercase; letter-spacing: 0.1em; font-weight: 800; color: #8a6400; }
+.unlock > b { font-family: var(--display); font-weight: 700; font-size: 24px; color: #1d2433; }
+.unlock .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.chip-unlock { padding: 4px 10px; border-radius: 999px; background: #fff; font-size: 12px; font-weight: 800; color: #1d2433; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.12); }
+@keyframes unlock-in { 0% { transform: scale(0.85); opacity: 0; } 70% { transform: scale(1.04); opacity: 1; } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .cred-bar i b.gain { transition: none; } .cred-bar.flash, .unlock { animation: none; } }
