@@ -237,8 +237,8 @@ of away earnings, and start a Drift run at 5 km.
       kits that bring no wing of their own keep the model's stock wing.
     - Amateur: **Drift** (arches, a front-mount intercooler, a GT wing), **Twin Turbo** (two turbos through the
       bonnet with chrome intake trumpets, a vented bumper, a short ducktail with a small low wing, side-exit
-      exhausts), **Boosted** (one huge turbo in the middle of the bonnet with a blow-off pipe, a lip wing, red arch
-      flares, the intercooler).
+      exhausts), **Boosted** (a big supercharger through the bonnet: a ribbed blower case, its drive pulley and belt
+      and a chrome scoop on top; a lip wing, red arch flares, the intercooler).
     - When the Amateur tier came in, the kits' ranks and prices moved (Street rank 3 → 5, Pro 10 → 12, the first
       underglow 12 → 11, each repriced along the same rank curve) and the Drift kit moved up to Amateur, so cars
       that owned it got its bonus. The pacing sim went from 23 h 38 min to about 23 h 51 min (23 h 44 min to 23 h 57

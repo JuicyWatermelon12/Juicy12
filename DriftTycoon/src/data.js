@@ -108,7 +108,7 @@
       { id: 'clean', name: 'Clean kit', blurb: 'A body-coloured splitter and skirts, a ducktail and a sun strip across the windscreen.', tier: 'street' },
       { id: 'drift', name: 'Drift kit', blurb: 'Wide arches, a front-mount intercooler and a GT wing.', tier: 'amateur' },
       { id: 'twinturbo', name: 'Twin Turbo kit', blurb: 'Two big turbos through the bonnet, a vented bumper, a short ducktail with a low wing and side-exit exhausts.', tier: 'amateur' },
-      { id: 'boosted', name: 'Boosted kit', blurb: 'One huge turbo in the middle of the bonnet with a blow-off pipe, a lip wing and red arch flares.', tier: 'amateur' },
+      { id: 'boosted', name: 'Boosted kit', blurb: 'A big supercharger through the bonnet, with its drive belt and a scoop on top, a lip wing and red arch flares.', tier: 'amateur' },
       { id: 'pro', name: 'Pro kit', blurb: 'Full wide-body: canards, roof scoop, diffuser and a big wing.', tier: 'pro' },
       { id: 'widebody', name: 'Widebody', blurb: 'Bolt-on overfenders, a deep splitter, finned skirts and a ducktail with a tall wing.', tier: 'pro' },
       { id: 'timeattack', name: 'Time Attack', blurb: 'A huge two-element wing on tall end plates, canards, a vented bonnet and a finned diffuser.', tier: 'top' },

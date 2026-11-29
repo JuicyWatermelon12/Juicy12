@@ -416,11 +416,18 @@
         tip.rotation.x = Math.PI / 2;
       });
     }
-    if (kitId === 'boosted') {
-      turbo(bonnetX, 0, 0.26);
-      const pipe = mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 8), chrome, bonnetX + 0.32, 1.0, b.wid * 0.18, body);   // the blow-off pipe
-      pipe.rotation.z = Math.PI / 2 - 0.35; pipe.rotation.y = -0.5;
-      mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 10), chrome, bonnetX + 0.56, 1.06, b.wid * 0.3, body);
+    if (kitId === 'boosted') {   // a big supercharger through the bonnet: a ribbed blower case, its drive pulley and belt, a scoop on top
+      const L = Math.min(0.8, (front - cabFront) * 0.62), x = bonnetX, top = 0.92;
+      box(L + 0.14, 0.03, 0.62, 0x0b0e15, x, top + 0.005, 0, body);                                              // the hole in the bonnet
+      box(L, 0.1, 0.5, dark, x, top + 0.05, 0, body);                                                             // the manifold under it
+      mesh(new THREE.BoxGeometry(L, 0.26, 0.42), metal, x, top + 0.23, 0, body);                                  // the blower case
+      for (let k = 0; k < 5; k++) box(0.04, 0.04, 0.46, 0xcfd6e2, x - L / 2 + 0.08 + k * (L - 0.16) / 4, top + 0.37, 0, body);   // ribs across the top
+      [-1, 1].forEach((sd) => box(L * 0.9, 0.04, 0.03, 0xcfd6e2, x, top + 0.23, sd * 0.225, body));               // a rib down each side
+      const pulley = mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 14), flat, x + L / 2 + 0.05, top + 0.2, 0.08, body);   // the drive pulley
+      pulley.rotation.z = Math.PI / 2;
+      box(0.05, 0.3, 0.1, 0x15181f, x + L / 2 + 0.06, top + 0.06, 0.08, body);                                  // its belt, down to the engine
+      mesh(new THREE.BoxGeometry(L * 0.5, 0.2, 0.36), chrome, x + L * 0.08, top + 0.46, 0, body);                 // the scoop on top
+      box(0.03, 0.14, 0.3, 0x0b0e15, x + L * 0.08 + L * 0.25 + 0.005, top + 0.46, 0, body);                       // its mouth, facing forward
     }
     if (kit >= 3 && late !== 'kaido') {
       [-1, 1].forEach((s) => { const m = box(0.34, 0.05, 0.3, dark, front - 0.05, 0.52, s * (b.wid / 2 + 0.1), body); m.rotation.z = -0.3; });   // canards
