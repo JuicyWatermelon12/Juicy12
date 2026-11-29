@@ -395,8 +395,6 @@
     const tireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12), rimGeo = new THREE.CylinderGeometry(rimDef.r, rimDef.r, 0.32, 10);
     const spokeGeo = new THREE.BoxGeometry(rimDef.r, 0.075, 0.04), hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.36, 8);
     const wheels = [], rimCol = new THREE.Color(rimDef.color), light = rimCol.r * 0.3 + rimCol.g * 0.59 + rimCol.b * 0.11 > 0.55;
-    const blurGeo = new THREE.CylinderGeometry(0.39, 0.39, 0.01, 16);
-    const blurMats = [true, false].map(() => new THREE.MeshBasicMaterial({ color: rimDef.color, transparent: true, opacity: 0, depthWrite: false }));
     [1, -1].forEach((fx) => [1, -1].forEach((side) => {
       const pivot = new THREE.Group(), camber = new THREE.Group(), spin = new THREE.Group();   // steer, camber, then the wheel turning on its axle
       pivot.position.set(fx * b.len * 0.31, 0.4, side * (b.wid / 2 - 0.02 + track));
@@ -419,11 +417,8 @@
         if (rimDef.id === 'steel') lugs.add(0.06, 0.06, 0.02, 0x2a3142, Math.cos(a + 0.63) * 0.17, Math.sin(a + 0.63) * 0.17, side * 0.162);
       }
       lugs.build(spin, false);
-      // a faint disc in the rim colour that fades in once the wheel turns faster than it can be shown turning
-      const blur = mesh(blurGeo, blurMats[fx > 0 ? 0 : 1], 0, 0, side * 0.215, camber);
-      blur.rotation.x = Math.PI / 2; blur.visible = false; blur.renderOrder = 2;
       g.add(pivot);
-      wheels.push({ pivot, camber, spin, blur, blurMat: blur.material, front: fx > 0, side });
+      wheels.push({ pivot, camber, spin, front: fx > 0, side });
     }));
     // underglow: a soft coloured light on the ground under the car
     const gdef = D.GLOWS.find((x) => x.id === c.glow);
@@ -464,17 +459,15 @@
   /* Move a car's moving looks (a shifting paint, a rainbow underglow) along to time t. */
   const animateCar = (m, t) => { for (let i = 0; i < m.anim.length; i++) m.anim[i](t); };
   /* Turn a car's wheels for the distance it moved this frame (negative = backwards). The turn shown is capped at
-     WHEEL_CAP turns a second, so spokes never strobe; past that a blur disc fades in. While the car slides sideways
+     WHEEL_CAP turns a second, so spokes never strobe. While the car slides sideways
      (slip, radians) the rear wheels spin faster than the road: wheelspin. */
-  const WHEEL_R = 0.4, WHEEL_CAP = 3 * Math.PI * 2, BLUR_FULL = 6, BLUR_MAX = 0.55;
+  const WHEEL_R = 0.4, WHEEL_CAP = 3 * Math.PI * 2;
   function spinWheels(m, dist, slip, dt) {
     if (!(dt > 0) || Math.abs(dist) > 8) dist = 0;   // a jump (placed, reset), not driving
     const roll = dist / WHEEL_R, spinUp = 1 + Math.min(2, Math.abs(slip || 0) * 3.5);
     for (let i = 0; i < m.wheels.length; i++) {
       const w = m.wheels[i], want = roll * (w.front ? 1 : spinUp), most = WHEEL_CAP * dt;
       w.spin.rotation.z = (w.spin.rotation.z - clamp(want, -most, most)) % (Math.PI * 2);   // +x is forward, so rolling forward is -z
-      const rate = dt > 0 ? Math.abs(want) / dt : 0, op = clamp((rate - WHEEL_CAP) / (WHEEL_CAP * (BLUR_FULL - 1)), 0, 1) * BLUR_MAX;
-      w.blurMat.opacity = op; w.blur.visible = op > 0.01;
     }
   }
 

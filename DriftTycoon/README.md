@@ -203,8 +203,8 @@ of away earnings, and start a Drift run at 5 km.
     spoiler and ducktail tilt about their front edge, so they stay on the boot lid.
   - The wheels turn as the cars drive, in idle mode and in Drift mode, by how far the car actually moved, so they slow
     for the pit lane, stop in the garage and after a crash, and pick up again pulling away. The turn shown is capped
-    at 3 turns a second so spokes never strobe; past that a faint disc in the rim colour fades in (full at 6× the
-    cap). While a car slides sideways its rear wheels spin faster than the road, up to 3× (wheelspin). Every rim has
+    at 3 turns a second so spokes never strobe. While a car slides sideways its rear wheels spin faster than the
+    road, up to 3× (wheelspin), which shows whenever the car is slow enough to be under the cap. Every rim has
     five lug nuts and the Steelies a ring of holes, so plain rims show the turning too. Wheels are still during the
     Drift countdown and in the Garage.
   - Underglow is a soft light under the car; the rainbow cycles through every colour.
