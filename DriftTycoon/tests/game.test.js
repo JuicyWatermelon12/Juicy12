@@ -524,6 +524,124 @@ test('the hardest street is still drivable: a careful driver gets to 12 km on ev
   }
 });
 
+/* ---------- Neon City Downtown: city streets ---------- */
+
+test('city road: endless, same seed same road, never crosses itself, and only ever heads straight on, 45 or 90 degrees', () => {
+  const a = C.newRoad(G.seeded(7), 'city'), b = C.newRoad(G.seeded(7), 'city'), m = C.newRoad(G.seeded(7));
+  C.extendRoad(a, 5000); C.extendRoad(m, 5000);
+  for (let n = 400; n <= 5000; n += 137) C.extendRoad(b, n);
+  C.extendRoad(b, 5000);
+  assert.equal(a.style, 'city'); assert.equal(m.style, 'pass');
+  assert.deepEqual(a.pts, b.pts, 'how the road is asked for does not change it');
+  assert.notDeepEqual(a.pts.slice(0, 2000).map((p) => p.x), m.pts.slice(0, 2000).map((p) => p.x), 'not the mountain road');
+  const gap = 2 * (T.HALF_WIDTH + 0.5) + 1;   // two roads with their barriers, a metre apart
+  for (let seed = 1; seed <= 12; seed++) {
+    const r = C.extendRoad(C.newRoad(G.seeded(seed), 'city'), 12000), P = r.pts;
+    assert.ok(P.slice(0, T.START_STRAIGHT - 6).every((p) => p.k === 0), 'it starts with a straight');
+    for (let i = 1; i < r.n; i++) {
+      assert.ok(P[i].z >= P[i - 1].z - 1e-9, 'never heads back');
+      assert.ok(Math.abs(P[i].h) <= Math.PI / 2 + 1e-9);
+    }
+    // the headings of the straights are straight on, 45 or 90 degrees
+    for (let i = 10; i < r.n; i++) if (P[i].k === 0 && P[i - 1].k === 0) {
+      const q = P[i].h / (Math.PI / 4);
+      assert.ok(Math.abs(q - Math.round(q)) < 1e-6, 'heading ' + P[i].h.toFixed(3) + ' at ' + i);
+    }
+    // no two stretches of road come close unless they are the same stretch
+    const cell = new Map(), key = (x, z) => Math.floor(x / gap) + ',' + Math.floor(z / gap);
+    for (let i = 0; i < r.n; i += 2) {
+      const cx = Math.floor(P[i].x / gap), cz = Math.floor(P[i].z / gap);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        (cell.get((cx + dx) + ',' + (cz + dz)) || []).forEach((j) => {
+          if (i - j > 3 * gap) assert.ok(Math.hypot(P[i].x - P[j].x, P[i].z - P[j].z) >= gap, 'road ' + seed + ' comes back past itself at ' + i);
+        });
+      }
+      const k = key(P[i].x, P[i].z);
+      cell.set(k, (cell.get(k) || []).concat(i));
+    }
+  }
+});
+
+test('city road: square corners, diagonal avenues, chicanes and highway-ramp sweepers, tighter the further you go', () => {
+  const CT = T.CITY, count = { square: 0, diagonal: 0, chicane: 0, sweeper: 0 };
+  let early = 0, late = 0, later = 0, total = 0;
+  const bend = (pts) => pts.reduce((t, p) => t + Math.abs(p.k), 0) / pts.length;
+  for (let seed = 1; seed <= 12; seed++) {
+    const r = C.extendRoad(C.newRoad(G.seeded(seed), 'city'), 20000);
+    r.features.forEach((f) => {
+      count[f.type]++;
+      // each feature turns the road by what it says (a chicane comes back to the heading it started on)
+      const turned = r.gen.kap.slice(f.i0, f.i1).reduce((t, k) => t + k * r.ds, 0);
+      near(turned, f.turn, 1e-6, f.type + ' turns as planned');
+      if (f.type === 'square' || f.type === 'sweeper') near(Math.abs(f.turn), Math.PI / 2, 1e-9);
+      if (f.type === 'diagonal') near(Math.abs(f.turn), Math.PI / 4, 1e-9);
+      if (f.type === 'sweeper') assert.ok(f.r >= CT.SWEEP_R[2][0] - 1e-9);
+      total++;
+    });
+    early += bend(r.pts.slice(100, 1500)); late += bend(r.pts.slice(11000, 15000)); later += bend(r.pts.slice(16000, 20000));
+  }
+  console.log('   city features over 12 roads of 20 km: ' + Object.keys(count).map((k) => k + ' ' + Math.round(count[k] / total * 100) + '%').join(', '));
+  assert.ok(count.square > count.diagonal && count.square > count.chicane && count.square > count.sweeper, 'mostly square corners');
+  assert.ok(count.diagonal / total > 0.1 && count.chicane / total > 0.04 && count.sweeper / total > 0.06, 'and some of each of the others');
+  assert.ok(late > early * 1.3, 'more turning per metre further on: ' + (late / early).toFixed(2));
+  assert.ok(Math.abs(later / late - 1) < 0.1, 'and no harder after HARD_KM');
+  for (const k of ['CORNER_R', 'SWEEP_R', 'BLOCK', 'CHICANE_R']) assert.ok(CT[k][2][0] <= CT[k][1][0] && CT[k][1][0] < CT[k][0][0] && CT[k][2][1] <= CT[k][1][1] && CT[k][1][1] < CT[k][0][1], k);
+});
+
+test('city road: as drivable as the mountain pass, and about as hard for the test drivers', () => {
+  const s = rich(), car = s.cars[0], far = { pass: 0, city: 0 };
+  for (const build of [0, 3, D.PART_MAX]) {
+    for (const p of D.PARTS) car.parts[p.id] = build;
+    const setup = C.carSetup(s, car);
+    for (let seed = 1; seed <= 4; seed++) {   // a careful driver gets to 12 km on every city road
+      const run = go(C.newRoad(G.seeded(seed), 'city'), setup);
+      for (let i = 0; i < HZ * 1200 && !run.done && run.dist < 12000; i++) C.step(run, C.steady(run), 1 / HZ);
+      assert.ok(!run.done && run.dist >= 12000, 'build ' + build + ', city road ' + seed + ' ended at ' + (run.dist / 1000).toFixed(1) + ' km');
+    }
+    for (const style of ['pass', 'city']) {
+      for (let seed = 1; seed <= 10; seed++) {
+        const run = go(C.newRoad(G.seeded(seed), style), setup);
+        drive(run, (r) => C.drifter(r, 0.55), 900);
+        far[style] += run.dist / 1000;
+      }
+    }
+  }
+  console.log(`   drifter test driver, average run: Mountain Pass ${(far.pass / 30).toFixed(2)} km, Neon City Downtown ${(far.city / 30).toFixed(2)} km`);
+  near(far.city / far.pass, 1, 0.2);
+});
+
+test('street maps: both open from the start, records kept per map, and a map can be locked by rank or venue', () => {
+  const s = rich();
+  assert.deepEqual(D.STREET_MAPS.map((m) => [m.id, m.name, m.road]), [['pass', 'Mountain Pass', 'pass'], ['downtown', 'Neon City Downtown', 'city']]);
+  assert.ok(D.STREET_MAPS.every((m) => G.streetMapOpen(G.newState(0), m.id)), 'open from the start');
+  assert.equal(G.streetMapOpen(s, 'nope'), false);
+  // records: a Downtown run keeps its own best score and distance
+  const car = s.cars[0];
+  s.street.best.pass = { score: 50000, dist: 9000 };
+  const run = go(C.newRoad(G.seeded(2), 'city'), C.carSetup(s, car));
+  run.map = 'downtown';
+  drive(run, (r) => C.drifter(r, 0.55), 60);
+  const res = C.collect(s, car, run);
+  assert.equal(res.map, 'downtown');
+  assert.ok(res.bestScore && res.bestDist, 'a first Downtown run sets both records');
+  assert.deepEqual(s.street.best.downtown, { score: res.score, dist: res.dist });
+  assert.deepEqual(s.street.best.pass, { score: 50000, dist: 9000 }, 'the Mountain Pass records are untouched');
+  assert.deepEqual(G.load(G.serialize(s), 0).street.best.downtown, s.street.best.downtown, 'saved and loaded');
+  // locking, for later: by street cred rank, or by owning a venue
+  const m = D.STREET_MAPS[1], keep = m.unlock;
+  try {
+    m.unlock = { rank: 5 };
+    const t = G.newState(0);
+    assert.equal(G.streetMapOpen(t, 'downtown'), false);
+    G.addCred(t, D.RANKS[5].cred);
+    assert.ok(G.streetMapOpen(t, 'downtown'));
+    m.unlock = { place: 'neon' };
+    assert.equal(G.streetMapOpen(t, 'downtown'), false);
+    t.placeOwned = D.VENUES.findIndex((v) => v.id === 'neon');
+    assert.ok(G.streetMapOpen(t, 'downtown'));
+  } finally { m.unlock = keep; }
+});
+
 test('street handling: the countdown holds the car, steering right turns right, the nose leads the slide', () => {
   const { setup } = stock();
   const run = C.newRun(straight(500), setup);

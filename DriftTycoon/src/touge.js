@@ -1,6 +1,7 @@
 /* Drift Tycoon — Drift mode (code name "touge"), the 3D side: chase camera, smoke, steering and HUD.
    The rules are in tougecore.js. Two kinds of map:
-   - Street: an endless mountain road at dusk, built in chunks a little ahead of the car and dropped behind it.
+   - Street: an endless road, built in chunks a little ahead of the car and dropped behind it: the Mountain Pass at
+     dusk, or Neon City Downtown at night (city streets between lit towers).
    - Track: a venue's own drift line at full size, flat and in daylight, built once and lapped.
    It draws with the venue's renderer while the venue is paused. */
 (function (root) {
@@ -27,17 +28,21 @@
   const NEON = [0xff4fd8, 0x3cf0ff, 0xa06bff, 0xffe14d, 0xff6b2c, 0x5dff8f];
   const CROWD = [0xff5a36, 0x19b3f5, 0xffd23f, 0x7ed957, 0xb56bff, 0xff6fb5, 0xffffff, 0x2a3142, 0xff9f1c];
 
-  function roadTexture(track) {
+  function roadTexture(track, city) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 256;
     const g = c.getContext('2d');
-    g.fillStyle = track ? '#2d3242' : '#353b4f'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = track ? '#2d3242' : city ? '#262b3d' : '#353b4f'; g.fillRect(0, 0, 256, 256);
     for (let i = 0; i < 900; i++) {
       g.fillStyle = Math.random() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.1)';
       g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
     }
     if (track) {   // red and white kerbs down both edges
       for (let j = 0; j < 4; j++) { g.fillStyle = j % 2 ? '#eef1f6' : '#e5484d'; g.fillRect(3, j * 64, 15, 64); g.fillRect(238, j * 64, 15, 64); }
+    } else if (city) {   // two lanes each way: white lane dashes, a double yellow line down the middle
+      g.fillStyle = '#e9edf5'; g.fillRect(9, 0, 5, 256); g.fillRect(242, 0, 5, 256);
+      g.fillRect(64, 0, 4, 110); g.fillRect(188, 0, 4, 110);
+      g.fillStyle = '#ffcf33'; g.fillRect(121, 0, 4, 256); g.fillRect(131, 0, 4, 256);
     } else {
       g.fillStyle = '#e9edf5'; g.fillRect(9, 0, 6, 256); g.fillRect(241, 0, 6, 256);   // edge lines
       g.fillStyle = '#ffcf33'; g.fillRect(125, 0, 6, 128);                              // centre dashes
@@ -94,7 +99,7 @@
     let drag = null, keyL = false, keyR = false;
     let camAng = 0, shake = 0, msgT = 0, lastMult = 1, markD = 0, went = false, shown = {};
     let puffs = null, marks = null, markNext = 0, ground = null, peaks = null, shared = null, endT = 0;
-    let map = { kind: 'street', id: 'pass' }, slope = T.SLOPE, lapShown = 0, markN = 700, income = 0, incomeT = 0, payFlash = 0;
+    let map = { kind: 'street', id: 'pass' }, city = false, slope = T.SLOPE, lapShown = 0, markN = 700, income = 0, incomeT = 0, payFlash = 0;
     const chunks = new Map();
     const gy = (z) => -slope * z;   // the mountainside is one slope, so height depends only on z; a track is flat
 
@@ -110,6 +115,14 @@
         const sun = new THREE.DirectionalLight(li[3], li[4]);
         sun.position.set(-60, 90, -40);
         scene.add(sun);
+      } else if (city) {   // downtown at night, lit like the Neon City venue
+        const nt = K.THEMES.neon, li = nt.light;
+        scene.background = new THREE.Color(nt.sky);
+        scene.fog = new THREE.Fog(0x1a1f4a, 70, 330);
+        scene.add(new THREE.HemisphereLight(li[0], li[1], li[2] + 0.25));
+        const moon = new THREE.DirectionalLight(li[3], li[4]);
+        moon.position.set(-60, 90, -40);
+        scene.add(moon);
       } else {
         scene.background = new THREE.Color(SKY);
         scene.fog = new THREE.Fog(FOG, 60, 290);
@@ -122,8 +135,10 @@
       // things every chunk shares; they are freed once, when the run is cleared
       const keep = (geo) => { geo.userData.shared = true; return geo; };
       shared = {
-        road: new THREE.MeshLambertMaterial({ map: roadTexture(track), side: THREE.DoubleSide }),
+        road: new THREE.MeshLambertMaterial({ map: roadTexture(track, city), side: THREE.DoubleSide }),
         shoulder: new THREE.MeshLambertMaterial({ color: 0x4d5263, side: THREE.DoubleSide }),
+        kerb: new THREE.MeshLambertMaterial({ color: 0xc9ced8, side: THREE.DoubleSide }),
+        pavement: new THREE.MeshLambertMaterial({ color: 0x4f5568, side: THREE.DoubleSide }),
         glow: new THREE.MeshBasicMaterial({ color: 0xffffff }),
         cone: keep(new THREE.ConeGeometry(1, 1, 7)), rock: keep(new THREE.IcosahedronGeometry(1, 0)),
       };
@@ -135,6 +150,23 @@
         flat(3200, 3200, theme.ground, sea ? -22 : -0.1);
         flat(PAD.hx * 2 * D.TRACK_SCALE, PAD.hz * 2 * D.TRACK_SCALE, theme.asphalt, -0.05);
         if (sea) K.mesh(new THREE.BoxGeometry(PAD.hx * 2 * D.TRACK_SCALE + 60, 22, PAD.hz * 2 * D.TRACK_SCALE + 80), new THREE.MeshLambertMaterial({ color: 0x5a606c }), 0, -11.1, 0, scene);
+      } else if (city) {
+        // the city floor follows the car, and a ring of far towers stands round it as the skyline
+        const sheet = new THREE.PlaneGeometry(1400, 1400, 1, 1);
+        sheet.rotateX(-Math.PI / 2);
+        ground = K.mesh(sheet, new THREE.MeshLambertMaterial({ color: 0x161a2a }), 0, -0.08, 0, scene);
+        peaks = new THREE.Group();
+        const far = new K.Batch(), farLit = new K.Batch(null, new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
+        for (let i = 0; i < 36; i++) {
+          const a = (i + Math.random() * 0.6) / 36 * Math.PI * 2, r = rand(300, 380), w = rand(24, 46), h = rand(70, 190);
+          const x = Math.sin(a) * r, z = Math.cos(a) * r;
+          far.add(w, h, w, pick([0x1c2240, 0x232a4a, 0x191e38]), x, h / 2, z, -a);
+          for (let k = 0; k < 10; k++) farLit.add(1.4, 1.4, 1.4, Math.random() < 0.7 ? 0xffd98a : 0x9fe6ff, x + rand(-w / 2, w / 2) * 0.9, rand(8, h - 4), z + rand(-w / 2, w / 2) * 0.9);
+          if (Math.random() < 0.5) farLit.add(w + 1, 1.4, w + 1, pick(NEON), x, rand(20, h * 0.6), z, -a);
+          if (h > 140) farLit.add(1.5, 1.5, 1.5, 0xff3a3a, x, h + 1, z);
+        }
+        far.build(peaks, false); farLit.build(peaks, false);
+        scene.add(peaks);
       } else {
         // the mountainside is one big tilted sheet that follows the car
         const sheet = new THREE.PlaneGeometry(1400, 1400, 1, 1);
@@ -158,7 +190,7 @@
       const shadow = new THREE.PlaneGeometry(carM.len + 0.6, carM.wid + 0.5);
       shadow.rotateX(-Math.PI / 2);
       K.mesh(shadow, new THREE.MeshBasicMaterial({ color: 0x05070c, transparent: true, opacity: 0.35, depthWrite: false }), 0, 0.05, 0, carM.g);
-      if (!track || (theme && theme.light)) {   // headlights on the street at dusk, and on a track at night
+      if (!track || (theme && theme.light)) {   // headlights on the street (dusk or night), and on a track at night
         const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0b8, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
         for (const sd of [-1, 1]) {   // one beam from each headlight, toed out a little so the two read apart
           const beam = K.mesh(K.headlightBeam(17, 0.35, 2.7), beamMat, carM.len / 2, 0.09, sd * (carM.wid / 2 - 0.32), carM.g);
@@ -205,7 +237,24 @@
         m.frustumCulled = false;
         group.add(m);
       };
-      if (!track) ribbon(hw + 1.6, 0, shared.shoulder);   // a track lies on the venue's asphalt
+      /* A strip down one side of the road, from `inner` to `outer` metres out. */
+      const band = (sd, inner, outer, lift, material) => {
+        const rows = b - a + 1, pos = new Float32Array(rows * 6), idx = [];
+        for (let r = 0; r < rows; r++) {
+          const p = edge(a + r, sd, inner), q = edge(a + r, sd, outer);
+          pos.set([p.x, gy(p.z) + lift, p.z, q.x, gy(q.z) + lift, q.z], r * 6);
+          if (r < rows - 1) idx.push(r * 2, r * 2 + 2, r * 2 + 1, r * 2 + 1, r * 2 + 2, r * 2 + 3);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        geo.setIndex(idx);
+        geo.computeVertexNormals();
+        const m = new THREE.Mesh(geo, material);
+        m.frustumCulled = false;
+        group.add(m);
+      };
+      if (city) for (const sd of [-1, 1]) { band(sd, hw, hw + 0.35, 0.16, shared.kerb); band(sd, hw + 0.35, hw + 4.6, 0.15, shared.pavement); }   // kerb and pavement
+      else if (!track) ribbon(hw + 1.6, 0, shared.shoulder);   // a track lies on the venue's asphalt
       ribbon(hw, 0.03, shared.road);
 
       // barriers (guard rail on the street, painted concrete on a track), reflectors, corner boards, lamps
@@ -215,6 +264,11 @@
           const p0 = edge(i, s, hw + 0.4), p1 = edge(i + 3, s, hw + 0.4), mx = (p0.x + p1.x) / 2, mz = (p0.z + p1.z) / 2;
           const len = Math.hypot(p1.x - p0.x, p1.z - p0.z), ang = Math.atan2(-(p1.z - p0.z), p1.x - p0.x);
           if (track) { solid.add(len + 0.08, 0.8, 0.5, style.wall[(i / 3) % 2], mx, 0.4, mz, ang); continue; }
+          if (city) {   // concrete blocks along the kerb, a glowing reflector on every third
+            solid.add(len + 0.06, 0.85, 0.5, (i / 3) % 2 ? 0xb8bdc8 : 0xa3a9b6, mx, 0.58, mz, ang);
+            if (i % 9 === 0) glow.add(0.5, 0.14, 0.52, s < 0 ? 0xff4fd8 : 0x3cf0ff, mx, 1.02, mz, ang);
+            continue;
+          }
           solid.add(len + 0.12, 0.3, 0.12, 0xd9dfe9, mx, gy(mz) + 0.72, mz, ang);
           solid.add(0.16, 0.85, 0.16, 0x8f98ac, p0.x, gy(p0.z) + 0.42, p0.z);
           if (i % 9 === 0) glow.add(0.2, 0.2, 0.2, s < 0 ? 0xff6a3d : 0xffe08a, p0.x, gy(p0.z) + 0.98, p0.z);
@@ -224,7 +278,7 @@
         const p = P[i];
         if (i < 30 || Math.abs(p.k) < 0.03) continue;
         const e = edge(i, p.k > 0 ? -1 : 1, hw + 1.5);   // outside of the bend
-        glow.add(1.5, 0.9, 0.12, (i / 7) % 2 ? 0xffc233 : 0xff5a36, e.x, gy(e.z) + 1.7, e.z, p.h);
+        glow.add(1.5, 0.9, 0.12, city ? ((i / 7) % 2 ? 0x3cf0ff : 0xff4fd8) : (i / 7) % 2 ? 0xffc233 : 0xff5a36, e.x, gy(e.z) + 1.7, e.z, p.h);
         solid.add(0.14, 1.3, 0.14, 0x8f98ac, e.x, gy(e.z) + 0.65, e.z);
       }
       for (let i = Math.ceil((a - 30) / 70) * 70 + 30; i < b; i += 70) {
@@ -232,7 +286,13 @@
         const s = ((i - 30) / 70) % 2 ? -1 : 1, e = edge(i, s, hw + 1.3), arm = edge(i, s, hw - 0.4), p = P[i];
         solid.add(0.2, 6.4, 0.2, 0x8f98ac, e.x, gy(e.z) + 3.2, e.z);
         solid.add(2, 0.14, 0.14, 0x8f98ac, (e.x + arm.x) / 2, gy(e.z) + 6.3, (e.z + arm.z) / 2, p.h);
-        glow.add(0.8, 0.2, 0.45, 0xffe6a8, arm.x, gy(arm.z) + 6.2, arm.z, p.h);
+        glow.add(0.8, 0.2, 0.45, city ? 0xdff6ff : 0xffe6a8, arm.x, gy(arm.z) + 6.2, arm.z, p.h);
+        if (city) {   // and one across the road, so both pavements are lit
+          const e2 = edge(i + 35, -s, hw + 1.3), arm2 = edge(i + 35, -s, hw - 0.4), p2 = P[i + 35];
+          solid.add(0.2, 6.4, 0.2, 0x8f98ac, e2.x, 3.2, e2.z);
+          solid.add(2, 0.14, 0.14, 0x8f98ac, (e2.x + arm2.x) / 2, 6.3, (e2.z + arm2.z) / 2, p2.h);
+          glow.add(0.8, 0.2, 0.45, 0xdff6ff, arm2.x, 6.2, arm2.z, p2.h);
+        }
       }
       // gates: the start, then one at every kilometre of the street; a track has one, where laps are counted
       const gate = (i, text, color) => {
@@ -256,9 +316,9 @@
         }
       } else {
         const startAt = T.START_OFFSET + 34;
-        if (startAt >= a && startAt < b) gate(startAt, 'STREET DRIFTING', 0x2f8fff);
+        if (startAt >= a && startAt < b) gate(startAt, city ? 'DOWNTOWN' : 'STREET DRIFTING', city ? 0xff4fd8 : 0x2f8fff);
         for (let km = Math.max(1, Math.ceil((a - T.START_OFFSET) / 1000)); T.START_OFFSET + km * 1000 < b; km++) {
-          gate(T.START_OFFSET + km * 1000, km + ' KM', 0xff6b2c);
+          gate(T.START_OFFSET + km * 1000, km + ' KM', city ? 0x3cf0ff : 0xff6b2c);
         }
       }
 
@@ -267,6 +327,7 @@
       const near = (x, z, r) => { for (let i = from; i < to; i += 3) { const dx = P[i].x - x, dz = P[i].z - z; if (dx * dx + dz * dz < r * r) return true; } return false; };
       const crowns = new K.Batch(shared.cone, K.WHITE), rocks = new K.Batch(shared.rock, K.WHITE);
       if (track) venueScenery(solid, crowns, near, P, hw, group, textures);
+      else if (city) cityScenery(a, b, from, to, solid, glow, near, P, hw, edge);
       else {
         const greens = [0x1f5a48, 0x26694f, 0x1a4d44, 0x2f7a56], greys = [0x626a82, 0x4f5670, 0x767e96];
         for (let i = a; i < b; i += 4) {
@@ -290,6 +351,89 @@
       solid.build(group, false); glow.build(group, false); crowns.build(group, false); rocks.build(group, false);
       scene.add(group);
       return { group, textures };
+    }
+
+    /* Downtown: crosswalks at the corners, the cross streets at each square corner closed off with police barriers
+       and cones, and a row of towers with lit windows and neon along both pavements, clear of every nearby part of
+       the road and of the closed-off streets. */
+    function cityScenery(a, b, from, to, solid, glow, near, P, hw, edge) {
+      const rng = G.seeded(a * 7919 + 13), rr = (lo, hi) => lo + rng() * (hi - lo), pk = (list) => list[Math.floor(rng() * list.length)];
+      // the corners near this span, as the road planner laid them out
+      const corners = road.features.filter((f) => f.i1 > from && f.i0 < to && f.type !== 'chicane').map((f) => ({ i: f.i0, j: Math.min(f.i1, to - 1), turn: f.turn, r: f.r, type: f.type }));
+      // closed-off cross streets: at a square street corner the street carries on beyond the outside of the corner,
+      // both ways; each stub is a short stretch of road with police barriers and cones across its mouth
+      const stubs = [];
+      corners.forEach((c) => {
+        if (c.type !== 'square') return;   // only square street corners, not ramps or diagonals
+        const ends = [{ p: P[c.i], h: P[c.i].h }, { p: P[c.j], h: P[c.j].h + Math.PI }];
+        ends.forEach((e) => {
+          const fx = Math.sin(e.h), fz = Math.cos(e.h), mouth = c.r + hw + 1.2, len = 22, mid = mouth + len / 2;
+          const cx = e.p.x + fx * mid, cz = e.p.z + fz * mid;
+          if (near(cx, cz, hw + len / 2 - 2)) return;   // the road comes back past here: no room for a side street
+          stubs.push({ x: cx, z: cz, fx, fz, h: e.h, len, mouth: { x: e.p.x + fx * mouth, z: e.p.z + fz * mouth }, own: c.i >= a && c.i < b });
+        });
+      });
+      const onStub = (x, z, r) => stubs.some((st) => {
+        const dx = x - st.x, dz = z - st.z, along = dx * st.fx + dz * st.fz, across = dx * st.fz - dz * st.fx;
+        return Math.abs(along) < st.len / 2 + r && Math.abs(across) < hw + 4.6 + r;
+      });
+      stubs.filter((st) => st.own).forEach((st) => {
+        solid.add(hw * 2, 0.04, st.len, 0x262b3d, st.x, 0.02, st.z, st.h);   // the street beyond
+        for (const sd of [-1, 1]) solid.add(4.6, 0.3, st.len, 0x4f5568, st.x + st.fz * sd * (hw + 2.3), 0.15, st.z - st.fx * sd * (hw + 2.3), st.h);
+        const n = 6;
+        for (let k = 0; k < n; k++) {   // striped police barriers across the mouth, cones in the gaps
+          const off = (k - (n - 1) / 2) * (hw * 2 / n), x = st.mouth.x + st.fz * off, z = st.mouth.z - st.fx * off;
+          solid.add(1.6, 0.9, 0.25, k % 2 ? 0xf4f6fa : 0xe5484d, x, 0.6, z, st.h);
+          glow.add(0.25, 0.25, 0.25, k % 2 ? 0x2f8fff : 0xff3a3a, x, 1.2, z);
+          const cx = x + st.fx * 1.4, cz = z + st.fz * 1.4;
+          solid.add(0.45, 0.75, 0.45, 0xff6b2c, cx, 0.45, cz).add(0.48, 0.12, 0.48, 0xf4f6fa, cx, 0.62, cz);
+        }
+      });
+      // crosswalks a little before and after each corner
+      corners.filter((c) => c.type !== 'sweeper').forEach((c) => [c.i - 6, c.j + 6].forEach((i) => {
+        if (i < a || i >= b || i < 40) return;
+        const p = P[i], fx = Math.sin(p.h), fz = Math.cos(p.h);
+        for (let off = -hw + 0.9; off <= hw - 0.9; off += 1.3) solid.add(0.65, 0.02, 3, 0xe9edf5, p.x + Math.cos(p.h) * off, 0.05, p.z - Math.sin(p.h) * off, p.h);
+        for (const sd of [-1, 1]) {   // a stop line, and a traffic light on the corner
+          const e = edge(i, sd, hw + 1.2);
+          solid.add(0.18, 4.2, 0.18, 0x2a3142, e.x, 2.1, e.z).add(0.5, 1.3, 0.4, 0x15181f, e.x, 4.6, e.z, p.h);
+          glow.add(0.3, 0.3, 0.42, pk([0xff3a3a, 0xffcf33, 0x5dff8f]), e.x - fx * 0.1, 4.6 + pk([0.4, 0, -0.4]), e.z - fz * 0.1, p.h);
+        }
+        solid.add(0.4, 0.02, hw * 2, 0xe9edf5, p.x - fx * 2, 0.05, p.z - fz * 2, p.h - Math.PI / 2);
+      }));
+      // towers along both pavements, each square to the road where it stands
+      const WIN = [0xffd98a, 0xffd98a, 0xffe9b8, 0x9fe6ff];
+      for (const sd of [-1, 1]) {
+        let i = a + Math.floor(rng() * 6);
+        while (i < b) {
+          const p = P[i], w = rr(10, 22), d = rr(10, 20), h = rng() < 0.15 ? rr(70, 110) : rr(14, 55), gap = rr(1, 4);
+          const off = hw + 5 + d / 2, c = edge(i, sd, off);
+          i += Math.ceil(w + gap);
+          const nx = Math.cos(p.h) * sd, nz = -Math.sin(p.h) * sd, fx = Math.sin(p.h), fz = Math.cos(p.h);
+          // clear of the road and the side streets: its corners and the middle of each face
+          let clear = true;
+          for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0], [0, 0]]) {
+            const x = c.x + nx * v * d / 2 + fx * u * w / 2, z = c.z + nz * v * d / 2 + fz * u * w / 2;
+            if (near(x, z, hw + 4.6) || onStub(x, z, 0)) { clear = false; break; }
+          }
+          if (!clear) continue;
+          solid.add(d, h, w, pk([0x353e68, 0x3f4775, 0x2e365c, 0x46406e]), c.x, h / 2, c.z, p.h);
+          // lit windows on the face to the road
+          const fxp = c.x - nx * (d / 2 + 0.08), fzp = c.z - nz * (d / 2 + 0.08);
+          for (let y = 4; y < h - 2; y += 3.4) {
+            for (let u = -w / 2 + 1.8; u < w / 2 - 1; u += 2.8) {
+              if (rng() < 0.5) glow.add(0.16, 1.5, 1.5, pk(WIN), fxp + fx * u, y, fzp + fz * u, p.h);
+            }
+          }
+          if (rng() < 0.6) glow.add(d + 0.5, 0.7, w + 0.5, pk(NEON), c.x, rr(6, Math.min(16, h - 2)), c.z, p.h);   // a neon band all round
+          if (rng() < 0.45) {   // a vertical neon sign out over the pavement
+            const sy = rr(5, Math.min(14, h - 4)) + 3, sx = fxp - nx * 0.8 + fx * rr(-w / 3, w / 3), sz = fzp - nz * 0.8 + fz * rr(-w / 3, w / 3);
+            glow.add(1.4, 6, 0.3, pk(NEON), sx, sy, sz, p.h + Math.PI / 2);
+          }
+          if (rng() < 0.3) glow.add(d * 0.6, 0.25, 0.4, pk(NEON), fxp - nx * 0.6, 3.2, fzp - nz * 0.6, p.h + Math.PI / 2);   // a shop front's glow at street level
+          if (h > 60) glow.add(1, 1, 1, 0xff3a3a, c.x, h + 1, c.z);
+        }
+      }
     }
 
     /* What stands around a venue's track: a crowd by the start line, then the venue's own clutter,
@@ -685,7 +829,7 @@
       chunks.forEach(dropChunk);
       chunks.clear();
       K.disposeGroup(scene);
-      shared.road.map.dispose(); shared.road.dispose(); shared.shoulder.dispose(); shared.glow.dispose(); shared.cone.dispose(); shared.rock.dispose();
+      shared.road.map.dispose(); shared.road.dispose(); shared.shoulder.dispose(); shared.kerb.dispose(); shared.pavement.dispose(); shared.glow.dispose(); shared.cone.dispose(); shared.rock.dispose();
       scene = null; carM = null; puffs = null; marks = null; ground = null; peaks = null; shared = null;
     }
     /* Start a run in one of the team's cars. `where` is { kind: 'street', id } (a street map)
@@ -695,11 +839,14 @@
       if (!c || !G.driverOf(state, c)) return false;
       const track = !!where && where.kind === 'track';
       if (track && !(DT.tracks.LAYOUTS[where.id] && G.ownsPlace(state, D.VENUES.findIndex((v) => v.id === where.id)))) return false;
+      const def = track ? null : D.STREET_MAPS.find((m) => m.id === ((where && where.id) || 'pass'));
+      if (!track && (!def || !G.streetMapOpen(state, def.id))) return false;
       clear();
       car = c;
       map = track ? { kind: 'track', id: where.id } : { kind: 'street', id: (where && where.id) || 'pass' };
-      slope = track ? 0 : T.SLOPE;
-      road = track ? C.trackRoad(map.id) : C.newRoad(G.seeded(Math.floor(Math.random() * 4294967296)));
+      city = !!def && def.road === 'city';
+      slope = track || city ? 0 : T.SLOPE;
+      road = track ? C.trackRoad(map.id) : C.newRoad(G.seeded(Math.floor(Math.random() * 4294967296)), def.road);
       run = C.newRun(road, C.carSetup(state, car));
       run.map = track ? 'track:' + map.id : map.id;   // the key its records are kept under
       if (startKm) C.skipAhead(run, startKm);   // testing: start further down the road

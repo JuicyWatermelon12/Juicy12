@@ -283,6 +283,15 @@
       RADIUS_MIN: [23, 18, 16], RADIUS_MAX: [43, 28, 23],
       STRAIGHT_MIN: [10, 5, 4], STRAIGHT_MAX: [35, 13, 10],
       SPEED_PER_KM: 0.05,                     // top speed grows 5% a kilometre, up to HARD_KM (+50%)
+      // The Neon City Downtown street map: city streets instead of mountain bends. Each pair is [at the start,
+      // at RAMP_KM, at HARD_KM], like the mountain road's; the chances are per feature.
+      CITY: {
+        CORNER_R: [[24, 36], [20, 30], [18, 25]],       // square corners at street-corner radius (metres)
+        SWEEP_R: [[45, 70], [36, 55], [32, 48]],        // a highway-ramp sweeper instead, SWEEP_CHANCE of the time
+        BLOCK: [[10, 26], [6, 16], [5, 12]],            // the straight block after each corner
+        CHICANE_R: [[22, 30], [18, 24], [16, 21]], CHICANE_GAP: [[6, 10], [4, 8], [4, 6]], CHICANE_TURN: 0.5,
+        SWEEP_CHANCE: 0.2, DIAG_CHANCE: 0.18, CHICANE_CHANCE: 0.14,
+      },
       // A venue track keeps its layout, so it is made harder with speed instead: the car's top speed is
       // multiplied by TRACK_SPEED for that track, and grows TRACK_SPEED_PER_KM a kilometre up to HARD_KM.
       TRACK_SPEED: { lot: 1, docks: 1, airfield: 1.15, pro: 0.96, stadium: 1.03, neon: 0.88, carrier: 1.11 }, TRACK_SPEED_PER_KM: 0.07,
@@ -319,8 +328,11 @@
     },
 
     /* Drift mode, Street: roads to drift down. One for now; more maps go here. */
+    /* Street maps: endless roads for Street drifting, all with the same rules. `road` is how the road is laid out
+       (tougecore.js newRoad). `unlock` (left out: open from the start) is for locking a map later. */
     STREET_MAPS: [
-      { id: 'pass', name: 'Mountain Pass', blurb: 'An endless mountain road at dusk. It gets tighter and faster the further you go.' },
+      { id: 'pass', name: 'Mountain Pass', road: 'pass', blurb: 'An endless mountain road at dusk. It gets tighter and faster the further you go.' },
+      { id: 'downtown', name: 'Neon City Downtown', road: 'city', blurb: 'Endless city streets at night: square corners, diagonal avenues, chicanes and highway ramps under the neon. It gets tighter and faster the further you go.' },
     ],
     TRACK_SCALE: 5.5,   // Drift mode, Track: a venue's drift line is this many times bigger when you drive it
 

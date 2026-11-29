@@ -445,6 +445,16 @@
     return { before, after, unlocked };
   }
 
+  /* Is a street map open to drive? A map with no `unlock` is open from the start; `unlock` can ask for a street
+     cred rank ({ rank }) or a venue the team owns ({ place: venue id }). */
+  function streetMapOpen(state, id) {
+    const m = byId(D.STREET_MAPS, id);
+    if (!m) return false;
+    const u = m.unlock;
+    if (!u) return true;
+    return (u.rank == null || rank(state).index >= u.rank) && (u.place == null || ownsPlace(state, D.VENUES.findIndex((v) => v.id === u.place)));
+  }
+
   /* ---------- Cosmetics: paint, rims, body kits, underglow. Looks only. ---------- */
 
   const COSMETICS = LOOKS;
@@ -763,7 +773,7 @@
     bubble, boost, fxLeft, bubbleGap, rollBubble, popBubble, tickFx,
     place, bestPlace, nextPlace, ownsPlace, partCap, modelPlace, modelUnlocked, maxPits, venueMaxed, levelsMaxed, venueProgress, lineMult, mediaLevel, bubblePay,
     placeLocked, buyPlace, movePlace,
-    rankOf, rank, credFor, addCred, cosmetic, cosmeticCost, freeLook, tradeStyle, looksToBuy, ownsCosmetic, looksBonus, bestTier, cosmeticTier, tierOwned, releaseDriver, cosmeticUnlocked, applyCosmetic, buyCosmetic,
+    rankOf, rank, credFor, addCred, streetMapOpen, cosmetic, cosmeticCost, freeLook, tradeStyle, looksToBuy, ownsCosmetic, looksBonus, bestTier, cosmeticTier, tierOwned, releaseDriver, cosmeticUnlocked, applyCosmetic, buyCosmetic,
     rosterCap, rosterFull, needsDriver, tryoutWait, holdTryout, mentored, signProspect, dismissProspects,
     fmt, money, duration, clock,
   };

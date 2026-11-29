@@ -16,11 +16,15 @@
   };
   const ramp = (v, d) => (d <= 1 ? v[0] + (v[1] - v[0]) * d : v[1] + (v[2] - v[1]) * (d - 1));
 
-  /* An endless winding road. It always makes progress downhill, so it can never cross itself.
-     Points are made on demand by extendRoad; the same seed always gives the same road. */
-  function newRoad(rng) {
-    const road = { pts: [], n: 0, ds: T.STEP, halfW: T.HALF_WIDTH, speed: { top: 1, perKm: T.SPEED_PER_KM },
+  /* An endless road. Points are made on demand by extendRoad; the same seed always gives the same road.
+     style 'pass' (the default): a winding mountain road that always makes progress downhill, so it can never cross
+     itself. style 'city': flat city streets, mostly square corners between blocks; its heading is always one of
+     straight on, 45 degrees or 90 degrees either side, and it only swaps from one side to the other through a
+     block heading straight on, so it can never cross itself either. */
+  function newRoad(rng, style) {
+    const road = { pts: [], n: 0, ds: T.STEP, halfW: T.HALF_WIDTH, speed: { top: 1, perKm: T.SPEED_PER_KM }, style: style === 'city' ? 'city' : 'pass',
       gen: { rng, kap: [], cur: 0, side: rng() < 0.5 ? -1 : 1, x: 0, z: 0, h: 0 } };
+    if (road.style === 'city') road.features = [];   // what the city planner laid out: { type, i0, i1, turn, r } (road point indices)
     for (let i = Math.round(T.START_STRAIGHT / T.STEP); i > 0; i--) road.gen.kap.push(0);
     extendRoad(road, 300);
     return road;
@@ -28,6 +32,7 @@
 
   /* Plan one more bend and the straight after it. */
   function planBend(road) {
+    if (road.style === 'city') return planCity(road);
     const g = road.gen, ds = road.ds, d = difficulty(g.kap.length * ds - T.START_STRAIGHT);
     const push = (len, k) => { for (let i = Math.max(1, Math.round(len / ds)); i > 0; i--) g.kap.push(k); };
     const target = g.side * (ramp(T.TURN_MIN, d) + g.rng() * (ramp(T.TURN_MAX, d) - ramp(T.TURN_MIN, d)));
@@ -37,6 +42,37 @@
     g.cur = target;
     push(ramp(T.STRAIGHT_MIN, d) + g.rng() * (ramp(T.STRAIGHT_MAX, d) - ramp(T.STRAIGHT_MIN, d)), 0);
     if (g.rng() < 0.85) g.side = -g.side;
+  }
+
+  /* City streets: plan one more feature and the block after it. Square corners (90 degrees, or 45 onto and off a
+     diagonal avenue) at street-corner radius; now and then a long highway-ramp sweeper instead, or a quick chicane on
+     a straight. As the run goes on the corners get tighter and the blocks shorter, like the mountain road. */
+  function planCity(road) {
+    const g = road.gen, ds = road.ds, CT = T.CITY, d = difficulty(g.kap.length * ds - T.START_STRAIGHT);
+    const between = (v) => { const lo = ramp(v.map((x) => x[0]), d), hi = ramp(v.map((x) => x[1]), d); return lo + g.rng() * (hi - lo); };
+    const push = (len, k) => { for (let i = Math.max(1, Math.round(len / ds)); i > 0; i--) g.kap.push(k); };
+    const turnTo = (target, r, type) => {   // turns the road onto `target` with an arc of radius r
+      const turn = target - g.cur, steps = Math.max(1, Math.ceil(Math.abs(turn) * r / ds)), i0 = g.kap.length;
+      push(steps * ds, turn / (steps * ds));
+      g.cur = target;
+      if (type) road.features.push({ type, i0, i1: g.kap.length, turn, r });
+    };
+    const H = Math.PI / 2, Q = Math.PI / 4, u = g.rng(), sweep = g.rng() < CT.SWEEP_CHANCE;
+    if (Math.abs(g.cur) < 1e-6) {   // straight on: a chicane, onto a diagonal, or round a corner
+      g.side = g.rng() < 0.5 ? -1 : 1;
+      if (u < CT.CHICANE_CHANCE) {
+        const a = CT.CHICANE_TURN * g.side, r = between(CT.CHICANE_R), i0 = g.kap.length;
+        turnTo(a, r); push(between(CT.CHICANE_GAP), 0); turnTo(-a, r); push(between(CT.CHICANE_GAP), 0); turnTo(0, r);
+        road.features.push({ type: 'chicane', i0, i1: g.kap.length, turn: 0, r });
+      } else if (u < CT.CHICANE_CHANCE + CT.DIAG_CHANCE) turnTo(g.side * Q, between(CT.CORNER_R), 'diagonal');
+      else if (sweep) turnTo(g.side * H, between(CT.SWEEP_R), 'sweeper');
+      else turnTo(g.side * H, between(CT.CORNER_R), 'square');
+    } else if (Math.abs(Math.abs(g.cur) - H) < 1e-6) {   // across: back to straight on, or onto a diagonal
+      if (u < CT.DIAG_CHANCE) turnTo(Math.sign(g.cur) * Q, between(CT.CORNER_R), 'diagonal');
+      else if (sweep) turnTo(0, between(CT.SWEEP_R), 'sweeper');
+      else turnTo(0, between(CT.CORNER_R), 'square');
+    } else turnTo(u < 0.5 ? 0 : Math.sign(g.cur) * H, between(CT.CORNER_R), 'diagonal');   // a diagonal: off it either way
+    push(between(CT.BLOCK), 0);
   }
 
   /* A venue's drift line as a road to drive: the layout scaled up, lapped for ever. Flat, clockwise. */

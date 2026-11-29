@@ -494,12 +494,14 @@
       const b = state.street.best[key];
       return b ? 'Best ' + b.score.toLocaleString('en-US') + ' pts · ' + (b.dist / 1000).toFixed(2) + ' km' : 'Not driven yet';
     };
+    const unlockText = (u) => [u.rank != null ? 'Rank ' + u.rank + ' · ' + D.RANKS[u.rank].name : '',
+      u.place != null ? 'Own ' + ((D.VENUES.find((v) => v.id === u.place) || {}).name || u.place) : ''].filter(Boolean).join(' · ');
     function driftMap() {   // what the menu has chosen, as touge.start wants it
       if (drift.kind === 'track') {
         const n = D.VENUES.findIndex((v) => v.id === drift.track);
         return { kind: 'track', id: G.ownsPlace(state, n) ? drift.track : G.place(state).id };
       }
-      return { kind: 'street', id: D.STREET_MAPS.some((m) => m.id === drift.street) ? drift.street : D.STREET_MAPS[0].id };
+      return { kind: 'street', id: G.streetMapOpen(state, drift.street) ? drift.street : D.STREET_MAPS[0].id };
     }
     function mapName(key) {
       if (key.indexOf('track:') === 0) { const v = D.VENUES.find((x) => trackKey(x.id) === key); return v ? v.name + ' track' : 'Track'; }
@@ -523,12 +525,13 @@
         });
       } else {
         D.STREET_MAPS.forEach((m) => {
+          if (!G.streetMapOpen(state, m.id)) { h += '<div class="pick locked"><span><strong>' + esc(m.name) + '</strong><small>' + esc(unlockText(m.unlock)) + '</small></span><em>Locked</em></div>'; return; }
           h += '<button class="pick' + (m.id === sel.id ? ' current' : '') + '" data-act="drift-map" data-map="' + m.id + '"><span><strong>' + esc(m.name) + '</strong><small>' +
             bestLine(m.id) + '</small></span><em>Endless</em></button>';
         });
       }
       h += '</div><p class="note">' + (track ? 'Lap the drift track of a venue you own, at full size. The laps never end and the pace rises every kilometre.'
-        : esc((D.STREET_MAPS.find((m) => m.id === sel.id) || {}).blurb || '') + ' More street maps are on the way.') + '</p>' + rankBar() +
+        : esc((D.STREET_MAPS.find((m) => m.id === sel.id) || {}).blurb || '')) + '</p>' + rankBar() +
         '<h3>Pick a car to start</h3><div class="list">';
       let any = false;
       state.cars.forEach((c, i) => {

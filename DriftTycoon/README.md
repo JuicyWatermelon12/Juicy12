@@ -139,8 +139,21 @@ of away earnings, and start a Drift run at 5 km.
 - **Drift mode** (the Drift button; the code calls it "touge"): the main way to earn. Drive one of your own cars.
   The car drives itself; you slide one finger left and right to steer (arrow keys or A / D on a keyboard). The
   car's direction of travel lags behind its nose, so it slides through every bend. The menu has two kinds of map:
-  - **Street:** street maps (`STREET_MAPS` in `src/data.js`). One so far, the Mountain Pass: an endless mountain
-    road at dusk, generated as you go.
+  - **Street:** street maps (`STREET_MAPS` in `src/data.js`), endless roads generated as you go, both open from the
+    start (a map's `unlock`, `{ rank }` or `{ place }`, can lock it later; the menu then shows what opens it):
+    - **Mountain Pass:** a winding mountain road at dusk, always heading downhill.
+    - **Neon City Downtown:** flat city streets at night (`TOUGE.CITY`, `planCity` in `tougecore.js`). The road only
+      ever heads straight on or 45° or 90° either side, and swaps sides only through a block heading straight on, so
+      it never crosses itself. Features over 20 km: about half square street corners, the rest 45° turns onto and off
+      diagonal avenues, highway-ramp sweepers (a 90° turn at 32–70 m radius) and quick left-right chicanes, each
+      followed by a block. Corners tighten and blocks shorten to 6 km and again to 10 km, like the pass. It is
+      tuned to be about as hard: the drifter test driver averages 2.14 km here against 2.25 km on the pass, and a
+      careful driver gets to 12 km on every road. Its points a second run about 75–85% of the pass's (more
+      straight between corners). The look comes from the Neon City venue: towers with lit windows and neon along
+      both pavements, a skyline ring, a kerb and pavement each side, concrete barriers with neon reflectors (they
+      work like the guard rail), lane markings with a double yellow line, crosswalks and traffic lights at the
+      corners, street lamps on both pavements, and at each square corner the cross street carrying on beyond it,
+      closed off with striped police barriers and cones.
   - **Track:** the drift track of any venue you own, at full size (`TRACK_SCALE`, 5.5 times the venue view), flat
     and in daylight, with the venue's own scenery. It is lapped for ever; laps are counted at the start line.
     Laps are 1.07 km (Parking Lot), 1.22 km (Docks), 0.85 km (Airfield), 0.94 km (Pro Circuit), 1.12 km
