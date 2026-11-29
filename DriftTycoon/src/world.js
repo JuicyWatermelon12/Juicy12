@@ -4,18 +4,19 @@
   const DT = root.DT, THREE = root.THREE, D = DT.data, G = DT.game;
   const V3 = THREE.Vector3;
 
-  /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
-     so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
-  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2, stadium: 2, neon: 2, carrier: 2 };
-  const BIG_SPEED = 1.4;                   // cars on a 2x footprint drive this much faster, so a lap doesn't take twice as long
-  let FS = 1;
+  /* The venue footprint. FS scales the lot and every placement along it (the pieces themselves keep their size), so
+     the venues have room, not bigger things. Every venue is at FS 2: twice the original 34 x 72 m lot, with a pit lane.
+     Placements written as S(x) were laid out for the original lot and spread out by FS. */
+  const FOOTPRINT = 2;
+  const BIG_SPEED = 1.4;                   // cars drive this much faster than on the original lot, so a lap doesn't take twice as long
+  let FS = FOOTPRINT;
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
   let VENUE_FRAME_Z = [-28, 22];            // the stretch of the track (z) the Venue menu's framing fits
   let PIT_X = LOT.hx + 5.2;                // centre line of the pit tents
   const CAR_SCALE = 1.5;                   // cars and people are drawn big, toy-style, so they read on a phone
   const BOUNDS = { x0: 0, x1: 0, z0: 0, z1: 0 }; // where a spinning car may end up
   function setFootprint(id) {
-    FS = FOOTPRINT[id] || 1;
+    FS = FOOTPRINT;
     LOT.hx = 17 * FS; LOT.hz = 36 * FS;
     VENUE_FRAME_Z = [-28 * FS, 22 * FS];
     PIT_X = LOT.hx + 5.2;
@@ -24,8 +25,7 @@
   setFootprint('');
   const S = (v) => v * FS;                 // a position along the lot, spread out with the footprint
   const LANE_X = () => PIT_X - 3.4;        // where cars drive down a pit lane
-  const LANE = () => FS > 1;               // a 2x footprint has a pit lane with garages
-  /* What each venue looks like. All venues share the lot's footprint (so pits, stands and the camera stay put);
+  /* What each venue looks like. All venues share the lot's footprint (so the pit lane, stands and the camera stay put);
      the drift line, the surface and everything around the lot change. The drift lines themselves are in tracks.js. */
   const THEMES = {
     lot: { sky: 0xa9def2, ground: 0x7cc45c, asphalt: '#414a5c', rim: 0xb9c0cc, pad: 0xc9cfda, edge: 'rgba(255,205,60,0.75)' },
@@ -484,16 +484,14 @@
     let FIT = [], FIT_VENUE = [];
     const VENUE_TARGET = new V3();
     function framings() {
-      const k = FS > 1 ? 0.72 : 1;   // share of the lot the normal view fits on a bigger footprint
+      const k = 0.72;   // share of the lot the normal view fits: the track's middle, with the pits
       const fx0 = -LOT.hx * k - 8.5, fx1 = LOT.hx + 11, fz0 = -LOT.hz * k - 9, fz1 = LOT.hz * k + 1.5;
-      FIT = (FS > 1 ? [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1]]
-        : [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1], [fx0, 7, fz0], [fx1, 7, fz0], [2, 10, -LOT.hz - 19], [0, 3, LOT.hz + 7]])
-        .map((p) => new V3(p[0], p[1], p[2]));
+      FIT = [[fx0, 0, fz0], [fx1, 0, fz0], [fx0, 0, fz1], [fx1, 0, fz1]].map((p) => new V3(p[0], p[1], p[2]));
       /* The Venue menu's framing: the track and the ground just around it, so new upgrades are easy to see. */
-      const VZ = VENUE_FRAME_Z, vx = FS > 1 ? 0.62 : 1;
+      const VZ = VENUE_FRAME_Z, vx = 0.62;
       FIT_VENUE = [[-LOT.hx * vx - 5, 0, VZ[0] * vx], [LOT.hx * vx + 7, 0, VZ[0] * vx], [-LOT.hx * vx - 5, 0, VZ[1] * vx], [LOT.hx * vx + 7, 0, VZ[1] * vx]].map((p) => new V3(p[0], p[1], p[2]));
       VENUE_TARGET.set(1, 0, (VZ[0] + VZ[1]) / 2 * vx);
-      VIEW.zoomMin = FS > 1 ? 0.4 : 0.75;
+      VIEW.zoomMin = 0.4;
       VIEW.x = [-48 * FS, 48 * FS]; VIEW.z = [-62 * FS, 46 * FS];
     }
     let frameMode = 'normal';
@@ -719,7 +717,7 @@
       lot.receiveShadow = true;
       const pad = box(10.4, 0.3, LOT.hz * 2 - 2, theme.pad, PIT_X + 0.2, -0.12, 0, staticGroup);   // pit lane
       pad.receiveShadow = true;
-      if (LANE()) {   // a dashed line between the lane and the lot, and arrows at the entry and the exit
+      {   // the pit lane: a dashed line between it and the lot, and arrows at the entry and the exit
         const lines = new Batch();
         for (let z = -LOT.hz + 2; z < LOT.hz - 2; z += 4) lines.add(0.25, 0.04, 2.2, 0xf4f6fa, PIT_X - 5, 0.05, z);
         [-LOT.hz + 8, LOT.hz - 8].forEach((z) => { lines.add(0.5, 0.04, 3, 0xffcf33, LANE_X(), 0.05, z).add(1.6, 0.04, 0.5, 0xffcf33, LANE_X(), 0.05, z + 1.4); });
@@ -1024,7 +1022,7 @@
     crowd.mesh.count = 0;
     scene.add(crowd.mesh);
 
-    const tentZ = (i) => (LANE() ? -LOT.hz + 30 + i * 18 : S(-29 + i * 11.5));   // pit lane garages start a little way down it
+    const tentZ = (i) => -LOT.hz + 30 + i * 18;   // the garages along the pit lane, starting a little way down it
     const STAND_MODULES = [['L', -6.5], ['L', 6.5], ['T', -6.5], ['L', -19.5], ['L', 19.5], ['T', 6.5], ['L', -32.5], ['L', 32.5]];
     const standAt = (mod) => S(mod[1]);
 
@@ -1047,8 +1045,8 @@
       const b = new Batch();
       const lvl = state.venue;
 
-      // Pits: a garage per pit along the pit lane (closed while the pit is still locked), or one tent per unlocked pit
-      if (LANE()) {
+      // Pits: a garage per pit along the pit lane, its shutter down while the pit is still locked
+      {
         for (let i = 0; i < G.maxPits(state); i++) {
           const z = tentZ(i), car = state.cars[i], open = i < state.slots, x0 = PIT_X - 0.6;
           const band = car ? car.color : 0xb9c0cc;
@@ -1065,13 +1063,6 @@
             mesh(new THREE.PlaneGeometry(4.6, 1), new THREE.MeshBasicMaterial({ map: textTexture('PIT ' + (i + 1), '#2a3142', '#ffffff', 256, 56, 40) }), x0 - 0.32, 4.05, z, venueGroup).rotation.y = -Math.PI / 2;
           }
         }
-      } else for (let i = 0; i < state.slots; i++) {
-        const z = tentZ(i), car = state.cars[i];
-        [[-3.6, -3.3], [3.6, -3.3], [-3.6, 3.3], [3.6, 3.3]].forEach((p) => b.add(0.26, 4, 0.26, 0xdfe4ec, PIT_X + p[0], 2, z + p[1]));
-        b.add(7.8, 0.4, 7.2, car ? car.color : 0xf1f3f6, PIT_X, 4.2, z);
-        b.add(5.4, 0.34, 5, 0xffffff, PIT_X, 4.56, z);
-        b.add(0.8, 1.2, 1.7, 0xe5484d, PIT_X + 4.6, 0.6, z - 1.8);
-        b.add(1.1, 0.6, 1.1, 0x15181f, PIT_X + 4.6, 0.3, z + 1.6).add(1.1, 0.6, 1.1, 0x15181f, PIT_X + 4.6, 0.92, z + 1.6);
       }
 
       // Every upgrade level adds something you can see. Things that move are kept in `movers`.
@@ -1800,8 +1791,8 @@
     const cars = new Map();
     let time = 0, speed0 = 15, spread = 0;
 
-    /* With a pit lane the car stops nose-in at its garage; otherwise it stands at its tent facing the lot. */
-    function tentSpot(i) { return { x: PIT_X, z: tentZ(i), h: LANE() ? 0 : Math.PI }; }
+    /* A car stops nose-in at its garage. */
+    function tentSpot(i) { return { x: PIT_X, z: tentZ(i), h: 0 }; }
 
     function ensureCar(sc, index) {
       let c = cars.get(sc.id);
@@ -1831,9 +1822,9 @@
     /* Seconds of drifting until a car's next pit stop: each car rolls its own. */
     function nextPit() { return rand(D.PIT_EVERY[0], D.PIT_EVERY[1]); }
     /* Leave the line and drive into this car's own pit to be worked on. */
-    /* Pit lane venues: the car turns off the track at the top of the lane, drives down it to its garage and later on to
+    /* Pit stops: the car turns off the track at the top of the lane, drives down it to its garage and later on to
        the lane's far end, where it waits for a gap like any car rejoining. */
-    let sEntry = LANE() ? nearestS(P, LANE_X(), -LOT.hz + 4) : 0;
+    let sEntry = nearestS(P, LANE_X(), -LOT.hz + 4);
     const laneEntry = () => ({ x: LANE_X(), z: -LOT.hz + 8 });
     function laneRoute(c, pts, then) {
       c.state = 'pitdrive'; c.route = pts; c.rIdx = 0; c.then = then; c.t = 0;
@@ -1863,12 +1854,6 @@
       }
     }
 
-    function startPit(c) {
-      const spot = tentSpot(c.index), dist = Math.hypot(spot.x - c.x, spot.z - c.z);
-      c.state = 'pitin'; c.pit = true; c.t = 0; c.dur = clamp(dist / 14, 1.4, 4);
-      c.from = { x: c.x, z: c.z, h: c.heading }; c.to = { x: spot.x, z: spot.z, h: spot.h };
-    }
-
     function park(c) {
       const spot = tentSpot(c.index);
       c.pit = false;
@@ -1882,7 +1867,7 @@
         seen.add(sc.id);
         if (sc.driver == null && (c.state === 'run' || c.state === 'queue' || c.state === 'merge')) park(c);
         if (sc.driver == null && c.state === 'parked') park(c);
-        if (sc.driver != null && c.state === 'parked') { if (LANE()) startLaneOut(c); else { c.state = 'queue'; c.to = null; } }
+        if (sc.driver != null && c.state === 'parked') startLaneOut(c);
       });
       cars.forEach((c, id) => {
         if (seen.has(id)) return;
@@ -1959,10 +1944,7 @@
         if (c.grace <= 0 && smokeAmt > 0.4 && Math.random() < G.carCrashRate(state, sc) * 1.5 * dt) startCrash(c);
         // pit stop: due after some drifting, taken out of a drift's middle rather than in it
         c.pitIn -= dt;
-        if (c.state === 'run' && c.pitIn <= 0) {
-          if (!LANE()) { if (smokeAmt < 0.3) startPit(c); }
-          else if ((((sEntry - c.s) % P.L) + P.L) % P.L < v0 * dt * 1.5 + 0.5) startLanePit(c);   // as it passes the lane's entry
-        }
+        if (c.state === 'run' && c.pitIn <= 0 && (((sEntry - c.s) % P.L) + P.L) % P.L < v0 * dt * 1.5 + 0.5) startLanePit(c);   // as it passes the lane's entry
         // earnings pop-ups
         c.popT -= dt;
         if (c.popT <= 0 && c.accrued >= 0.1) {
@@ -1983,14 +1965,6 @@
       } else if (c.state === 'pitdrive') {
         driveRoute(c, dt);
         smokeAmt = 0;
-      } else if (c.state === 'pitin') {
-        c.t += dt;
-        const k = ease(Math.min(1, c.t / c.dur));
-        const dirH = Math.atan2(-(c.to.z - c.from.z), c.to.x - c.from.x);
-        c.x = lerp(c.from.x, c.to.x, k); c.z = lerp(c.from.z, c.to.z, k);
-        c.heading += wrapPi((k < 0.75 ? dirH : c.to.h) - c.heading) * (1 - Math.exp(-dt * 7));
-        c.slip *= Math.exp(-dt * 6);
-        if (c.t >= c.dur) { c.state = 'wait'; c.t = 0; c.waitSince = time; c.heading = c.to.h; c.to = null; }
       } else if (c.state === 'wait' || c.state === 'repair') {
         c.t += dt;
         if (c.t > 0.3 && !c.pit) { c.t = 0; wheelWorld(c, m.len * 0.35, 0, tmp2); puff(tmp2.x, 1.1, tmp2.z, rand(-0.4, 0.4), rand(1.5, 2.6), rand(-0.4, 0.4), rand(0.4, 0.7), rand(0.9, 1.5), 0x3b404c); }
@@ -2000,8 +1974,7 @@
             if (c.mech) { c.mech.state = 'back'; c.mech.car = null; c.mech = null; }
             c.state = 'queue'; c.to = null;
             c.pitIn = nextPit();   // a fresh timer after a pit stop or a crash repair alike
-            if (c.pit && LANE()) { c.pit = false; startLaneOut(c); }
-            else if (c.pit) c.pit = false;
+            if (c.pit) { c.pit = false; startLaneOut(c); }
             else {
               if (hooks.repaired) hooks.repaired(sc);
               if (hooks.popup) hooks.popup(c.x, 2.6, c.z, 'Fixed!', 'good');
@@ -2122,7 +2095,7 @@
       theme = themeOf(state);   // buildStatic sets the lights for it
       setFootprint(themeId);
       P = buildPath(trackPoints(themeId));
-      sEntry = LANE() ? nearestS(P, LANE_X(), -LOT.hz + 4) : 0;
+      sEntry = nearestS(P, LANE_X(), -LOT.hz + 4);
       fitShadows();
       needFit = true;
       corners = findCorners(P);
@@ -2160,7 +2133,7 @@
       // one pace for the whole field, so cars keep their gaps; engines and turbos speed everyone up a little
       let lv = 0, n = 0;
       cars.forEach((c) => { if (c.state === 'run') { lv += c.sc.parts.engine + c.sc.parts.turbo; n++; } });
-      speed0 = lerp(speed0, (15 + Math.min(7, n ? (lv / n) * 0.7 : 0)) * (FS > 1 ? BIG_SPEED : 1), 1 - Math.exp(-dt));
+      speed0 = lerp(speed0, (15 + Math.min(7, n ? (lv / n) * 0.7 : 0)) * BIG_SPEED, 1 - Math.exp(-dt));
 
       // Spacing. Normally the cars keep the gaps they have; in a drift meet they close up behind the
       // leader into a tandem train, and afterwards they ease back out round the lap.
@@ -2226,8 +2199,7 @@
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
       resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, footprint: () => FS, _view: view,
-      runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); },
-      _pit: (id) => { const c = cars.get(id); if (c && c.state === 'run') startPit(c); } });
+      runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); } });
     return world;
   }
 
