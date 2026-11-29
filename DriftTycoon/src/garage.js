@@ -15,11 +15,11 @@
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x1c2230);
     const camera = new THREE.PerspectiveCamera(38, 1, 0.3, 200);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5163, 0.75));
-    const key = new THREE.DirectionalLight(0xfff1d8, 0.55);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5163, 0.62));   // a little under full brightness, so light walls keep their colour
+    const key = new THREE.DirectionalLight(0xfff1d8, 0.5);
     key.position.set(-8, 14, 6);
     scene.add(key);
-    const lamp = new THREE.PointLight(0xfff6e0, 0.6, 30);
+    const lamp = new THREE.PointLight(0xfff6e0, 0.45, 30);
     lamp.position.set(0, ROOM.h - 0.6, 0);
     scene.add(lamp);
 
@@ -36,7 +36,10 @@
       const shell = new THREE.Mesh(new THREE.BoxGeometry(ROOM.hx * 2, ROOM.h, ROOM.hz * 2), new THREE.MeshLambertMaterial({ color: wall, side: THREE.BackSide }));
       shell.position.y = ROOM.h / 2;
       room.add(shell);
-      const floor = K.mesh(new THREE.PlaneGeometry(ROOM.hx * 2, ROOM.hz * 2), K.mat(th.pad || 0xc9cfda), 0, 0.01, 0, room);
+      // a dark shop floor, tinted a little with the venue's colour, so an underglow shows on it (on a light floor the
+      // glow, which adds its colour to what is under it, had nothing left to add to)
+      const floorCol = new THREE.Color(0x2c313e).lerp(new THREE.Color(trim), 0.12).getHex();
+      const floor = K.mesh(new THREE.PlaneGeometry(ROOM.hx * 2, ROOM.hz * 2), K.mat(floorCol), 0, 0.01, 0, room);
       floor.rotation.x = -Math.PI / 2;
       // what stands along each wall is one batch, tagged with its wall, so it can be hidden when that wall is between the
       // camera and the car (the wall itself already is: it only draws from inside)

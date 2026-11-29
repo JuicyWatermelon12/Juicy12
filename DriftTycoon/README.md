@@ -74,7 +74,9 @@ of away earnings, and start a Drift run at 5 km.
   the venue view scales them).
 - **Garage view** (`src/garage.js`): the Garage tab shows one pit's garage in 3D in the top part of the screen, in
   the venue's garage colours with its "PIT N" sign, with a copy of that pit's car and its driver standing beside it in
-  their helmet colour. The real car keeps drifting and earning; the venue keeps running but isn't drawn meanwhile.
+  their helmet colour. The floor is dark shop concrete, tinted a little with the venue's colour, so a car's underglow
+  shows on it (it adds its colour to the floor, so a light floor hid it), and the lights are kept a little under full
+  brightness so light walls keep their colour. The real car keeps drifting and earning; the venue keeps running but isn't drawn meanwhile.
   Drag on the view to turn round the car (with a little tilt), pinch or the wheel to zoom; after a few idle seconds
   it turns slowly by itself; Re-centre resets it. Whatever wall is between the camera and the car is hidden, with
   everything standing along it. The panel below shows just that pit: swipe on it, or tap the arrows or the pit dots,
