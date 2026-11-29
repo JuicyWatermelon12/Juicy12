@@ -92,7 +92,7 @@
     }
     function current() { const ps = pages(); return ps[clamp(pit, 0, ps.length - 1)]; }
     function sync() {
-      const p = current(), car = p.kind === 'car' ? state.cars[p.i] : null, theme = G.place(state).id;
+      const p = current(), car = p.kind === 'car' ? (hooks.pitCar ? hooks.pitCar(p.i) : state.cars[p.i]) : null, theme = G.place(state).id;   // pit 1 can show any of your cars
       kind = p.kind;
       const rs = theme + '|' + p.i + '|' + p.kind;
       if (rs !== roomSig) { roomSig = rs; buildRoom(theme, p.i, p.kind === 'locked'); }

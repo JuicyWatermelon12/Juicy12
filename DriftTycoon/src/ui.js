@@ -19,6 +19,12 @@
     /* The Garage panel shows a car ('car') or its looks ('looks'). A preview is a look shown on the car in the 3D view
        before it is bought: { car, kind, id } for a cosmetic, { car, trade } for the next model. It is never saved. */
     let gMode = 'car', preview = null;
+    let myPick = null;   // which of your cars pit 1's page shows (your garage switcher); null = the one racing
+    /* The car a pit's page shows: pit 1 shows the one of your cars picked in the switcher. */
+    function pitCar(i) {
+      if (i === 0 && G.isMine(state.cars[0]) && myPick != null) { const c = G.getCar(state, myPick); if (c && c.mine) return c; }
+      return state.cars[i];
+    }
     function carLook(car) {
       if (!preview || preview.car !== car.id) return car;
       const v = Object.assign({}, car);
@@ -87,8 +93,9 @@
       '%"></b></i><em>' + Math.round(v) + '</em></div>';
     const stats = (d) => { const s = G.driverStats(d); return bar('Skill', s.skill) + bar('Control', s.control) + bar('Flair', s.flair); };
     /* A small square in the driver's rarity colour, then their level. */
-    const rarityDot = (d) => '<i class="rsq" style="--r:' + G.rarity(d.rarity).color + '" title="' + G.rarity(d.rarity).name + '"></i><b class="lv">Lv ' + d.level + '</b>';
-    const rarityTag = (d) => { const r = G.rarity(d.rarity); return '<span class="rarity" style="--r:' + r.color + '">' + r.name + '</span>'; };
+    const rarityDot = (d) => (d.you ? '<b class="lv">Lv ' + d.level + '</b>'
+      : '<i class="rsq" style="--r:' + G.rarity(d.rarity).color + '" title="' + G.rarity(d.rarity).name + '"></i><b class="lv">Lv ' + d.level + '</b>');
+    const rarityTag = (d) => { if (d.you) return '<span class="rarity you">You</span>'; const r = G.rarity(d.rarity); return '<span class="rarity" style="--r:' + r.color + '">' + r.name + '</span>'; };
     const traitLine = (d) => { const t = G.trait(d); return t.name ? '<div class="trait"><b>' + t.name + '</b> ' + tint(t.blurb) + '</div>' : ''; };
     const placeName = (i) => (D.VENUES[i] ? 'the ' + D.VENUES[i].name : 'a later venue');
     const stagePlace = (stage) => placeName(D.VENUES.findIndex((v) => v.stage >= stage));
@@ -112,20 +119,37 @@
       const r = G.tradeStyle(state, car.id, modelId);
       return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') + ' for this car' : '';
     }
+    /* What your next model would score with this car's parts, e.g. "+190% style with the same parts". */
+    function myNextTag(car, modelId) {
+      const r = G.myNextStyle(state, car.id, modelId);
+      return r > 0 ? tw('style', '+' + Math.round((r - 1) * 100) + '% style') + ' with the same parts · starts on stock parts' : '';
+    }
+    /* Pit 1: a strip of your cars, to look at any of them; the one racing is marked. */
+    function myStrip() {
+      const racing = state.cars[0], shown = pitCar(0);
+      return '<div class="my-cars"><small>Your cars</small><div class="seg">' + G.myCars(state).map((c) =>
+        '<button data-act="my-pick" data-car="' + c.id + '" aria-pressed="' + (c === shown) + '"><i class="swatch" style="background:' + c.color + '"></i>' +
+        esc(G.model(c.model).name.split(' ')[0]) + (c === racing ? ' <b class="racing">Racing</b>' : '') + '</button>').join('') + '</div></div>';
+    }
     /* ---------- Garage ---------- */
     function carCard(car, i) {
-      const m = G.model(car.model), d = G.driverOf(state, car), open = true;
-      const st = STATUS[world.status(car.id)] || STATUS.parked;
+      const m = G.model(car.model), d = G.driverOf(state, car), open = true, mine = !!car.mine, racing = state.cars.includes(car);
+      const st = racing ? STATUS[world.status(car.id)] || STATUS.parked : ['In your garage', 'idle'];
       let h = '<article class="card car' + (open ? ' open' : '') + '">' +
         '<button class="car-head" tabindex="-1">' +
         '<span class="swatch" style="background:' + car.color + '"></span>' +
-        '<span class="car-name"><strong>' + esc(m.name) + '</strong><small>Pit ' + (i + 1) + ' · ' +
+        '<span class="car-name"><strong>' + esc(m.name) + '</strong><small>' + (racing ? 'Pit ' + (i + 1) : 'Your garage') + ' · ' +
         (d ? esc(d.name) + ' ' + rarityDot(d) : 'no driver') + '</small></span>' +
         '<span class="car-num w-style"><strong>' + G.fmt(G.carStyle(state, car), 1) + '</strong><small>style/s</small></span></button>' +
-        '<div class="chip ' + st[1] + '" data-status="' + car.id + '">' + st[0] + '</div>';
+        '<div class="chip ' + st[1] + '"' + (racing ? ' data-status="' + car.id + '"' : '') + '>' + st[0] + '</div>';
       if (open) {
         h += previewBar(car);
-        h += '<div class="row driver-row"><div><small>Driver</small><div>' + (d ? esc(d.name) + ' ' + rarityTag(d) : 'Empty seat — this car is parked') +
+        if (mine && !racing) h += '<div class="row race-row"><div><strong>Race this one at the venue</strong><small>It takes pit 1; the ' + esc(G.model(state.cars[0].model).name) +
+          ' goes back to your garage. ' + tw('style', G.fmt(G.carStyle(state, car), 1) + ' style/s') + ' against ' + tw('style', G.fmt(G.carStyle(state, state.cars[0]), 1)) + ' now.</small></div>' +
+          '<button class="buy" data-act="race-mine" data-car="' + car.id + '"><span class="buy-label">Race it</span></button></div>';
+        if (mine) h += '<div class="row driver-row"><div><small>Driver</small><div>' + rarityTag(d) + ' <b class="lv">Lv ' + d.level + '</b></div>' +
+          '<small>Your level is your street cred rank + 1.</small></div></div>';
+        else h += '<div class="row driver-row"><div><small>Driver</small><div>' + (d ? esc(d.name) + ' ' + rarityTag(d) : 'Empty seat — this car is parked') +
           '</div></div><button class="ghost" data-act="pick-driver" data-car="' + car.id + '">' + (d ? 'Change' : 'Choose') + '</button></div>';
         h += '<div class="row driver-row"><div><small>Looks</small><div>' + esc(G.cosmetic('paint', car.paint).name) + ' · ' + esc(G.cosmetic('rims', car.rims).name) +
           ' · ' + esc(G.cosmetic('kit', car.kit).name) + (car.glow !== 'none' ? ' · ' + esc(G.cosmetic('glow', car.glow).name) : '') + '</div><small class="delta">' + looksLine(car) + '</small></div><button class="ghost" data-act="style" data-car="' + car.id + '">Customise</button></div>';
@@ -138,8 +162,13 @@
             '</small></div>' + buy('', maxed ? Infinity : G.partCost(car, p.id), 'part', { car: car.id, part: p.id }) + '</div>';
         });
         h += '</div>';
-        const next = D.MODELS[G.modelIndex(car.model) + 1];
-        if (next && G.modelUnlocked(state, next.id)) {
+        const next = mine ? G.myNextModel(state) : D.MODELS[G.modelIndex(car.model) + 1];
+        if (mine && next && G.modelUnlocked(state, next.id)) {   // your cars: buy the next model, keep this one
+          h += '<div class="row trade"><div><strong>Next car: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">' + myNextTag(car, next.id) +
+            '. You keep the ' + esc(m.name) + '.</small></div>' +
+            '<div class="trade-btns">' + (preview && preview.car === car.id && preview.trade ? '' : '<button class="ghost" data-act="trade-preview" data-car="' + car.id + '" data-model="' + next.id + '">Preview</button>') +
+            buy('Buy', G.myCarCost(state, next.id), 'buy-mine', { car: car.id, model: next.id }, 'alt') + '</div></div>';
+        } else if (!mine && next && G.modelUnlocked(state, next.id)) {
           h += '<div class="row trade"><div><strong>Trade up: ' + esc(next.name) + '</strong><small>' + esc(next.blurb) + '</small><small class="delta">' + tradeTag(car, next.id) +
             (G.driverOf(state, car) ? gainTag('trade|' + car.id + '|' + next.id, true) : ' · needs a driver') + '. Keeps parts and driver.</small></div>' +
             '<div class="trade-btns">' + (preview && preview.car === car.id && preview.trade ? '' : '<button class="ghost" data-act="trade-preview" data-car="' + car.id + '" data-model="' + next.id + '">Preview</button>') +
@@ -160,7 +189,10 @@
       let h = '<div class="pit-nav"><button class="ghost arrow" data-act="gpit" data-dir="-1" aria-label="Previous pit">&lsaquo;</button><div class="dots">' +
         ps.map((p, k) => '<button data-act="gpit-to" data-i="' + k + '" class="' + p.kind + (k === at ? ' on' : '') + '" aria-label="Pit ' + (p.i + 1) + '"></button>').join('') +
         '</div><button class="ghost arrow" data-act="gpit" data-dir="1" aria-label="Next pit">&rsaquo;</button></div>';
-      if (cur.kind === 'car') return h + (gMode === 'looks' ? looksHtml(state.cars[cur.i]) : carCard(state.cars[cur.i], cur.i));
+      if (cur.kind === 'car') {
+        const car = pitCar(cur.i);
+        return h + (car.mine && gMode !== 'looks' && G.myCars(state).length > 1 ? myStrip() : '') + (gMode === 'looks' ? looksHtml(car) : carCard(car, cur.i));
+      }
       if (cur.kind === 'empty') {
         h += '<article class="card"><h3>Pit ' + (state.cars.length + 1) + ' is empty</h3><p class="note">Pick a car for it.</p>';
         D.MODELS.forEach((m) => {
@@ -199,7 +231,12 @@
       else action = buy('Hold one', G.tryoutCost(state), 'tryout');
       let h = '<article class="card" data-tryout-card><div class="row"><div><strong>Tryout day</strong><small>' + D.TRYOUT_SIZE +
         ' prospects show up. Sign one, or send them all home.</small></div>' + action + '</div><p class="note">Drivers: ' + state.drivers.length + ' of ' + cap +
-        ' (one per pit, plus a reserve). With a full team, a signing replaces someone: they retire and pass half their experience to the newcomer.</p></article>';
+        ' (one per team pit, plus a reserve; you drive pit 1). With a full team, a signing replaces someone: they retire and pass half their experience to the newcomer.</p></article>';
+      const me = G.you(state), myCar = state.cars[0];
+      h += '<article class="card driver you"><div class="row"><div>' + rarityTag(me) +
+        '<small>Drives your ' + esc(G.model(myCar.model).name) + ' (pit 1), and your cars in Drift mode</small></div></div>' +
+        '<div class="level"><span>Lv ' + me.level + '<small> / ' + D.RANKS.length + '</small></span><i><b style="width:' + Math.round(G.rank(state).progress * 100) + '%"></b></i>' +
+        '<em>Levels up with street cred rank</em></div><div class="stats">' + stats(me) + '</div></article>';
       const order = D.RARITIES.map((r) => r.id);
       state.drivers.slice().sort((a, b) => order.indexOf(b.rarity) - order.indexOf(a.rarity) || G.driverMult(b) - G.driverMult(a))
         .forEach((d) => (h += driverCard(d)));
@@ -390,6 +427,7 @@
       const d = G.getDriver(state, driverId);
       let h = '<h2>Which car for ' + esc(d.name) + ' <span class="rdot">' + rarityDot(d) + '</span>?</h2><div class="list">';
       state.cars.forEach((c, i) => {
+        if (c.mine) return;   // you drive pit 1
         const cur = G.driverOf(state, c);
         h += '<button class="pick' + (cur === d ? ' current' : '') + '" data-act="assign" data-car="' + c.id + '" data-driver="' + driverId + '"><span><strong><i class="swatch" style="background:' +
           c.color + '"></i> ' + esc(G.model(c.model).name) + '</strong><small>Pit ' + (i + 1) + '</small></span><em>' + (cur === d ? 'Driving it now' : cur ? 'Swaps with ' + esc(cur.name) + ' <span class="rdot">' + rarityDot(cur) + '</span>' : 'Empty seat') + '</em></button>';
@@ -429,7 +467,7 @@
     /* ---------- Cosmetics and street cred ---------- */
     function rankBar() {
       const r = G.rank(state);
-      return '<div class="rankbar"><div><b>Rank ' + r.index + ' · ' + r.name + '</b><small>' + (r.next ? Math.floor(r.cred) + ' / ' + r.next.cred + ' street cred' : 'Top rank · ' +
+      return '<div class="rankbar"><div><b>Rank ' + r.index + ' · ' + r.name + ' · driver Lv ' + (r.index + 1) + '</b><small>' + (r.next ? Math.floor(r.cred) + ' / ' + r.next.cred + ' street cred' : 'Top rank · ' +
         Math.floor(r.cred) + ' street cred') + '</small></div><i><b style="width:' + Math.round(r.progress * 100) + '%"></b></i></div>';
     }
     function cosTile(car, kind, c) {
@@ -478,6 +516,8 @@
       if (!preview || preview.car !== car.id) return '';
       if (preview.trade) {
         const m = G.model(preview.trade);
+        if (car.mine) return '<div class="preview-bar"><div><small>Previewing</small><b>' + esc(m.name) + '</b><small>' + myNextTag(car, m.id) + '</small></div>' +
+          buy('Buy', G.myCarCost(state, m.id), 'buy-mine', { car: car.id, model: m.id }, 'alt') + '<button class="x" data-act="preview-off" aria-label="Stop previewing">&times;</button></div>';
         return '<div class="preview-bar"><div><small>Previewing</small><b>' + esc(m.name) + '</b><small>' + tradeTag(car, m.id) + '</small></div>' +
           buy('Trade up', G.carCost(state, m.id), 'trade', { car: car.id, model: m.id }, 'alt') + '<button class="x" data-act="preview-off" aria-label="Stop previewing">&times;</button></div>';
       }
@@ -533,17 +573,12 @@
       h += '</div><p class="note">' + (track ? 'Lap the drift track of a venue you own, at full size. The laps never end and the pace rises every kilometre.'
         : esc((D.STREET_MAPS.find((m) => m.id === sel.id) || {}).blurb || '')) + '</p>' + rankBar() +
         '<h3>Pick a car to start</h3><div class="list">';
-      let any = false;
-      state.cars.forEach((c, i) => {
-        const d = G.driverOf(state, c);
-        if (!d) return;
-        any = true;
-        const s = C.carSetup(state, c);
+      G.myCars(state).forEach((c) => {   // only your own cars: you drive them
+        const s = C.carSetup(state, c), d = G.driverOf(state, c);
         h += '<button class="pick" data-act="touge-go" data-car="' + c.id + '"><span><strong><i class="swatch" style="background:' + c.color + '"></i> ' +
-          esc(G.model(c.model).name) + '</strong><small>' + esc(d.name) + ' <span class="rdot">' + rarityDot(d) + '</span> <span class="rdot">· pit ' + (i + 1) + '</span>' + '</small></span><em>' + Math.round(s.top * 3.6) + ' km/h · ' +
+          esc(G.model(c.model).name) + '</strong><small>' + esc(d.name) + ' <span class="rdot">' + rarityDot(d) + '</span> <span class="rdot">· ' + (state.cars[0] === c ? 'racing in pit 1' : 'in your garage') + '</span>' + '</small></span><em>' + Math.round(s.top * 3.6) + ' km/h · ' +
           Math.round(s.maxSlip * 180 / Math.PI) + '° · score x' + s.bonus.toFixed(2) + '</em></button>';
       });
-      if (!any) h += '<p class="note">No car has a driver yet.</p>';
       showModal(h + '</div><button class="ghost wide" data-act="close">Not now</button>');
     }
     /* What each kilometre of a run paid, as small bars: the money is far down the road. */
@@ -562,7 +597,7 @@
         '<div class="result-rows">' + row('Distance' + best(res.bestDist), (res.dist / 1000).toFixed(2) + ' km') +
         row('Points' + best(res.bestScore), res.score.toLocaleString('en-US')) + '</div>' +
         '<div class="cred-gain"><b>+' + res.cred.toLocaleString('en-US') + '</b><span>street cred</span></div>' +
-        '<div class="rankbar cred-bar"><div><b data-rank-name>Rank ' + r0.index + ' · ' + esc(r0.name) + '</b><small data-rank-count></small></div>' +
+        '<div class="rankbar cred-bar"><div><b data-rank-name>Rank ' + r0.index + ' · ' + esc(r0.name) + ' · driver Lv ' + (r0.index + 1) + '</b><small data-rank-count></small></div>' +
         '<i><b class="was" style="width:' + Math.round(r0.progress * 100) + '%"></b><b class="gain" style="left:' + Math.round(r0.progress * 100) + '%;width:0"></b></i></div>' +
         unlock +
         '<button class="buy wide" data-act="touge-again">Go again</button><button class="ghost wide" data-act="touge-menu">Change map or car</button>' +
@@ -585,7 +620,7 @@
         setTimeout(() => {
           if (!card.isConnected) return;
           card.classList.add('flash');
-          name.textContent = 'Rank ' + r1.index + ' · ' + r1.name;
+          name.textContent = 'Rank ' + r1.index + ' · ' + r1.name + ' · driver Lv ' + (r1.index + 1);
           count.textContent = label(r1);
           gain.style.transition = 'none'; gain.style.width = '0'; was.style.width = '0';
           void gain.offsetWidth; gain.style.transition = '';
@@ -658,6 +693,7 @@
         return;
       }
       if (a === 'preview-off') { preview = null; render(); return; }
+      if (a === 'my-pick') { myPick = carId; preview = null; render(); return; }
       if (a === 'trade-preview') { preview = { car: carId, trade: b.dataset.model }; el.body.scrollTop = 0; render(); return; }
       if (a === 'touge-menu') {
         if (actions.tougeActive()) { actions.tougeExit(); shownCash = -1; if (tab) render(); layout(true); }   // from a result: leave the run first
@@ -682,6 +718,8 @@
       }
       if (a === 'part') changed = G.buyPart(state, carId, b.dataset.part);
       else if (a === 'trade') { changed = G.tradeCar(state, carId, b.dataset.model); if (changed) preview = null; }
+      else if (a === 'buy-mine') { const c = G.buyMyCar(state, b.dataset.model); changed = !!c; if (c) { preview = null; myPick = c.id; toast('The ' + G.model(c.model).name + ' is in your garage. Build it up, then race it.'); } }
+      else if (a === 'race-mine') { changed = G.raceMyCar(state, carId); if (changed) myPick = null; }
       else if (a === 'buy-car') { changed = G.buyCar(state, b.dataset.model); if (changed) openCar = state.cars[state.cars.length - 1].id; }
       else if (a === 'slot') changed = G.buySlot(state);
       else if (a === 'buy-place') { changed = G.buyPlace(state); if (changed) toast(G.bestPlace(state).name + ' bought. Move the team when you are ready.'); }
@@ -888,7 +926,7 @@
     });
     el.body.addEventListener('pointercancel', () => { swipe = null; });
 
-    return { spawnBubble, frame, render, popup, toast, showAway, showTougeResult, levelUp, layout, openTab, isOpen: () => tab,
+    return { spawnBubble, frame, render, popup, toast, showAway, showTougeResult, levelUp, layout, openTab, pitCar, isOpen: () => tab,
       insets: () => insetNow, carLook };
   }
 

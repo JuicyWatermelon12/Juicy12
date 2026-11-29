@@ -33,20 +33,72 @@
   }
 
   const emptyOwned = () => ({ paint: [], rims: [], kit: [], glow: [] });
-  function addCar(state, modelId) {
-    const used = state.cars.map((c) => c.paint);
-    const paint = D.FACTORY_PAINTS.find((p) => !used.includes(p)) || D.FACTORY_PAINTS[state.cars.length % D.FACTORY_PAINTS.length];
+  /* A new car, stock, in a factory colour not already in `used`. */
+  function newCar(state, modelId, used) {
+    const paint = D.FACTORY_PAINTS.find((p) => !used.includes(p)) || D.FACTORY_PAINTS[used.length % D.FACTORY_PAINTS.length];
     // `color` is the paint's colour, kept on the car so everything that draws it has it to hand
-    const car = { id: state.nextId++, model: modelId, parts: emptyParts(), driver: null, paint, color: byId(D.PAINTS, paint).color, rims: 'steel', kit: 'stock', glow: 'none',
+    return { id: state.nextId++, model: modelId, parts: emptyParts(), driver: null, paint, color: byId(D.PAINTS, paint).color, rims: 'steel', kit: 'stock', glow: 'none',
       owned: emptyOwned() };   // the paid cosmetics bought for this car
+  }
+  function addCar(state, modelId) {
+    const car = newCar(state, modelId, state.cars.map((c) => c.paint));
     state.cars.push(car);
     return car;
+  }
+
+  /* ---------- You, the player ----------
+     Pit 1's car is always yours, and you drive it. You are a driver like the team's (YOU_STATS base stats, no trait),
+     but your level is your street cred rank + 1, so you level up as you rank up in Drift mode. Every car you have
+     bought is yours to keep: the one racing in pit 1 is state.cars[0], the rest wait in state.garage. Only your
+     cars can be driven in Drift mode. */
+  const YOU = -1;   // the driver id of your cars
+  function you(state) {
+    const st = D.YOU_STATS;
+    return { id: YOU, you: true, name: D.YOU_NAME, rarity: 'common', skill: st.skill, control: st.control, flair: st.flair,
+      helmet: D.YOU_HELMET, level: rank(state).index + 1, xp: 0, trait: null };
+  }
+  const isMine = (car) => !!car && !!car.mine;
+  /* All your cars, the one racing first, then the rest by model. */
+  const myCars = (state) => state.cars.filter(isMine).concat(state.garage.slice().sort((a, b) => modelIndex(a.model) - modelIndex(b.model)));
+  const myBest = (state) => myCars(state).reduce((m, c) => Math.max(m, modelIndex(c.model)), -1);
+  /* The next model you can buy: one of each, in order. */
+  function myNextModel(state) {
+    const m = D.MODELS[myBest(state) + 1];
+    return m || null;
+  }
+  const myCarCost = (state, modelId) => { const m = model(modelId); return m ? m.cost : Infinity; };
+  /* Buy your next car. It starts on stock parts and free looks, and waits in your garage until you race it. */
+  function buyMyCar(state, modelId) {
+    const next = myNextModel(state);
+    if (!next || next.id !== modelId || !modelUnlocked(state, modelId) || !spend(state, myCarCost(state, modelId))) return false;
+    const car = newCar(state, modelId, myCars(state).map((c) => c.paint));
+    car.mine = true; car.driver = YOU;
+    state.garage.push(car);
+    return car;
+  }
+  /* Put one of your cars in pit 1 to race at the venue; the one there goes back to your garage. */
+  function raceMyCar(state, carId) {
+    const i = state.garage.findIndex((c) => c.id === carId);
+    if (i < 0) return isMine(state.cars[0]) && state.cars[0].id === carId;
+    const racing = state.cars[0];
+    state.cars[0] = state.garage[i];
+    state.garage.splice(i, 1);
+    if (isMine(racing)) state.garage.push(racing);
+    return true;
+  }
+  /* What your next model would score with the same parts as this car, in free looks, as times this car's style now. */
+  function myNextStyle(state, carId, modelId) {
+    const car = getCar(state, carId);
+    if (!car) return 0;
+    const before = carStyle(state, car), t = JSON.parse(JSON.stringify(car));
+    t.model = modelId; stockLooks(t);
+    return before > 0 ? carStyle(state, t) / before : 0;
   }
 
   function newState(now) {
     const s = {
       v: SAVE_VERSION, cash: D.START_CASH, totalEarned: 0, slots: 1, nextId: 1,
-      cars: [], drivers: [],
+      cars: [], drivers: [], garage: [],   // garage: your cars that are not racing
       tryouts: 0, nextTryoutAt: 0, prospects: null,
       mech: { count: 1, level: 0 },
       levels: [zeroLevels()],   // upgrade levels of every venue owned, by index into D.VENUES
@@ -58,18 +110,16 @@
       lastSeen: now || 0,
     };
     s.venue = s.levels[0];
-    const rookie = { id: s.nextId++, name: 'Sam "Rookie" Okada', rarity: 'common', skill: 12, control: 16, flair: 10,
-      helmet: '#ffffff', level: 1, xp: 0, trait: null };
-    s.drivers.push(rookie);
-    addCar(s, 'kumo').driver = rookie.id;
+    const mine = addCar(s, 'kumo');   // your first car, with you at the wheel
+    mine.mine = true; mine.driver = YOU;
     return s;
   }
 
   /* ---------- Drivers ---------- */
 
-  const getCar = (state, id) => byId(state.cars, id);
+  const getCar = (state, id) => byId(state.cars, id) || byId(state.garage || [], id);
   const getDriver = (state, id) => (id == null ? null : byId(state.drivers, id) || null);
-  const driverOf = (state, car) => getDriver(state, car.driver);
+  const driverOf = (state, car) => (car.driver === YOU ? you(state) : getDriver(state, car.driver));
   const carOfDriver = (state, driverId) => state.cars.find((c) => c.driver === driverId) || null;
   const benchDrivers = (state) => state.drivers.filter((d) => !carOfDriver(state, d.id));
   const seatedDrivers = (state) => state.cars.map((c) => driverOf(state, c)).filter(Boolean);
@@ -229,7 +279,7 @@
     const ups = [];
     state.cars.forEach((c) => {
       if (runningIds && !runningIds.includes(c.id)) return;
-      const d = driverOf(state, c);
+      const d = getDriver(state, c.driver);   // team drivers only: your level comes from street cred
       if (d && addXP(d, dt * (trait(d).xp || 1))) ups.push(d);
     });
     return ups;
@@ -238,7 +288,7 @@
   function awayXP(state, seconds) {
     const ups = [];
     state.cars.forEach((c) => {
-      const d = driverOf(state, c);
+      const d = getDriver(state, c.driver);
       if (d && addXP(d, seconds * carUptime(state, c) * (trait(d).xp || 1))) ups.push(d);
     });
     return ups;
@@ -290,11 +340,12 @@
     return true;
   }
 
-  /* What the next car of this model costs: dearer for each car the team already has at that model or a better one. */
+  /* What the team's next car of this model costs: dearer for each team car already at that model or a better one.
+     Your own cars are bought at list price (myCarCost) and don't count here. */
   function carCost(state, modelId) {
     const m = model(modelId), i = modelIndex(modelId);
     if (!m) return Infinity;
-    const n = state.cars.filter((c) => modelIndex(c.model) >= i).length;
+    const n = state.cars.filter((c) => !c.mine && modelIndex(c.model) >= i).length;
     return m.cost * Math.pow(D.CAR_PRICE_GROWTH, n);
   }
 
@@ -313,7 +364,7 @@
   function tradeCar(state, carId, modelId) {
     const car = getCar(state, carId);
     const m = model(modelId);
-    if (!car || !m || !modelUnlocked(state, modelId) || modelIndex(modelId) <= modelIndex(car.model) || !spend(state, carCost(state, modelId))) return false;
+    if (!car || car.mine || !m || !modelUnlocked(state, modelId) || modelIndex(modelId) <= modelIndex(car.model) || !spend(state, carCost(state, modelId))) return false;
     car.model = modelId;
     stockLooks(car);
     return true;
@@ -516,7 +567,7 @@
     return d;
   }
 
-  const rosterCap = (state) => state.slots + D.RESERVE_SEATS;
+  const rosterCap = (state) => state.slots - (isMine(state.cars[0]) ? 1 : 0) + D.RESERVE_SEATS;   // one per team pit (you drive pit 1), plus reserves
   const rosterFull = (state) => state.drivers.length >= rosterCap(state);
   /* A car with nobody to drive it: prospects come at once. */
   const needsDriver = (state) => state.cars.some((c) => c.driver == null) && benchDrivers(state).length === 0;
@@ -626,7 +677,7 @@
   /* Put a driver in a car. If they were driving another car, the two drivers swap seats. */
   function assignDriver(state, carId, driverId) {
     const car = getCar(state, carId);
-    if (!car || !getDriver(state, driverId)) return false;
+    if (!car || car.mine || !getDriver(state, driverId)) return false;   // you always drive your own cars, and only them
     const from = carOfDriver(state, driverId);
     if (from === car) return true;
     if (from) from.driver = car.driver;
@@ -696,15 +747,15 @@
     const o = raw.owned || {};
     const paid = (list, all) => (Array.isArray(list) ? Array.from(new Set(list.filter((id) => byId(all, id) && byId(all, id).cost > 0))) : []);
     s.drivers = raw.drivers.filter(isDriver).map((d) => cleanDriver(d, num));
-    s.cars = raw.cars.filter((c) => c && model(c.model)).slice(0, s.slots).map((c, i) => {
+    const cleanCar = (c, i) => {
       const parts = emptyParts();
       D.PARTS.forEach((p) => {
         const lv = Math.floor(num(c.parts && c.parts[p.id], 0));
         parts[p.id] = Math.min(D.PART_MAX, lv);
       });
-      const driver = s.drivers.some((d) => d.id === c.driver) ? c.driver : null;
+      const driver = c.mine ? YOU : s.drivers.some((d) => d.id === c.driver) ? c.driver : null;
       const paint = byId(D.PAINTS, c.paint) || D.PAINTS.find((p) => p.color === c.color) || byId(D.PAINTS, D.FACTORY_PAINTS[i % D.FACTORY_PAINTS.length]);
-      return { id: c.id, model: c.model, parts, driver, paint: paint.id, color: paint.color,
+      return { id: c.id, model: c.model, parts, driver, ...(c.mine ? { mine: true } : {}), paint: paint.id, color: paint.color,
         rims: byId(D.RIMS, c.rims) ? c.rims : 'steel', kit: byId(D.KITS, c.kit) ? c.kit : 'stock', glow: byId(D.GLOWS, c.glow) ? c.glow : 'none',
         // what was bought for this car. Saves from when cosmetics belonged to the team (raw.owned): every car
         // keeps the team's paints, rims and underglows, and the kits bought for its model
@@ -712,8 +763,21 @@
           paint: paid(c.owned ? c.owned.paint : o.paints, D.PAINTS), rims: paid(c.owned ? c.owned.rims : o.rims, D.RIMS),
           glow: paid(c.owned ? c.owned.glow : o.glows, D.GLOWS), kit: paid(c.owned ? c.owned.kit : o.kits && o.kits[c.model], D.KITS),
         } };
+    };
+    s.cars = raw.cars.filter((c) => c && model(c.model)).slice(0, s.slots).map(cleanCar);
+    s.garage = (Array.isArray(raw.garage) ? raw.garage : []).filter((c) => c && model(c.model)).map((c, i) => Object.assign(cleanCar(c, i), { mine: true, driver: YOU }));
+    // pit 1 is yours. A save from before you drove: pit 1's car becomes yours, and its driver moves to the bench
+    const mineAt = s.cars.findIndex((c) => c.mine);
+    if (mineAt > 0) s.cars.unshift(s.cars.splice(mineAt, 1)[0]);
+    else if (mineAt < 0 && s.cars.length) { s.cars[0].mine = true; s.cars[0].driver = YOU; }
+    if (!s.cars.length) { const c = addCar(s, 'kumo'); c.mine = true; c.driver = YOU; }
+    s.cars.slice(1).forEach((c) => { if (c.mine) { c.mine = false; c.driver = null; } });   // only one of your cars races
+    s.cars.forEach((c) => {   // a team car standing empty gets the best driver on the bench (pit 1's old driver, in a converted save)
+      if (c.mine || c.driver != null) return;
+      const bench = s.drivers.filter((d) => !carOfDriver(s, d.id)).sort((x, y) => driverMult(y) - driverMult(x))[0];
+      if (bench) c.driver = bench.id;
     });
-    s.cars.forEach((c) => {   // nothing worn that the car does not own
+    s.cars.concat(s.garage).forEach((c) => {   // nothing worn that the car does not own
       if (!ownsCosmetic(c, 'paint', c.paint)) { c.paint = D.FACTORY_PAINTS[0]; c.color = byId(D.PAINTS, c.paint).color; }
       if (!ownsCosmetic(c, 'rims', c.rims)) c.rims = 'steel';
       if (!ownsCosmetic(c, 'kit', c.kit)) c.kit = 'stock';
@@ -728,7 +792,7 @@
     }
     s.prospects = Array.isArray(raw.prospects) && raw.prospects.length && raw.prospects.every(isDriver)
       ? raw.prospects.map((d) => cleanDriver(d, num)) : null;
-    const ids = s.cars.map((c) => c.id || 0).concat(s.drivers.map((d) => d.id || 0), (s.prospects || []).map((d) => d.id || 0));
+    const ids = s.cars.concat(s.garage).map((c) => c.id || 0).concat(s.drivers.map((d) => d.id || 0), (s.prospects || []).map((d) => d.id || 0));
     s.nextId = Math.max(Math.floor(num(raw.nextId, 1)), Math.max(0, ...ids) + 1);
     return s;
   }
@@ -773,6 +837,7 @@
     bubble, boost, fxLeft, bubbleGap, rollBubble, popBubble, tickFx,
     place, bestPlace, nextPlace, ownsPlace, partCap, modelPlace, modelUnlocked, maxPits, venueMaxed, levelsMaxed, venueProgress, lineMult, mediaLevel, bubblePay,
     placeLocked, buyPlace, movePlace,
+    YOU, you, isMine, myCars, myNextModel, myCarCost, buyMyCar, raceMyCar, myNextStyle,
     rankOf, rank, credFor, addCred, streetMapOpen, cosmetic, cosmeticCost, freeLook, tradeStyle, looksToBuy, ownsCosmetic, looksBonus, bestTier, cosmeticTier, tierOwned, releaseDriver, cosmeticUnlocked, applyCosmetic, buyCosmetic,
     rosterCap, rosterFull, needsDriver, tryoutWait, holdTryout, mentored, signProspect, dismissProspects,
     fmt, money, duration, clock,

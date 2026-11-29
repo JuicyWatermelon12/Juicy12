@@ -30,7 +30,7 @@
       document.getElementById('nogl').hidden = false;
       return;
     }
-    const garage = DT.Garage(world, state, { carLook: (car) => (ui && ui.carLook ? ui.carLook(car) : car) });
+    const garage = DT.Garage(world, state, { carLook: (car) => (ui && ui.carLook ? ui.carLook(car) : car), pitCar: (i) => (ui ? ui.pitCar(i) : state.cars[i]) });
     ui = DT.UI(state, world, {
       garage,
       changed: () => { world.sync(); writeSave(state); },

@@ -169,6 +169,9 @@
     FLAIR_DIV: 200,    // style x (1 + flair / 200)
     CONTROL_HALF: 40,  // crash rate / (1 + control / 40)
     LEVEL_STAT: 0.08,  // each level adds 8% of the base stats
+    /* You: the driver of your own cars. Your level is your street cred rank + 1 (1 to 20), each adding LEVEL_STAT of these
+       base stats, like a team driver's level. YOU_NAME stands in until players choose a username. */
+    YOU_STATS: { skill: 19, control: 19, flair: 19 }, YOU_NAME: 'You', YOU_HELMET: '#ff6b2c',
     XP_BASE: 90,       // seconds of drifting for level 2
     XP_GROWTH: 1.25,   // each level needs this much more than the last
     MENTOR_SHARE: 0.5, // a retiring driver passes this share of their experience to their replacement

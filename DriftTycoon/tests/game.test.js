@@ -11,7 +11,15 @@ const zero = (o) => Object.assign(Object.fromEntries(D.VENUE.map((v) => [v.id, 0
 const maxed = () => Object.fromEntries(D.VENUE.map((v) => [v.id, v.max]));
 const line = (id) => D.VENUE.find((v) => v.id === id);
 const own = (s, upTo) => { while (s.placeOwned < upTo) { s.placeOwned++; s.levels[s.placeOwned] = zero(); } return s; };
-const rich = () => { const s = own(G.newState(1000), LAST); s.cash = 1e18; G.movePlace(s, LAST); return s; };
+/* The start before you drove your own car: pit 1 holds a team car driven by a Common rookie. Tests of team cars
+   and drivers start from it; tests of your own cars use G.newState as it is. */
+const teamStart = (s) => {
+  const c = s.cars[0], d = { id: s.nextId++, name: 'Sam "Rookie" Okada', rarity: 'common', skill: 12, control: 16, flair: 10, helmet: '#ffffff', level: 1, xp: 0, trait: null };
+  delete c.mine; s.drivers.push(d); c.driver = d.id;
+  return s;
+};
+const rich = () => { const s = own(teamStart(G.newState(1000)), LAST); s.cash = 1e18; G.movePlace(s, LAST); return s; };
+const richMine = () => { const s = own(G.newState(1000), LAST); s.cash = 1e18; G.movePlace(s, LAST); return s; };   // as a new game starts: pit 1 is yours
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) < eps, a + ' vs ' + b);
 const mk = (s, fields) => Object.assign({ id: s.nextId++, name: 'T' + s.nextId, rarity: 'common', skill: 20, control: 20, flair: 20,
   helmet: '#fff', level: 1, xp: 0, trait: null }, fields);
@@ -19,7 +27,7 @@ const mk = (s, fields) => Object.assign({ id: s.nextId++, name: 'T' + s.nextId, 
 const tryout = (s, seed) => { s.cash = 1e18; s.nextTryoutAt = 0; assert.ok(G.holdTryout(s, 1e6, G.seeded(seed))); return s.prospects; };
 
 test('a new team has one Kumo, a level 1 rookie, one pit and one mechanic', () => {
-  const s = G.newState(0);
+  const s = teamStart(G.newState(0));
   assert.equal(s.cars.length, 1);
   assert.equal(s.cars[0].model, 'kumo');
   const d = G.driverOf(s, s.cars[0]);
@@ -33,7 +41,7 @@ test('a new team has one Kumo, a level 1 rookie, one pit and one mechanic', () =
 });
 
 test('a car with no driver scores nothing and never crashes', () => {
-  const s = G.newState(0);
+  const s = teamStart(G.newState(0));
   s.cars[0].driver = null;
   assert.equal(G.carStyle(s, s.cars[0]), 0);
   assert.equal(G.carCrashRate(s, s.cars[0]), 0);
@@ -149,7 +157,7 @@ test('venue upgrades: seven lines, about fifty levels, the same totals at the to
 });
 
 test('the next venue goes on sale only once every upgrade at the best venue owned is maxed', () => {
-  const s = G.newState(0), next = D.VENUES[1];
+  const s = teamStart(G.newState(0)), next = D.VENUES[1];
   s.cash = 1e15;
   assert.ok(G.placeLocked(s));
   assert.equal(G.buyPlace(s), false, 'locked while the Parking Lot is not fully built');
@@ -197,7 +205,7 @@ test('pits limit how many cars the team can own', () => {
 });
 
 test('driver levels: seat time adds levels, each level grows the stats, rarity sets the cap', () => {
-  const s = G.newState(0);
+  const s = teamStart(G.newState(0));
   const d = mk(s, { skill: 20, control: 30, flair: 10 });
   assert.equal(G.xpToNext(d), D.XP_BASE);
   assert.equal(G.addXP(d, D.XP_BASE - 1), 0);
@@ -378,7 +386,7 @@ test('uptime rises with faster repairs, and expected income sits below the all-r
 
 test('away: nothing under the minimum, expected income after it, capped; seated drivers gain experience', () => {
   const t0 = 5000;
-  const s = G.newState(t0);
+  const s = teamStart(G.newState(t0));
   assert.equal(G.offlineEarnings(s, t0 + 10 * 1000).cash, 0);
   const hour = G.offlineEarnings(s, t0 + 3600 * 1000);
   near(hour.cash, G.expectedIncome(s) * 3600, 1e-6);
@@ -404,7 +412,7 @@ test('prices outrun what they buy, so the economy cannot snowball', () => {
 });
 
 test('save and load round-trips, prospects included; broken saves give a new team', () => {
-  const s = rich();
+  const s = richMine();
   G.buySlot(s); G.buyCar(s, 'hachi'); G.buyVenue(s, 'prep'); G.hireMech(s);
   tryout(s, 5); G.signProspect(s, 0);
   G.buyPart(s, s.cars[1].id, 'angle');
@@ -419,7 +427,7 @@ test('save and load round-trips, prospects included; broken saves give a new tea
   odd.cars[0].model = 'nope'; odd.cars[1].driver = 9999; odd.cash = -5; odd.drivers[0].level = 999; odd.drivers[0].trait = 'nope';
   const fixed = G.load(odd, 0);
   assert.equal(fixed.cars.length, 1);
-  assert.equal(fixed.cars[0].driver, null);
+  assert.ok(fixed.cars[0].mine && fixed.cars[0].driver === G.YOU, 'with your car gone, the car left in pit 1 becomes yours');
   assert.equal(fixed.cash, D.START_CASH);
   assert.equal(fixed.drivers[0].level, G.levelCap(fixed.drivers[0]));
   assert.equal(fixed.drivers[0].trait, null);
@@ -450,7 +458,7 @@ test('number formatting', () => {
 });
 
 test('every cost is a positive whole number and each model costs and scores more than the last', () => {
-  const s = G.newState(0);
+  const s = teamStart(G.newState(0));
   for (const p of D.PARTS) assert.ok(Number.isInteger(G.partCost(s.cars[0], p.id)) && G.partCost(s.cars[0], p.id) > 0);
   for (const v of D.VENUE) assert.ok(G.venueCost(s, v.id) > 0);
   assert.ok(G.tryoutCost(s) > 0);
@@ -473,7 +481,7 @@ const drive = (run, steerFn, seconds) => {
 const straight = (halfW) => ({ pts: Array.from({ length: 40000 }, (_, i) => ({ x: 0, z: i, h: 0, k: 0 })), ds: 1, n: 40000, halfW, gen: null,
   speed: { top: 1, perKm: T.SPEED_PER_KM } });
 const go = (road, setup) => { const run = C.newRun(road, setup); run.hold = 0; return run; };
-const stock = () => { const s = G.newState(0); return { s, car: s.cars[0], setup: C.carSetup(s, s.cars[0]) }; };
+const stock = () => { const s = teamStart(G.newState(0)); return { s, car: s.cars[0], setup: C.carSetup(s, s.cars[0]) }; };
 
 test('street road: endless, made on demand, same seed same road, always heading downhill', () => {
   const a = C.newRoad(G.seeded(7)), b = C.newRoad(G.seeded(7)), c = C.newRoad(G.seeded(8));
@@ -613,7 +621,7 @@ test('city road: as drivable as the mountain pass, and about as hard for the tes
 test('street maps: both open from the start, records kept per map, and a map can be locked by rank or venue', () => {
   const s = rich();
   assert.deepEqual(D.STREET_MAPS.map((m) => [m.id, m.name, m.road]), [['pass', 'Mountain Pass', 'pass'], ['downtown', 'Neon City Downtown', 'city']]);
-  assert.ok(D.STREET_MAPS.every((m) => G.streetMapOpen(G.newState(0), m.id)), 'open from the start');
+  assert.ok(D.STREET_MAPS.every((m) => G.streetMapOpen(teamStart(G.newState(0)), m.id)), 'open from the start');
   assert.equal(G.streetMapOpen(s, 'nope'), false);
   // records: a Downtown run keeps its own best score and distance
   const car = s.cars[0];
@@ -631,7 +639,7 @@ test('street maps: both open from the start, records kept per map, and a map can
   const m = D.STREET_MAPS[1], keep = m.unlock;
   try {
     m.unlock = { rank: 5 };
-    const t = G.newState(0);
+    const t = teamStart(G.newState(0));
     assert.equal(G.streetMapOpen(t, 'downtown'), false);
     G.addCred(t, D.RANKS[5].cred);
     assert.ok(G.streetMapOpen(t, 'downtown'));
@@ -822,7 +830,7 @@ test('street setup: parts and the driver change the car on the road', () => {
 });
 
 test('street payout: points buy seconds of team income, the driver gets double seat time, records are kept', () => {
-  const s = G.newState(0), car = s.cars[0], d = G.driverOf(s, car);
+  const s = teamStart(G.newState(0)), car = s.cars[0], d = G.driverOf(s, car);
   const run = C.newRun(C.newRoad(G.seeded(1)), C.carSetup(s, car));
   Object.assign(run, { score: 7000, t: 50, hits: 3, dist: 1234, done: true });
   const income = G.expectedIncome(s);
@@ -882,7 +890,7 @@ test('street cred: ranks only go up, each needs more than the last, and a new ra
   const top = G.rankOf(1e9);
   assert.equal(top.index, D.RANKS.length - 1);
   assert.equal(top.next, null);
-  const s = G.newState(0);
+  const s = teamStart(G.newState(0));
   let r = G.addCred(s, D.RANKS[1].cred - 1);
   assert.equal(r.after.index, 0);
   assert.deepEqual(r.unlocked, []);
@@ -917,7 +925,7 @@ test('cosmetics data: set prices, dearer at higher ranks, every rank needed exis
 });
 
 test('cosmetics: locked until the rank, bought once with cash; looks add venue style and nothing else', () => {
-  const s = G.newState(0), car = s.cars[0];
+  const s = teamStart(G.newState(0)), car = s.cars[0];
   const before = { style: G.carStyle(s, car), crash: G.carCrashRate(s, car), setup: C.carSetup(s, car), income: G.expectedIncome(s) };
   s.cash = 1e12;
   assert.ok(!G.cosmeticUnlocked(s, 'paint', 'midnight'));
@@ -1060,7 +1068,7 @@ test('venue ladder: each venue costs more, has at least as many pits, more style
 });
 
 test('a venue limits pits, car models, part stages and upgrade levels', () => {
-  const s = G.newState(0), car = s.cars[0], lot = D.VENUES[0], next = D.VENUES[1];
+  const s = teamStart(G.newState(0)), car = s.cars[0], lot = D.VENUES[0], next = D.VENUES[1];
   s.cash = 1e18;
   for (let i = 0; i < 10; i++) G.buySlot(s);
   assert.equal(s.slots, lot.pits);
@@ -1081,7 +1089,7 @@ test('a venue limits pits, car models, part stages and upgrade levels', () => {
 });
 
 test('venues are kept: buying adds one, each keeps its own upgrade levels, and the team moves between them', () => {
-  const s = G.newState(0), car = s.cars[0], lot = D.VENUES[0], next = D.VENUES[1];
+  const s = teamStart(G.newState(0)), car = s.cars[0], lot = D.VENUES[0], next = D.VENUES[1];
   assert.equal(G.movePlace(s), false, 'nowhere else to go yet');
   assert.equal(G.movePlace(s, 1), false, 'not bought yet');
   s.cash = next.cost - 1;
@@ -1161,7 +1169,7 @@ test('late looks: eight more ranks run into the Carrier, and the late items are 
 });
 
 test('underglow: on sale by rank, adds style, kept in the save', () => {
-  const s = G.newState(0), car = s.cars[0];
+  const s = teamStart(G.newState(0)), car = s.cars[0];
   assert.equal(car.glow, 'none');
   assert.ok(G.ownsCosmetic(car, 'glow', 'none'));
   s.cash = 1e13;
@@ -1180,7 +1188,7 @@ test('underglow: on sale by rank, adds style, kept in the save', () => {
 });
 
 test('drift steering sensitivity: a setting that defaults to 1, stays in range, and is kept in the save', () => {
-  const s = G.newState(0), [lo, hi] = T.STEER_SENS;
+  const s = teamStart(G.newState(0)), [lo, hi] = T.STEER_SENS;
   assert.equal(G.steerSens(s), 1);
   assert.ok(lo < 1 && hi > 1);
   assert.equal(G.setSteerSens(s, 0.8), 0.8);
@@ -1198,7 +1206,7 @@ test('drift steering sensitivity: a setting that defaults to 1, stays in range, 
 });
 
 test('testing tools: fill the pits, own every venue, a Legendary tryout, skip an hour, start a run further down the road', () => {
-  const s = G.newState(0), rng = G.seeded(4);
+  const s = teamStart(G.newState(0)), rng = G.seeded(4);
   // fill the pits: every pit at the best venue owned, the best car on sale, a driver in every seat
   own(s, 2);
   G.testFillPits(s, rng);
@@ -1235,13 +1243,13 @@ test('testing tools: fill the pits, own every venue, a Legendary tryout, skip an
   // the tools can be hidden; the setting is kept
   s.settings.testing = false;
   assert.equal(G.load(G.serialize(s), 0).settings.testing, false);
-  assert.equal(G.newState(0).settings.testing, true);
+  assert.equal(teamStart(G.newState(0)).settings.testing, true);
 });
 
 /* ---------- Tap bubbles ---------- */
 
 test('bubbles: the gap is inside its range, kinds come by weight, and a running effect does not come again', () => {
-  const rng = G.seeded(3), s = G.newState(0), counts = {};
+  const rng = G.seeded(3), s = teamStart(G.newState(0)), counts = {};
   for (let i = 0; i < 500; i++) { const g = G.bubbleGap(rng); assert.ok(g >= D.BUBBLE_GAP[0] && g <= D.BUBBLE_GAP[1]); }
   for (let i = 0; i < 6000; i++) { const id = G.rollBubble(s, rng); counts[id] = (counts[id] || 0) + 1; }
   const total = D.BUBBLES.reduce((t, b) => t + b.weight, 0);
@@ -1252,7 +1260,7 @@ test('bubbles: the gap is inside its range, kinds come by weight, and a running 
 });
 
 test('bubbles: a perfect drift pays cash at once; a wave and a meet lift the venue for a while and then end', () => {
-  const s = G.newState(0), car = s.cars[0];
+  const s = teamStart(G.newState(0)), car = s.cars[0];
   for (const p of D.PARTS) car.parts[p.id] = 3;   // more style than the crowd can cheer
   const base = G.incomeRate(s), income = G.expectedIncome(s), cash = s.cash;
   assert.ok(base.full);
@@ -1399,7 +1407,128 @@ test('trading up always pays in style, even from a car with every top look onto 
   car.owned = { paint: [], rims: [], kit: [], glow: [] };
   const all = Object.keys(D.COSMETIC_TIERS).reduce((t, k) => t + D.COSMETIC_TIERS[k][D.COSMETIC_TIERS[k].length - 1].style, 0);
   near(G.looksToBuy(s, car), all);
-  assert.equal(G.looksToBuy(G.newState(0), G.newState(0).cars[0]), 0, 'nothing on sale at the first rank');
+  assert.equal(G.looksToBuy(teamStart(G.newState(0)), teamStart(G.newState(0)).cars[0]), 0, 'nothing on sale at the first rank');
+});
+
+/* ---------- You and your own cars ---------- */
+
+test('you: a new game starts with your Kumo in pit 1 and you at the wheel, levelling up with street cred', () => {
+  const s = G.newState(0), car = s.cars[0];
+  assert.equal(s.cars.length, 1);
+  assert.ok(car.mine && car.driver === G.YOU && car.model === 'kumo');
+  assert.deepEqual(s.drivers, [], 'no team drivers to start with: no Rookie');
+  assert.deepEqual(s.garage, []);
+  const d = G.driverOf(s, car);
+  assert.ok(d.you);
+  assert.equal(d.name, D.YOU_NAME);
+  assert.deepEqual([d.skill, d.control, d.flair], [D.YOU_STATS.skill, D.YOU_STATS.control, D.YOU_STATS.flair]);
+  assert.equal(d.trait, null);
+  assert.equal(d.level, 1);
+  assert.equal(G.needsDriver(s), false, 'your car needs no tryout');
+  // your level is your rank + 1, and it grows your stats like a team driver's level
+  for (const r of [3, 10, D.RANKS.length - 1]) {
+    G.addCred(s, D.RANKS[r].cred - s.street.cred);
+    const me = G.driverOf(s, car);
+    assert.equal(me.level, r + 1);
+    assert.equal(G.driverStats(me).skill, Math.round(D.YOU_STATS.skill * (1 + D.LEVEL_STAT * r)));
+  }
+  console.log('   your stats at the top rank: ' + JSON.stringify(G.driverStats(G.you(s))));
+  // nobody else drives your car, and you drive no team car
+  const t = G.newState(0); t.cash = 1e9;
+  G.buySlot(t); G.buyCar(t, 'kumo');
+  const d2 = mk(t); t.drivers.push(d2); t.cars[1].driver = d2.id;
+  assert.equal(G.assignDriver(t, t.cars[0].id, d2.id), false);
+  assert.equal(t.cars[0].driver, G.YOU);
+  assert.equal(G.rosterCap(t), 1 + D.RESERVE_SEATS, 'the roster is one per team pit plus reserves: you are not on it');
+  // seat time levels up team drivers only; your level stays your rank
+  G.awayXP(t, 3600);
+  assert.ok(d2.level > 1 || d2.xp > 0);
+  assert.equal(G.driverOf(t, t.cars[0]).level, 1);
+});
+
+test('your cars: buy each model once, in order, at list price; it starts stock and waits in your garage until you race it', () => {
+  const s = richMine();
+  G.addCred(s, 1e6);
+  const kumo = s.cars[0];
+  for (const p of D.PARTS) kumo.parts[p.id] = 3;
+  assert.ok(G.buyCosmetic(s, kumo.id, 'paint', 'black'));
+  assert.equal(G.myNextModel(s).id, 'hachi');
+  assert.equal(G.buyMyCar(s, 'kaze'), false, 'only the next model');
+  assert.equal(G.tradeCar(s, kumo.id, 'hachi'), false, 'your cars are not traded up');
+  // what the Buy row shows: the next model with this car's parts, in free looks
+  near(G.myNextStyle(s, kumo.id, 'hachi'), (G.model('hachi').base / G.model('kumo').base) / G.looksMult(kumo));
+  s.cash = 1e12;   // small enough for exact sums
+  let cash = s.cash;
+  const hachi = G.buyMyCar(s, 'hachi');
+  assert.ok(hachi);
+  near(cash - s.cash, G.model('hachi').cost, 1e-3, 'list price');
+  assert.ok(hachi.mine && hachi.driver === G.YOU);
+  assert.ok(D.PARTS.every((p) => hachi.parts[p.id] === 0), 'stock parts');
+  assert.deepEqual([hachi.rims, hachi.kit, hachi.glow], ['steel', 'stock', 'none']);
+  assert.deepEqual(hachi.owned, { paint: [], rims: [], kit: [], glow: [] });
+  assert.equal(s.cars[0], kumo, 'the Kumo still races');
+  assert.deepEqual(s.garage, [hachi]);
+  assert.deepEqual(G.myCars(s).map((c) => c.model), ['kumo', 'hachi']);
+  assert.equal(G.myNextModel(s).id, 'kaze');
+  assert.equal(G.buyMyCar(s, 'hachi'), false, 'one of each');
+  // a car in your garage earns nothing, but takes parts and looks
+  const inc = G.expectedIncome(s);
+  assert.ok(G.buyPart(s, hachi.id, 'engine') && G.buyCosmetic(s, hachi.id, 'rims', 'six'));
+  near(G.expectedIncome(s), inc, 1e-9);
+  // racing it: it takes pit 1, the Kumo goes to your garage with everything it had
+  assert.ok(G.raceMyCar(s, hachi.id));
+  assert.equal(s.cars[0], hachi);
+  assert.deepEqual(s.garage, [kumo]);
+  assert.ok(D.PARTS.every((p) => kumo.parts[p.id] === 3) && kumo.paint === 'black', 'the Kumo keeps its parts and paint');
+  assert.ok(G.expectedIncome(s) !== inc);
+  assert.ok(G.raceMyCar(s, kumo.id) && s.cars[0] === kumo && s.garage[0] === hachi, 'and back');
+  // your cars don't count toward the team's car prices, and the team's cars don't change yours
+  const before = G.carCost(s, 'hachi');
+  G.buyMyCar(s, 'kaze');
+  near(G.carCost(s, 'hachi'), before);
+  G.buySlot(s); G.buyCar(s, 'kaze');
+  near(G.myCarCost(s, 'rotor'), G.model('rotor').cost);
+  // saved and loaded: your garage comes back
+  const back = G.load(G.serialize(s), 0);
+  assert.deepEqual(back.garage, s.garage);
+  assert.deepEqual(back.cars, s.cars);
+});
+
+test('Drift mode with your car: your stats drive it, and you gain street cred, not seat time', () => {
+  const s = richMine(), car = s.cars[0];
+  const setup = C.carSetup(s, car), me = G.driverStats(G.you(s));
+  near(setup.bonus, (1 + T.BONUS_PER_STANCE * 0 + T.BONUS_PER_TIRES * 0) * (1 + me.skill / T.SKILL_DIV) * (1 + me.flair / T.FLAIR_DIV));
+  const run = go(C.newRoad(G.seeded(4)), setup);
+  run.map = 'pass';
+  drive(run, (r) => C.drifter(r, 0.55), 90);
+  const cred = s.street.cred, res = C.collect(s, car, run);
+  assert.equal(res.levels, 0, 'no driver levels from seat time');
+  assert.ok(res.driver.you);
+  assert.ok(s.street.cred > cred, 'street cred instead');
+});
+
+test('old saves: pit 1 becomes your car, with its parts and looks, and its driver moves to an empty team car or the bench', () => {
+  const s = rich(), car = s.cars[0], rookie = G.driverOf(s, car);
+  for (const p of D.PARTS) car.parts[p.id] = 2;
+  G.addCred(s, 1e6); G.buyCosmetic(s, car.id, 'paint', 'black');
+  G.addXP(rookie, 300);
+  G.buySlot(s); G.buyCar(s, 'hachi');
+  const old = JSON.parse(G.serialize(s));
+  delete old.garage;
+  const back = G.load(old, 0), mine = back.cars[0];
+  assert.ok(mine.mine && mine.driver === G.YOU);
+  assert.ok(D.PARTS.every((p) => mine.parts[p.id] === 2) && mine.paint === 'black');
+  const r = back.drivers.find((d) => d.id === rookie.id);
+  assert.ok(r && G.carOfDriver(back, r.id) !== mine, 'the old driver no longer drives pit 1');
+  assert.equal(r.level, rookie.level);
+  assert.equal(back.cars[1].driver, r.id, 'and takes the empty team car');
+  assert.ok(!back.cars[1].mine);
+  assert.deepEqual(back.garage, []);
+  // with no empty team car, they wait on the bench
+  const solo = JSON.parse(G.serialize(rich()));
+  delete solo.garage;
+  const one = G.load(solo, 0);
+  assert.ok(one.cars[0].mine && one.drivers.length === 1 && !G.carOfDriver(one, one.drivers[0].id), 'on the bench');
 });
 
 test('car prices: each car of a model costs more than the last, counting cars at that model or better', () => {
@@ -1430,7 +1559,7 @@ test('car prices: each car of a model costs more than the last, counting cars at
 });
 
 test('pit stops: their length slides down with mechanic training, and they cost uptime', () => {
-  const s = G.newState(0), car = s.cars[0], top = G.mechTopLevel();
+  const s = teamStart(G.newState(0)), car = s.cars[0], top = G.mechTopLevel();
   assert.deepEqual(G.pitTime(s, 0), D.PIT_TIME);
   assert.deepEqual(G.pitTime(s, top).map((x) => Math.round(x * 1e9) / 1e9), D.PIT_TIME_TRAINED);
   assert.deepEqual(D.PIT_TIME, [10, 20]); assert.deepEqual(D.PIT_TIME_TRAINED, [5, 15]); assert.deepEqual(D.PIT_EVERY, [120, 180]);
@@ -1452,13 +1581,13 @@ test('part stages: every stage costs more than the last, the Parking Lot keeps i
   assert.equal(k.length, D.PART_MAX);
   assert.deepEqual(k.slice(0, 2), [1, 50], 'the Parking Lot\'s stages are unchanged');
   for (let i = 1; i < k.length; i++) assert.ok(k[i] > k[i - 1] * 20, 'stage ' + (i + 1) + ' costs well over the last');
-  const car = G.newState(0).cars[0];
+  const car = teamStart(G.newState(0)).cars[0];
   car.parts.engine = D.PART_MAX;
   assert.equal(G.partCost(car, 'engine'), Infinity, 'nothing past the top stage');
 });
 
 test('upgrade gains: what a purchase adds to the long-run income, worked out on a copy', () => {
-  const s = rich();
+  const s = richMine();
   s.cash = 1e12;
   const car = s.cars[0], before = JSON.stringify(s);
   // a part, a grandstand, a sponsor, mechanic training: the gain matches really buying it
@@ -1479,7 +1608,7 @@ test('upgrade gains: what a purchase adds to the long-run income, worked out on 
   }
   assert.equal(G.gain(s, () => false), null, 'a purchase that can\'t be made has no gain');
   // a full crowd (three cars at the Parking Lot with no grandstands): style upgrades earn nothing, crowd and cash upgrades do
-  const f = G.newState(0);
+  const f = teamStart(G.newState(0));
   f.cash = 1e9;
   G.buySlot(f); G.buyCar(f, 'kumo'); G.buySlot(f); G.buyCar(f, 'kumo');
   let seed = 3; const rng = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);

@@ -277,7 +277,7 @@
     G.earn(state, res.cash);
     const d = G.driverOf(state, car);
     res.driver = d;
-    res.levels = d ? G.addXP(d, res.xp * (G.trait(d).xp || 1)) : 0;
+    res.levels = d && !d.you ? G.addXP(d, res.xp * (G.trait(d).xp || 1)) : 0;   // you level up with street cred instead
     const best = (rec.best[run.map || 'pass'] = rec.best[run.map || 'pass'] || { score: 0, dist: 0 });   // records are kept per map
     res.map = run.map || 'pass';
     res.bestScore = res.score > best.score; res.bestDist = res.dist > best.dist;

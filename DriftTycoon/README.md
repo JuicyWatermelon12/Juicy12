@@ -26,13 +26,32 @@ of away earnings, and start a Drift run at 5 km.
   it used to be all of them within 8–35%). This made the whole game about 9% longer (29–30½ hours). Upgrades are
   occasional and each one shows: stance lowers the car, the angle
   kit widens its drift angle, tires add smoke, engine and turbo add wings, an intercooler and exhaust flames.
-  Trading a car up to the next model keeps its parts and driver. **Each car of a model costs more than the last:**
-  the price is the model's list price × `CAR_PRICE_GROWTH` (1.3) for every car the team already has at that model
-  or a better one, for trade-ups and new cars alike (the sixth car of a model costs about 3.7× list). This made the
+  Trading a team car up to the next model keeps its parts and driver (your own cars are bought new instead; see
+  **You**). **Each team car of a model costs more than the last:** the price is the model's list price ×
+  `CAR_PRICE_GROWTH` (1.3) for every team car already at that model or a better one, for trade-ups and new cars alike (the sixth car of a model costs about 3.7× list). This made the
   whole game about 10% slower together with pit stops (pacing sim: about 27–28 hours, from 24–26). In Drift mode, stages past Works change
   handling by only 0.4 of a stage each (`HANDLING_EXTRA`), so the latest builds stay drivable; they still add
   their full style at the venue and their score bonus.
-- **Drivers:** a small team, one driver per pit plus one reserve. Each has a rarity (Common, Rare, Epic,
+- **You:** pit 1's car is always yours and you drive it, shown as "You" (a stand-in until players choose usernames).
+  You start at 19 skill / 19 control / 19 flair (`YOU_STATS`, the middle of the Common range) with no trait, and
+  your level is your street cred rank + 1 (1 to 20), each level adding 8% of those stats like a team driver's
+  level: about 48 each at the top rank. A new game starts with your Kumo and no team drivers (there is no Rookie).
+  - **Your cars:** every car you buy is yours to keep, one of each model, in order (the next model up once it is on
+    sale), at the model's list price (`myCarCost`): they don't count toward the team's rising car prices. A new car
+    of yours starts on stock parts and free looks and waits in your garage (`state.garage`) until you race it. Pit
+    1's Garage page has a "Your cars" strip to look at any of them, with parts and looks to buy for each and a
+    "Race it" button that puts it in pit 1 (the car there goes back to your garage, with everything it had). The
+    "Next car" row says what the new model would score with the same parts ("+300% style with the same parts ·
+    starts on stock parts") and has Preview and Buy. Your cars are never traded up; team cars still trade up and
+    keep their parts.
+  - Only your cars can be driven in Drift mode; you don't gain seat time, you gain street cred. You aren't on the
+    roster (it is one driver per team pit plus a reserve), can't be moved or let go, and nobody else drives your car.
+  - Pacing sim: the player buys their next car together with parts to match their current car's stages when that
+    pays back fastest, then races it. The whole game takes about 23 h 38 min (23 h 36 min to 23 h 40 min over three
+    seeds), from about 23 h before: about 3% longer. The longest wait with something left to buy is 27 minutes.
+  - Saves from before: pit 1's car becomes yours with its parts and looks; its driver keeps their level and takes
+    an empty team car, or waits on the bench.
+- **Drivers:** a small team, one driver per team pit plus one reserve. Each has a rarity (Common, Rare, Epic,
   Legendary), three stats and sometimes a trait (Showboat, Safe Hands, Tandem Ace, …). Skill and flair raise
   style; control lowers the crash rate.
   - **Seat time:** drivers level up while their car drifts, and each level grows their stats. Rarity sets how far
@@ -138,7 +157,8 @@ of away earnings, and start a Drift run at 5 km.
   | Neon City | rooftop lasers (Lighting), a turning hologram billboard (Sponsors), a news helicopter whose spotlight follows the leader (Media) |
   | Aircraft Carrier | a jet formation flying over (Media), landing lights chasing down the angled deck (Lighting), signal flags strung from the island (Fan zone) |
 - **Away earnings:** up to four hours at the team's long-run rate, crashes included.
-- **Drift mode** (the Drift button; the code calls it "touge"): the main way to earn. Drive one of your own cars.
+- **Drift mode** (the Drift button; the code calls it "touge"): the main way to earn. Drive any of your own cars
+  (the one racing in pit 1 keeps earning at the venue meanwhile); the menu lists only yours, with you as the driver.
   The car drives itself; you slide one finger left and right to steer (arrow keys or A / D on a keyboard). The
   car's direction of travel lags behind its nose, so it slides through every bend. The menu has two kinds of map:
   - **Street:** street maps (`STREET_MAPS` in `src/data.js`), endless roads generated as you go, both open from the
@@ -174,7 +194,8 @@ of away earnings, and start a Drift run at 5 km.
     x21, x23, x25, x27, x29, and x31 from the tenth kilometre on (at x1, 330 points pay one second). Against the
     flat pay runs had before (60 points a second, +20% per clean kilometre), a run that ends at 1 km pays about
     15%, 2 km about half, 3 km the same, 5 km about twice and 8 km about three times as much. The run's cash and
-    the current rate show under "End run", each kilometre marker announces the new rate. The driver earns double seat time.
+    the current rate show under "End run", each kilometre marker announces the new rate. Runs are always in your own
+    cars, so they earn street cred (your driver level) rather than seat time.
   - **Result card:** only what matters: the cash, the distance and the points (with "New best" tags), then the
     street cred earned in large gold figures over the rank bar, which grows from where it was (the part this run
     added glows). Over a rank-up the bar fills, flashes and starts again for the new rank, and a gold "New rank" card

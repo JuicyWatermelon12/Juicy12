@@ -56,6 +56,20 @@ function candidates(s) {
       const item = list.filter((x) => (x.style || 0) > have && G.cosmeticUnlocked(s, kind, x.id)).sort((a, b) => a.style - b.style)[0];
       if (item) consider(G.model(c.model).name + ' ' + kind + ' (' + item.tier + ')', G.cosmeticCost(kind, item.id, c.model), (t) => G.buyCosmetic(t, c.id, kind, item.id));
     });
+    if (c.mine) {   // your next car: bought at list price and brought up to this car's part stages, then raced
+      const nm = G.myNextModel(s);
+      if (nm && G.modelUnlocked(s, nm.id)) {
+        let parts = 0;
+        D.PARTS.forEach((p) => { for (let lv = 0; lv < c.parts[p.id]; lv++) parts += G.partCost({ parts: { [p.id]: lv } }, p.id); });
+        consider('your ' + nm.name + ' (+ parts)', G.myCarCost(s, nm.id) + parts, (t) => {
+          const mine = G.buyMyCar(t, nm.id);
+          if (!mine) return false;
+          D.PARTS.forEach((p) => { while (mine.parts[p.id] < t.cars[0].parts[p.id] && G.buyPart(t, mine.id, p.id)); });
+          return G.raceMyCar(t, mine.id);
+        });
+      }
+      return;
+    }
     const next = D.MODELS[G.modelIndex(c.model) + 1];
     if (next) consider('trade to ' + next.name, G.carCost(s, next.id), (t) => G.tradeCar(t, c.id, next.id));
   });
