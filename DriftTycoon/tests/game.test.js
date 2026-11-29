@@ -358,19 +358,63 @@ test('assigning a driver who already drives swaps the two seats', () => {
   assert.deepEqual(G.benchDrivers(s), [d2]);
 });
 
-test('mechanics: hiring stops at the max, training shortens repairs down to the minimum', () => {
-  const s = rich();
-  const t0 = G.repairTime(s);
-  assert.equal(t0, D.REPAIR_BASE);
-  assert.ok(G.trainMech(s));
-  near(G.repairTime(s), t0 * D.REPAIR_STEP);
-  for (let i = 0; i < 60; i++) G.trainMech(s);
-  assert.equal(G.repairTime(s), D.REPAIR_MIN);
+test('mechanics: one per pit, priced as a share of the pit; a pit without its own is twice as slow', () => {
+  const s = teamStart(G.newState(0));
+  s.cash = 1e40;
+  assert.equal(s.mech.count, 1, 'pit 1 comes with its mechanic');
+  assert.equal(G.mechHireCost(s), Infinity, 'no hiring without a pit to work');
+  assert.equal(G.hireMech(s), false);
+  const prices = [];
+  for (let p = 0; p < D.VENUES.length; p++) { s.placeOwned = p; while (G.buySlot(s)); }
+  assert.equal(s.slots, D.MECH_MAX);
+  for (let n = 1; n < D.MECH_MAX; n++) {
+    near(G.mechHireCost(s), Math.ceil(D.SLOT_COSTS[n] * D.MECH_HIRE_SHARE), 1e-9, 'mechanic ' + (n + 1) + ' costs a share of pit ' + (n + 1));
+    prices.push(G.mechHireCost(s));
+    assert.ok(G.hireMech(s));
+  }
+  console.log('   mechanics 2-6 cost ' + prices.map((x) => G.money(x)).join(', '));
+  assert.equal(G.mechHireCost(s), Infinity); assert.equal(G.hireMech(s), false);
+  // a pit with no mechanic of its own: repairs and pit stops take twice as long, and it earns less
+  const t = teamStart(G.newState(0)); t.cash = 1e12;
+  G.buySlot(t); G.buyCar(t, 'kumo');
+  const d = mk(t); t.drivers.push(d); t.cars[1].driver = d.id;
+  const [a, b] = t.cars;
+  assert.ok(G.staffed(t, a) && !G.staffed(t, b));
+  near(G.carRepairTime(t, b), G.carRepairTime(t, a) * D.UNSTAFFED_SLOW * (G.carRepairBase(t, b) / G.carRepairBase(t, a)));
+  const before = G.carUptime(t, b), gain = G.gain(t, (x) => G.hireMech(x));
+  assert.ok(gain > 0, 'hiring shows what it is worth');
+  assert.ok(G.hireMech(t));
+  assert.ok(G.staffed(t, b) && G.carUptime(t, b) > before);
+  near(G.carRepairTime(t, b), G.carRepairBase(t, b));
+});
+
+test('crew training: 14 levels, two going on sale at each venue, each priced for its venue', () => {
+  const s = teamStart(G.newState(0));
+  s.cash = 1e40;
+  assert.equal(G.mechTopLevel(), D.TRAIN_PER_VENUE * D.VENUES.length);
+  assert.equal(G.repairTime(s), D.REPAIR_BASE);
+  for (let v = 0; v < D.VENUES.length; v++) {
+    s.placeOwned = v;
+    for (let k = 0; k < D.TRAIN_PER_VENUE; k++) {
+      const lv = s.mech.level;
+      near(G.mechTrainCost(s), Math.ceil(D.MECH_TRAIN * D.VENUES[v].scale * D.MECH_TRAIN_LEVELS[k]));
+      assert.ok(G.trainMech(s), 'level ' + (lv + 1) + ' at ' + D.VENUES[v].id);
+      near(G.repairTime(s), Math.max(D.REPAIR_MIN, D.REPAIR_BASE * Math.pow(D.REPAIR_STEP, lv + 1)));
+    }
+    if (v < D.VENUES.length - 1) { assert.equal(G.mechTrainCost(s), Infinity, 'the next level waits for the next venue'); assert.equal(G.trainMech(s), false); }
+  }
   assert.ok(G.mechTrainMaxed(s));
-  assert.ok(s.mech.level <= 8, 'a handful of training levels, not dozens');
-  for (let i = 0; i < 10; i++) G.hireMech(s);
-  assert.equal(s.mech.count, D.MECH_MAX);
-  assert.equal(G.mechHireCost(s), Infinity);
+  assert.equal(G.repairTime(s), D.REPAIR_MIN, 'the floor is reached only at the last level');
+  assert.ok(G.repairTime({ mech: { level: G.mechTopLevel() - 1 } }) > D.REPAIR_MIN);
+  // old saves: the 6-level ladder converts to the level with the same repairs or better; extra mechanics stay
+  const old = JSON.parse(G.serialize(teamStart(G.newState(0))));
+  old.mech = { count: 5, level: 3 };
+  const back = G.load(old, 0);
+  assert.equal(back.mech.count, 5);
+  assert.ok(G.repairTime(back) <= D.REPAIR_BASE * Math.pow(0.7, 3) + 1e-9);
+  assert.equal(back.mech.level, Math.ceil(3 * Math.log(0.7) / Math.log(D.REPAIR_STEP) - 1e-9));
+  const now = G.newState(0); now.mech.level = 4;
+  assert.equal(G.load(G.serialize(now), 0).mech.level, 4, 'a new save keeps its level as it is');
 });
 
 test('uptime rises with faster repairs, and expected income sits below the all-running income', () => {

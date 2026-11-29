@@ -75,6 +75,7 @@ function candidates(s) {
   });
   D.VENUE.forEach((v) => consider(v.name, G.venueCost(s, v.id), (t) => G.buyVenue(t, v.id)));
   if (!G.mechTrainMaxed(s)) consider('mechanic training', G.mechTrainCost(s), (t) => G.trainMech(t));
+  consider('hire mechanic', G.mechHireCost(s), (t) => G.hireMech(t));   // one per pit: worth what the pit's slower repairs and stops cost
   if (s.slots < G.maxPits(s) && s.cars.length >= s.slots) {
     const best = s.cars.reduce((m, c) => Math.max(m, G.modelIndex(c.model)), 0);
     const m = D.MODELS[Math.max(0, best - 1)];
@@ -152,7 +153,6 @@ for (now = 0; now < minutes * 60; now++) {
     if (target.apply(s)) note(target.name);
     target = null;
   }
-  if (s.mech.count < D.MECH_MAX && G.mechHireCost(s) < s.cash * 0.05) { G.hireMech(s); note('hire mechanic'); }
   // cheap venue upgrades are bought even when they do not pay yet (a grandstand before the crowd is full)
   D.VENUE.forEach((v) => { if (G.venueCost(s, v.id) < s.cash * 0.05 && G.buyVenue(s, v.id)) note(v.name); });
   if (now % 5 === 0) trackParts();

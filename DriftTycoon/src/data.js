@@ -198,13 +198,19 @@
     /* Crashes and mechanics. */
     BASE_CRASH: 1 / 80,   // crashes a second for a car with no control and stock parts
     REPAIR_BASE: 14,      // seconds
-    REPAIR_STEP: 0.7,     // x per training level
+    REPAIR_STEP: 0.87,    // x per training level: 14 levels from REPAIR_BASE down to REPAIR_MIN
     REPAIR_MIN: 2,
     REJOIN_OVERHEAD: 4,   // seconds a crash costs besides the repair (spin, mechanic's run, rejoin)
-    MECH_MAX: 5,
-    MECH_HIRE: 2500, MECH_HIRE_GROWTH: 5,
-    MECH_TRAIN: 1000, MECH_TRAIN_GROWTH: 5,
-    MECH_NAMES: ['Gus', 'Bea', 'Mo', 'Tilly', 'Rex'],
+    /* Mechanics: one per pit. Pit 1 comes with one; each pit opened lets the team hire one more, for MECH_HIRE_SHARE of
+       that pit's price. Mechanics work the pits in order; a pit without its own waits for a free mechanic, and its
+       repairs and pit stops take UNSTAFFED_SLOW times as long.
+       Crew training: TRAIN_PER_VENUE levels go on sale at each venue (the best one owned), the first at
+       MECH_TRAIN x the venue's scale x MECH_TRAIN_LEVELS[0], the second x MECH_TRAIN_LEVELS[1]. */
+    MECH_MAX: 6,
+    MECH_HIRE_SHARE: 0.2,
+    UNSTAFFED_SLOW: 2,
+    MECH_TRAIN: 2500, MECH_TRAIN_LEVELS: [10, 60], TRAIN_PER_VENUE: 2,
+    MECH_NAMES: ['Gus', 'Bea', 'Mo', 'Tilly', 'Rex', 'Kit'],
     /* Pit stops: every car drives into its pit now and then to be worked on by a mechanic. It earns nothing
        meanwhile. Each car rolls its own times: the next stop comes after PIT_EVERY seconds of drifting, and the
        stop lasts PIT_TIME seconds, sliding down to PIT_TIME_TRAINED as the mechanics are trained to the top.

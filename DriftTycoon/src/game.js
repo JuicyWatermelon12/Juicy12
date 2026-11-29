@@ -100,7 +100,7 @@
       v: SAVE_VERSION, cash: D.START_CASH, totalEarned: 0, slots: 1, nextId: 1,
       cars: [], drivers: [], garage: [],   // garage: your cars that are not racing
       tryouts: 0, nextTryoutAt: 0, prospects: null,
-      mech: { count: 1, level: 0 },
+      mech: { count: 1, level: 0, v: 2 },   // v 2: training on the 14-level ladder
       levels: [zeroLevels()],   // upgrade levels of every venue owned, by index into D.VENUES
       venue: null,               // the levels of the venue the team is at: always the same object as levels[place]
       place: 0, placeOwned: 0,   // the venue the team is at, and the furthest venue it has bought (indexes into D.VENUES)
@@ -216,7 +216,12 @@
 
   const repairTime = (state, level) =>
     Math.max(D.REPAIR_MIN, D.REPAIR_BASE * Math.pow(D.REPAIR_STEP, level == null ? state.mech.level : level));
-  const carRepairTime = (state, car) => repairTime(state) * (trait(driverOf(state, car)).repair || 1);
+  /* A pit has its own mechanic if the crew reaches it (mechanics work the pits in order). Cars not in a pit (yours in
+     the garage) count as staffed. */
+  const staffed = (state, car) => { const i = state.cars.indexOf(car); return i < 0 || i < state.mech.count; };
+  const crewSlow = (state, car) => (staffed(state, car) ? 1 : D.UNSTAFFED_SLOW);
+  const carRepairBase = (state, car) => repairTime(state) * (trait(driverOf(state, car)).repair || 1);   // by the pit's own mechanic
+  const carRepairTime = (state, car) => carRepairBase(state, car) * crewSlow(state, car);
 
   /* The top mechanic training level (repairs are as short as they get). */
   const mechTopLevel = () => Math.max(1, Math.ceil(Math.log(D.REPAIR_MIN / D.REPAIR_BASE) / Math.log(D.REPAIR_STEP) - 1e-9));
@@ -230,7 +235,7 @@
   /* Share of the time a car spends drifting, given its crashes (and their repairs) and its pit stops. */
   function carUptime(state, car) {
     const r = carCrashRate(state, car);
-    return 1 / (1 + r * (carRepairTime(state, car) + D.REJOIN_OVERHEAD) + (mean(pitTime(state)) + D.PIT_OVERHEAD) / mean(D.PIT_EVERY));
+    return 1 / (1 + r * (carRepairTime(state, car) + D.REJOIN_OVERHEAD) + (mean(pitTime(state)) * crewSlow(state, car) + D.PIT_OVERHEAD) / mean(D.PIT_EVERY));
   }
 
   /* Income for the cars that are drifting right now. Style above the crowd's capacity is wasted. */
@@ -308,10 +313,15 @@
     return Math.ceil(v.cost * place(state).scale * Math.pow(v.growth, state.venue[id]));
   }
   const tryoutCost = (state) => Math.ceil(D.TRYOUT_COST * Math.pow(D.TRYOUT_GROWTH, state.tryouts));
+  /* The next mechanic: only for a pit that is open and has none, priced as a share of that pit's price. */
   const mechHireCost = (state) =>
-    state.mech.count >= D.MECH_MAX ? Infinity : Math.ceil(D.MECH_HIRE * Math.pow(D.MECH_HIRE_GROWTH, state.mech.count - 1));
-  const mechTrainCost = (state) => Math.ceil(D.MECH_TRAIN * Math.pow(D.MECH_TRAIN_GROWTH, state.mech.level));
-  const mechTrainMaxed = (state) => repairTime(state) <= D.REPAIR_MIN;
+    state.mech.count >= Math.min(D.MECH_MAX, state.slots) ? Infinity : Math.ceil(D.SLOT_COSTS[state.mech.count] * D.MECH_HIRE_SHARE);
+  /* Crew training: TRAIN_PER_VENUE levels go on sale at each venue, each priced for its venue. */
+  const mechTrainCap = (state) => Math.min(mechTopLevel(), D.TRAIN_PER_VENUE * (state.placeOwned + 1));
+  const mechTrainVenue = (level) => D.VENUES[Math.min(D.VENUES.length - 1, Math.floor(level / D.TRAIN_PER_VENUE))];   // the venue a level goes on sale at
+  const mechTrainCost = (state) => (state.mech.level >= mechTrainCap(state) ? Infinity
+    : Math.ceil(D.MECH_TRAIN * mechTrainVenue(state.mech.level).scale * D.MECH_TRAIN_LEVELS[state.mech.level % D.TRAIN_PER_VENUE]));
+  const mechTrainMaxed = (state) => state.mech.level >= mechTopLevel();
 
   /* ---------- Actions. Each returns true (or a result) when it happened. ---------- */
 
@@ -686,12 +696,12 @@
   }
 
   function hireMech(state) {
-    if (state.mech.count >= D.MECH_MAX || !spend(state, mechHireCost(state))) return false;
+    if (state.mech.count >= Math.min(D.MECH_MAX, state.slots) || !spend(state, mechHireCost(state))) return false;
     state.mech.count++;
     return true;
   }
   function trainMech(state) {
-    if (mechTrainMaxed(state) || !spend(state, mechTrainCost(state))) return false;
+    if (mechTrainMaxed(state) || state.mech.level >= mechTrainCap(state) || !spend(state, mechTrainCost(state))) return false;
     state.mech.level++;
     return true;
   }
@@ -732,6 +742,10 @@
     s.nextTryoutAt = num(raw.nextTryoutAt, 0);
     s.mech.count = Math.min(D.MECH_MAX, Math.max(1, Math.floor(num(raw.mech && raw.mech.count, 1))));
     s.mech.level = Math.floor(num(raw.mech && raw.mech.level, 0));
+    if (!(raw.mech && raw.mech.v === 2)) {   // a save from the old 6-level ladder (x0.7 a level): the level giving the same repairs, or better
+      s.mech.level = Math.min(mechTopLevel(), Math.ceil(s.mech.level * Math.log(0.7) / Math.log(D.REPAIR_STEP) - 1e-9));
+    }
+    s.mech.level = Math.min(mechTopLevel(), s.mech.level);
     s.placeOwned = Math.min(D.VENUES.length - 1, Math.floor(num(raw.placeOwned, 0)));
     s.place = Math.min(s.placeOwned, Math.floor(num(raw.place, 0)));
     s.slots = Math.min(maxPits(s), s.slots);
@@ -832,7 +846,7 @@
     SAVE_VERSION, MAX_SLOTS, steerSens, setSteerSens, testFillPits, testUnlockVenues, testLegendaryTryout, testSkipTime, seeded, model, part, rarity, trait, modelIndex, newState, load, serialize,
     getCar, getDriver, driverOf, carOfDriver, benchDrivers, seatedDrivers,
     driverStats, driverMult, levelCap, xpForLevel, xpToNext, totalXP, addXP, tickXP, awayXP,
-    partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carUptime, mechTopLevel, pitTime, carCost,
+    partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carRepairBase, staffed, carUptime, mechTopLevel, mechTrainCap, mechTrainVenue, pitTime, carCost,
     incomeRate, expectedIncome, expectedFull, gain, offlineEarnings,
     partCost, slotCost, venueCost, tryoutCost, mechHireCost, mechTrainCost, mechTrainMaxed,
     earn, buyPart, buySlot, buyCar, tradeCar, buyVenue, rollDriver, assignDriver, hireMech, trainMech,

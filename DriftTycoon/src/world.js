@@ -2386,8 +2386,9 @@
 
     /* ----- Mechanics ----- */
     const mechs = [];
-    const MECH_COLORS = [0xff8a1f, 0x19b3f5, 0x7ed957, 0xffd23f, 0xb56bff];
-    function mechHome(i) { return { x: PIT_X - 4.4, z: tentZ(0) + 4.4 + i * 2.6 }; }
+    const MECH_COLORS = [0xff8a1f, 0x19b3f5, 0x7ed957, 0xffd23f, 0xb56bff, 0xff6fb5];
+    /* Mechanic i works pit i, and waits by its garage. */
+    function mechHome(i) { return { x: PIT_X - 4.4, z: tentZ(i) + 4.4 }; }
     function syncMechs() {
       while (mechs.length > state.mech.count) {   // only after a reset
         const mm = mechs.pop();
@@ -2402,15 +2403,18 @@
       }
     }
     function updateMechs(dt) {
-      // hand waiting cars to free mechanics, oldest crash first
+      // hand waiting cars to free mechanics: each takes its own pit's car first; a car from a pit with no mechanic of
+      // its own goes to whichever mechanic is free, oldest first (and takes UNSTAFFED_SLOW times as long)
       const waiting = [];
       cars.forEach((c) => { if (c.state === 'wait' && !c.mech) waiting.push(c); });
       waiting.sort((a, b) => a.waitSince - b.waitSince);
       mechs.forEach((mm) => {
-        if ((mm.state === 'idle' || mm.state === 'back') && waiting.length) {
-          const c = waiting.shift();
-          mm.car = c; c.mech = mm; mm.state = 'go';
-        }
+        if (!(mm.state === 'idle' || mm.state === 'back') || !waiting.length) return;
+        let k = waiting.findIndex((c) => c.index === mm.i);
+        if (k < 0) k = waiting.findIndex((c) => c.index >= mechs.length);
+        if (k < 0) return;
+        const c = waiting.splice(k, 1)[0];
+        mm.car = c; c.mech = mm; mm.state = 'go';
       });
       mechs.forEach((mm) => {
         let tx = mm.x, tz = mm.z, moving = false;
@@ -2425,9 +2429,9 @@
             moving = true;
           } else if (mm.state === 'go') {
             mm.state = 'work';
-            const pt = G.pitTime(state);
+            const pt = G.pitTime(state), slow = mm.car.index === mm.i ? 1 : D.UNSTAFFED_SLOW;   // another pit's mechanic is slower
             mm.car.state = 'repair'; mm.car.repairT = 0;
-            mm.car.repairDur = mm.car.pit ? rand(pt[0], pt[1]) : G.carRepairTime(state, mm.car.sc);
+            mm.car.repairDur = (mm.car.pit ? rand(pt[0], pt[1]) : G.carRepairBase(state, mm.car.sc)) * slow;
           } else { mm.state = 'idle'; mm.g.rotation.y = Math.PI; }
         }
         mm.hop += dt * (moving ? 16 : mm.state === 'work' ? 11 : 0);

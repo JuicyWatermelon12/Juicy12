@@ -69,11 +69,26 @@ of away earnings, and start a Drift run at 5 km.
   - **Rarity at a glance:** wherever a driver is picked or named in a list, a small square in the rarity colour and
     the driver's level sit beside the name: the driver picker, the car picker (its title and each "Swaps with"
     line), each car in the Garage, and Drift mode's car picker.
-- **Crashes and mechanics:** a drifting car can spin out. A free mechanic runs to it, repairs it and it rejoins
-  when the track around it is clear. More mechanics repair more cars at once; training shortens repairs.
+- **Crashes and mechanics:** a drifting car can spin out. A mechanic runs to it, repairs it and it rejoins
+  when the track around it is clear.
+  - **One mechanic per pit:** pit 1 comes with one, and each pit opened lets the team hire one more (up to 6), for
+    20% of that pit's price (`MECH_HIRE_SHARE`): $240, $16K, $4M, $400M and $40B for mechanics 2 to 6, at the
+    venues where their pits open. Each mechanic waits by their own pit's garage and works that pit first. A pit
+    without a mechanic of its own waits for a free one, and its repairs and pit stops take twice as long
+    (`UNSTAFFED_SLOW`); the long-run income counts that, so a hire's "+$X/s" shows its worth. The Team tab reads
+    "Crew: 2 of 3 pits staffed".
+  - **Crew training:** 14 levels, two going on sale at each venue (the best one owned), each priced for its venue
+    (`MECH_TRAIN` × the venue's scale × 10, then × 60): $10K and $60K at the Parking Lot up to $6.25Qa and $37.5Qa on
+    the Aircraft Carrier. Each level takes 13% off repairs (`REPAIR_STEP` 0.87), from 14 s to the 2 s floor at the
+    last level, and pit stops shorten along the way. Before this there were 5 mechanics and 6 training levels, all
+    cheap enough to finish at the first venue. Old saves keep their mechanics, and their training level is
+    converted to the new level with the same repairs or better.
+  - Pacing sim: the player hires and trains when it pays back fastest; the whole game went from about 23 h 51 min
+    to 24 h 19 min (24 h 10 min to 24 h 35 min over three seeds). Hires come at the Parking Lot, the Docks, the
+    Airfield and the Pro Circuit, and training runs through every venue.
 - **Pit stops:** every car drives into its own pit now and then (each car rolls its own times: every 2–3 minutes
   of drifting, `PIT_EVERY`), a mechanic walks over and works on it for 10–20 seconds (`PIT_TIME`), sliding down to
-  5–15 seconds as the mechanics are trained to the top (`PIT_TIME_TRAINED`). If every mechanic is busy the car
+  5–15 seconds as the mechanics are trained to the top (`PIT_TIME_TRAINED`). If its mechanic is busy the car
   waits in its pit. Then it waits for a gap and rejoins, as after a crash. A car in the pit earns nothing, and the
   away and Street payouts count that too (`carUptime` includes the pit share). A crash repair also resets the
   car's pit timer. They are part of the scene only: no bonus afterwards.
@@ -120,8 +135,7 @@ of away earnings, and start a Drift run at 5 km.
   +$35/s" or "+9% cash · +$8/s". The "+$/s" is the change in the long-run income (`G.gain`: the purchase made on a copy
   of the team, allowing for crashes and pit stops), refreshed every two seconds while a panel is open. A style upgrade
   reads "crowd full" when the crowd can't cheer any more. Trade-ups and new cars show it too ("needs a driver" if nobody
-  can drive the car), as do mechanic training and the cosmetic tiers. Hiring a mechanic has no amount: the long-run
-  income already assumes a mechanic is free. Media keeps its bubble line. The top meter fills orange (style) inside a
+  can drive the car), as do mechanic hires, mechanic training and the cosmetic tiers. Media keeps its bubble line. The top meter fills orange (style) inside a
   blue ring (the crowd's limit) and reads "1.75K style/s · crowd cheers up to 2.43K", or "Crowd full · Build
   Grandstands and Lighting". Venue upgrade descriptions only say what gets built ("Seats for more fans.").
 - **Three limits to upgrade:** pits (how many cars run), the cars themselves (style a second), and the crowd

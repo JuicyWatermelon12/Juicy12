@@ -61,6 +61,7 @@
         case 'trade': return G.gain(state, (t) => G.tradeCar(t, id, a[2]));
         case 'newcar': return G.gain(state, (t) => G.buyCar(t, a[1]));
         case 'train': return G.gain(state, (t) => G.trainMech(t));
+        case 'hire': return G.gain(state, (t) => G.hireMech(t));
         case 'cos': return G.gain(state, (t) => G.buyCosmetic(t, id, a[2], a[3]));
         default: return null;
       }
@@ -241,12 +242,17 @@
       state.drivers.slice().sort((a, b) => order.indexOf(b.rarity) - order.indexOf(a.rarity) || G.driverMult(b) - G.driverMult(a))
         .forEach((d) => (h += driverCard(d)));
       const t = G.repairTime(state), t2 = G.repairTime(state, state.mech.level + 1);
+      const staffed = Math.min(state.mech.count, state.slots), canHire = state.mech.count < Math.min(D.MECH_MAX, state.slots);
+      const atCap = !G.mechTrainMaxed(state) && state.mech.level >= G.mechTrainCap(state);
       h += '<h3 class="section">Mechanics</h3><article class="card">' +
-        '<div class="row"><div><strong>Crew: ' + state.mech.count + ' of ' + D.MECH_MAX + '</strong><small>Each mechanic fixes one crashed car at a time.</small></div>' +
-        buy('Hire', G.mechHireCost(state), 'hire') + '</div>' +
-        '<div class="row"><div><strong>Training</strong> <span class="lv">Lv ' + state.mech.level + '</span><small>Repairs take ' + t.toFixed(1) + ' s' +
-        (G.mechTrainMaxed(state) ? '' : ' → ' + t2.toFixed(1) + ' s' + gainTag('train')) + '</small></div>' +
-        buy('', G.mechTrainMaxed(state) ? Infinity : G.mechTrainCost(state), 'train') + '</div></article>';
+        '<div class="row"><div><strong>Crew: ' + staffed + ' of ' + state.slots + (state.slots === 1 ? ' pit' : ' pits') + ' staffed</strong><small>' +
+        (canHire ? 'Pit ' + (state.mech.count + 1) + ' has no mechanic of its own: its repairs and pit stops take twice as long.' + gainTag('hire')
+          : state.slots < D.MECH_MAX ? 'One mechanic per pit: open another pit to hire the next.' : 'Every pit has its own mechanic.') + '</small></div>' +
+        (canHire ? buy('Hire', G.mechHireCost(state), 'hire') : '') + '</div>' +
+        '<div class="row"><div><strong>Training</strong> <span class="lv">Lv ' + state.mech.level + ' / ' + G.mechTopLevel() + '</span><small>Repairs take ' + t.toFixed(1) + ' s' +
+        (G.mechTrainMaxed(state) ? '. Top level.' : atCap ? '. The next level goes on sale at ' + placeName(D.VENUES.indexOf(G.mechTrainVenue(state.mech.level))) + '.'
+          : ' → ' + t2.toFixed(1) + ' s' + gainTag('train')) + '</small></div>' +
+        (atCap || G.mechTrainMaxed(state) ? '' : buy('', G.mechTrainCost(state), 'train')) + '</div></article>';
       return h;
     }
 
