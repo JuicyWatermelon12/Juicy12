@@ -416,6 +416,17 @@
         tip.rotation.x = Math.PI / 2;
       });
     }
+    /* A scoop on the bonnet: a raised hood, its open mouth facing forward, and a slope down to the bonnet behind it. */
+    const hoodScoop = (len, wide, high, painted) => {
+      const x = bonnetX + 0.05, y = 0.92 + high / 2, part = (w, h, d, px, py, pz) => (painted ? pbox(w, h, d, px, py, pz) : box(w, h, d, dark, px, py, pz, body));
+      part(len, high, wide, x, y, 0);
+      box(0.03, high * 0.62, wide * 0.84, 0x0b0e15, x + len / 2 + 0.006, y - high * 0.08, 0, body);              // the mouth
+      const back = part(0.3, 0.05, wide, x - len / 2 - 0.13, 0.92 + high * 0.45, 0);                               // sloping down behind
+      back.rotation.z = Math.atan2(high, 0.3) * 0.9;
+    };
+    if (kitId === 'pro') hoodScoop(0.55, b.wid * 0.38, 0.12, true);                                                // a low, wide scoop
+    if (late === 'widebody') hoodScoop(0.5, b.wid * 0.3, 0.16, false);                                            // a carbon one, a little taller
+    if (late === 'kaido') hoodScoop(0.7, b.wid * 0.46, 0.24, true);                                               // a big boxy one, kaido style
     if (kitId === 'boosted') {   // a big supercharger through the bonnet: a ribbed blower case, its drive pulley and belt, a scoop on top
       const L = Math.min(0.8, (front - cabFront) * 0.62), x = bonnetX, top = 0.92;
       box(L + 0.14, 0.03, 0.62, 0x0b0e15, x, top + 0.005, 0, body);                                              // the hole in the bonnet

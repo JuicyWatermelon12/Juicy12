@@ -250,6 +250,8 @@ of away earnings, and start a Drift run at 5 km.
     `data.js`, scales them all; it is tuned with the pacing sim to a whole game of about 23 hours.
 
   - The late paints have finishes (matte, pearl, chrome) and two shift between colours as the car moves.
+  - Bonnet scoops: the Pro kit a low, wide one in the body colour, the Widebody a taller carbon one, the Kaido
+    Racer a big boxy one, each with its mouth facing forward.
   - Widebody has bolt-on overfenders, a deep splitter, finned skirts, a ducktail and a tall wing; Time Attack a huge
     two-element wing on tall end plates, canards, a vented bonnet and a finned diffuser; Kaido Racer a long chin
     spoiler, boxy flares, two chrome-tipped exhaust pipes that rise from the rear bumper and lean 30° back, away from
