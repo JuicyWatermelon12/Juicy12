@@ -1697,3 +1697,74 @@ test('upgrade gains: what a purchase adds to the long-run income, worked out on 
   assert.ok(G.gain(f, (t) => G.buyVenue(t, 'prep')) > 0);
   assert.ok(G.gain(f, (t) => G.buyPart(t, t.cars[0].id, 'engine')) > 0);
 });
+
+test('your cars: pit 1 races the one with the most style, unless you race a weaker one by hand', () => {
+  const s = richMine();
+  G.addCred(s, 1e6);
+  const kumo = s.cars[0], style = (c) => G.carStyle(s, c);
+  for (const p of D.PARTS) kumo.parts[p.id] = 4;
+  const hachi = G.buyMyCar(s, 'hachi');
+  assert.ok(style(hachi) < style(kumo), 'a new car starts stock, so the built-up Kumo keeps racing');
+  assert.equal(s.cars[0], kumo);
+  assert.equal(G.bestMyCar(s), kumo);
+  // parts for the Hachi: it takes over the moment it has more style, not before
+  let swaps = 0;
+  for (let lv = 0; lv < 6; lv++) for (const p of D.PARTS) {
+    const was = s.cars[0];
+    assert.ok(G.buyPart(s, hachi.id, p.id));
+    assert.equal(s.cars[0], style(hachi) > style(kumo) ? hachi : kumo, 'the best one races');
+    if (s.cars[0] !== was) swaps++;
+  }
+  assert.equal(swaps, 1);
+  assert.equal(s.cars[0], hachi);
+  assert.equal(s.myHand, false);
+  // a tie keeps the car that is racing
+  const twin = JSON.parse(JSON.stringify(hachi)); twin.id = s.nextId++;
+  s.garage.push(twin);
+  near(style(twin), style(hachi));
+  assert.equal(G.bestMyCar(s), hachi);
+  assert.equal(G.autoRaceBest(s), null);
+  s.garage.pop();
+  // racing the weaker Kumo by hand turns the automatic pick off, and purchases don't undo it
+  assert.ok(G.raceMyCar(s, kumo.id));
+  assert.equal(s.cars[0], kumo);
+  assert.equal(s.myHand, true);
+  assert.ok(G.buyPart(s, hachi.id, 'engine') && G.buyCosmetic(s, hachi.id, 'paint', 'black'));
+  assert.equal(s.cars[0], kumo, 'still the Kumo');
+  // and it survives a save
+  const back = G.load(G.serialize(s), 0);
+  assert.equal(back.myHand, true);
+  assert.equal(back.cars[0].id, kumo.id);
+  assert.equal(back.loadSwap, undefined);
+  // racing your best again turns it back on
+  assert.ok(G.raceMyCar(s, hachi.id));
+  assert.equal(s.myHand, false);
+  // ... and so does the car you picked becoming your best
+  assert.ok(G.raceMyCar(s, kumo.id) && s.myHand);
+  for (const kind of ['paint', 'rims', 'kit', 'glow']) {
+    const list = { paint: D.PAINTS, rims: D.RIMS, kit: D.KITS, glow: D.GLOWS }[kind];
+    const top = list.filter((x) => x.style && G.cosmeticUnlocked(s, kind, x.id)).sort((a, b) => b.style - a.style)[0];
+    if (top) G.buyCosmetic(s, kumo.id, kind, top.id);
+  }
+  for (const p of D.PARTS) while (style(kumo) <= style(hachi) && kumo.parts[p.id] < G.partCap(s)) G.buyPart(s, kumo.id, p.id);
+  assert.ok(style(kumo) > style(hachi), 'the Kumo overtook the Hachi');
+  assert.equal(s.cars[0], kumo);
+  assert.equal(s.myHand, false, 'your pick is your best again: the automatic pick is back on');
+  for (const p of D.PARTS) while (style(hachi) <= style(kumo) && hachi.parts[p.id] < G.partCap(s)) G.buyPart(s, hachi.id, p.id);
+  assert.ok(style(hachi) > style(kumo));
+  assert.equal(s.cars[0], hachi, 'and it swaps again when the Hachi overtakes');
+});
+
+test('your cars: loading a save that races a weaker car of yours puts the best one in pit 1, once', () => {
+  const s = richMine();
+  const kumo = s.cars[0];
+  for (const p of D.PARTS) kumo.parts[p.id] = 2;
+  const hachi = G.buyMyCar(s, 'hachi');
+  for (const p of D.PARTS) hachi.parts[p.id] = 2;   // set directly: no automatic pick has run
+  assert.equal(s.cars[0], kumo);
+  const back = G.load(G.serialize(s), 0);
+  assert.equal(back.cars[0].id, hachi.id, 'the Hachi races');
+  assert.equal(back.loadSwap.id, hachi.id, 'the UI is told');
+  assert.ok(!('loadSwap' in JSON.parse(G.serialize(back))), 'not saved');
+  assert.equal(G.load(G.serialize(back), 0).loadSwap, undefined, 'and only once');
+});

@@ -38,12 +38,22 @@ of away earnings, and start a Drift run at 5 km.
   level: about 48 each at the top rank. A new game starts with your Kumo and no team drivers (there is no Rookie).
   - **Your cars:** every car you buy is yours to keep, one of each model, in order (the next model up once it is on
     sale), at the model's list price (`myCarCost`): they don't count toward the team's rising car prices. A new car
-    of yours starts on stock parts and free looks and waits in your garage (`state.garage`) until you race it. Pit
-    1's Garage page has a "Your cars" strip to look at any of them, with parts and looks to buy for each and a
-    "Race it" button that puts it in pit 1 (the car there goes back to your garage, with everything it had). The
-    "Next car" row says what the new model would score with the same parts ("+300% style with the same parts ·
-    starts on stock parts") and has Preview and Buy. Your cars are never traded up; team cars still trade up and
-    keep their parts.
+    of yours starts on stock parts and free looks and waits in your garage (`state.garage`). Pit 1's Garage page has
+    a "Your cars" strip to look at any of them, with parts and looks to buy for each and a "Race it" button that puts
+    it in pit 1 (the car there goes back to your garage, with everything it had). The "Next car" row says what the new
+    model would score at equal parts ("+300% style at equal parts · starts stock") and has Preview and Buy. Your cars
+    are never traded up; team cars still trade up and keep their parts.
+  - **Your best car races:** pit 1 races whichever of your cars has the most style/s (model, parts and looks; you
+    drive them all, so the driver doesn't change the order). `autoRaceBest` checks after buying one of your cars, a
+    part or a looks tier, and when a save loads; on a tie the car racing stays. A swap happens at once, also while
+    the car is crashed or pitting, with the message "Your Hachi Coupe now has the most style. It's racing." A new car
+    says "It races once it has the most style."
+  - **Racing a weaker car by hand:** "Race it" on a car with less style than your best asks first ("The Kumo 180
+    makes 245 style/s, less than your Hachi Coupe's 251. About $X/s less income. Race it anyway?", Race it / Cancel).
+    Confirming turns the automatic pick off (`state.myHand`, saved): purchases never swap cars while it is off, the
+    best car's page shows a green "Most style · race it" line, and a new car says "Race it from its page." It turns
+    back on when you race your best car again, or when the car you picked becomes your best. The pacing sim now lets
+    the automatic pick race the next car (it used to race it by hand) and the pace is unchanged (24 h 10 min).
   - Only your cars can be driven in Drift mode; you don't gain seat time, you gain street cred. You aren't on the
     roster (it is one driver per team pit plus a reserve), can't be moved or let go, and nobody else drives your car.
   - Pacing sim: the player buys their next car together with parts to match their current car's stages when that

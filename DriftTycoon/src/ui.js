@@ -145,7 +145,7 @@
         '<div class="chip ' + st[1] + '"' + (racing ? ' data-status="' + car.id + '"' : '') + '>' + st[0] + '</div>';
       if (open) {
         h += previewBar(car);
-        if (mine && !racing) h += '<div class="row race-row"><div><strong>Race it at the venue</strong><small>' +
+        if (mine && !racing) h += '<div class="row race-row' + (car === G.bestMyCar(state) ? ' best' : '') + '"><div><strong>' + (car === G.bestMyCar(state) ? 'Most style · race it' : 'Race it at the venue') + '</strong><small>' +
           tw('style', G.fmt(G.carStyle(state, car), 1) + ' style/s') + ' vs ' + tw('style', G.fmt(G.carStyle(state, state.cars[0]), 1)) + ' now</small></div>' +
           '<button class="buy" data-act="race-mine" data-car="' + car.id + '"><span class="buy-label">Race it</span></button></div>';
         if (mine) h += '<div class="row driver-row"><div><small>Driver</small><div>' + rarityTag(d) + ' <b class="lv">Lv ' + d.level + '</b></div></div></div>';
@@ -415,6 +415,23 @@
       });
       showModal(h + '</div><button class="ghost wide" data-act="close">Cancel</button>');
     }
+    /* Racing one of your cars with less style than your best: say what it costs, then ask. */
+    function confirmWeaker(car, best) {
+      const flag = state.myHand, racing = state.cars[0], inc = G.expectedIncome(state);
+      G.raceMyCar(state, car.id);   // try it for the income it would earn, then put things back
+      const lose = inc - G.expectedIncome(state);
+      G.raceMyCar(state, racing.id); state.myHand = flag;
+      const name = (c) => esc(G.model(c.model).name);
+      showModal('<div class="reveal"><small>Race a weaker car?</small><h2>' + name(car) + '</h2><p class="note">The ' + name(car) + ' makes ' +
+        tw('style', G.fmt(G.carStyle(state, car), 1) + ' style/s') + ', less than your ' + name(best) + '\'s ' + tw('style', G.fmt(G.carStyle(state, best), 1)) + '.' +
+        (lose > 0.005 ? ' About ' + tw('cash', G.money(lose, 1) + '/s') + ' less income.' : '') + ' Race it anyway?</p>' +
+        '<button class="buy wide" data-act="race-mine-yes" data-car="' + car.id + '"><span class="buy-label">Race it</span></button><button class="ghost wide" data-act="close">Cancel</button></div>');
+    }
+    /* Tell the player when a purchase put another of their cars in pit 1. */
+    function autoToast(before) {
+      const now = state.cars[0];
+      if (now !== before && G.isMine(now)) toast('Your ' + G.model(now.model).name + ' now has the most style. It\'s racing.');
+    }
     function confirmRelease(driverId) {
       const d = G.getDriver(state, driverId);
       if (!d) return;
@@ -644,6 +661,7 @@
     }
     function onAct(b) {
       const a = b.dataset.act, carId = +b.dataset.car, driverId = +b.dataset.driver, i = +b.dataset.i;
+      const racingBefore = state.cars[0];   // a purchase can make another of your cars the best, which then races
       let changed = false;
       if (a === 'toggle-car') { openCar = openCar === carId ? null : carId; render(); return; }
       if (a === 'close') { testKm = 0; closeModal(); return; }
@@ -702,7 +720,7 @@
         return;
       }
       if (a === 'cos-buy') {
-        if (G.buyCosmetic(state, carId, b.dataset.kind, b.dataset.id)) { preview = null; actions.changed(); render(); }
+        if (G.buyCosmetic(state, carId, b.dataset.kind, b.dataset.id)) { preview = null; autoToast(racingBefore); actions.changed(); render(); }
         else { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
         return;
       }
@@ -732,8 +750,16 @@
       }
       if (a === 'part') changed = G.buyPart(state, carId, b.dataset.part);
       else if (a === 'trade') { changed = G.tradeCar(state, carId, b.dataset.model); if (changed) preview = null; }
-      else if (a === 'buy-mine') { const c = G.buyMyCar(state, b.dataset.model); changed = !!c; if (c) { preview = null; myPick = c.id; toast('The ' + G.model(c.model).name + ' is in your garage. Build it up, then race it.'); } }
-      else if (a === 'race-mine') { changed = G.raceMyCar(state, carId); if (changed) myPick = null; }
+      else if (a === 'buy-mine') {
+        const c = G.buyMyCar(state, b.dataset.model); changed = !!c;
+        if (c) { preview = null; myPick = c.id; toast('The ' + G.model(c.model).name + ' is in your garage. ' + (state.myHand ? 'Race it from its page.' : 'It races once it has the most style.')); }
+      }
+      else if (a === 'race-mine') {   // a car with less style than your best: ask first
+        const car = G.getCar(state, carId), best = G.bestMyCar(state);
+        if (car && best && car !== best && G.carStyle(state, car) < G.carStyle(state, best) * (1 - 1e-9)) { confirmWeaker(car, best); return; }
+        changed = G.raceMyCar(state, carId); if (changed) myPick = null;
+      }
+      else if (a === 'race-mine-yes') { closeModal(); changed = G.raceMyCar(state, carId); if (changed) myPick = null; }
       else if (a === 'buy-car') { changed = G.buyCar(state, b.dataset.model); if (changed) openCar = state.cars[state.cars.length - 1].id; }
       else if (a === 'slot') changed = G.buySlot(state);
       else if (a === 'buy-place') { changed = G.buyPlace(state); if (changed) toast(G.bestPlace(state).name + ' bought. Move the team when you are ready.'); }
@@ -758,6 +784,7 @@
         if (armed !== 'dismiss') { armed = 'dismiss'; viewTryout(); return; }
         changed = G.dismissProspects(state); closeModal();
       }
+      if (changed && a !== 'race-mine' && a !== 'race-mine-yes') autoToast(racingBefore);
       if (changed) { actions.changed(); render(); }
       else if (b.dataset.cost) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
     }
@@ -971,6 +998,8 @@
       if (quick && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6) { preview = null; garage.setPit(garage.pit() + (dx < 0 ? 1 : -1)); el.body.scrollTop = 0; render(); }
     });
     el.body.addEventListener('pointercancel', () => { swipe = null; });
+
+    if (state.loadSwap) setTimeout(() => autoToast(null), 800);   // loading a save put your best car in pit 1
 
     return { spawnBubble, frame, render, popup, toast, showAway, showTougeResult, levelUp, layout, openTab, pitCar, isOpen: () => tab,
       insets: () => insetNow, carLook };

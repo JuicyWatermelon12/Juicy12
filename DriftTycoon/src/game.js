@@ -67,17 +67,18 @@
     return m || null;
   }
   const myCarCost = (state, modelId) => { const m = model(modelId); return m ? m.cost : Infinity; };
-  /* Buy your next car. It starts on stock parts and free looks, and waits in your garage until you race it. */
+  /* Buy your next car. It starts on stock parts and free looks, and races once it has the most style. */
   function buyMyCar(state, modelId) {
     const next = myNextModel(state);
     if (!next || next.id !== modelId || !modelUnlocked(state, modelId) || !spend(state, myCarCost(state, modelId))) return false;
     const car = newCar(state, modelId, myCars(state).map((c) => c.paint));
     car.mine = true; car.driver = YOU;
     state.garage.push(car);
+    autoRaceBest(state);
     return car;
   }
-  /* Put one of your cars in pit 1 to race at the venue; the one there goes back to your garage. */
-  function raceMyCar(state, carId) {
+  /* Swap one of your cars into pit 1; the one there goes back to your garage. */
+  function swapMine(state, carId) {
     const i = state.garage.findIndex((c) => c.id === carId);
     if (i < 0) return isMine(state.cars[0]) && state.cars[0].id === carId;
     const racing = state.cars[0];
@@ -85,6 +86,30 @@
     state.garage.splice(i, 1);
     if (isMine(racing)) state.garage.push(racing);
     return true;
+  }
+  /* Your car with the most style/s (model, parts and looks; you drive them all). On a tie, the one racing. */
+  function bestMyCar(state) {
+    let best = null, top = -1;
+    myCars(state).forEach((c) => { const v = carStyle(state, c); if (v > top * (1 + 1e-9)) { top = v; best = c; } });
+    return best;
+  }
+  /* Put one of your cars in pit 1 by hand. Racing one with less style than your best turns the automatic pick off
+     (state.myHand) until you race your best again, or the one you picked becomes your best. */
+  function raceMyCar(state, carId) {
+    if (!swapMine(state, carId)) return false;
+    state.myHand = bestMyCar(state) !== state.cars[0];
+    return true;
+  }
+  /* The automatic pick: pit 1 races your car with the most style, unless you raced a weaker one by hand.
+     Runs after anything that changes one of your cars' style, and on load. Returns the car it swapped in, or null. */
+  function autoRaceBest(state) {
+    const racing = state.cars[0];
+    if (!isMine(racing)) return null;
+    const best = bestMyCar(state);
+    if (best === racing) { state.myHand = false; return null; }
+    if (state.myHand || !best) return null;
+    swapMine(state, best.id);
+    return best;
   }
   /* What your next model would score with the same parts as this car, in free looks, as times this car's style now. */
   function myNextStyle(state, carId, modelId) {
@@ -99,6 +124,7 @@
     const s = {
       v: SAVE_VERSION, cash: D.START_CASH, totalEarned: 0, slots: 1, nextId: 1,
       cars: [], drivers: [], garage: [],   // garage: your cars that are not racing
+      myHand: false,   // you raced one of your cars with less style by hand: the automatic pick is off
       tryouts: 0, nextTryoutAt: 0, prospects: null,
       mech: { count: 1, level: 0, v: 2 },   // v 2: training on the 14-level ladder
       levels: [zeroLevels()],   // upgrade levels of every venue owned, by index into D.VENUES
@@ -341,6 +367,7 @@
     if (!car || !part(partId) || car.parts[partId] >= partCap(state)) return false;
     if (!spend(state, partCost(car, partId))) return false;
     car.parts[partId]++;
+    autoRaceBest(state);
     return true;
   }
 
@@ -545,7 +572,9 @@
     if (!car || !cosmetic(kind, id) || ownsCosmetic(car, kind, id) || !cosmeticUnlocked(state, kind, id)) return false;
     if (!spend(state, cosmeticCost(kind, id, car.model))) return false;
     car.owned[kind].push(id);
-    return applyCosmetic(state, carId, kind, id);
+    const ok = applyCosmetic(state, carId, kind, id);
+    autoRaceBest(state);
+    return ok;
   }
 
   /* ---------- Tryouts ---------- */
@@ -810,6 +839,10 @@
       ? raw.prospects.map((d) => cleanDriver(d, num)) : null;
     const ids = s.cars.concat(s.garage).map((c) => c.id || 0).concat(s.drivers.map((d) => d.id || 0), (s.prospects || []).map((d) => d.id || 0));
     s.nextId = Math.max(Math.floor(num(raw.nextId, 1)), Math.max(0, ...ids) + 1);
+    s.myHand = raw.myHand === true;
+    // pit 1 races your best car; the UI tells you once if loading swapped it (not saved)
+    const swapped = autoRaceBest(s);
+    if (swapped) Object.defineProperty(s, 'loadSwap', { value: swapped, enumerable: false, writable: true, configurable: true });
     return s;
   }
 
@@ -853,7 +886,7 @@
     bubble, boost, fxLeft, bubbleGap, rollBubble, popBubble, tickFx,
     place, bestPlace, nextPlace, ownsPlace, partCap, modelPlace, modelUnlocked, maxPits, venueMaxed, levelsMaxed, venueProgress, lineMult, mediaLevel, bubblePay,
     placeLocked, buyPlace, movePlace,
-    YOU, you, isMine, myCars, myNextModel, myCarCost, buyMyCar, raceMyCar, myNextStyle,
+    YOU, you, isMine, myCars, myNextModel, myCarCost, buyMyCar, raceMyCar, bestMyCar, autoRaceBest, myNextStyle,
     rankOf, rank, credFor, addCred, streetMapOpen, cosmetic, cosmeticCost, freeLook, tradeStyle, looksToBuy, ownsCosmetic, looksBonus, bestTier, cosmeticTier, tierOwned, releaseDriver, cosmeticUnlocked, applyCosmetic, buyCosmetic,
     rosterCap, rosterFull, needsDriver, tryoutWait, holdTryout, mentored, signProspect, dismissProspects,
     fmt, money, duration, clock,
