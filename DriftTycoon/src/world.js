@@ -6,7 +6,7 @@
 
   /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
      so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
-  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2, stadium: 2 };
+  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2, stadium: 2, neon: 2 };
   const BIG_SPEED = 1.4;                   // cars on a 2x footprint drive this much faster, so a lap doesn't take twice as long
   let FS = 1;
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
@@ -34,7 +34,7 @@
     pro: { garage: [0xeef1f6, 0x2f8fff], sky: 0xa8d8f5, ground: 0x5fb456, asphalt: '#3a404e', rim: 0xd6dbe3, pad: 0xc6ccd6, edge: 'rgba(255,255,255,0.85)' },
     stadium: { garage: [0xcfd5df, 0x26579a], sky: 0xf2cfa6, ground: 0x3f8f45, asphalt: '#454b59', rim: 0x7d8494, pad: 0xb5bbc6, edge: 'rgba(255,255,255,0.8)' },
     // night: the light is cool and dim, and lit things glow (light: hemisphere sky, ground, strength; moon colour, strength)
-    neon: { sky: 0x10153a, ground: 0x1b1f30, asphalt: '#262b3d', rim: 0x3a4058, pad: 0x4b5170, edge: 'rgba(255,80,210,0.95)',
+    neon: { garage: [0x2b2f4a, 0xff4fd8], sky: 0x10153a, ground: 0x1b1f30, asphalt: '#262b3d', rim: 0x3a4058, pad: 0x4b5170, edge: 'rgba(255,80,210,0.95)',
       light: [0x8f9cff, 0x2a1f40, 0.62, 0xb7c0ff, 0.42] },
     carrier: { sky: 0x9fd6f7, ground: 0x2a76b8, asphalt: '#4d535f', rim: 0x5f6672, pad: 0x7d8492, edge: 'rgba(255,210,60,0.9)' },
   };
@@ -862,20 +862,27 @@
           if (Math.random() < 0.6) glow.add(w * 0.8, 0.5, 0.15, NEON[Math.floor(Math.random() * NEON.length)], x, Math.min(h - 2, rand(6, 14)), z + d / 2 + 0.12);   // a neon strip
           if (h > 30 && Math.random() < 0.7) glow.add(0.4, 0.4, 0.4, 0xff3a3a, x, h + 1.4, z);   // aircraft light
         };
-        for (let gx = -200; gx <= 170; gx += 26) {
-          for (let gz = -260; gz <= 120; gz += 26) {
+        const ex = LOT.hx - 17, ez = LOT.hz - 36;   // how much bigger the lot is than the old one
+        for (let gx = -200 - ex; gx <= 170 + ex; gx += 26) {
+          for (let gz = -260 - ez; gz <= 120 + ez; gz += 26) {
             if (gx > -LOT.hx - 26 && gx < PIT_X + 18 && gz > -LOT.hz - 34 && gz < LOT.hz + 18) continue;   // the closed-off streets round the lot
-            const near = Math.abs(gx) < 80 && gz > -140;
+            const near = Math.abs(gx) < 80 + ex && gz > -140 - ez;
             tower(gx + rand(-2, 2), gz + rand(-2, 2), rand(12, 18), rand(12, 18), near ? rand(10, 26) : rand(18, 70));
           }
         }
-        for (let z = -300; z < 160; z += 26) for (let x = -213; x < 190; x += 26) {   // streets between the blocks, with glowing centre lines
+        for (let z = -300 - ez; z < 160 + ez; z += 26) for (let x = -213 - ex; x < 190 + ex; x += 26) {   // streets between the blocks, with glowing centre lines
           if (x > -LOT.hx - 39 && x < PIT_X + 5 && z > -LOT.hz - 47 && z < LOT.hz + 5) continue;
           glow.add(0.3, 0.04, 6, 0x3cf0ff, x, 0.02, z);
         }
         building(2, hqz, 40, 10, 12, 0x2b2f4a, 0xff4fd8, 0x151a2c);                                         // the club behind the top stands
         signOn('NEON CITY', '#1b1440', '#ff4fd8', 2, 7.8, hqz + 6.2, 16);
         for (let i = 0; i < 5; i++) glow.add(6, 0.4, 0.2, NEON[i], -14 + i * 8, 3, hqz + 6.2);
+        const parked = [0xff4fd8, 0x3cf0ff, 0xf1f3f6, 0x232a44, 0xffe14d, 0xa06bff];
+        for (let z = -LOT.hz + 3, k = 0; z < LOT.hz - 3; z += 5, k++) if ((k * 7) % 5 !== 0) {
+          const x = -LOT.hx - 12.6, col = parked[k % parked.length];
+          b.add(1.9, 1, 4.2, col, x, 0.7, z).add(1.7, 0.75, 2.2, col, x, 1.55, z + 0.3).add(1.75, 0.55, 2.1, 0x9fd3ff, x, 1.5, z + 0.3);
+          glow.add(1.5, 0.25, 0.1, 0xff3a3a, x, 0.9, z + 2.12);   // tail lights
+        }
         for (let z = -LOT.hz; z <= LOT.hz; z += 12) {                                                       // street lamps round the lot
           b.add(0.3, 7, 0.3, 0x39405a, -LOT.hx - 10, 3.5, z);
           glow.add(1.2, 0.4, 0.6, 0xfff0c2, -LOT.hx - 9.5, 7, z);
@@ -1278,7 +1285,7 @@
         },
         neon: {
           lights() {   // lasers from the rooftops, sweeping over the lot
-            [[-30, 24, -50, 0xff4fd8], [34, 26, -52, 0x3cf0ff], [-34, 20, 26, 0x5dff8f], [36, 22, 30, 0xa06bff]].forEach((q, k) => {
+            [[S(-30), 24, S(-50), 0xff4fd8], [S(34), 26, S(-52), 0x3cf0ff], [S(-34), 20, S(26), 0x5dff8f], [S(36), 22, S(30), 0xa06bff]].forEach((q, k) => {
               const g = new THREE.CylinderGeometry(0.3, 0.3, 120, 6); g.translate(0, 60, 0);
               const laser = mesh(g, new THREE.MeshBasicMaterial({ color: q[3], transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }), q[0], q[1], q[2], venueGroup);
               glow.add(1.2, 1.2, 1.2, q[3], q[0], q[1], q[2]);
@@ -1339,6 +1346,25 @@
         },
       };
       const unique = (line) => { const u = UNIQUE[themeId] && UNIQUE[themeId][line]; if (u) u(); return !!u; };
+      if (themeId === 'neon') {   // city traffic: cars with their lights on, up and down the street beside the lot and along the far one
+        const cols = [0xf1f3f6, 0xffe14d, 0x232a44, 0xff6b2c, 0x3cf0ff];
+        const routes = [
+          { a: [-LOT.hx - 19.5, -LOT.hz - 60], b: [-LOT.hx - 19.5, LOT.hz + 40] }, { a: [-LOT.hx - 16.5, LOT.hz + 40], b: [-LOT.hx - 16.5, -LOT.hz - 60] },
+          { a: [-LOT.hx - 60, -LOT.hz - 39], b: [PIT_X + 60, -LOT.hz - 39] }, { a: [PIT_X + 60, -LOT.hz - 36], b: [-LOT.hx - 60, -LOT.hz - 36] },
+        ];
+        routes.forEach((r, k) => {
+          const len = Math.hypot(r.b[0] - r.a[0], r.b[1] - r.a[1]), ang = Math.atan2(-(r.b[1] - r.a[1]), r.b[0] - r.a[0]);
+          for (let n = 0; n < 3; n++) {
+            const g = add(new THREE.Group()), col = cols[(k + n) % cols.length];
+            box(4.2, 1, 1.9, col, 0, 0.7, 0, g); box(2.2, 0.75, 1.7, col, -0.3, 1.55, 0, g);
+            box(0.1, 0.3, 1.4, 0xfff6d8, 2.12, 0.85, 0, g).material = new THREE.MeshBasicMaterial({ color: 0xfff6d8 });
+            box(0.1, 0.25, 1.5, 0xff3a3a, -2.12, 0.9, 0, g).material = new THREE.MeshBasicMaterial({ color: 0xff3a3a });
+            g.rotation.y = ang;
+            const off = n / 3, speed = 9 + k;
+            movers.push((t) => { const f = ((t * speed / len) + off) % 1; g.position.set(r.a[0] + (r.b[0] - r.a[0]) * f, 0, r.a[1] + (r.b[1] - r.a[1]) * f); });
+          }
+        });
+      }
       const clearOf = (x, z, r) => !P.pts.some((t) => Math.hypot(t.x - x, t.z - z) < r);   // away from the drift line
       const flat = (text, bg, fg, w, h, x, z, ry, alpha) => {   // a sign painted flat on the ground
         const m = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: textTexture(text, bg, fg, 512, 128, 64), transparent: alpha < 1, opacity: alpha }), x, 0.045, z, venueGroup);
