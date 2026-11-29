@@ -360,12 +360,22 @@
     }
     if (late === 'kaido') {
       box(0.9, 0.06, b.wid * 0.9, dark, front + 0.4, 0.2, 0, body);                                                // long chin spoiler
-      [-1, 1].forEach((s) => {                                                                                     // pipes up past the roof
-        const p = mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.1, 8), mat(0xcfd6e2), rear + 0.1, 1.3, s * 0.32, body);
-        p.rotation.z = -0.35;
+      [-1, 1].forEach((s) => {                                                                                     // pipes up past the roof, leaning back
+        const lean = 0.52, len = 2, base = { x: rear - 0.14, y: 0.42 };                                           // out of the bumper, 30 degrees back
+        const top = { x: base.x - Math.sin(lean) * len, y: base.y + Math.cos(lean) * len };
+        const p = mesh(new THREE.CylinderGeometry(0.08, 0.08, len, 8), mat(0xcfd6e2), (base.x + top.x) / 2, (base.y + top.y) / 2, s * 0.32, body);
+        p.rotation.z = lean;                                                                                       // the top swings back, away from the wing
+        box(0.16, 0.12, 0.16, dark, rear - 0.07, 0.42, s * 0.32, body);                                            // a bracket on the bumper
+        const tip = mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.3, 8), mat(0xeef2f8), top.x - 0.06, top.y + 0.08, s * 0.32, body);
+        tip.rotation.z = lean + 0.35;                                                                              // a chrome tip, turned out a little more
       });
-      box(0.12, 1.3, 0.1, dark, rear + 0.35, 1.55, b.wid * 0.3, body).add(box(0.12, 1.3, 0.1, dark, 0, 0, -b.wid * 0.6));   // upright wing posts
-      pbox(0.35, 0.5, b.wid + 0.1, rear + 0.35, 2.3, 0);                                                          // the wing, stood up
+      const wy = 2.45, wx = rear + 0.4;                                                                            // a tall wing on long posts
+      const blade = box(0.8, 0.08, b.wid + 0.3, dark, wx, wy, 0, body, true);
+      blade.rotation.z = 0.12;                                                                                     // front edge up a little
+      [-1, 1].forEach((s) => {
+        box(0.12, wy - 0.94, 0.08, dark, wx + 0.05, (wy + 0.94) / 2, s * b.wid * 0.3, body);                      // posts
+        pbox(0.95, 0.42, 0.06, wx, wy + 0.04, s * (b.wid / 2 + 0.18));                                            // end plates, in the body colour
+      });
     }
     const flame = mesh(new THREE.ConeGeometry(0.2, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffa21f }),
       -b.len / 2 - 0.5, 0.36, -b.wid * 0.25, body);

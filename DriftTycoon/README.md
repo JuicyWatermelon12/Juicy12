@@ -195,7 +195,9 @@ of away earnings, and start a Drift run at 5 km.
   - The late paints have finishes (matte, pearl, chrome) and two shift between colours as the car moves.
   - Widebody has bolt-on overfenders, a deep splitter, finned skirts, a ducktail and a tall wing; Time Attack a huge
     two-element wing on tall end plates, canards, a vented bonnet and a finned diffuser; Kaido Racer a long chin
-    spoiler, boxy flares, pipes up past the roof and an upright wing.
+    spoiler, boxy flares, two chrome-tipped exhaust pipes that rise from the rear bumper and lean 30° back, away from
+    the car, and the tallest wing of any kit: a thin blade on long posts, its front edge tilted up, with end plates in
+    the body colour.
   - Underglow is a soft light under the car; the rainbow cycles through every colour.
   - Saves from before the tiers keep everything each car owned; its bonus becomes that of the best tiers among them.
   They change nothing about how the car drives or scores in Drift mode. **Everything is bought per car:** each

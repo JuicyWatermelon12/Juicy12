@@ -103,7 +103,7 @@
     root.requestAnimationFrame(frame);
     document.addEventListener('visibilitychange', () => { if (document.hidden) writeSave(state); });
     root.addEventListener('pagehide', () => writeSave(state));
-    DT.debug = { state, world, ui, touge, save: () => writeSave(state) };
+    DT.debug = { state, world, ui, touge, garage, save: () => writeSave(state) };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

@@ -105,7 +105,7 @@
       { id: 'pro', name: 'Pro kit', blurb: 'Full wide-body: canards, roof scoop, diffuser and a big wing.', tier: 'pro' },
       { id: 'widebody', name: 'Widebody', blurb: 'Bolt-on overfenders, a deep splitter, finned skirts and a ducktail with a tall wing.', tier: 'pro' },
       { id: 'timeattack', name: 'Time Attack', blurb: 'A huge two-element wing on tall end plates, canards, a vented bonnet and a finned diffuser.', tier: 'top' },
-      { id: 'kaido', name: 'Kaido Racer', blurb: 'A long chin spoiler, boxy flares, exhaust pipes up past the roof and an upright wing.', tier: 'top' },
+      { id: 'kaido', name: 'Kaido Racer', blurb: 'A long chin spoiler, boxy flares, exhaust pipes raked up past the roof and a towering wing.', tier: 'top' },
     ],
     /* Underglow: a coloured light under the car. The rainbow cycles through every colour. */
     GLOWS: [
