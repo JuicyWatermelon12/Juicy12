@@ -48,7 +48,7 @@ of away earnings, and start a Drift run at 5 km.
     roster (it is one driver per team pit plus a reserve), can't be moved or let go, and nobody else drives your car.
   - Pacing sim: the player buys their next car together with parts to match their current car's stages when that
     pays back fastest, then races it. The whole game takes about 23 h 38 min (23 h 36 min to 23 h 40 min over three
-    seeds), from about 23 h before: about 3% longer. The longest wait with something left to buy is 27 minutes.
+    seeds), from about 23 h before: about 3% longer. (With the Amateur kits since: about 23 h 51 min.) The longest wait with something left to buy is 27 minutes.
   - Saves from before: pit 1's car becomes yours with its parts and looks; its driver keeps their level and takes
     an empty team car, or waits on the bench.
 - **Drivers:** a small team, one driver per team pit plus one reserve. Each has a rarity (Common, Rare, Epic,
@@ -226,8 +226,23 @@ of away earnings, and start a Drift run at 5 km.
   |---|---|
   | Paint | Street +6% (rank 1, $275K): white, black, gunmetal, forest, midnight, burnt orange · Custom +18% (rank 6, $27.5M): purple, teal, gold, magenta, silver, blood red · Show +27% (rank 13, $22B): Matte Black, Pearl Frost, Mirror Chrome · Legend +36% (rank 17, $1.1T): Violet Shift, Gold Chrome, Inferno Shift |
   | Rims | Sport +8% (rank 2, $660K): five-spoke, six-spoke, bronze mesh, deep dish · Pro +20% (rank 7, $66M): gold five-spoke, neon six-spoke · Show +30% (rank 13, $22B): carbon, chrome dish, gold mesh · Legend +38% (rank 17, $1.1T): neon pink twin-five, forged titanium |
-  | Body kits | Street +12% (rank 3, $1.65M): Street, Drift · Pro +35% (rank 10, $1.1B): Pro, Widebody · Top +70% (rank 17, $1.1T): Time Attack, Kaido Racer |
-  | Underglow | Underglow +12% (rank 12, $7.7B): cyan, pink, violet · Show +22% (rank 16, $44B): gold, rainbow |
+  | Body kits | Street +12% (rank 5, $11M): Street, Rally, Track Day, Clean · Amateur +22% (rank 8, $165M): Drift, Twin Turbo, Boosted · Pro +35% (rank 12, $7.7B): Pro, Widebody · Top +70% (rank 17, $1.1T): Time Attack, Kaido Racer |
+  | Underglow | Underglow +12% (rank 11, $3B): cyan, pink, violet · Show +22% (rank 16, $44B): gold, rainbow |
+
+  - **Body kits by level:** each kit adds its own look to its tier's base: Street kits a front lip and side skirts,
+    Amateur kits wide arches too, Pro and Top kits the Pro wide body.
+    - Street: **Street** (a lip spoiler), **Rally** (mud flaps, four round spotlights on the bumper, a roof vent),
+      **Track Day** (red tow hooks front and rear, bonnet pins, a small ducktail, a racing number roundel on each
+      door), **Clean** (a body-coloured splitter and skirts, a ducktail, a sun strip across the windscreen). Street
+      kits that bring no wing of their own keep the model's stock wing.
+    - Amateur: **Drift** (arches, a front-mount intercooler, a GT wing), **Twin Turbo** (two turbos through the
+      bonnet with chrome intake trumpets, a vented bumper, a short ducktail with a small low wing, side-exit
+      exhausts), **Boosted** (one huge turbo in the middle of the bonnet with a blow-off pipe, a lip wing, red arch
+      flares, the intercooler).
+    - When the Amateur tier came in, the kits' ranks and prices moved (Street rank 3 → 5, Pro 10 → 12, the first
+      underglow 12 → 11, each repriced along the same rank curve) and the Drift kit moved up to Amateur, so cars
+      that owned it got its bonus. The pacing sim went from 23 h 38 min to about 23 h 51 min (23 h 44 min to 23 h 57
+      min over three seeds), so the looks price was left as it was.
 
   - **Prices:** every look costs its tier's price for a Kumo times the car model's kitScale (Hachi ×6, Kaze ×40,
     Rotor ×250, Skyward ×1,500, Shogun ×10,000, Raijin ×60,000, Kaiju ×400,000). The four kinds are priced alike: a

@@ -109,6 +109,16 @@
     return t;
   }
 
+  /* A white racing roundel with a black number, for the Track Day kit's doors. */
+  function roundel(n) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f4f6fa'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#15181f'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 72px Fredoka, Arial, sans-serif';
+    g.fillText(String(n), 64, 68);
+    return new THREE.CanvasTexture(c);
+  }
+
   function disposeGroup(group) {
     group.traverse((o) => {
       if (o.geometry && o.geometry !== UNIT_BOX && !o.geometry.userData.shared) o.geometry.dispose();
@@ -315,11 +325,19 @@
     });
     // body kit. Stock to Pro each build on the last; the three late kits each have a look of their own on
     // top of the Drift kit's base. The stock body keeps whatever wing the model came with.
-    const KIT_ORDER = ['stock', 'street', 'drift', 'pro', 'widebody', 'timeattack', 'kaido'];
-    const kitId = KIT_ORDER.includes(c.kit) ? c.kit : 'stock', kit = Math.min(3, KIT_ORDER.indexOf(kitId));
-    const late = KIT_ORDER.indexOf(kitId) >= 4 ? kitId : null, dark = 0x1b2130, rear = -b.len / 2, front = b.len / 2;
-    const roofX = b.cabOff + (b.tr - b.tf) / 2, roofY = 0.92 + b.cabH;
-    const wing = late === 'kaido' || late === 'timeattack' ? 0 : kit >= 2 ? 2 : Math.max(b.wing, kit >= 1 ? 1 : 0);
+    // A kit's level is its base: 1 a lip and skirts (Street kits), 2 arches too (Amateur kits), 3 the Pro wide body
+    // (Pro and Top kits). Each kit adds its own look on top of its base.
+    const KIT_LEVEL = { stock: 0, street: 1, rally: 1, trackday: 1, clean: 1, drift: 2, twinturbo: 2, boosted: 2, pro: 3, widebody: 3, timeattack: 3, kaido: 3 };
+    const kitId = KIT_LEVEL[c.kit] != null ? c.kit : 'stock', kit = KIT_LEVEL[kitId];
+    const late = ['widebody', 'timeattack', 'kaido'].includes(kitId) ? kitId : null, dark = 0x1b2130, rear = -b.len / 2, front = b.len / 2;
+    const roofX = b.cabOff + (b.tr - b.tf) / 2, roofY = 0.92 + b.cabH, cabFront = b.cabOff + b.cabLen / 2;
+    const bonnetX = (cabFront + front) / 2;   // the middle of the bonnet, ahead of the windscreen
+    const chrome = mat(0xeef2f8), metal = mat(0x9aa3b2), flat = mat(dark);
+    // the wing: the kit's own, or (Street-level kits that don't bring one) whatever the model came with
+    const OWN_WING = { clean: 0, trackday: 0, twinturbo: 3, boosted: 1 };
+    const wing = late === 'kaido' || late === 'timeattack' ? 0
+      : OWN_WING[kitId] != null ? (kit === 1 && b.wing === 2 ? 2 : OWN_WING[kitId])
+      : kit >= 2 ? 2 : Math.max(b.wing, kit >= 1 ? 1 : 0);
     // every wing and spoiler is tilted front edge down, back edge up (rotation.z < 0, since +x is the front)
     const TILT = 0.17;                                                                                              // about 10 degrees
     const onBoot = (d, h, x, y, a) => {   // a part on the boot lid, tilted about its front edge so the front stays on the lid
@@ -333,18 +351,76 @@
       [-1, 1].forEach((s) => box(0.12, wy - 0.94, 0.08, dark, rear + 0.34, (wy + 0.94) / 2, s * b.wid * 0.3, body));
       if (big) [-1, 1].forEach((s) => pbox(0.8, 0.34, 0.06, rear + 0.3, wy + 0.05, s * (b.wid / 2 + 0.15)));
     }
+    if (wing === 3) {   // a short ducktail with a small, low wing on short posts
+      onBoot(0.42, 0.1, rear + 0.22, 0.98, TILT);
+      const wy = 1.24;
+      box(0.45, 0.07, b.wid - 0.05, dark, rear + 0.32, wy, 0, body, true).rotation.z = -TILT;
+      [-1, 1].forEach((s) => box(0.1, wy - 1.0, 0.07, dark, rear + 0.34, (wy + 1.0) / 2, s * b.wid * 0.3, body));
+    }
     if (kit >= 1) {
-      box(0.3, 0.08, b.wid + (kit >= 3 ? 0.3 : 0.12), dark, front + 0.06, 0.2, 0, body);                       // front lip
-      [-1, 1].forEach((s) => box(b.len * 0.5, 0.1, 0.1, dark, 0, 0.22, s * (b.wid / 2 + 0.04), body));           // side skirts
+      const clean = kitId === 'clean';
+      if (clean) pbox(0.36, 0.07, b.wid + 0.1, front + 0.08, 0.27, 0);                                           // a body-coloured splitter
+      else box(0.3, 0.08, b.wid + (kit >= 3 ? 0.3 : 0.12), dark, front + 0.06, 0.2, 0, body);                  // front lip
+      [-1, 1].forEach((s) => (clean ? pbox(b.len * 0.5, 0.12, 0.1, 0, 0.3, s * (b.wid / 2 + 0.04))           // side skirts
+        : box(b.len * 0.5, 0.1, 0.1, dark, 0, 0.22, s * (b.wid / 2 + 0.04), body)));
+    }
+    if (kitId === 'rally') {
+      [1, -1].forEach((fx) => [-1, 1].forEach((s) => box(0.04, 0.34, 0.32, 0x15181f, fx * b.len * 0.31 - 0.5, 0.26, s * (b.wid / 2 - 0.16), body)));   // mud flaps
+      const spot = mat(0xfff6d8, { emissive: 0xb8a060 });
+      [-0.55, -0.2, 0.2, 0.55].forEach((z) => {   // round spotlights on the bumper
+        const lamp = mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), spot, front + 0.1, 0.5, z * b.wid / 2 * 1.1, body);
+        lamp.rotation.z = Math.PI / 2;
+        box(0.05, 0.24, 0.05, dark, front + 0.06, 0.36, z * b.wid / 2 * 1.1, body);
+      });
+      box(0.4, 0.08, 0.34, dark, roofX - 0.05, roofY + 0.1, 0, body).add(box(0.05, 0.06, 0.3, 0x0b0e15, 0.15, 0.02, 0));   // a roof vent
+    }
+    if (kitId === 'trackday') {
+      [[front + 0.08, -0.32], [rear - 0.08, 0.32]].forEach(([x, z]) => box(0.16, 0.06, 0.08, 0xe5484d, x, 0.36, z, body).add(box(0.06, 0.12, 0.08, 0xe5484d, Math.sign(x) * 0.07, 0.06, 0)));   // tow hooks
+      [-0.4, 0.4].forEach((z) => { const pin = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), chrome, front - 0.2, 0.94, z * b.wid / 2, body); });   // bonnet pins
+      onBoot(0.32, 0.08, rear + 0.24, 0.98, TILT);                                                                // a small ducktail
+      const num = 1 + (c.id * 7) % 98, tex = roundel(num);
+      [-1, 1].forEach((s) => {   // a racing number on each door
+        const r = mesh(new THREE.CircleGeometry(0.27, 20), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4 }), -0.15, 0.62, s * (b.wid / 2 + 0.006), body);
+        r.rotation.y = s > 0 ? 0 : Math.PI;
+      });
+    }
+    if (kitId === 'clean') {
+      onBoot(0.5, 0.12, rear + 0.2, 0.98, TILT);                                                                  // a ducktail
+      const strip = box(0.06, 0.13, b.wid * 0.74, 0x0b0e15, cabFront - b.tf * 0.82, roofY - 0.08, 0, body);       // a sun strip across the windscreen
+      strip.rotation.z = Math.atan2(b.tf, b.cabH);
     }
     if (kit >= 2) {
       const out = late === 'widebody' ? 0.32 : late === 'kaido' ? 0.28 : kit >= 3 ? 0.2 : 0.13;                   // wide arches
       [1, -1].forEach((fx) => [-1, 1].forEach((s) => {
         if (late === 'kaido') pbox(1.1, 0.34, out, fx * b.len * 0.31, 0.78, s * (b.wid / 2 + out / 2 - 0.01));   // boxy flares
+        else if (kitId === 'boosted') box(1.0, 0.16, out, 0xe5484d, fx * b.len * 0.31, 0.8, s * (b.wid / 2 + out / 2 - 0.01), body);   // red arch flares
         else pbox(1.0, 0.16, out, fx * b.len * 0.31, 0.8, s * (b.wid / 2 + out / 2 - 0.01));
         if (late === 'widebody') for (let k = -1; k <= 1; k++) box(0.06, 0.06, 0.04, 0xd7dde8, fx * b.len * 0.31 + k * 0.4, 0.86, s * (b.wid / 2 + out + 0.01), body);   // bolts
       }));
-      box(0.1, 0.2, b.wid * 0.6, 0xcfd6e2, front + 0.08, 0.38, 0, body);                                           // front-mount intercooler
+      if (kitId === 'twinturbo') for (let k = 0; k < 3; k++) box(0.05, 0.05, b.wid * 0.62, 0x0b0e15, front + 0.02, 0.4 + k * 0.09, 0, body);   // a vented bumper
+      else box(0.1, 0.2, b.wid * 0.6, 0xcfd6e2, front + 0.08, 0.38, 0, body);                                      // front-mount intercooler
+    }
+    /* A turbo poking up through the bonnet: the snail-shaped housing across the car, and a chrome intake trumpet on top. */
+    const turbo = (x, z, r) => {
+      box(r * 2.6, 0.03, r * 2.6, 0x0b0e15, x, 0.925, z, body);                                                    // the hole in the bonnet
+      const housing = mesh(new THREE.CylinderGeometry(r, r, r * 1.1, 14), metal, x, 0.92 + r * 0.45, z, body);
+      housing.rotation.x = Math.PI / 2;
+      mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, r * 0.4, 12), metal, x, 0.92 + r * 0.45, z + r * 0.7, body).rotation.x = Math.PI / 2;
+      mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.5, r * 0.9, 14), chrome, x, 0.92 + r * 1.45 + r * 0.45, z, body);   // the trumpet, flaring out at the top
+      mesh(new THREE.TorusGeometry(r * 0.74, r * 0.08, 6, 16), chrome, x, 0.92 + r * 1.9 + r * 0.45, z, body).rotation.x = Math.PI / 2;
+    };
+    if (kitId === 'twinturbo') {
+      [-1, 1].forEach((s) => turbo(bonnetX, s * b.wid * 0.2, 0.17));
+      [-1, 1].forEach((s) => {   // side-exit exhausts, ahead of the rear wheels
+        const tip = mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.22, 10), chrome, -b.len * 0.31 + 0.62, 0.32, s * (b.wid / 2 + 0.06), body);
+        tip.rotation.x = Math.PI / 2;
+      });
+    }
+    if (kitId === 'boosted') {
+      turbo(bonnetX, 0, 0.26);
+      const pipe = mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 8), chrome, bonnetX + 0.32, 1.0, b.wid * 0.18, body);   // the blow-off pipe
+      pipe.rotation.z = Math.PI / 2 - 0.35; pipe.rotation.y = -0.5;
+      mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.12, 10), chrome, bonnetX + 0.56, 1.06, b.wid * 0.3, body);
     }
     if (kit >= 3 && late !== 'kaido') {
       [-1, 1].forEach((s) => { const m = box(0.34, 0.05, 0.3, dark, front - 0.05, 0.52, s * (b.wid / 2 + 0.1), body); m.rotation.z = -0.3; });   // canards

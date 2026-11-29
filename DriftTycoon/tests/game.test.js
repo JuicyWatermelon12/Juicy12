@@ -1381,6 +1381,28 @@ test('letting a driver go: gone for good, the best reserve takes the seat, never
   assert.equal(back.drivers.length, 1);
 });
 
+test('body kits: four tiers with two to four kits each, unlocking at ranks 5, 8, 12 and 17', () => {
+  const T = D.COSMETIC_TIERS.kit;
+  assert.deepEqual(T.map((t) => [t.id, t.style, t.rank]), [['street', 0.12, 5], ['amateur', 0.22, 8], ['pro', 0.35, 12], ['top', 0.7, 17]]);
+  const by = (tier) => D.KITS.filter((k) => k.tier === tier).map((k) => k.id);
+  assert.deepEqual(by('street'), ['street', 'rally', 'trackday', 'clean']);
+  assert.deepEqual(by('amateur'), ['drift', 'twinturbo', 'boosted']);
+  assert.deepEqual(by('pro'), ['pro', 'widebody']);
+  assert.deepEqual(by('top'), ['timeattack', 'kaido']);
+  assert.equal(D.COSMETIC_TIERS.glow[0].rank, 11, 'the first underglow moved to rank 11, so rank 12 puts only the Pro kits on sale');
+  // every kit of a tier costs the same, priced for the model
+  for (const tier of ['street', 'amateur']) {
+    const ids = by(tier), cost = G.cosmeticCost('kit', ids[0], 'hachi');
+    assert.ok(ids.every((id) => G.cosmeticCost('kit', id, 'hachi') === cost));
+  }
+  // a car can wear each new kit, and gets its tier's bonus
+  const s = rich(), car = s.cars[0];
+  G.addCred(s, D.RANKS[8].cred);
+  assert.ok(!G.cosmeticUnlocked(s, 'kit', 'pro'));
+  for (const id of ['rally', 'trackday', 'clean', 'twinturbo', 'boosted']) assert.ok(G.buyCosmetic(s, car.id, 'kit', id), id);
+  near(G.looksBonus(car, 'kit'), 0.22);
+});
+
 test('cosmetic tiers and old saves: a car keeps everything it owns and gets the bonus of the best tier among them', () => {
   const s = rich(), car = s.cars[0];
   G.addCred(s, 1e6);
@@ -1389,7 +1411,8 @@ test('cosmetic tiers and old saves: a car keeps everything it owns and gets the 
   const back = G.load(G.serialize(s), 0), c = back.cars[0];
   assert.deepEqual(c.owned.paint, ['gunmetal', 'teal']);
   assert.equal(c.paint, 'gunmetal');
-  near(G.looksMult(c), 1 + G.cosmeticTier('paint', 'custom').style + G.cosmeticTier('rims', 'sport').style + G.cosmeticTier('kit', 'street').style);
+  // the Drift kit is an Amateur kit now: a car that owns it gets the Amateur bonus
+  near(G.looksMult(c), 1 + G.cosmeticTier('paint', 'custom').style + G.cosmeticTier('rims', 'sport').style + G.cosmeticTier('kit', 'amateur').style);
   assert.ok(G.tierOwned(c, 'paint', 'street') && G.tierOwned(c, 'paint', 'custom') && !G.tierOwned(c, 'paint', 'show'));
 });
 
