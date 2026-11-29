@@ -99,6 +99,7 @@
     let drag = null, keyL = false, keyR = false;
     let camAng = 0, shake = 0, msgT = 0, lastMult = 1, markD = 0, went = false, shown = {};
     let puffs = null, marks = null, markNext = 0, ground = null, peaks = null, shared = null, endT = 0;
+    let shipUpdate = null, shipBounds = null;   // the carrier track's ship: its wake and radar move
     let map = { kind: 'street', id: 'pass' }, city = false, slope = T.SLOPE, lapShown = 0, markN = 700, income = 0, incomeT = 0, payFlash = 0;
     const chunks = new Map();
     const gy = (z) => -slope * z;   // the mountainside is one slope, so height depends only on z; a track is flat
@@ -143,13 +144,19 @@
         cone: keep(new THREE.ConeGeometry(1, 1, 7)), rock: keep(new THREE.IcosahedronGeometry(1, 0)),
       };
 
-      ground = null; peaks = null;
+      ground = null; peaks = null; shipUpdate = null; shipBounds = null;
       if (track) {   // the venue's surroundings with its asphalt on top; neither moves
         const flat = (w, d, color, y) => { const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); return K.mesh(g, new THREE.MeshLambertMaterial({ color }), 0, y, 0, scene); };
         const sea = map.id === 'carrier';   // the deck stands out of the sea on a grey hull
         flat(3200, 3200, theme.ground, sea ? -22 : -0.1);
         flat(PAD.hx * 2 * D.TRACK_SCALE, PAD.hz * 2 * D.TRACK_SCALE, theme.asphalt, -0.05);
-        if (sea) K.mesh(new THREE.BoxGeometry(PAD.hx * 2 * D.TRACK_SCALE + 60, 22, PAD.hz * 2 * D.TRACK_SCALE + 80), new THREE.MeshLambertMaterial({ color: 0x5a606c }), 0, -11.1, 0, scene);
+        if (sea) {   // the "Adrift", at the track's size: the island by the deck edge, the bow running on ahead, the wake behind
+          const px = PAD.hx * D.TRACK_SCALE, pz = PAD.hz * D.TRACK_SCALE;
+          const ship = K.makeCarrier({ x0: -px - 30, x1: px + 44, z0: -pz - 40, z1: pz + 40, top: -0.1, sea: -22, island: { z: -40, s: 3 }, jet: 1.33, seaColor: theme.ground });
+          scene.add(ship.group);
+          shipUpdate = ship.update; shipBounds = ship.bounds;
+          [[-px - 700, -520, 200, 0], [px + 520, -1100, 170, 0.05]].forEach(([x, z, len, ry]) => { const e = K.makeEscort(len, -22); e.position.set(x, 0, z); e.rotation.y = ry; scene.add(e); });
+        }
       } else if (city) {
         // the city floor follows the car, and a ring of far towers stands round it as the skyline
         const sheet = new THREE.PlaneGeometry(1400, 1400, 1, 1);
@@ -494,11 +501,8 @@
         for (let z = -pz; z <= pz; z += 18) lit.add(0.3, 0.8, 10, pick(NEON), -px - 2, 3, z).add(0.3, 0.8, 10, pick(NEON), px + 2, 3, z);
         lit.build(group, false);
       } else if (map.id === 'carrier') {
-        // the deck: the island tower down one side, jets parked along the deck edge, nets, and the open sea
+        // on the deck (the ship itself is built with the scene): jets parked by the island, and the open sea
         const ix = px + 22;
-        solid.add(30, 50, 110, 0x6c7380, ix, 25, -40).add(34, 10, 70, 0x2a3142, ix, 55, -40).add(26, 14, 40, 0x6c7380, ix, 67, -30);
-        solid.add(3, 50, 3, 0x2a3142, ix, 99, -30).add(22, 2, 2, 0x2a3142, ix, 114, -30).add(31, 4, 0.6, 0x9fd3ff, ix - 15.4, 55, -40);
-        solid.add(40, 0.5, pz * 2 + 80, 0x4d535f, ix, -0.06, 0);   // deck beside the pad, under the island
         const jet = (x, z, ry) => {
           const c = Math.cos(ry), sn = Math.sin(ry), at = (lx, lz) => [x + lx * c + lz * sn, z - lx * sn + lz * c];
           let q = at(0, 0); solid.add(16, 2.2, 2.6, 0x8d949f, q[0], 2, q[1], ry);
@@ -507,12 +511,10 @@
           q = at(4, 0); solid.add(3.2, 1.2, 1.6, 0x2a3142, q[0], 3.3, q[1], ry);
         };
         for (let z = -pz + 30; z < pz - 30; z += 34) { if (!near(ix - 10, z, hw + 8)) jet(ix - 6, z + 70, Math.PI / 2 + 0.5); }
-        for (let z = -pz; z < pz; z += 6) solid.add(5, 0.15, 5.5, 0x3a3f4a, -px - 3, -0.3, z);                   // nets over the edge
-        for (let x = -px; x < px; x += 6) solid.add(5.5, 0.15, 5, 0x3a3f4a, x, -0.3, pz + 3).add(5.5, 0.15, 5, 0x3a3f4a, x, -0.3, -pz - 3);
-        solid.add(60, 18, 300, 0x5a606c, -px - 700, -10, -500).add(30, 24, 40, 0x6c7380, -px - 700, 10, -560);     // an escort ship
+        const sb = shipBounds;
         for (let n = 0; n < 220; n++) {
           const x = rand(-px - 900, px + 900), z = rand(-pz - 900, pz + 900);
-          if (Math.abs(x) < px + 70 && Math.abs(z) < pz + 60) continue;
+          if (sb && x > sb.x0 - 20 && x < sb.x1 + 20 && z > sb.z0 - 20 && z < sb.z1 + 20) continue;
           solid.add(rand(4, 10), 0.2, 1.2, 0xe8f4ff, x, -21.8, z, rand(0, 3));
         }
       } else if (map.id === 'pro') {
@@ -819,6 +821,7 @@
       }
       if (endT > 0 && (endT -= dt) <= 0) end();
       streamRoad();
+      if (shipUpdate) shipUpdate(performance.now() / 1000);
       pose(dt);
       hud(dt);
       world.renderer.render(scene, camera);

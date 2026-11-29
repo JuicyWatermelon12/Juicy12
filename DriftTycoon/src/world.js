@@ -456,6 +456,197 @@
     const side = v * 2 - 1, w = w0 + (w1 - w0) * u;
     return [u * len, side * w, Math.min(1, u * 9) * Math.pow(1 - u, 1.5) * Math.pow(1 - side * side, 1.3) * 0.55];
   });
+  /* ---------- The Aircraft Carrier "Adrift" ----------
+     A giant carrier built round a flight-deck rectangle [x0, x1] x [z0, z1] that holds the venue (the bow points to -z):
+     the deck runs on forward into a bow and back to a square stern, with an angled landing deck jutting out to port.
+     Under it the hull flares in to a red waterline. Then the island on the starboard side, catapults and jets at the
+     bow, deck-edge lifts, nets, gun mounts, lifeboats, anchors, "08" and "ADRIFT", a bow wave and a wake.
+     o: { x0, x1, z0, z1, top (deck height), sea (sea level), island: { z, s (size) }, jet (jet size) }.
+     Returns { group, update(t) }: update scrolls the wake. Sizes of the fittings follow the deck's width. */
+  function makeCarrier(o) {
+    const { x0, x1, z0, z1, top, sea } = o, W = x1 - x0, cx = (x0 + x1) / 2, k = W / 116;
+    const group = new THREE.Group(), b = new Batch(), glass = new Batch(), isl = new Batch();   // isl: the island, which casts a shadow
+    group.name = 'carrier';
+    // the deck's outline (x, z), clockwise from the stern's port corner; `base` leaves out the angled landing deck
+    const bowAt = z0 - 0.35 * W, tip = z0 - 1.43 * W;
+    const side = (sgn) => [[cx + sgn * W / 2, bowAt], [cx + sgn * (W / 2 - 0.08 * W), z0 - 0.82 * W], [cx + sgn * (W / 2 - 0.25 * W), z0 - 1.2 * W], [cx + sgn * 0.06 * W, tip]];
+    const stern = z1 + 0.05 * W;
+    const port = side(-1), star = side(1).reverse();
+    const sponson = [[x0, z0 + 0.94 * W], [x0 - 0.16 * W, z0 + 0.68 * W], [x0 - 0.16 * W, z0 + 0.2 * W], [x0, z0 - 0.14 * W]];
+    const base = [[x0, stern]].concat(port, star, [[x1, stern]]);
+    const deck = [[x0, stern]].concat(sponson, port, star, [[x1, stern]]);
+    // a polygon moved in by d (each corner along the bisector of its two edges)
+    const area = (pts) => pts.reduce((t, p, i) => { const q = pts[(i + 1) % pts.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0);
+    const inset = (pts, d) => {
+      const sg = area(pts) > 0 ? 1 : -1, n = pts.length;
+      return pts.map((p, i) => {
+        const a = pts[(i + n - 1) % n], c = pts[(i + 1) % n];
+        const e1 = [p[0] - a[0], p[1] - a[1]], e2 = [c[0] - p[0], c[1] - p[1]], l1 = Math.hypot(e1[0], e1[1]) || 1, l2 = Math.hypot(e2[0], e2[1]) || 1;
+        const n1 = [-e1[1] / l1 * sg, e1[0] / l1 * sg], n2 = [-e2[1] / l2 * sg, e2[0] / l2 * sg];
+        let bx = n1[0] + n2[0], bz = n1[1] + n2[1]; const bl = Math.hypot(bx, bz) || 1; bx /= bl; bz /= bl;
+        const m = Math.max(0.3, bx * n1[0] + bz * n1[1]);
+        return [p[0] + bx * d / m, p[1] + bz * d / m];
+      });
+    };
+    /* The sides of a block with this outline, from y0 up to y1. Only the sides: the tops of the hull's blocks are
+       hidden under the deck, and drawing them anyway cost frame rate. No shadows of their own. */
+    const walls = (pts, y0, y1, color) => {
+      const pos = [], n = pts.length;
+      for (let i = 0; i < n; i++) {
+        const p = pts[i], q = pts[(i + 1) % n];
+        pos.push(p[0], y0, p[1], q[0], y0, q[1], q[0], y1, q[1], p[0], y0, p[1], q[0], y1, q[1], p[0], y1, p[1]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      return mesh(geo, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }), 0, 0, 0, group);
+    };
+    const slab = (pts, y0, y1, color) => {   // the deck: its sides, and a flat top that receives the venue's shadows
+      walls(pts, y0, y1, color);
+      const geo = new THREE.ShapeGeometry(new THREE.Shape(pts.map((p) => new THREE.Vector2(p[0], -p[1]))));
+      geo.rotateX(-Math.PI / 2);
+      const m = mesh(geo, mat(color), 0, y1, 0, group);
+      m.receiveShadow = true;
+      return m;
+    };
+    const H = top - sea, deckT = 2.6 * k;
+    slab(deck, top - deckT, top, 0x5a606c);                                         // the flight deck
+    const upper = inset(base, 0.03 * W), lower = inset(base, 0.075 * W);
+    walls(upper, sea + 0.3 * H, top - deckT, 0x4f5562);                            // the hull, flaring in towards the sea
+    walls(lower, sea - 2, sea + 0.3 * H, 0x474d59);
+    walls(inset(base, 0.073 * W), sea - 0.4, sea + 0.9 * k, 0x9e3a35);             // red at the waterline
+    walls(upper, top - deckT - 0.05, top - deckT, 0x4f5562);
+    // along every edge of the deck: a dark lip, and safety nets hanging out over the side
+    const edges = (pts, fn) => pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; fn(p, q); });
+    const sgDeck = area(deck) > 0 ? 1 : -1;
+    edges(deck, (p, q) => {
+      const dx = q[0] - p[0], dz = q[1] - p[1], L = Math.hypot(dx, dz), ry = Math.atan2(-dz, dx), nx = dz / L * sgDeck, nz = -dx / L * sgDeck;
+      b.add(L, 0.5 * k, 0.6 * k, 0x2a3142, (p[0] + q[0]) / 2, top + 0.1 * k, (p[1] + q[1]) / 2, ry);
+      for (let t = 2 * k; t < L - 2 * k; t += 4 * k) {
+        const x = p[0] + dx * t / L - nx * 1.3 * k, z = p[1] + dz * t / L - nz * 1.3 * k;
+        b.add(3.6 * k, 0.08 * k, 2.4 * k, 0x3a3f4a, x, top - 0.25 * k, z, ry);
+      }
+    });
+    // down the hull sides: hangar openings, lifeboats, small gun mounts on the corners
+    const sx = x1 - 0.03 * W, px = x0 + 0.03 * W, midY = (sea + 0.3 * H + top - deckT) / 2, hullH = top - deckT - (sea + 0.3 * H);
+    [-1, 1].forEach((sg) => {
+      const x = sg > 0 ? sx : px;
+      [0.15, 0.45, 0.75].forEach((f) => b.add(0.4 * k, hullH * 0.45, 12 * k, 0x1b2130, x + sg * 0.15 * k, midY, z0 + f * (z1 - z0)));
+      for (let f = 0.05; f < 0.95; f += 0.09) b.add(1.2 * k, 1 * k, 3 * k, 0xff6b2c, x + sg * 0.7 * k, top - deckT - 1.4 * k, z0 + f * (z1 - z0));
+    });
+    const gun = (x, z) => {
+      b.add(3 * k, 1.6 * k, 3 * k, 0x8d949f, x, top + 0.8 * k, z).add(1.6 * k, 2.4 * k, 1.6 * k, 0xf1f3f6, x, top + 2.6 * k, z).add(0.4 * k, 0.4 * k, 2.6 * k, 0x2a3142, x, top + 1.6 * k, z - 1.8 * k);
+    };
+    gun(x0 + 3 * k, stern - 3 * k); gun(x1 - 3 * k, stern - 3 * k); gun(port[0][0] + 3 * k, bowAt - 4 * k); gun(star[3][0] - 3 * k, bowAt - 4 * k);
+    // anchors at the bow, and its hawse pipes
+    [-1, 1].forEach((sg) => {
+      const p = side(sg)[1], x = p[0] - sg * 0.06 * W, z = p[1] + 0.03 * W;
+      b.add(1.4 * k, 4 * k, 3 * k, 0x2a3142, x, top - deckT - 3 * k, z).add(1.6 * k, 1.6 * k, 1.6 * k, 0x15181f, x, top - deckT - 0.8 * k, z);
+    });
+    // the bow: catapult tracks, a dashed centre line and the foul lines along the edges
+    [-0.12, 0.1].forEach((f) => b.add(0.35 * k, 0.04, z0 - 0.1 * W - (z0 - 1.12 * W), 0x2a3142, cx + f * W, top + 0.04, (z0 - 0.1 * W + z0 - 1.12 * W) / 2));
+    for (let z = z0 - 0.05 * W; z > tip + 0.1 * W; z -= 8 * k) b.add(0.3 * k, 0.04, 4 * k, 0xf4f6fa, cx, top + 0.04, z);
+    [-1, 1].forEach((sg) => b.add(0.3 * k, 0.04, 0.5 * W, 0xffcf33, cx + sg * 0.4 * W, top + 0.04, bowAt + 0.2 * W));
+    // jets on the catapults, a blast shield raised behind each
+    const js = o.jet || 1;
+    const jet = (x, z) => {   // nose to -z, wings folded
+      b.add(1.8 * js, 1.6 * js, 12 * js, 0x8d949f, x, top + 1.5 * js, z).add(7 * js, 0.25 * js, 4 * js, 0x8d949f, x, top + 1.7 * js, z + 1 * js);
+      b.add(0.25 * js, 2.6 * js, 2 * js, 0x8d949f, x, top + 3 * js, z + 5.2 * js).add(4 * js, 0.2 * js, 1.6 * js, 0x8d949f, x, top + 1.8 * js, z + 5.2 * js);
+      b.add(1.2 * js, 0.9 * js, 2.4 * js, 0x2a3142, x, top + 2.5 * js, z - 3 * js);
+      const shield = mesh(new THREE.BoxGeometry(7 * js, 0.3 * js, 3.4 * js), mat(0x6c7380), x, top + 1.3 * js, z + 9.5 * js, group);
+      shield.rotation.x = 0.95;
+    };
+    jet(cx - 0.12 * W, z0 - 0.42 * W); jet(cx + 0.1 * W, z0 - 0.55 * W);
+    // deck-edge lifts: one level with the deck behind the island, one lowered on the port side near the stern
+    const lz = (o.island ? o.island.z : z0) - 0.32 * W;
+    b.add(14 * k, deckT, 16 * k, 0x63697a, x1 + 7 * k, top - deckT / 2, lz).add(14 * k, 0.04, 0.3 * k, 0xffcf33, x1 + 7 * k, top + 0.03, lz - 8 * k).add(14 * k, 0.04, 0.3 * k, 0xffcf33, x1 + 7 * k, top + 0.03, lz + 8 * k);
+    b.add(14 * k, 1.2 * k, 16 * k, 0x63697a, x0 - 7 * k, top - deckT - 6 * k, z1 - 0.3 * W).add(0.6 * k, 6 * k, 16 * k, 0x2a3142, x0 - 13.7 * k, top - deckT - 3 * k, z1 - 0.3 * W);
+    // the island
+    const words = [];
+    const word = (text, w, h, x, y, z, ry) => {   // white lettering painted on
+      const tex = textTexture(text, 'rgba(0,0,0,0)', '#f4f6fa', 512, Math.round(512 * h / w), Math.round(512 * h / w * 0.78));
+      const m = mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4 }), x, y, z, group);
+      m.rotation.y = ry; words.push(m);
+    };
+    if (o.island) {
+      const s = o.island.s || 1, iz = o.island.z, ix = x1 - 4.5 * s - 2.5 * k, grey = 0x6c7380;
+      isl.add(9 * s, 14 * s, 26 * s, grey, ix, top + 7 * s, iz);
+      isl.add(8.4 * s, 5 * s, 20 * s, grey, ix, top + 16.5 * s, iz + 1 * s);
+      isl.add(8 * s, 3 * s, 14 * s, grey, ix, top + 20.5 * s, iz + 2 * s);
+      isl.add(6 * s, 2 * s, 9 * s, 0x2a3142, ix, top + 23 * s, iz + 2 * s);
+      glass.add(8.6 * s, 1.3 * s, 20.2 * s, 0x2b5d8f, ix, top + 17.4 * s, iz + 1 * s).add(8.2 * s, 1.2 * s, 14.2 * s, 0x2b5d8f, ix, top + 21 * s, iz + 2 * s);   // bridge windows
+      isl.add(3.2 * s, 5 * s, 4 * s, 0x5a606c, ix, top + 24 * s, iz - 6 * s).add(3.4 * s, 0.6 * s, 4.2 * s, 0x15181f, ix, top + 26.6 * s, iz - 6 * s);   // the exhaust stack
+      isl.add(0.9 * s, 16 * s, 0.9 * s, 0x2a3142, ix, top + 32 * s, iz + 2 * s);   // the mast, its yards and aerials
+      isl.add(7 * s, 0.4 * s, 0.4 * s, 0x2a3142, ix, top + 33 * s, iz + 2 * s).add(5 * s, 0.4 * s, 0.4 * s, 0x2a3142, ix, top + 37 * s, iz + 2 * s);
+      isl.add(0.3 * s, 6 * s, 0.3 * s, 0x2a3142, ix + 2.5 * s, top + 36 * s, iz + 2 * s).add(0.3 * s, 5 * s, 0.3 * s, 0x2a3142, ix - 2.5 * s, top + 35.5 * s, iz + 2 * s);
+      isl.add(4 * s, 3 * s, 0.6 * s, 0xdfe4ec, ix, top + 27.5 * s, iz + 7.5 * s).add(3 * s, 3 * s, 0.6 * s, 0xdfe4ec, ix, top + 27.5 * s, iz - 2 * s);   // radar panels
+      const radar = mesh(new THREE.BoxGeometry(5 * s, 0.8 * s, 1 * s), mat(0xdfe4ec), ix, top + 40.5 * s, iz + 2 * s, group);
+      o.radar = radar;
+      [-1, 1].forEach((sg) => {
+        word('08', 7 * s, 5 * s, ix + sg * (4.5 * s + 0.06), top + 10 * s, iz + 4 * s, sg * Math.PI / 2);
+        word('ADRIFT', 16 * s, 2.6 * s, ix + sg * (4.5 * s + 0.06), top + 4.4 * s, iz + 2 * s, sg * Math.PI / 2);
+      });
+    }
+    // "08" on both sides of the bow, "ADRIFT" across the stern
+    const bowZ = bowAt + 0.06 * W, upTop = top - deckT, upMid = (upTop + sea + 0.3 * H) / 2;
+    word('08', 0.2 * W, 0.12 * W, sx + 0.1, upMid, bowZ, Math.PI / 2);
+    word('08', 0.2 * W, 0.12 * W, px - 0.1, upMid, bowZ, -Math.PI / 2);
+    word('ADRIFT', 0.5 * W, 0.08 * W, cx, upMid, stern - 0.03 * W + 0.1, 0);
+    b.build(group, false); glass.build(group, false); isl.build(group, true);
+    // the sea round her: a bow wave and a long wake, the wake's foam drifting back
+    const foam = new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.55, depthWrite: false });
+    [-1, 1].forEach((sg) => {
+      [[0.8, 0.9, 3], [0.62, 0.6, 2]].forEach(([ang, f, wd]) => {   // two lines of foam spreading out from the bow, clear of its flare
+        const len = f * W, a = sg * ang, wx = cx + Math.sin(a) * len / 2, wz = tip - 3 * k + Math.cos(a) * len / 2;
+        const w = mesh(new THREE.BoxGeometry(wd * k, 0.05, len), foam, wx, sea + 0.05, wz, group);
+        w.rotation.y = a;
+      });
+    });
+    const c = document.createElement('canvas'); c.width = 128; c.height = 512;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 900; i++) {   // streaks of foam, thick down the middle, thinning out to the sides
+      const u = (Math.random() - 0.5) * Math.random() * 2;
+      g.fillStyle = 'rgba(244,251,255,' + (0.12 + Math.random() * 0.35) * (1 - Math.abs(u)) + ')';
+      g.fillRect(64 + u * 62, Math.random() * 512, 1 + Math.random() * 2.5, 6 + Math.random() * 26);
+    }
+    const wakeTex = new THREE.CanvasTexture(c);
+    wakeTex.wrapT = THREE.RepeatWrapping; wakeTex.repeat.set(1, 5);
+    // the wake fades into the sea with distance: its colour runs from white to the sea's, along its length
+    const wakeLen = 6 * W, wakeGeo = new THREE.PlaneGeometry(0.55 * W, wakeLen, 1, 24), wp = wakeGeo.attributes.position, wc = [];
+    const seaCol = new THREE.Color(o.seaColor || 0x2a76b8), white = new THREE.Color(0xffffff), tmpC = new THREE.Color();
+    for (let i = 0; i < wp.count; i++) { const f = 0.5 - wp.getY(i) / wakeLen; tmpC.copy(white).lerp(seaCol, Math.min(1, Math.pow(Math.max(0, f), 0.8))); wc.push(tmpC.r, tmpC.g, tmpC.b); }
+    wakeGeo.setAttribute('color', new THREE.Float32BufferAttribute(wc, 3));
+    const wake = mesh(wakeGeo, new THREE.MeshBasicMaterial({ map: wakeTex, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }),
+      cx, sea + 0.06, stern + wakeLen / 2 - 0.02 * W, group);
+    wake.rotation.x = -Math.PI / 2;
+    [-1, 1].forEach((sg) => {   // the wake's edges, spreading out behind
+      const a = sg * 0.12, len = 5 * W, w = mesh(new THREE.BoxGeometry(2 * k, 0.05, len), foam, cx + sg * 0.28 * W + Math.sin(a) * len / 2, sea + 0.05, stern + Math.cos(a) * len / 2, group);
+      w.rotation.y = a;
+    });
+    const radar = o.radar;
+    return {
+      group, bounds: { x0: x0 - 0.16 * W - 14 * k, x1: x1 + 14 * k, z0: tip, z1: stern + wakeLen },
+      update: (t) => { wakeTex.offset.y = -t * 0.06; if (radar) radar.rotation.y = t * 1.4; },
+    };
+  }
+  /* An escort ship: a grey hull with a pointed bow, a superstructure and a mast, and a short wake. */
+  function makeEscort(len, sea) {
+    const g = new THREE.Group(), w = len * 0.13, b = new Batch();
+    const shape = new THREE.Shape([[-w / 2, len / 2], [w / 2, len / 2], [w / 2, -len * 0.2], [0, -len / 2], [-w / 2, -len * 0.2]].map((p) => new THREE.Vector2(p[0], -p[1])));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: len * 0.09, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    mesh(geo, mat(0x5a606c), 0, sea - 1, 0, g, true);
+    const deckY = sea - 1 + len * 0.09;
+    b.add(w * 0.7, len * 0.06, len * 0.28, 0x6c7380, 0, deckY + len * 0.03, len * 0.02).add(w * 0.5, len * 0.05, len * 0.12, 0x6c7380, 0, deckY + len * 0.08, -len * 0.02);
+    b.add(w * 0.66, len * 0.012, len * 0.1, 0x2b5d8f, 0, deckY + len * 0.095, -len * 0.04);
+    b.add(len * 0.012, len * 0.16, len * 0.012, 0x2a3142, 0, deckY + len * 0.18, len * 0.02).add(w * 0.5, len * 0.008, len * 0.008, 0x2a3142, 0, deckY + len * 0.22, len * 0.02);
+    b.add(w * 0.3, len * 0.03, len * 0.06, 0x8d949f, 0, deckY + len * 0.015, -len * 0.3).add(len * 0.006, len * 0.006, len * 0.06, 0x2a3142, 0, deckY + len * 0.03, -len * 0.34);
+    b.build(g);
+    const wake = mesh(new THREE.BoxGeometry(w * 1.2, 0.05, len * 1.4), new THREE.MeshBasicMaterial({ color: 0xf4fbff, transparent: true, opacity: 0.28, depthWrite: false }), 0, sea + 0.05, len * 1.2, g);
+    wake.renderOrder = 1;
+    return g;
+  }
+
   /* Move a car's moving looks (a shifting paint, a rainbow underglow) along to time t. */
   const animateCar = (m, t) => { for (let i = 0; i < m.anim.length; i++) m.anim[i](t); };
   /* Turn a car's wheels for the distance it moved this frame (negative = backwards). The turn shown is capped at
@@ -583,7 +774,8 @@
       view.zoom = clamp(view.zoom, VIEW.zoomMin, VIEW.zoomMax);
       const t0 = frameMode === 'venue' ? VENUE_TARGET : target;
       view.px = clamp(view.px, VIEW.x[0] - t0.x, VIEW.x[1] - t0.x);
-      view.pz = clamp(view.pz, VIEW.z[0] - t0.z, VIEW.z[1] - t0.z);
+      const zMin = themeId === 'carrier' ? Math.min(VIEW.z[0], -LOT.hz - 200) : VIEW.z[0];   // the carrier: room to scroll up to the bow
+      view.pz = clamp(view.pz, zMin - t0.z, VIEW.z[1] - t0.z);
       const t = frameMode === 'venue' ? VENUE_TARGET : target;
       viewTarget.set(t.x + view.px, 0, t.z + view.pz);
       camera.position.copy(viewTarget).addScaledVector(camDir, baseDist / view.zoom);
@@ -740,8 +932,10 @@
     /* ----- Scenery that belongs to the venue: ground, the lot's surface, everything around it ----- */
     const staticGroup = new THREE.Group();
     scene.add(staticGroup);
+    let staticMover = null;   // something in the static scenery that moves (the carrier's wake and radar)
     function buildStatic() {
       disposeGroup(staticGroup);
+      staticMover = null;
       const kind = themeId, li = theme.light || DAY_LIGHT;
       hemi.color.set(li[0]); hemi.groundColor.set(li[1]); hemi.intensity = li[2]; sun.color.set(li[3]); sun.intensity = li[4];
       const ground = mesh(new THREE.PlaneGeometry(2600, 2600), mat(theme.ground), 0, kind === 'docks' ? -1.2 : kind === 'carrier' ? -16 : -0.05, 0, staticGroup);
@@ -925,18 +1119,12 @@
         }
         glow.build(staticGroup, false);
       } else if (kind === 'carrier') {
-        // the flight deck: a grey hull standing out of the sea, the island tower behind the pits, parked jets,
-        // deck-edge nets, and an escort ship on the horizon
+        // the "Adrift": the flight deck holds the venue and runs on into a bow, with the island behind the pits, the
+        // hull flaring down to the sea, a bow wave and a wake; parked jets, deck crew, and escort ships round her
         const deck = { x0: -LOT.hx - 23, x1: PIT_X + 20, z0: -LOT.hz - 62, z1: LOT.hz + 10 };
-        const hull = box(deck.x1 - deck.x0, 16, deck.z1 - deck.z0, 0x5a606c, (deck.x0 + deck.x1) / 2, -8.08, (deck.z0 + deck.z1) / 2, staticGroup);
-        hull.receiveShadow = true;
-        b.add(deck.x1 - deck.x0 + 0.4, 0.5, 0.6, 0x2a3142, (deck.x0 + deck.x1) / 2, -0.4, deck.z1).add(0.6, 0.5, deck.z1 - deck.z0, 0x2a3142, deck.x0, -0.4, (deck.z0 + deck.z1) / 2);
-        for (let z = deck.z0; z < deck.z1; z += 4) b.add(2.4, 0.08, 3.6, 0x3a3f4a, deck.x0 - 1.2, -0.3, z + 2);                     // safety nets
-        for (let x = deck.x0; x < deck.x1; x += 4) b.add(3.6, 0.08, 2.4, 0x3a3f4a, x + 2, -0.3, deck.z1 + 1.2);
-        const ix = PIT_X + 13, iz = hqz + 6;                                                                // the island
-        b.add(9, 14, 26, 0x6c7380, ix, 7, iz).add(10, 3, 18, 0x2a3142, ix, 15.5, iz).add(8, 4, 12, 0x6c7380, ix, 19, iz + 2);
-        b.add(1, 14, 1, 0x2a3142, ix, 27, iz + 2).add(6, 0.5, 0.5, 0x2a3142, ix, 31, iz + 2).add(0.5, 0.5, 5, 0x2a3142, ix, 29, iz + 2);
-        b.add(9.2, 1.2, 0.3, 0x9fd3ff, ix, 15.5, iz + 9.1);
+        const ship = makeCarrier(Object.assign({ top: -0.08, sea: -16, island: { z: hqz + 6, s: 1 }, jet: 1 }, deck));
+        staticGroup.add(ship.group);
+        staticMover = ship.update;
         const jet = (x, z, ry) => {   // a parked jet, folded wings
           const c = Math.cos(ry), sn = Math.sin(ry), at = (lx, lz) => [x + lx * c + lz * sn, z - lx * sn + lz * c];
           let q = at(0, 0); b.add(12, 1.6, 1.8, 0x8d949f, q[0], 1.5, q[1], ry);
@@ -952,10 +1140,11 @@
           jet(PIT_X + 15.5, z, Math.PI / 2);
           [[-3.2, -3], [3.4, 2.6]].forEach((o, n) => b.add(0.8, 1.5, 0.6, crew[(k * 2 + n) % crew.length], PIT_X + 15.5 + o[0], 0.75, z + o[1]));
         }
-        b.add(14, 4, 60, 0x5a606c, 210, 0, -360).add(8, 8, 12, 0x6c7380, 210, 6, -370);                    // an escort ship
+        [[190, -170, 80, 0], [-300, -560, 70, 0.05]].forEach(([x, z, len, ry]) => { const e = makeEscort(len, -16); e.position.set(x, 0, z); e.rotation.y = ry; staticGroup.add(e); });
+        const sb = ship.bounds;
         for (let i = 0; i < 140; i++) {                                                                     // white caps on the sea
           const x = rand(-400, 400), z = rand(-500, 250);
-          if (x > deck.x0 - 10 && x < deck.x1 + 10 && z > deck.z0 - 10 && z < deck.z1 + 10) continue;
+          if (x > sb.x0 - 10 && x < sb.x1 + 10 && z > sb.z0 - 10 && z < sb.z1 + 10) continue;
           b.add(rand(2, 5), 0.1, 0.6, 0xe8f4ff, x, -15.9, z, rand(0, 3));
         }
       } else if (kind === 'stadium') {
@@ -2227,6 +2416,7 @@
       if (crowd.n) crowd.mesh.instanceMatrix.needsUpdate = true;
 
       for (let i = 0; i < movers.length; i++) movers[i](time, dt);
+      if (staticMover) staticMover(time, dt);
     }
 
     const indicatorList = [];
@@ -2271,5 +2461,5 @@
 
   DT.World = World;
   /* Building blocks shared with the touge mini-game. */
-  DT.kit = { Batch, mat, mesh, box, textTexture, disposeGroup, makeCarMesh, animateCar, spinWheels, headlightBeam, UNIT_BOX, WHITE, THEMES };
+  DT.kit = { Batch, mat, mesh, box, textTexture, disposeGroup, makeCarMesh, animateCar, spinWheels, makeCarrier, makeEscort, headlightBeam, UNIT_BOX, WHITE, THEMES };
 })(window);

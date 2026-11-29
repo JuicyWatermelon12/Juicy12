@@ -291,8 +291,17 @@ of away earnings, and start a Drift run at 5 km.
     the circuit running past with kerbs, gravel and tire walls. The Stadium sits on a football pitch (its lines
     still show) inside a full bowl of stands with floodlights and a big screen. Neon City is the first venue at
     night: towers with lit windows, neon signs, wet streets and street lamps, under dim cool light. The Aircraft
-    Carrier is a flight deck on a grey hull out at sea, with the island tower, parked jets, nets and an escort
-    ship. Each has its own Track-mode surroundings too.
+    Carrier is the "Adrift" (`makeCarrier` in `world.js`), a giant carrier under way: the flight deck that holds the
+    venue runs on into a pointed bow (the view can scroll up to it) and back to a square stern, with an angled
+    landing deck jutting out to port. The hull flares in to a red waterline, with hangar openings, lifeboats, gun
+    mounts on the corners and anchors at the bow. The island on the starboard side has bridge windows, an exhaust
+    stack, a mast with yards and aerials, radar panels and a turning radar, "08" and "ADRIFT". At the bow are two
+    catapults with jets on them behind raised blast shields; there are deck-edge lifts (one lowered), nets along
+    every edge, "08" on both sides of the bow and "ADRIFT" across the stern. A bow wave spreads out from the bow
+    and a long wake runs back from the stern, its foam drifting back and fading into the sea; two escort ships
+    sail nearby. The Drift track on the carrier is built on the same ship at the track's size. The hull is drawn
+    as walls only (its tops are hidden under the deck) and only the island casts a shadow, which keeps its cost
+    close to the old plain deck's. Each venue has its own Track-mode surroundings too.
 
 - **Tap bubbles:** while you watch the venue a bubble floats up every 30 to 60 seconds and goes after 10 seconds
   if ignored. None appear while you are away or in Drift mode.
