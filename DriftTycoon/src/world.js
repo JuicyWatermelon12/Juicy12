@@ -6,7 +6,7 @@
 
   /* Each venue's footprint. FS scales the lot and every placement along it (the pieces themselves keep their size),
      so a bigger venue has more room, not bigger things. The Parking Lot is twice the old size; the others are 1. */
-  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2, stadium: 2, neon: 2 };
+  const FOOTPRINT = { lot: 2, docks: 2, airfield: 2, pro: 2, stadium: 2, neon: 2, carrier: 2 };
   const BIG_SPEED = 1.4;                   // cars on a 2x footprint drive this much faster, so a lap doesn't take twice as long
   let FS = 1;
   const LOT = { hx: 17, hz: 36 };          // half size of the asphalt (set per venue by setFootprint)
@@ -36,7 +36,7 @@
     // night: the light is cool and dim, and lit things glow (light: hemisphere sky, ground, strength; moon colour, strength)
     neon: { garage: [0x2b2f4a, 0xff4fd8], sky: 0x10153a, ground: 0x1b1f30, asphalt: '#262b3d', rim: 0x3a4058, pad: 0x4b5170, edge: 'rgba(255,80,210,0.95)',
       light: [0x8f9cff, 0x2a1f40, 0.62, 0xb7c0ff, 0.42] },
-    carrier: { sky: 0x9fd6f7, ground: 0x2a76b8, asphalt: '#4d535f', rim: 0x5f6672, pad: 0x7d8492, edge: 'rgba(255,210,60,0.9)' },
+    carrier: { garage: [0x6c7380, 0x2a3142], sky: 0x9fd6f7, ground: 0x2a76b8, asphalt: '#4d535f', rim: 0x5f6672, pad: 0x7d8492, edge: 'rgba(255,210,60,0.9)' },
   };
   const DAY_LIGHT = [0xffffff, 0x9bb07a, 0.72, 0xfff1d8, 0.62];
   const themeOf = (state) => THEMES[G.place(state).id] || THEMES.lot;
@@ -227,7 +227,7 @@
       g.beginPath(); g.moveTo(X(-LOT.hx + 3), Z(LOT.hz)); g.lineTo(X(LOT.hx - 3), Z(-LOT.hz)); g.stroke();
       g.setLineDash([]);
       g.strokeStyle = 'rgba(20,22,30,0.45)'; g.lineWidth = 6;
-      [-LOT.hx + 2.4, -LOT.hx + 4.4].forEach((x) => { g.beginPath(); g.moveTo(X(x), Z(-LOT.hz)); g.lineTo(X(x), Z(-6)); g.stroke(); });
+      [-LOT.hx + 2.4, -LOT.hx + 4.4].forEach((x) => { g.beginPath(); g.moveTo(X(x), Z(-LOT.hz)); g.lineTo(X(x), Z(-6 * FS)); g.stroke(); });
       g.fillStyle = 'rgba(255,255,255,0.5)'; g.font = '700 ' + 9 * S + 'px Arial'; g.textAlign = 'center';
       g.fillText('8', X(0), Z(LOT.hz - 4));
     } else if (kind === 'stadium') { // the football pitch's lines, still showing under the temporary surface
@@ -908,8 +908,14 @@
           q = at(-5.2, 0); b.add(2, 2.6, 0.25, 0x8d949f, q[0], 3, q[1], ry).add(1.6, 0.2, 4, 0x8d949f, q[0], 1.8, q[1], ry);
           q = at(3, 0); b.add(2.4, 0.9, 1.2, 0x2a3142, q[0], 2.5, q[1], ry);
         };
-        for (let i = 0; i < 4; i++) jet(-LOT.hx - 18, -LOT.hz + 6 + i * 16, 0.4);
-        for (let i = 0; i < 3; i++) jet(-14 + i * 14, hqz - 12, Math.PI / 2 - 0.3);
+        for (let i = 0; i < 4; i++) jet(-LOT.hx - 18, -LOT.hz + 6 + S(i * 16), 0.4);
+        for (let i = 0; i < 3; i++) jet(S(-14 + i * 14), hqz - 12, Math.PI / 2 - 0.3);
+        // the extra touch: a row of jets parked by the island behind the pits, and deck crew in coloured shirts round them
+        const crew = [0xffcf33, 0xe5484d, 0x22b573, 0x2f8fff, 0x8a4dff, 0xf1f3f6];
+        for (let k = 0, z = -LOT.hz + 26; z < LOT.hz - 14; z += 17, k++) {
+          jet(PIT_X + 15.5, z, Math.PI / 2);
+          [[-3.2, -3], [3.4, 2.6]].forEach((o, n) => b.add(0.8, 1.5, 0.6, crew[(k * 2 + n) % crew.length], PIT_X + 15.5 + o[0], 0.75, z + o[1]));
+        }
         b.add(14, 4, 60, 0x5a606c, 210, 0, -360).add(8, 8, 12, 0x6c7380, 210, 6, -370);                    // an escort ship
         for (let i = 0; i < 140; i++) {                                                                     // white caps on the sea
           const x = rand(-400, 400), z = rand(-500, 250);
@@ -1322,7 +1328,7 @@
           media() {   // a formation of jets roaring over the deck every so often
             const jets = add(new THREE.Group());
             [[0, 0], [-6, -5], [-6, 5]].forEach((q) => { const j = plane(0x8d949f); j.position.set(q[0], 0, q[1]); j.scale.setScalar(1.3); jets.add(j); glow.add(0.1, 0.1, 0.1, 0xffffff, 0, -100, 0); });
-            movers.push((t) => { const c = (t % 14) / 14; jets.position.set(-160 + c * 320, 22, -20 + c * 30); jets.rotation.y = -0.09; jets.visible = c < 0.6; });
+            movers.push((t) => { const c = (t % 14) / 14; jets.position.set(S(-160 + c * 320), 22, S(-20 + c * 30)); jets.rotation.y = -0.09; jets.visible = c < 0.6; });
           },
           lights() {   // landing lights chasing down the angled deck, red and green at its ends
             const bulbs = [];
