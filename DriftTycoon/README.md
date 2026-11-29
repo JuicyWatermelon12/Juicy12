@@ -201,6 +201,12 @@ of away earnings, and start a Drift run at 5 km.
     ducktail and the wings on posts (the Drift, Pro and Widebody kits and the stock wings), about 12° for the Kaido
     Racer, and 8° for the Time Attack's main blade with its flap at 25°. Posts and end plates stay upright; the lip
     spoiler and ducktail tilt about their front edge, so they stay on the boot lid.
+  - The wheels turn as the cars drive, in idle mode and in Drift mode, by how far the car actually moved, so they slow
+    for the pit lane, stop in the garage and after a crash, and pick up again pulling away. The turn shown is capped
+    at 3 turns a second so spokes never strobe; past that a faint disc in the rim colour fades in (full at 6× the
+    cap). While a car slides sideways its rear wheels spin faster than the road, up to 3× (wheelspin). Every rim has
+    five lug nuts and the Steelies a ring of holes, so plain rims show the turning too. Wheels are still during the
+    Drift countdown and in the Garage.
   - Underglow is a soft light under the car; the rainbow cycles through every colour.
   - Saves from before the tiers keep everything each car owned; its bonus becomes that of the best tiers among them.
   They change nothing about how the car drives or scores in Drift mode. **Everything is bought per car:** each

@@ -607,6 +607,7 @@
       carM.body.rotation.x = clamp(run.slip * 0.14, -0.1, 0.1);
       const camber = Math.min(0.22, parts.stance * 0.044);
       carM.wheels.forEach((w) => { w.pivot.rotation.y = w.front ? clamp(-run.slip * 0.9, -0.7, 0.7) : 0; w.camber.rotation.x = -w.side * camber; });
+      K.spinWheels(carM, run.hold > 0 ? 0 : run.speed * dt, run.slip, dt);   // still for the countdown
 
       // smoke and marks from the rear tires
       const amt = run.hold > 0 || run.done ? 0 : clamp((Math.abs(run.slip) - 0.12) / 0.4, 0, 1) * Math.min(1, run.speed / 12);

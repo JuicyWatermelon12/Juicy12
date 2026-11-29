@@ -394,23 +394,36 @@
     const rimDef = D.RIMS.find((r) => r.id === c.rims) || D.RIMS[0], track = kit >= 2 ? 0.07 : 0;
     const tireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12), rimGeo = new THREE.CylinderGeometry(rimDef.r, rimDef.r, 0.32, 10);
     const spokeGeo = new THREE.BoxGeometry(rimDef.r, 0.075, 0.04), hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.36, 8);
-    const wheels = [];
+    const wheels = [], rimCol = new THREE.Color(rimDef.color), light = rimCol.r * 0.3 + rimCol.g * 0.59 + rimCol.b * 0.11 > 0.55;
+    const blurGeo = new THREE.CylinderGeometry(0.39, 0.39, 0.01, 16);
+    const blurMats = [true, false].map(() => new THREE.MeshBasicMaterial({ color: rimDef.color, transparent: true, opacity: 0, depthWrite: false }));
     [1, -1].forEach((fx) => [1, -1].forEach((side) => {
-      const pivot = new THREE.Group(), camber = new THREE.Group();
+      const pivot = new THREE.Group(), camber = new THREE.Group(), spin = new THREE.Group();   // steer, camber, then the wheel turning on its axle
       pivot.position.set(fx * b.len * 0.31, 0.4, side * (b.wid / 2 - 0.02 + track));
-      pivot.add(camber);
-      const tire = mesh(tireGeo, mat(0x15181f), 0, 0, 0, camber);
-      const rim = mesh(rimGeo, mat(rimDef.spokes ? 0x1e222b : rimDef.color), 0, 0, 0, camber);
+      pivot.add(camber); camber.add(spin);
+      const tire = mesh(tireGeo, mat(0x15181f), 0, 0, 0, spin);
+      const rim = mesh(rimGeo, mat(rimDef.spokes ? 0x1e222b : rimDef.color), 0, 0, 0, spin);
       tire.rotation.x = rim.rotation.x = Math.PI / 2;
       if (rimDef.spokes) {
-        mesh(hubGeo, mat(rimDef.color), 0, 0, 0, camber).rotation.x = Math.PI / 2;
+        mesh(hubGeo, mat(rimDef.color), 0, 0, 0, spin).rotation.x = Math.PI / 2;
         for (let k = 0; k < rimDef.spokes; k++) {
           const a = k / rimDef.spokes * Math.PI * 2;
-          mesh(spokeGeo, mat(rimDef.color), Math.cos(a) * rimDef.r / 2, Math.sin(a) * rimDef.r / 2, side * 0.17, camber).rotation.z = a;
+          mesh(spokeGeo, mat(rimDef.color), Math.cos(a) * rimDef.r / 2, Math.sin(a) * rimDef.r / 2, side * 0.17, spin).rotation.z = a;
         }
       }
+      // five lug nuts (and on plain steel wheels a ring of holes), one batch per wheel, so the turning shows on every rim
+      const lugs = new Batch(), face = side * (rimDef.spokes ? 0.19 : 0.17);
+      for (let k = 0; k < 5; k++) {
+        const a = k / 5 * Math.PI * 2 + 0.3;
+        lugs.add(0.05, 0.05, 0.04, light ? 0x3a4050 : 0xd7dde8, Math.cos(a) * 0.11, Math.sin(a) * 0.11, face);
+        if (rimDef.id === 'steel') lugs.add(0.06, 0.06, 0.02, 0x2a3142, Math.cos(a + 0.63) * 0.17, Math.sin(a + 0.63) * 0.17, side * 0.162);
+      }
+      lugs.build(spin, false);
+      // a faint disc in the rim colour that fades in once the wheel turns faster than it can be shown turning
+      const blur = mesh(blurGeo, blurMats[fx > 0 ? 0 : 1], 0, 0, side * 0.215, camber);
+      blur.rotation.x = Math.PI / 2; blur.visible = false; blur.renderOrder = 2;
       g.add(pivot);
-      wheels.push({ pivot, camber, front: fx > 0, side });
+      wheels.push({ pivot, camber, spin, blur, blurMat: blur.material, front: fx > 0, side });
     }));
     // underglow: a soft coloured light on the ground under the car
     const gdef = D.GLOWS.find((x) => x.id === c.glow);
@@ -450,6 +463,20 @@
   });
   /* Move a car's moving looks (a shifting paint, a rainbow underglow) along to time t. */
   const animateCar = (m, t) => { for (let i = 0; i < m.anim.length; i++) m.anim[i](t); };
+  /* Turn a car's wheels for the distance it moved this frame (negative = backwards). The turn shown is capped at
+     WHEEL_CAP turns a second, so spokes never strobe; past that a blur disc fades in. While the car slides sideways
+     (slip, radians) the rear wheels spin faster than the road: wheelspin. */
+  const WHEEL_R = 0.4, WHEEL_CAP = 3 * Math.PI * 2, BLUR_FULL = 6, BLUR_MAX = 0.55;
+  function spinWheels(m, dist, slip, dt) {
+    if (!(dt > 0) || Math.abs(dist) > 8) dist = 0;   // a jump (placed, reset), not driving
+    const roll = dist / WHEEL_R, spinUp = 1 + Math.min(2, Math.abs(slip || 0) * 3.5);
+    for (let i = 0; i < m.wheels.length; i++) {
+      const w = m.wheels[i], want = roll * (w.front ? 1 : spinUp), most = WHEEL_CAP * dt;
+      w.spin.rotation.z = (w.spin.rotation.z - clamp(want, -most, most)) % (Math.PI * 2);   // +x is forward, so rolling forward is -z
+      const rate = dt > 0 ? Math.abs(want) / dt : 0, op = clamp((rate - WHEEL_CAP) / (WHEEL_CAP * (BLUR_FULL - 1)), 0, 1) * BLUR_MAX;
+      w.blurMat.opacity = op; w.blur.visible = op > 0.01;
+    }
+  }
 
   function makeMechanic(color) {
     const g = new THREE.Group();
@@ -2061,7 +2088,12 @@
         });
       }
 
-      // pose
+      // pose, and the wheels turning for how far the car moved
+      if (m.px !== undefined) {
+        const dx = c.x - m.px, dz = c.z - m.pz, d = Math.hypot(dx, dz);
+        spinWheels(m, dx * Math.cos(c.heading) - dz * Math.sin(c.heading) < 0 ? -d : d, c.slip, dt);
+      }
+      m.px = c.x; m.pz = c.z;
       m.g.position.set(c.x, 0, c.z);
       m.g.rotation.y = c.heading;
       const drop = Math.min(0.17, parts.stance * 0.034), camber = Math.min(0.22, parts.stance * 0.044);
@@ -2246,5 +2278,5 @@
 
   DT.World = World;
   /* Building blocks shared with the touge mini-game. */
-  DT.kit = { Batch, mat, mesh, box, textTexture, disposeGroup, makeCarMesh, animateCar, headlightBeam, UNIT_BOX, WHITE, THEMES };
+  DT.kit = { Batch, mat, mesh, box, textTexture, disposeGroup, makeCarMesh, animateCar, spinWheels, headlightBeam, UNIT_BOX, WHITE, THEMES };
 })(window);
