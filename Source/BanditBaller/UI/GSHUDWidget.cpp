@@ -1368,6 +1368,40 @@ void UGSHUDWidget::AddDamageNumber(const FVector& WorldLocation, float Damage, u
 	LastDamageNumberCritLevel = CritLevel;
 }
 
+void UGSHUDWidget::AddCrowdDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel, int32 Limit)
+{
+	// Prompt 61g: the crowd has its own pool, so a crowd never pushes out the numbers on full enemies. Round robin: at the
+	// limit the oldest goes first, so there are never more than Limit on screen.
+	const int32 PoolSize = FMath::Max(Limit, 1);
+	if (CrowdDamageNumbers.Num() != PoolSize)
+	{
+		CrowdDamageNumbers.SetNum(PoolSize);
+		NextCrowdDamageNumber = 0;
+	}
+	FDamageNumber& Entry = CrowdDamageNumbers[NextCrowdDamageNumber];
+	NextCrowdDamageNumber = (NextCrowdDamageNumber + 1) % PoolSize;
+	Entry = FDamageNumber();
+	Entry.JitterX = FMath::FRandRange(-12.f, 12.f); // cosmetic, local only (not a gameplay roll)
+	Entry.bActive = true;
+	Entry.WorldLocation = WorldLocation;
+	Entry.Damage = Damage;
+	Entry.Lifetime = DamageNumberLifetime;
+	Entry.CritLevel = CritLevel;
+	++CrowdDamageNumbersAdded;
+	LastDamageNumber = Damage;
+	LastDamageNumberCritLevel = CritLevel;
+}
+
+int32 UGSHUDWidget::GetActiveCrowdDamageNumbers() const
+{
+	int32 Count = 0;
+	for (const FDamageNumber& Entry : CrowdDamageNumbers)
+	{
+		Count += Entry.bActive ? 1 : 0;
+	}
+	return Count;
+}
+
 void UGSHUDWidget::AddCashPopup(const FVector& WorldLocation, int32 Amount)
 {
 	if (Amount <= 0)
@@ -1459,12 +1493,15 @@ void UGSHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		CashText->SetRenderScale(FVector2D(Scale, Scale));
 	}
 
-	for (FDamageNumber& Entry : DamageNumbers)
+	for (TArray<FDamageNumber>* Pool : { &DamageNumbers, &CrowdDamageNumbers })
 	{
-		if (Entry.bActive)
+		for (FDamageNumber& Entry : *Pool)
 		{
-			Entry.Age += InDeltaTime;
-			Entry.bActive = Entry.Age < Entry.Lifetime;
+			if (Entry.bActive)
+			{
+				Entry.Age += InDeltaTime;
+				Entry.bActive = Entry.Age < Entry.Lifetime;
+			}
 		}
 	}
 }
@@ -1608,7 +1645,8 @@ void UGSHUDWidget::PaintDamageNumbers(const FGeometry& Geometry, FSlateWindowEle
 
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-	for (const FDamageNumber& Entry : DamageNumbers)
+	for (const TArray<FDamageNumber>* Pool : { &DamageNumbers, &CrowdDamageNumbers })
+	for (const FDamageNumber& Entry : *Pool)
 	{
 		if (!Entry.bActive || Entry.Lifetime <= 0.f)
 		{

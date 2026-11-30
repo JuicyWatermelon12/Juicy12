@@ -68,12 +68,14 @@ public:
 	/** Where it turned back (its farthest point). */
 	FVector GetTurnPoint() const { return TurnPoint; }
 	bool TurnedAtWall() const { return bTurnedAtWall; }
-	int32 GetHitsOut() const { return HitOut.Num(); }
-	int32 GetHitsBack() const { return HitBack.Num(); }
+	int32 GetHitsOut() const { return HitOut.Num() + HitCopsOut.Num(); }
+	int32 GetHitsBack() const { return HitBack.Num() + HitCopsBack.Num(); }
 
 private:
 	/** Damage Actor if it is a living, non-player target not hit yet on this leg. Returns true if it hit. */
 	bool TryHit(AActor* Actor, const FVector& Where, TArray<TWeakObjectPtr<AActor>>& HitThisLeg);
+	/** Prompt 61g: every light cop the segment From -> To passes (at most once per leg). */
+	void HitCopsAlong(const FVector& From, const FVector& To, TArray<int32>& HitThisLeg);
 	void Finish();
 	void StepOut(float Step);
 	void StepBack(float Step);
@@ -86,4 +88,6 @@ private:
 	FVector TurnPoint = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<AActor>> HitOut;
 	TArray<TWeakObjectPtr<AActor>> HitBack;
+	TArray<int32> HitCopsOut;
+	TArray<int32> HitCopsBack;
 };

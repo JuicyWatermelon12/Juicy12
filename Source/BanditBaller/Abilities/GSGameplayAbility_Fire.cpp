@@ -12,6 +12,8 @@
 #include "GSAttributeSet.h"
 #include "GSCharacter.h"
 #include "GSCriticalHit.h"
+#include "GSCrowdSubsystem.h"
+#include "GSTarget.h"
 #include "GSGameplayTags.h"
 #include "GSMovementSettings.h"
 #include "GSWeapon.h"
@@ -241,10 +243,37 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 
 	FCollisionQueryParams Query = Params;
 	const int32 MaxTargets = 1 + FMath::Max(Pierce, 0);
+	UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(World);
+	TArray<int32> CopsHit;
 	for (int32 Guard = 0; Guard < 256; ++Guard)
 	{
 		FHitResult Hit;
-		if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query))
+		const bool bLineHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query);
+
+		// Prompt 61g: a light cop (no collision; the crowd's capsules) entered before the line's next hit comes first, and
+		// uses one Pierce like any enemy.
+		FGSCrowdQueryHit CopHit;
+		const FVector LineEnd = bLineHit ? FVector(Hit.ImpactPoint) : End;
+		if (Crowd && Crowd->TraceCops(Start, LineEnd, 0.f, &CopsHit, CopHit))
+		{
+			CopsHit.Add(CopHit.Id);
+			FHitResult CopResult;
+			CopResult.bBlockingHit = true;
+			CopResult.Location = CopResult.ImpactPoint = CopHit.Location;
+			CopResult.ImpactNormal = CopResult.Normal = -(End - Start).GetSafeNormal();
+			CopResult.TraceStart = Start;
+			CopResult.TraceEnd = End;
+			CopResult.Distance = CopHit.Distance;
+			Result.TargetHits.Add(CopResult);
+			Result.TargetCrowdIds.Add(CopHit.Id);
+			Result.End = CopHit.Location;
+			if (Result.TargetHits.Num() >= MaxTargets)
+			{
+				return Result;
+			}
+			continue;
+		}
+		if (!bLineHit)
 		{
 			return Result; // nothing more on the line: the shot runs to End
 		}
@@ -265,6 +294,7 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 			continue;
 		}
 		Result.TargetHits.Add(Hit);
+		Result.TargetCrowdIds.Add(INDEX_NONE);
 		Result.End = Hit.ImpactPoint;
 		if (Result.TargetHits.Num() >= MaxTargets)
 		{
@@ -323,7 +353,16 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 
 	FHitResult CameraHit;
 	World->LineTraceSingleByChannel(CameraHit, CameraTraceStart, CameraTraceEnd, ECC_Visibility, Params);
-	const FVector AimPoint = CameraHit.bBlockingHit ? CameraHit.ImpactPoint : CameraTraceEnd;
+	FVector AimPoint = CameraHit.bBlockingHit ? FVector(CameraHit.ImpactPoint) : CameraTraceEnd;
+	// Prompt 61g: a light cop under the crosshair (nearer than what the ray hit) is the aim point too.
+	if (UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(World))
+	{
+		FGSCrowdQueryHit CopHit;
+		if (Crowd->TraceCops(CameraTraceStart, AimPoint, 0.f, nullptr, CopHit))
+		{
+			AimPoint = CopHit.Location;
+		}
+	}
 
 	// 2) Muzzle -> aim point. Without Pierce the trace ends just past the aim point (as it always has); with Pierce it
 	//    runs on to the weapon's range, through up to Pierce targets, and stops at walls.
@@ -371,6 +410,23 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 		for (int32 Index = 0; Index < Shot.TargetHits.Num(); ++Index)
 		{
 			const FHitResult& Hit = Shot.TargetHits[Index];
+			if (Shot.TargetCrowdIds.IsValidIndex(Index) && Shot.TargetCrowdIds[Index] != INDEX_NONE)
+			{
+				// A light cop: the same numbers through the crowd's damage function (Prompt 61g).
+				if (SourceASC)
+				{
+					const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+					AppliedDamage[Index] = WeaponData.Damage * SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()) * Crit.DamageMultiplier;
+					FGSTargetHit TargetHit;
+					TargetHit.SourceASC = SourceASC;
+					TargetHit.Amount = AppliedDamage[Index];
+					TargetHit.CritLevel = Crit.GetLevel();
+					TargetHit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+					TargetHit.HitResult = &Hit;
+					GSTargets::DamageTarget(World, FGSTarget::FromCrowd(Shot.TargetCrowdIds[Index]), TargetHit);
+				}
+				continue;
+			}
 			UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Hit.GetActor());
 			if (!SourceASC || !TargetASC || !DamageEffectClass)
 			{

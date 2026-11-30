@@ -108,8 +108,8 @@ void AGSFloatingGun::UpdatePlacement(float DeltaSeconds, bool bSnap)
 		? Desired : FMath::VInterpTo(Current, Desired, DeltaSeconds, Settings->FollowSpeed);
 
 	// Face the target, else where the camera looks (level).
-	const AGSEnemyCharacter* AimTarget = Target.Get();
-	const FRotator DesiredRotation = AimTarget ? (AimTarget->GetActorLocation() - NewLocation).Rotation() : YawFrame;
+	FVector AimAt;
+	const FRotator DesiredRotation = GSTargets::GetCenter(GetWorld(), Target, AimAt) ? (AimAt - NewLocation).Rotation() : YawFrame;
 	const FRotator NewRotation = bSnap ? DesiredRotation : FMath::RInterpTo(GetActorRotation(), DesiredRotation, DeltaSeconds, Settings->TurnSpeed);
 	SetActorLocationAndRotation(NewLocation, NewRotation);
 
@@ -185,17 +185,10 @@ bool AGSFloatingGun::CanShoot() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool AGSFloatingGun::HasClearLine(const AActor* Candidate) const
+bool AGSFloatingGun::HasClearLine(const FGSTarget& Candidate) const
 {
 	// World geometry blocks the line; other enemies and the player don't (pawns aren't queried).
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSFloatingGunLine), false, this);
-	Params.AddIgnoredActor(OwnerCharacter.Get());
-	Params.AddIgnoredActor(Candidate);
-	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByObjectType(Hit, GetActorLocation(), Candidate->GetActorLocation(), Objects, Params);
+	return GSTargets::HasClearLine(GetWorld(), GetActorLocation(), Candidate, this, OwnerCharacter.Get());
 }
 
 int32 AGSFloatingGun::GetLevel() const
@@ -239,40 +232,30 @@ AGSFloatingGun* AGSFloatingGun::FindOtherGun() const
 	return nullptr;
 }
 
-AGSEnemyCharacter* AGSFloatingGun::FindTarget() const
+FGSTarget AGSFloatingGun::FindAnyTarget() const
 {
 	const AGSFloatingGun* Other = FindOtherGun();
-	return FindTargetAvoiding(Other ? Other->GetTarget() : nullptr);
+	return FindAnyTargetAvoiding(Other ? Other->GetAnyTarget() : FGSTarget());
 }
 
-AGSEnemyCharacter* AGSFloatingGun::FindTargetAvoiding(const AActor* Avoid) const
+FGSTarget AGSFloatingGun::FindAnyTargetAvoiding(const FGSTarget& Avoid) const
 {
 	if (!Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
-	const FVector From = GetActorLocation();
-	const float RangeSq = FMath::Square(Settings->Range);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq)
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
-	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
+	// Enemies and light cops (Prompt 61g), nearest first.
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), GetActorLocation(), Settings->Range, Candidates);
 	// The nearest it can see that the other gun isn't shooting at; only that one if there is no other.
-	AGSEnemyCharacter* Fallback = nullptr;
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	FGSTarget Fallback;
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (!HasClearLine(Candidate.Value))
 		{
 			continue;
 		}
-		if (Candidate.Value != Avoid)
+		if (!Avoid.IsSet() || Candidate.Value != Avoid)
 		{
 			return Candidate.Value;
 		}
@@ -304,20 +287,20 @@ void AGSFloatingGun::UpdateShooting(float DeltaSeconds)
 		return;
 	}
 
-	auto IsValidTarget = [this](const AGSEnemyCharacter* Candidate)
+	auto IsValidTarget = [this](const FGSTarget& Candidate)
 	{
-		const UGSHealthComponent* Health = Candidate ? Candidate->GetHealthComponent() : nullptr;
-		return Health && !Health->IsDead()
-			&& FVector::DistSquared(Candidate->GetActorLocation(), GetActorLocation()) <= FMath::Square(Settings->Range)
+		FVector Center;
+		return GSTargets::IsAlive(GetWorld(), Candidate) && GSTargets::GetCenter(GetWorld(), Candidate, Center)
+			&& FVector::DistSquared(Center, GetActorLocation()) <= FMath::Square(Settings->Range)
 			&& HasClearLine(Candidate);
 	};
 	TargetRefreshRemaining -= DeltaSeconds;
-	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target.Get()))
+	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target))
 	{
-		Target = FindTarget(); // the nearest one, preferring one the other gun isn't shooting at
+		Target = FindAnyTarget(); // the nearest one, preferring one the other gun isn't shooting at
 		TargetRefreshRemaining = Settings->TargetRefreshInterval;
 	}
-	if (!Target.IsValid())
+	if (!Target.IsSet())
 	{
 		StopShooting();
 		return;
@@ -343,39 +326,39 @@ void AGSFloatingGun::UpdateShooting(float DeltaSeconds)
 	// Every shot due by now, each on its own scheduled time (a long frame fires all it owes).
 	for (int32 Guard = 0; NextShotTime <= Now && Guard < MaxShotsPerFrame; ++Guard)
 	{
-		if (!IsValidTarget(Target.Get()))
+		if (!IsValidTarget(Target))
 		{
-			Target = FindTarget(); // the last shot killed it
-			if (!Target.IsValid())
+			Target = FindAnyTarget(); // the last shot killed it
+			if (!Target.IsSet())
 			{
 				StopShooting();
 				return;
 			}
 		}
-		FireAt(Target.Get(), static_cast<float>(Now - NextShotTime));
+		FireAt(Target, static_cast<float>(Now - NextShotTime));
 		LastShotTime = NextShotTime;
 		NextShotTime += Interval;
 		++BurstShots;
 	}
 }
 
-void AGSFloatingGun::FireAt(AGSEnemyCharacter* AtTarget, float Lateness)
+void AGSFloatingGun::FireAt(const FGSTarget& AtTarget, float Lateness)
 {
 	AGSCharacter* Character = OwnerCharacter.Get();
 	UAbilitySystemComponent* SourceASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
 	UGSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGSProjectileSubsystem>();
-	if (!AtTarget || !SourceASC || !Projectiles)
+	FVector AimPoint;
+	if (!SourceASC || !Projectiles || !GSTargets::GetCenter(GetWorld(), AtTarget, AimPoint))
 	{
 		return;
 	}
 
 	const FVector Muzzle = GetMuzzleLocation();
-	FVector AimPoint = AtTarget->GetActorLocation();
 	if (Settings->bLeadTargets)
 	{
 		// One step of lead: where the target will be when a shot fired now gets there.
 		const float FlightTime = FVector::Dist(Muzzle, AimPoint) / Settings->ProjectileSpeed;
-		AimPoint += AtTarget->GetVelocity() * FlightTime;
+		AimPoint += GSTargets::GetVelocity(GetWorld(), AtTarget) * FlightTime;
 	}
 
 	FGSProjectileLaunch Launch;
@@ -404,5 +387,5 @@ void AGSFloatingGun::FireAt(AGSEnemyCharacter* AtTarget, float Lateness)
 		UGameplayStatics::PlaySoundAtLocation(this, Settings->FireSound, Muzzle);
 	}
 	UE_LOG(LogBanditBaller, Verbose, TEXT("[gun] %s shot %d at %s (%.0f damage, %.3f s late)"), *GetNameSafe(this), ShotsFired,
-		*GetNameSafe(AtTarget), Launch.Damage, Lateness);
+		*GSTargets::Describe(AtTarget), Launch.Damage, Lateness);
 }

@@ -831,7 +831,14 @@ int32 UGSDebugLibrary::KillAllEnemies(AGSPlayerController* PC)
 		}
 	}
 
-	UE_LOG(LogBanditBaller, Log, TEXT("gs.KillAll: killed %d enemies"), Killed);
+	// Prompt 61g: the crowd's light cops too, as the player's kills.
+	int32 CopsKilled = 0;
+	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC))
+	{
+		CopsKilled = Crowd->KillAllCops(PC->GetPawn() ? static_cast<AActor*>(PC->GetPawn()) : SourceASC->GetOwnerActor());
+		Killed += CopsKilled;
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("gs.KillAll: killed %d enemies (%d of them light cops)"), Killed, CopsKilled);
 #endif
 	return Killed;
 }

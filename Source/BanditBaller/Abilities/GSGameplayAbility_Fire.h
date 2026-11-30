@@ -16,6 +16,9 @@ struct FGSShotTrace
 	/** Damageable targets hit (actors with an ASC), nearest first, each at most once. */
 	TArray<FHitResult> TargetHits;
 
+	/** Prompt 61g: per TargetHits entry, the light cop it hit (UGSCrowdSubsystem id), or INDEX_NONE for an actor. */
+	TArray<int32> TargetCrowdIds;
+
 	/** World geometry that stopped the shot (bBlockingHit false if nothing did). */
 	FHitResult BlockingHit;
 

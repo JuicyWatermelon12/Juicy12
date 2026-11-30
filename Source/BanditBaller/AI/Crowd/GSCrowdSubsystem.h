@@ -3,13 +3,42 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GameplayTagContainer.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "GSCrowdSubsystem.generated.h"
 
 class AActor;
 class APlayerController;
+class UAbilitySystemComponent;
 class UGSCrowdSettings;
 class UInstancedStaticMeshComponent;
+
+/**
+ * Prompt 61g: one hit on a light cop (UGSCrowdSubsystem::DamageCop). It carries the same numbers a GE_Damage spec carries
+ * for a full enemy, so the same hit gives the same result on both.
+ */
+struct FGSCrowdHit
+{
+	/** The player whose hit this is (the kill is theirs). */
+	TWeakObjectPtr<UAbilitySystemComponent> SourceASC;
+	/** The spec's Data.Damage: already x the player's Damage attribute and the crit multiplier. */
+	float Amount = 0.f;
+	/** The spec's Data.Critical: 0 normal, 1 critical, 2 triple. */
+	uint8 CritLevel = 0;
+	/** The spec's Damage.Source.* tag (run stats by source). */
+	FGameplayTag SourceTag;
+	/** Where the damage number shows (unset = above the cop). */
+	TOptional<FVector> Location;
+};
+
+/** Where a line or sphere first entered a light cop's capsule. */
+struct FGSCrowdQueryHit
+{
+	int32 Id = INDEX_NONE;
+	/** Distance along the line from its start. */
+	float Distance = 0.f;
+	FVector Location = FVector::ZeroVector;
+};
 
 /** Averages of one gs.Crowd.Stats window (all times in ms per frame). */
 struct FGSCrowdStatsWindow
@@ -80,8 +109,63 @@ public:
 	/** Turn Player's camera toward the crowd's centre (gs.Crowd.Look). */
 	void LookAtCrowd(APlayerController* Player, float Pitch = -35.f);
 
+	// --- Combat (Prompt 61g) ---
+
+	/**
+	 * The crowd's damage function, the light cops' GE_Damage: lowers the cop's Health by Hit.Amount, counts the health
+	 * removed for the run's damage by source, shows the damage number and, at 0, kills the cop for the player through
+	 * AGSGameMode::HandleCrowdKill. Returns the health removed (0 for a dead or unknown cop).
+	 */
+	float DamageCop(int32 Id, const FGSCrowdHit& Hit);
+
+	/** Kill a cop outright for Killer (gs.KillAll). */
+	bool KillCop(int32 Id, AActor* Killer);
+
+	/** Kill every living cop for Killer (gs.KillAll). Returns how many. */
+	int32 KillAllCops(AActor* Killer);
+
+	/**
+	 * Area attacks: between BeginAreaHit and EndAreaHit, non-critical crowd hits add up to one damage number at Center
+	 * (critical hits still show their own). Nests; the outermost End shows the total.
+	 */
+	void BeginAreaHit(const FVector& Center);
+	void EndAreaHit();
+
+	bool IsCopAlive(int32 Id) const;
+	/** The hit capsule's centre (half its height above the feet). */
+	bool GetCopCenter(int32 Id, FVector& OutCenter) const;
+	FVector GetCopVelocity(int32 Id) const;
+	float GetCopHealth(int32 Id) const;
+	int32 GetCopIndex(int32 Id) const { return IdToIndex.IsValidIndex(Id) ? IdToIndex[Id] : INDEX_NONE; }
+	int32 GetCopId(int32 Index) const { return Ids.IsValidIndex(Index) ? Ids[Index] : INDEX_NONE; }
+	float GetHitRadius() const;
+	float GetHitHalfHeight() const { return HitHalfHeight; }
+
+	/**
+	 * The nearest living cop whose capsule (inflated by Radius: 0 = a line) the segment Start -> End enters, skipping
+	 * Ignore. False if none.
+	 */
+	bool TraceCops(const FVector& Start, const FVector& End, float Radius, const TArray<int32>* Ignore, FGSCrowdQueryHit& OutHit);
+
+	/** Living cops whose capsule centre is within Radius (3D) of Center. */
+	void GatherInSphere(const FVector& Center, float Radius, TArray<int32>& OutIds);
+
+	/** Living cops whose capsule centre is within Radius of Center measured flat, and within MaxHeightDifference up or down. */
+	void GatherInCylinder(const FVector& Center, float Radius, float MaxHeightDifference, TArray<int32>& OutIds);
+
+	/** Living cops whose capsule centre is within Range (3D) of From, appended as (distance squared, id). Not sorted. */
+	void GatherInRange(const FVector& From, float Range, TArray<TPair<float, int32>>& Out);
+
+	/** Tests: stop the cops moving (touch damage, deaths and drawing go on). */
+	void SetFrozenForTest(bool bFrozen) { bFrozenForTest = bFrozen; }
+
+	/** Dead cops still falling over and fading. */
+	int32 GetNumDying() const { return Dying.Num(); }
+	int32 GetCopsKilled() const { return CopsKilled; }
+
 	// --- Read access (tests, stats) ---
-	int32 GetNumCops() const { return Positions.Num(); }
+	/** Living cops (a cop killed this frame is no longer counted). */
+	int32 GetNumCops() const { return Positions.Num() - NumDeadPending; }
 	TConstArrayView<FVector> GetPositions() const { return Positions; }
 	int32 GetNumInstances() const;
 	bool IsGridBuilt() const { return GridW > 0; }
@@ -108,6 +192,16 @@ private:
 	void StepSimulation(float Dt, const FVector& PlayerLocation);
 	void UpdateInstances();
 	void ApplyTouchDamage(double Now);
+	/** Dead cops leave the living arrays and instances (swap-removed) and start falling over. */
+	void CompactDead(double Now);
+	void UpdateDying(double Now);
+	void EnsureDyingActor();
+	void EnsureHash();
+	float CopsCenterZ(int32 Index) const { return Positions[Index].Z + HitHalfHeight; }
+	/** Calls Fn(Index) for every living cop in the cells covering the flat box Min..Max (plus a cell). */
+	template <typename FuncType>
+	void ForEachCopInBox(const FVector2D& Min, const FVector2D& Max, FuncType&& Fn);
+	void KillCopAt(int32 Index, AActor* Killer);
 	void UpdateRunCircle(float DeltaTime);
 	void SampleStatsFrame(double CrowdMs);
 	void FinishStatsWindow();
@@ -162,6 +256,44 @@ private:
 	TArray<float> Speeds;
 	TArray<float> Yaws;
 	TArray<float> AnimOffsets;
+	TArray<float> Healths;           // Prompt 61g
+	TArray<uint8> Dead;              // killed, not yet compacted (skipped by the simulation and queries)
+	TArray<int32> Ids;               // stable id per cop
+	TArray<int32> IdToIndex;         // id -> index (INDEX_NONE once removed)
+	int32 NumDeadPending = 0;
+	int32 CopsKilled = 0;
+	float HitHalfHeight = 77.f;
+	bool bHashValid = false;
+	bool bFrozenForTest = false;
+	TArray<int32> QueryStamp;        // per cell, for deduplicating cells in line queries
+	uint32 QueryStampValue = 0;
+
+	// Area hits (BeginAreaHit / EndAreaHit).
+	struct FAreaHit
+	{
+		FVector Center = FVector::ZeroVector;
+		float Total = 0.f;
+		TWeakObjectPtr<UAbilitySystemComponent> Source;
+	};
+	TArray<FAreaHit> AreaStack;      // a Powder Keg blast set off inside a Barbed Wire tick gets its own total
+
+	// Dead cops falling over and fading.
+	struct FDyingCop
+	{
+		FVector Location = FVector::ZeroVector;
+		float Yaw = 0.f;
+		float AnimOffset = 0.f;
+		FVector2D FallDirection = FVector2D(1.f, 0.f);
+		double DeathTime = 0.0;
+	};
+	TArray<FDyingCop> Dying;
+
+	UPROPERTY()
+	TObjectPtr<AActor> DyingActor;
+
+	UPROPERTY()
+	TObjectPtr<UInstancedStaticMeshComponent> DyingInstances;
+
 	TArray<FVector2D> Corrections;   // scratch: desired velocities
 	TArray<FVector2D> PushScratch;   // scratch: separation pushes
 	TArray<FTransform> InstanceTransforms; // scratch

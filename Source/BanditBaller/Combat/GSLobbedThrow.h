@@ -64,6 +64,12 @@ public:
 	 */
 	static FGSLobAim AimAt(const ACharacter* Target, float FlightTime, float LeadFactor);
 
+	/** The same aim at a body centre with this half height and velocity (Prompt 61g: a light cop has no actor). */
+	static FGSLobAim AimAtPoint(const UWorld* World, const FVector& BodyCenter, float HalfHeight, const FVector& Velocity, float FlightTime, float LeadFactor, const AActor* Ignore = nullptr);
+
+	/** AimAt for an enemy or a light cop. */
+	static FGSLobAim AimAtTarget(const UWorld* World, const struct FGSTarget& Target, float FlightTime, float LeadFactor);
+
 	/** The point on the arc after Seconds of flight (0 = Start, FlightTime = Landing). */
 	FVector GetArcLocation(float Seconds) const;
 

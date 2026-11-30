@@ -112,34 +112,18 @@ bool UGSMolotovComponent::CanThrow() const
 	return GetSettings() && GetLevel() > 0 && CanBurn();
 }
 
-bool UGSMolotovComponent::IsInRange(const AGSEnemyCharacter* Enemy) const
+FGSTarget UGSMolotovComponent::FindAnyTarget() const
 {
+	const AGSCharacter* Character = GetCharacter();
 	const UGSMolotovSettings* Settings = GetSettings();
-	const AGSCharacter* Character = GetCharacter();
-	const UGSHealthComponent* Health = IsValid(Enemy) ? Enemy->GetHealthComponent() : nullptr;
-	return Settings && Character && Health && !Health->IsDead()
-		&& FVector::DistSquared(Enemy->GetActorLocation(), Character->GetActorLocation()) <= FMath::Square(Settings->Range);
-}
-
-AGSEnemyCharacter* UGSMolotovComponent::FindTarget() const
-{
-	const AGSCharacter* Character = GetCharacter();
-	if (!Character || !GetSettings())
+	if (!Character || !Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
-	AGSEnemyCharacter* Best = nullptr;
-	float BestDistanceSq = TNumericLimits<float>::Max();
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), Character->GetActorLocation());
-		if (IsInRange(*It) && DistanceSq < BestDistanceSq)
-		{
-			Best = *It;
-			BestDistanceSq = DistanceSq;
-		}
-	}
-	return Best;
+	// The nearest living enemy or light cop (Prompt 61g) in range; no clear line needed (it is lobbed).
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	return Candidates.Num() > 0 ? Candidates[0].Value : FGSTarget();
 }
 
 TArray<AGSFirePatch*> UGSMolotovComponent::GetActivePatches() const
@@ -210,7 +194,7 @@ void UGSMolotovComponent::UpdateThrowing(float DeltaSeconds)
 	TargetRefreshRemaining -= DeltaSeconds;
 	if (TargetRefreshRemaining <= 0.f || !bTargetInRange)
 	{
-		bTargetInRange = FindTarget() != nullptr;
+		bTargetInRange = FindAnyTarget().IsSet();
 		TargetRefreshRemaining = GetSettings()->TargetRefreshInterval;
 	}
 	if (!bTargetInRange)
@@ -229,8 +213,8 @@ void UGSMolotovComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxMolotovThrowsPerFrame; ++Guard)
 	{
-		AGSEnemyCharacter* Target = FindTarget();
-		if (!Target)
+		const FGSTarget Target = FindAnyTarget();
+		if (!Target.IsSet())
 		{
 			StopThrowing(Now);
 			return;
@@ -241,11 +225,11 @@ void UGSMolotovComponent::UpdateThrowing(float DeltaSeconds)
 	}
 }
 
-void UGSMolotovComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSMolotovComponent::ThrowAt(const FGSTarget& AtTarget, float Lateness)
 {
 	const UGSMolotovSettings* Settings = GetSettings();
 	UGSThrownSubsystem* Thrown = GetWorld()->GetSubsystem<UGSThrownSubsystem>();
-	if (!AtTarget || !Settings || !Thrown)
+	if (!AtTarget.IsSet() || !Settings || !Thrown)
 	{
 		return;
 	}
@@ -258,7 +242,9 @@ void UGSMolotovComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	// It lands at the target's feet where it will be when it comes down (its flat velocity x the flight time left x
 	// LeadFactor, on the ground there); damage and radius are set at the throw.
 	const float AlreadyFlown = FMath::Clamp(Lateness, 0.f, Settings->FlightTime); // a late throw starts that far along its arc
-	const FGSLobAim Aim = AGSLobbedThrow::AimAt(AtTarget, Settings->FlightTime - AlreadyFlown, Settings->LeadFactor);
+	const FGSLobAim Aim = AGSLobbedThrow::AimAtTarget(GetWorld(), AtTarget, Settings->FlightTime - AlreadyFlown, Settings->LeadFactor);
+	FVector TargetNow = Aim.BodyCenter;
+	GSTargets::GetCenter(GetWorld(), AtTarget, TargetNow);
 	const FVector Landing = Aim.Landing;
 	const float Radius = GetPatchRadius();
 	const float Damage = GetBurnDamage();
@@ -277,12 +263,12 @@ void UGSMolotovComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	Lob.Scale = Settings->BottleScale;
 	Lob.SpinRate = Settings->BottleSpinRate;
 	TWeakObjectPtr<UGSMolotovComponent> WeakThis(this);
-	TWeakObjectPtr<AGSEnemyCharacter> WeakTarget(AtTarget);
-	Lob.OnLanded = [WeakThis, WeakTarget, Radius, Damage](const FVector& Where)
+	const FGSTarget ThrownAt = AtTarget;
+	Lob.OnLanded = [WeakThis, ThrownAt, Radius, Damage](const FVector& Where)
 	{
 		if (UGSMolotovComponent* Self = WeakThis.Get())
 		{
-			Self->IgnitePatch(Where, Radius, Damage, WeakTarget.Get());
+			Self->IgnitePatchAt(Where, Radius, Damage, ThrownAt);
 		}
 	};
 	Bottle->Launch(MoveTemp(Lob));
@@ -293,9 +279,9 @@ void UGSMolotovComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Settings->ThrowSound, GetThrowOrigin());
 	}
-	UE_LOG(LogBanditBaller, Log, TEXT("[molotov] bottle %d at %s (moving %.0f cm/s), %.2f per burn in %.0f cm, %.3f s late, %s"), Throws, *GetNameSafe(AtTarget),
-		AtTarget->GetVelocity().Size2D(), Damage, Radius, Lateness,
-		Aim.bLed ? *FString::Printf(TEXT("led %.0f cm ahead"), FVector::Dist2D(Aim.Landing, AtTarget->GetActorLocation())) : TEXT("not led"));
+	UE_LOG(LogBanditBaller, Log, TEXT("[molotov] bottle %d at %s (moving %.0f cm/s), %.2f per burn in %.0f cm, %.3f s late, %s"), Throws, *GSTargets::Describe(AtTarget),
+		GSTargets::GetVelocity(GetWorld(), AtTarget).Size2D(), Damage, Radius, Lateness,
+		Aim.bLed ? *FString::Printf(TEXT("led %.0f cm ahead"), FVector::Dist2D(Aim.Landing, TargetNow)) : TEXT("not led"));
 }
 
 AGSFirePatch* UGSMolotovComponent::IgnitePatch(const FVector& FloorPoint)
@@ -303,7 +289,7 @@ AGSFirePatch* UGSMolotovComponent::IgnitePatch(const FVector& FloorPoint)
 	return IgnitePatch(FloorPoint, GetPatchRadius(), GetBurnDamage());
 }
 
-AGSFirePatch* UGSMolotovComponent::IgnitePatch(const FVector& FloorPoint, float Radius, float Damage, const AGSEnemyCharacter* Target)
+AGSFirePatch* UGSMolotovComponent::IgnitePatchAt(const FVector& FloorPoint, float Radius, float Damage, const FGSTarget& Target)
 {
 	const UGSMolotovSettings* Settings = GetSettings();
 	UGSThrownSubsystem* Thrown = GetWorld() ? GetWorld()->GetSubsystem<UGSThrownSubsystem>() : nullptr;
@@ -334,9 +320,10 @@ AGSFirePatch* UGSMolotovComponent::IgnitePatch(const FVector& FloorPoint, float 
 	Params.HeightAboveFloor = Settings->PatchHeightAboveFloor;
 	// Whether the enemy it was thrown at stands in the fire at the first burn (Ignite burns at once; checked first, in
 	// case that burn kills it). A target that died before the landing counts as missed.
-	const UGSHealthComponent* TargetHealth = IsValid(Target) ? Target->GetHealthComponent() : nullptr;
-	const FVector ToTarget = TargetHealth ? Target->GetActorLocation() - FloorPoint : FVector::ZeroVector;
-	bLastPatchHitTarget = TargetHealth && !TargetHealth->IsDead() && ToTarget.Size2D() <= Radius && FMath::Abs(ToTarget.Z) <= Params.MaxHeightDifference;
+	FVector TargetCenter;
+	const bool bTargetAlive = GSTargets::IsAlive(GetWorld(), Target) && GSTargets::GetCenter(GetWorld(), Target, TargetCenter);
+	const FVector ToTarget = bTargetAlive ? TargetCenter - FloorPoint : FVector::ZeroVector;
+	bLastPatchHitTarget = bTargetAlive && ToTarget.Size2D() <= Radius && FMath::Abs(ToTarget.Z) <= Params.MaxHeightDifference;
 	FirstBurnTargetHits += bLastPatchHitTarget ? 1 : 0;
 	++PatchesLit;
 	Patch->Ignite(Params); // the first burn happens here
@@ -348,7 +335,7 @@ AGSFirePatch* UGSMolotovComponent::IgnitePatch(const FVector& FloorPoint, float 
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[molotov] patch %d at %s: radius %.0f, %.2f per burn every %.2f s for %.1f s, %d enemies in it%s"),
 		PatchesLit, *FloorPoint.ToCompactString(), Radius, Damage, Params.BurnInterval, Params.Duration, Patch->GetLastBurnHits(),
-		Target ? (bLastPatchHitTarget ? TEXT(", target in it") : TEXT(", target missed")) : TEXT(""));
+		Target.IsSet() ? (bLastPatchHitTarget ? TEXT(", target in it") : TEXT(", target missed")) : TEXT(""));
 	return Patch;
 }
 

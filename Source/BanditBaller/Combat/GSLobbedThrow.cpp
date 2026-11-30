@@ -1,6 +1,9 @@
 // BanditBaller
 
 #include "GSLobbedThrow.h"
+#include "GSCrowdSubsystem.h"
+#include "GSEnemyCharacter.h"
+#include "GSTarget.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -10,19 +13,38 @@
 
 FGSLobAim AGSLobbedThrow::AimAt(const ACharacter* Target, float FlightTime, float LeadFactor)
 {
-	FGSLobAim Aim;
 	if (!Target)
 	{
-		return Aim;
+		return FGSLobAim();
 	}
-	// Today's spot: the body center, and the feet under it (the capsule's bottom).
 	const float HalfHeight = Target->GetCapsuleComponent() ? Target->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 0.f;
-	Aim.BodyCenter = Target->GetActorLocation();
+	return AimAtPoint(Target->GetWorld(), Target->GetActorLocation(), HalfHeight, Target->GetVelocity(), FlightTime, LeadFactor, Target);
+}
+
+FGSLobAim AGSLobbedThrow::AimAtTarget(const UWorld* World, const FGSTarget& Target, float FlightTime, float LeadFactor)
+{
+	if (const AGSEnemyCharacter* Enemy = Target.GetEnemy())
+	{
+		return AimAt(Enemy, FlightTime, LeadFactor);
+	}
+	const UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(World);
+	FVector Center;
+	if (!Crowd || !Crowd->GetCopCenter(Target.CrowdId, Center))
+	{
+		return FGSLobAim();
+	}
+	return AimAtPoint(World, Center, Crowd->GetHitHalfHeight(), Crowd->GetCopVelocity(Target.CrowdId), FlightTime, LeadFactor);
+}
+
+FGSLobAim AGSLobbedThrow::AimAtPoint(const UWorld* World, const FVector& BodyCenter, float HalfHeight, const FVector& Velocity, float FlightTime, float LeadFactor, const AActor* Ignore)
+{
+	FGSLobAim Aim;
+	// Today's spot: the body center, and the feet under it (the capsule's bottom).
+	Aim.BodyCenter = BodyCenter;
 	Aim.Landing = Aim.BodyCenter - FVector(0.f, 0.f, HalfHeight);
 
-	FVector Lead = Target->GetVelocity() * (FMath::Max(FlightTime, 0.f) * FMath::Max(LeadFactor, 0.f));
+	FVector Lead = Velocity * (FMath::Max(FlightTime, 0.f) * FMath::Max(LeadFactor, 0.f));
 	Lead.Z = 0.f; // flat: the ground below decides the height
-	UWorld* World = Target->GetWorld();
 	if (Lead.SizeSquared() < 1.f || !World)
 	{
 		return Aim; // standing still (or no lead): exactly the old landing point
@@ -33,7 +55,7 @@ FGSLobAim AGSLobbedThrow::AimAt(const ACharacter* Target, float FlightTime, floa
 	const FVector Ahead = Aim.BodyCenter + Lead;
 	FCollisionObjectQueryParams Objects;
 	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(GSLobAim), false, Target);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(GSLobAim), false, Ignore);
 	FHitResult Ground;
 	if (!World->LineTraceSingleByObjectType(Ground, Ahead, Ahead - FVector(0.f, 0.f, HalfHeight + 500.f), Objects, Query))
 	{

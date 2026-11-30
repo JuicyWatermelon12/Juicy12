@@ -426,3 +426,85 @@ int32 UGSCashPickupSubsystem::GetNumForcedInFlight() const
 	}
 	return Count;
 }
+
+AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale)
+{
+	UWorld* World = GetWorld();
+	if (!Settings || Value <= 0 || !World || World->GetNetMode() == NM_Client)
+	{
+		return nullptr;
+	}
+	LastSettings = Settings;
+	PrewarmOnce(*Settings);
+
+	// The nearest pile of this kind and round within MergeRadius on the ground; and the nearest of any kind's pile (the cap).
+	AGSCashPickup* NearbyPile = nullptr;
+	float NearbyDistSq = FMath::Square(MergeRadius);
+	AGSCashPickup* NearestPile = nullptr;
+	float NearestDistSq = TNumericLimits<float>::Max();
+	int32 NumPiles = 0;
+	for (AGSCashPickup* Pickup : Active)
+	{
+		if (!Pickup || !Pickup->IsActivePickup() || !Pickup->IsPile() || Pickup->GetKind() != Kind)
+		{
+			continue;
+		}
+		++NumPiles;
+		const float DistSq = FVector::DistSquared2D(Pickup->GetActorLocation(), Origin);
+		if (DistSq < NearestDistSq)
+		{
+			NearestDistSq = DistSq;
+			NearestPile = Pickup;
+		}
+		if (DistSq <= NearbyDistSq && !Pickup->IsMagnetized() && Pickup->GetSourceRound() == DropRound)
+		{
+			NearbyDistSq = DistSq;
+			NearbyPile = Pickup;
+		}
+	}
+	AGSCashPickup* Pile = NearbyPile ? NearbyPile : (NumPiles >= FMath::Max(MaxPiles, 1) ? NearestPile : nullptr);
+	if (Pile)
+	{
+		Pile->AddPileValue(Value, MaxScale);
+	}
+	else
+	{
+		// A new pile, dropped straight down where the cop fell (no scatter: no run-stream roll).
+		const FVector Landing = FindLanding(*Settings, Origin, Origin);
+		Pile = AcquirePickup();
+		if (!Pile)
+		{
+			UE_LOG(LogBanditBaller, Error, TEXT("[cash] could not create a pile."));
+			return nullptr;
+		}
+		Pile->ActivatePickup(Kind, Value, /*bBill*/ false, Settings, Origin, Landing, /*no expiry*/ 0.0);
+		Pile->SetSourceRound(DropRound);
+		Pile->MakePile(MaxScale);
+		Active.Add(Pile);
+		NumXPOrbsDropped += Kind == EGSPickupKind::XP ? 1 : 0;
+	}
+	return Pile;
+}
+
+int32 UGSCashPickupSubsystem::GetNumPiles(EGSPickupKind Kind) const
+{
+	int32 Count = 0;
+	for (const AGSCashPickup* Pickup : Active)
+	{
+		Count += Pickup && Pickup->IsActivePickup() && Pickup->IsPile() && Pickup->GetKind() == Kind ? 1 : 0;
+	}
+	return Count;
+}
+
+int64 UGSCashPickupSubsystem::GetPileValue(EGSPickupKind Kind) const
+{
+	int64 Total = 0;
+	for (const AGSCashPickup* Pickup : Active)
+	{
+		if (Pickup && Pickup->IsActivePickup() && Pickup->IsPile() && Pickup->GetKind() == Kind)
+		{
+			Total += Pickup->GetValue();
+		}
+	}
+	return Total;
+}

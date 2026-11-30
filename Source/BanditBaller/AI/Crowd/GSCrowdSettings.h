@@ -136,4 +136,74 @@ public:
 	/** gs.Crowd.Shadows overrides this (-1 = use this). */
 	UPROPERTY(EditDefaultsOnly, Category = "Look")
 	bool bCastShadows = true;
+
+	/** Prompt 61g: a light cop is drawn at this share of today's cop (the hit capsule follows the drawn body). */
+	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (ClampMin = "0.1"))
+	float DrawScale = 0.85f;
+
+	/** Masked copies of Materials (same order) used while a dead cop falls over and fades (custom float 4 = fade 0..1). Empty = Materials (no fade). */
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	TArray<TObjectPtr<UMaterialInterface>> DyingMaterials;
+
+	// --- Combat (Prompt 61g) ---
+
+	/** Health per light cop (in the crowd's arrays; a light cop has no ability system). */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
+	float Health = 30.f;
+
+	/** The hit capsule's radius; its half height is the drawn body's (mesh bounds x DrawScale). */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "5", Units = "cm"))
+	float HitRadius = 29.f;
+
+	/** Cash per kill (x the kill combo's multiplier, rounded), flat like every enemy's. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0"))
+	int32 CashPerKill = 1;
+
+	/** XP per kill (gained when the XP is picked up). */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0"))
+	int32 XPPerKill = 1;
+
+	/** Chance that a crowd kill drops a health orb (full enemies use DA_CashSettings' own chance). */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0", ClampMax = "1"))
+	float HealthOrbDropChance = 0.02f;
+
+	/** Leech: every this many crowd kills heals the player's HealthOnKill once (a full enemy heals on every kill). */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
+	int32 KillsPerLeechHeal = 10;
+
+	/** The kill's type name in the run stats. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
+	FName KillTypeName = TEXT("LightCop");
+
+	/** A dead cop tips over in this time... */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.01", Units = "s"))
+	float DeathFallTime = 0.35f;
+
+	/** ...and has faded and is removed this long after it died. */
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.05", Units = "s"))
+	float DeathFadeTime = 1.0f;
+
+	// --- Drops in bulk (Prompt 61g) ---
+
+	/** A crowd kill's cash / XP is added to a pile of its kind within this distance, else it starts a new pile. */
+	UPROPERTY(EditDefaultsOnly, Category = "Drops", meta = (Units = "cm"))
+	float PileMergeRadius = 200.f;
+
+	/** At most this many cash piles on the ground; past it a drop goes to the nearest pile. */
+	UPROPERTY(EditDefaultsOnly, Category = "Drops", meta = (ClampMin = "1"))
+	int32 MaxCashPiles = 300;
+
+	/** At most this many XP piles on the ground; past it a drop goes to the nearest pile. */
+	UPROPERTY(EditDefaultsOnly, Category = "Drops", meta = (ClampMin = "1"))
+	int32 MaxXPPiles = 300;
+
+	/** A pile is drawn at its look's scale x the cube root of its value, at most this. */
+	UPROPERTY(EditDefaultsOnly, Category = "Drops", meta = (ClampMin = "1"))
+	float MaxPileScale = 3.f;
+
+	// --- Damage numbers (Prompt 61g) ---
+
+	/** At most this many crowd damage numbers on screen (the oldest goes first). */
+	UPROPERTY(EditDefaultsOnly, Category = "Numbers", meta = (ClampMin = "1"))
+	int32 MaxDamageNumbers = 60;
 };

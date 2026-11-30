@@ -20,7 +20,8 @@ cash, and the enemies are law enforcement (since M2d; it was "bandits in a bandi
   `PatrolOfficer` in code since Prompt 57; Rusher, Shield, Grenadier, Heavy, Sniper and Drone in M2d). Dodgeable
   projectile shots, at most 40% ranged per generated wave, up to 100 alive.
 - **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.** The crowd test (Prompt 61f) ran 3,000 light
-  cops at 112–122 fps on this PC. They aren't in the game yet (they can't be hit, don't come from waves).
+  cops at 112–122 fps on this PC. Since Prompt 61g they can be fought (every weapon, kills, drops in piles). They aren't
+  in the game yet: they don't come from rounds or waves (61h).
 - **Old enemy names:** entries before Prompt 57 use the old code names. MeleeBandit = Beat Cop (`BeatCop`),
   RangedBandit = Patrol Officer (`PatrolOfficer`), BanditCarbine = `PatrolCarbine`, and "bandit(s)" = cop(s).
 - **Look:** low poly with high-quality shaders and lighting (reference: RevenBlade); placeholders made in Blender
@@ -75,10 +76,11 @@ rounds roll over with a breather every 10 rounds (59); up to 100 cops alive at 6
 the camera is pulled back and up, with four presets to choose from and a tilt-shift setting that is off by default (61b);
 preset 3 is the default camera (61e); Rushers are at most 30% of a generated wave (61c, run after 61e); the dash is earned
 through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000 light cops (one manager, flow field,
-VAT-animated instances) at 112–122 fps on this PC; **next is Prompt 62** (the Shield). After M2d's
+VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
+kills through the kill path, drops in piles); **next is Prompt 61h** (the crowd in real rounds), then 61i and 62. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Crowd test: results" (Prompt 61f), not pushed. The build is clean and all 79 automation tests pass in about 291 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Crowd combat" (Prompt 61g), not pushed. The build is clean and all 80 automation tests pass in about 303 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -163,6 +165,7 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61c | Fix (run after 61e): `UGSEnemyData::MaxWaveShare` (0 = no limit), a per-type share of a generated wave by count, with the ranged cap (a pack cut to fit, none below PackMin); the Rusher 0.3; round 10 is 44–46 cops instead of 65–78; `[wave]` line shows the share; `Round.TypeShareCap` | a086201 |
 | M2d 61d | The dash is earned: `DA_DashSettings.MaxCharges` 1 → 0, Dash Charge's first pick gives the first charge (+1 / +2 / +3); with no charge the dash input does nothing (refused before the cooldown check) and the HUD dash icon is hidden; Dash Charge card "Unlocks the dash…" until owned (`DescriptionsByOwnedStacks`); no dash in the hub; `Upgrades.DashCharge` rewritten, a charge granted first in the tests that dash | c82ad00 |
 | M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, 5266a3d |
+| M2d 61g | Crowd combat: light cops have 30 health and an 85% hit capsule; one damage function (`DamageCop`, the same numbers as GE_Damage); guns, projectiles, the Tomahawk, area weapons, Powder Keg and every weapon's targeting reach them (`FGSTarget`, `GSTargets::`); kills through the shared kill path at a position (combo, cash and XP in piles, 2% health orbs, Leech per 10 crowd kills, Powder Keg); every Powder Keg chain stops after 3 links; piles (2 m, 300 of a kind, nothing lost); 60 crowd damage numbers, one per area attack; tip-over and dithered fade; `Crowd.Combat` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4812,6 +4815,161 @@ The goal is 3,000 on screen. Today's enemies, rounds, weapons and tests are unch
   - The measuring resolution was 2560 × 1392.
 - **Full suite:** 79 tests, all passing, in 291.5 s.
 
+### Prompt 61g — Crowd combat
+The first of three crowd-build prompts (61g, 61h, 61i): the light cops of the crowd test can be fought. They still come
+only from `gs.Crowd.Test`; rounds, waves and today's enemies are unchanged.
+
+- **A light cop** (`UGSCrowdSubsystem`, `DA_CrowdSettings`):
+  - **Health** 30, in the crowd's arrays (no ability system). One pistol shot (45) kills it.
+  - **Size:** drawn at `DrawScale` 0.85 of today's cop (instance scale). The hit capsule follows the drawn body:
+    radius `HitRadius` 29 cm (85% of a cop's 34), half height from the mesh bounds × 0.85 (154 cm tall).
+  - **Pay:** `CashPerKill` $1 and `XPPerKill` 1.
+  - **Stable ids.** Every cop has an id that is never reused, with an id → index map, so a projectile or weapon can
+    hold one while other cops die.
+  - **Death:**
+    - The cop stops moving, touching and separating others at once.
+    - At the next crowd tick it leaves the living arrays and the living instances (swap-removed in the same order).
+    - It then tips over backwards (away from the player) about its feet in `DeathFallTime` 0.35 s, with its pose frozen.
+    - It fades out (dithered) and sinks 25 cm until `DeathFadeTime` 1.0 s, then it is gone.
+    - **There is no fall-over animation to bake, so the instance tips over and fades.**
+    - The fade is a second instanced mesh with masked copies of the colours (`MI_CrowdBeatCop_*_Dying`, blend mode
+      overridden to Masked) and a 5th custom float.
+    - `M_CrowdVAT` got OpacityMask = DitherTemporalAA(1 − custom data 4). The living instances stay opaque.
+  - Touch damage, walking through the cops and the chase are as in 61f.
+- **One crowd damage function: `UGSCrowdSubsystem::DamageCop(Id, FGSCrowdHit)`**, the light cops' GE_Damage.
+  - **Input:** the same numbers a GE_Damage spec gets: the amount (already × the player's Damage and the crit
+    multiplier), the crit level, and the `Damage.Source.*` tag.
+  - **What it does:**
+    - lowers Health;
+    - counts the health actually removed for damage by source and the round (`AGSGameMode::HandleCrowdDamage`);
+    - shows the number;
+    - at 0, kills for the player.
+  - **Same hit, same result:** every weapon computes its number once (Damage, crit roll on the run stream, as before)
+    and sends it either to GE_Damage (a full enemy) or to `DamageCop`.
+  - **Shared helper** `Combat/GSTarget.h`:
+    - `FGSTarget`: a full enemy or a crowd id;
+    - `GSTargets::GatherNearest`, `GatherInSphere`, `GatherInCylinder`, `HasClearLine`, `GetCenter`, `GetVelocity`;
+    - `DamageTarget`, which builds the GE_Damage spec exactly as the weapons did, or calls `DamageCop`.
+- **Crowd queries** (the per-step spatial hash, rebuilt lazily after the cops move):
+  - `TraceCops` (line or sphere vs capsules, nearest first, an ignore list);
+  - `GatherInSphere`, `GatherInCylinder`, `GatherInRange`.
+- **Every weapon against the crowd:**
+  - **Guns:** `UGSGameplayAbility_Fire::TraceShot` takes the nearer of the next Visibility hit and the next light cop
+    on the line. A cop uses one Pierce, as any enemy does. Walls stop the shot. `FGSShotTrace::TargetCrowdIds` is
+    parallel to `TargetHits`. A cop under the crosshair is the aim point too.
+  - **Projectiles** (`AGSProjectile`: Floating Gun, Razor Cards, Lucky Coin):
+    - the sweep also asks `TraceCops`; whichever is nearer stops it;
+    - homing on a crowd id (`HomingCrowdId`); `IgnoredCrowdIds`;
+    - `OnFinished` reports the crowd id hit (the coin's bounces);
+    - enemy shots ignore the crowd.
+  - **Tomahawk:** every cop on its line, out (up to the first wall) and back, once per leg (`HitCopsAlong`).
+  - **Areas:** Barbed Wire (cylinder), Dynamite (sphere), Molotov patches (cylinder) and Powder Keg (sphere) hit every
+    light cop inside along with any full enemy.
+  - **Targeting:** every weapon picks from enemies and light cops by its rule as before:
+    - nearest, with a clear line where it needs one;
+    - the Floating Gun's other-gun avoidance;
+    - Dynamite's most-neighbours count;
+    - the Molotov's nearest;
+    - the Tomahawk's nearest few (now only as many as it throws, so a crowd doesn't mean a line check per cop);
+    - the Dynamite and Molotov lead (`AGSLobbedThrow::AimAtTarget`).
+  - The old actor getters (`GetTarget()`, `FindTarget()`, `GetLastTarget()`, `GetLastTargets()`) still return the full
+    enemy, or null for a light cop. New getters (`GetAnyTarget`, `FindAnyTarget`, `GetLastAnyTarget(s)`,
+    `GetLastFlipCrowdHits`) include light cops.
+  - `gs.KillAll` also kills every light cop as the player's kill.
+- **A kill.** `AGSGameMode::HandleEnemyKilled` now builds an `FGSKillInfo` (location, type name, round, cash, XP,
+  enemy / crowd) and calls the shared `HandleKill`; `HandleCrowdKill(Location, Killer)` does the same at a position.
+  - What changed in the path:
+    - it takes a position instead of an actor's location;
+    - cash and XP come from the info (`UGSEnemyData` for an actor, `DA_CrowdSettings` for a light cop);
+    - a crowd kill drops into piles instead of pieces;
+    - its health orb roll uses `DA_CrowdSettings.HealthOrbDropChance`;
+    - Leech counts crowd kills;
+    - a crowd kill broadcasts the new native `OnCrowdKilled(Location, Killer)` instead of `OnEnemyKilled` (a dynamic
+      event with an actor; its only listener, the wave director, has nothing to do for the crowd);
+    - the per-kill log line is Verbose for crowd kills;
+    - `RollHealthOrbDrop` takes the chance.
+  - **Everything a kill does:** combo, cash × the combo's multiplier (rounded: $1 at ×1 and ×1.25, $2 at ×1.5 and ×2),
+    XP gained at pickup, the health orb roll, Leech, the Powder Keg roll, run stats (kills as `LightCop`, cash, XP and
+    damage per round).
+  - **Health orbs:** 2% of crowd kills (`HealthOrbDropChance` 0.02); full enemies keep 20%.
+  - **Leech:** `AGSPlayerState::CountCrowdKillForLeech`, run state reset when a run starts. Every `KillsPerLeechHeal`
+    (10) crowd kills apply the Leech heal once (HealthOnKill = 1 per point), with the rest of the count carried over. A
+    full enemy still heals on every kill.
+  - **Powder Keg chain limit** (`DA_CombatSettings.MaxChainLinks` 3, every chain):
+    - the old bool became a link counter;
+    - a kill made by blast link N sets off link N + 1 only up to 3, so it is the kill that starts it, then at most 3
+      blasts one after another;
+    - kills by the 3rd link don't roll;
+    - the `[blast]` line says "link N of 3".
+- **Drops in bulk** (`UGSCashPickupSubsystem::AddToPile`, `AGSCashPickup::MakePile` / `AddPileValue`):
+  - A crowd kill's cash or XP goes to the nearest pile of that kind and round within `PileMergeRadius` 2 m that is on
+    the ground. Otherwise it starts a new pile, dropped straight down with no scatter roll.
+  - At `MaxCashPiles` / `MaxXPPiles` (300 each) it goes to the nearest pile of the kind, whatever its distance or state.
+  - Nothing is lost: piles never expire.
+  - Magnet, collection and the clear's vacuum work on them as on any pickup. Full enemies drop as before.
+  - **Look:** cash piles use the coin look, XP piles the orb look. The scale is the look's × the cube root of the value
+    (the volume grows with the value), at most `MaxPileScale` ×3 (from 27 up). Not replicated (`TODO(co-op)`).
+- **Damage numbers:**
+  - The HUD has its own crowd pool of `MaxDamageNumbers` 60, round robin, so the oldest goes first. It is fed by
+    `AGSPlayerController::NotifyCrowdDamage`, which is local, not an RPC (`TODO(co-op)`).
+  - A gun or projectile hit shows its own number and the hit marker.
+  - An area attack (one Barbed Wire tick, Dynamite blast, Molotov burn or Powder Keg blast) shows one total of its
+    non-critical crowd damage at its centre (`GSTargets::FAreaHitScope`). A critical hit in it still shows its own.
+  - Numbers on full enemies are unchanged (the 24-entry pool).
+  - Barbed Wire plays no per-cop hit effect on light cops (hundreds a tick); full enemies keep theirs.
+- **`gs.Run.Seed` / a new run** also clears the crowd (`AGSGameMode::StartRun`).
+- **New test `Crowd.Combat`** (see the test table). Game time ×2, about 12 s.
+- **Existing tests changed** (nothing loosened):
+  - `Upgrades.PowderKegChainEnds`: the chain limit made "the chain kills the whole line of 8, 8 blasts" untrue.
+    - It now checks that the chain kills the first cop and the next three (3 links), not the 5th, with 3 blasts.
+    - It runs at exactly 100% (one stack on a settings copy with `ChancePerStack` 1) instead of 34 stacks (102%). At
+      102% a 2% double-size blast could reach two cops at once and make the count random.
+    - The other checks (nothing pending, the player unhurt, Powder Keg damage recorded) are unchanged.
+  - No other test needed a change: the kill path's new form, the targeting and the area loops give the same results for
+    full enemies (the crit rolls happen in the same order).
+- **Assets:**
+  - `M_CrowdVAT` (opacity mask);
+  - 11 `MI_CrowdBeatCop_*_Dying` (masked copies);
+  - `DA_CrowdSettings.DyingMaterials` (the new values are class defaults).
+  - Made with editor Python like 61f: rebuild `M_CrowdVAT` as before, plus PerInstanceCustomData(4) → OneMinus → the
+    `/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA` function ("Alpha Threshold") →
+    MakeMaterialAttributes' OpacityMask. Then `duplicate_asset` every slot MI as `<name>_Dying` with
+    `base_property_overrides` blend mode Masked, and list them in the mesh's slot order in `DyingMaterials`.
+- **PIE check** (town, ring road, god mode, round paused; screenshots in `Saved/Screenshots/Prompt61g/`):
+  - `gs.Crowd.Test 300`: the light cops are drawn at 85% and still animate.
+  - A pistol shot showed "45" on a cop.
+  - Then, granted in turn: Floating Gun, Razor Cards, Lucky Coin, Tomahawk, Barbed Wire, Dynamite, Molotov and Powder
+    Keg ×10, with a walk into the crowd and a second wave of 300.
+  - 366 kills, all `LightCop`. Every source dealt damage: rifle/pistol 30, Floating Gun 611, Razor Cards 255, Barbed
+    Wire 4,312, Powder Keg 4,896, Dynamite 258, Lucky Coin 432, Molotov 142, Tomahawk 1,433.
+  - 7 health orbs (1.9%); a 363 combo at ×2.
+  - Big coin and orb piles, area totals and single numbers on screen.
+  - After `gs.KillAll` in slow motion, cops lying on the ground and fading.
+- **One quick reading** (orientation only; the staged measurement is 61i):
+  - **Setup:** town, PIE in the editor viewport at about 1,150 × 580 (not 2560 × 1440), frame-rate cap lifted, god mode,
+    camera preset 3, `gs.Crowd.Test 1000`.
+  - **No weapons** (all 1,000 alive): 256 fps, frame 3.90 ms (p95 5.30), game 3.47, render 3.82, GPU 3.15. The crowd's
+    own game thread took 0.30 ms (separation 0.20).
+  - **Barbed Wire, Dynamite and Molotov at power 5 plus pistol taps** (8 s; the weapons killed as the crowd came in, so
+    on average 663 were alive): 256 fps, frame 3.91 ms (p95 5.34, worst 9.88), game 3.70, render 3.76, GPU 3.04. The
+    crowd's own game thread took 0.22 ms.
+  - **What costs most:** at this small viewport, the editor and the town on the render and game threads (about 3.5 ms
+    each). The weapons and kills added about 0.2 ms of game thread on average. The worst frame (9.9 ms) is likely a
+    Dynamite target search (a neighbour count for every cop in range) or a big blast with its kills. Not tuned here.
+- **Decided here, to confirm:**
+  - The hit capsule's radius is 29 cm and its height is the drawn body's.
+  - The death look is a tip-over and a dithered fade (with a 25 cm sink), not a baked animation.
+  - Cash piles never expire and always use the coin look; a pile's size grows with the cube root of its value, up to
+    ×3. A drop merges only into a grounded pile of its own round within 2 m, or into any pile at the cap.
+  - An area attack's crowd total shows at its centre; a crit inside it shows its own number.
+  - Leech counts every 10th crowd kill (not fractions of a health point).
+  - Crowd cash = $1 × the combo multiplier, rounded.
+  - The chain limit applies to full enemies too.
+  - Crowd kills count as type `LightCop`.
+  - Barbed Wire shows no per-cop hit effect on light cops.
+  - A new run clears the crowd.
+- **Full suite:** 80 tests, all passing, in 303 s.
+
 ---
 
 ## Console commands and CVars
@@ -4821,7 +4979,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | Command / CVar | What it does |
 |---|---|
 | `gs.Spawn <Enemy> [Count=1]` | Spawn enemies around the player via the spawn finder (`BeatCop`, `PatrolOfficer` or a full `DA_Enemy_*` name). |
-| `gs.KillAll` | Kill every living enemy through GE_Damage, credited to the player (they drop cash and XP orbs; no XP until the orbs are collected). |
+| `gs.KillAll` | Kill every living enemy through GE_Damage, credited to the player (they drop cash and XP orbs; no XP until the orbs are collected). Since Prompt 61g also every light cop of the crowd test, as the player's kills. |
 | `gs.God [0\|1]` | Toggle/set damage immunity (one `State.Invulnerable` count). |
 | `gs.GiveWeapon <Weapon>` | Equip `Rifle` / `Pistol` / `PatrolCarbine` with a full mag (replaces the equipped one if both slots are full). |
 | `gs.SetAttr <Attr> <Value>` | Set a player attribute base value (Health, MaxHealth, MoveSpeed, Damage, FireRate, PickupRadius, XPGain, ReloadSpeed). |
@@ -4862,7 +5020,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Camera.Preset <N>` (cvar) | Prompt 61b, not a cheat: the camera preset from `DA_PlayerMovementSettings.CameraPresets` (0 = the camera before 61b, 1–3 = further back and higher; -1 = the asset's `DefaultCameraPreset`, 3 since Prompt 61e). Applies at once, in the hub and in a run. |
 | `gs.Camera.AimArm <cm>`, `gs.Camera.AimFOV <deg>` (cvars) | Prompt 61b: the aim view's arm length and FOV, overriding the preset's (any preset); 0 = the preset's. |
 | `gs.Camera.TiltShift <0..1>` (cvar) | Prompt 61b: tilt-shift strength (blur bands at the top and bottom of the picture, sharp middle; fades out while aiming). 0 = off, no post-process pass (the default); 0.15 = very low. |
-| `gs.Crowd.Test <N>` | Prompt 61f crowd test: replace the light-cop crowd (`UGSCrowdSubsystem`) with N cops on walkable ground 20–60 m around the player; 0 removes them all. Run map only (needs `DA_CrowdSettings` on the GameMode). |
+| `gs.Crowd.Test <N>` | Prompt 61f crowd test: replace the light-cop crowd (`UGSCrowdSubsystem`) with N cops on walkable ground 20–60 m around the player; 0 removes them all. Run map only (needs `DA_CrowdSettings` on the GameMode). Since Prompt 61g the cops can be fought: every weapon hurts them, kills pay into piles. A new run (`gs.Run.Seed`) removes them. |
 | `gs.Crowd.Stats [Seconds]` | No argument / 0: a snapshot (cops, instances, grid, last frame's flow / separation / move / instance times, flow rebuilds, touch hits, memory). N: sample N seconds of real time and log fps, frame avg / p95 / worst, game / render / GPU (avg and p95), cops alive and in view, the crowd's per-step times, flow rebuilds a second and memory. |
 | `gs.Crowd.RunCircle <Seconds> [RadiusM=15]`, `gs.Crowd.Look [Pitch=-35]` | Crowd test measuring aids: the player runs a circle through where they stand (centre to the camera's right) while the camera stays on the crowd; turn the camera to the crowd's centre. |
 | `gs.Crowd.Shadows -1\|0\|1`, `gs.Crowd.Draw 0\|1` (cvars) | Crowd test: light cops' shadows (-1 = DA_CrowdSettings); 0 hides the instances while the crowd keeps moving (to measure the drawing cost). |
@@ -4970,7 +5128,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (79, all passing, about 291 s)
+## Automation tests (80, all passing, about 303 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5042,7 +5200,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Checkpoint.WeaponPicksAndNewRun` | Weapon power after picks of each rarity for every weapon (Dynamite since Prompt 49, Lucky Coin since 50, Molotov since 51, Tomahawk since 52; e.g. Barbed Wire at power 6.5: ×1.65 damage, radius 463.75); a new run starts with 0 dash charges (1 before Prompt 61d); every upgrade picked at every rarity it has (63 picks across 17 upgrades), a reroll used, Damage / air jumps / MaxHealth raised, two guns, the ring, Razor Cards and shields present; a new run: no picks, no offer, rerolls refilled, no weapons and the first offer's weapon card pending again, level 1, 1 dash charge, no shields / guns / ring / cards / Dynamite / Lucky Coin / Molotov / Tomahawk, nothing thrown left in play, no combo, no Powder Keg blasts, no damage dealt, HUD weapon slots empty and no upgrade icons. |
 | `Checkpoint.WeaponLimitAllThree` | Real pool (since Prompt 49): three real weapons owned, 60 offers and their rerolls never offer an unowned real weapon, the owned ones still offered. Then all three M2c weapons owned, plus a fourth test weapon in a pool copy: HUD slots in pick order (Barbed Wire, Razor Cards, Floating Gun), no weapon in the upgrade row; slots full: `CanOfferWeapon` refuses the fourth; 60 offers and their rerolls never offer it, and owned weapons are still offered (31 times in the run); still three weapons; with MaxWeapons 4 the fourth is offered; the auto-pick policy (owned weapon with full slots, new weapon with a free slot, reroll when all Common, first without rerolls, else the rarest). |
 | `Checkpoint.SevenWeapons` | Real DA_UpgradePool (Prompt 53): 21 upgrades, each once and in its category (7 Stat Boosts, 7 Abilities with Second Wind the only Legendary ability, 7 Weapons), every DA_Upgrade_* asset in the pool, MaxWeapons 3, three HUD slots; the roll for each of the 35 sets of three owned weapons (200 offers each, half of them first offers with the weapon card): the other four never rolled, each owned one still rolled; 8 real runs of 40 offers, taking weapon cards and keeping the rerolls for when the slots are full: never more than three weapons, every run fills its slots, no unowned weapon in the 293 offers and 24 rerolls after that; 48 new runs: every first offer and its 3 rerolls has a weapon card, and all seven weapons come up as first-offer weapons. |
-| `Upgrades.PowderKegChainEnds` | 34 stacks (102%), 8 frozen 10 HP cops in a line 2.5 m apart. One kill starts a chain that runs down the line and ends: all 8 die, exactly 8 blasts, nothing pending. The player (no god mode, 6 m from the first) is never hurt. Run stats record the Powder Keg damage. Game time ×4. |
+| `Upgrades.PowderKegChainEnds` | Exactly 100% (one stack on a settings copy with ChancePerStack 1; 34 stacks until Prompt 61g), 8 frozen 10 HP cops in a line 2.5 m apart. One kill starts a chain that stops after 3 links (Prompt 61g; it ran down the whole line before): the first cop and the next three die, the 5th lives, exactly 3 blasts, nothing pending. The player (no god mode, 6 m from the first) is never hurt. Run stats record the Powder Keg damage. Game time ×4. |
 | `Art.PlayerMesh` | Prompt 56, in the town and then the hub: the player's mesh is `SK_LowPolyBody` on the same skeleton as before (`SK_Mannequin`), with `PA_Mannequin` and `ABP_Unarmed` running; six colour slots; bones `hand_r`, `head`, `spine_04`, `foot_l`; in the animated pose the head is 140–175 cm above the foot and `root` has scale 1 in the reference pose (the FBX unit-scale trap); two worn props (`SM_SkiMask` on `head`, `SM_LootBag` on `spine_04`), attached to the body, no collision, visible, the mask at the head and the bag more than 10 cm behind the chest. |
 | `Enemies.CopLooks` | Prompt 57: a still Beat Cop and Patrol Officer 6 m in front of the player. Each has its display name ("Beat Cop", "Patrol Officer"), wears `SK_LowPolyBody` with `ABP_Unarmed`, and has a dynamic material on each of the 6 slots made from that slot's `SlotMaterials` entry, with `TelegraphAmount` 0 at rest. Props: the cap on `head` (above the head) for both, the baton on `hand_r` for the Beat Cop; each attached to the body, no collision, visible, near its bone. Gun: none for the Beat Cop, `SM_PatrolCarbine` in the weapon's socket for the Patrol Officer, with the muzzle near it. Neither wears the robber's top or trousers, and the two tops differ. The Beat Cop's melee wind-up and the Patrol Officer's aim set `TelegraphAmount` 1 on every slot, and the glow goes back to 0 when they end. Since Prompt 59b: `DA_Enemy_PatrolOfficer` has no AimLaserMaterial; no laser shows at rest or in any frame of its aim and its burst (which fires its 4 bolts), and its body glows during the aim. |
 | `Enemies.DodgeableShots` | Prompt 58, 45 m up over the town centre (no cover in the way unless placed), the player held still (flying) and Patrol Officers with their brains stopped: `DA_PatrolCarbine` 2,800 cm/s with a bolt mesh, material and impact effect; damage 7, burst 4 and the 0.4 s aim unchanged; the Patrol Officer `bRanged`, the Beat Cop not. With a spreadless copy of the Patrol Officer at 15, 20 and 25 m: no damage on the frame the shot is fired, the shot is one visible bolt at 2,800 cm/s, the first hit lands (distance − 80 cm) / 2,800 s later (±0.08 s; logs each flight time and how far a walking player moves meanwhile), and all 4 shots hit for 28. With the real carbine (spread) at 20 m and the player moved sideways at 900 cm/s every frame: 4 shots fired, none hit, no Health lost. A wall at 10 m stops all 4 (hit world), none reach the player. A Beat Cop at 10 m on the line: all 4 fly through it and hit the player, the cop untouched. `State.Invulnerable` (the dash's i-frames) with 2 shields: no Health lost and no shield used. 2 shields: two shots blocked, one shield each, the other two take 14. Second Wind at 5 Health: the player survives at 30% with it used up (the later shots hit the invulnerability). Paused with a shot in flight: it doesn't move or hit for 0.3 s real time, then lands after the unpause. A new run with a shot in flight: no enemy shot left. Game time ×2 (×1 before Prompt 60). |
@@ -5060,6 +5218,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Camera.ShotsHitCrosshair` | Prompt 61b, a zero-spread rifle on a clear lane: every preset, hip and aiming, a cop at 10 m and at 30 m: the crosshair is on the cop and the shot hits it (16 of 16). Every preset, hip and aiming, both shoulders, pitch −60 / −30 / 0 / +30: the crosshair's ray clears the player's capsule (logs the closest). Presets 2 and 3: low cover 2.5 m ahead that blocks the gun's line but not the crosshair's ray: the shot hits the cop, along the crosshair's ray; the cover raised over the crosshair too: the cop is untouched and the shot isn't moved. Game time ×4 (×2 before Prompt 61e). |
 | `Camera.TiltShift` | Prompt 61b: `M_TiltShift` is a post-process material on the movement settings, its bands stop well clear of the crosshair; `gs.Camera.TiltShift` is 0 by default: strength 0, no pass, no blendables on the camera; 0.15: strength 0.15, the pass is on, the bottom band starts below the player's feet on screen; aiming fades it (between 0 and 0.15 after 0.1 s) and removes the pass once aimed; releasing brings it back; 0 again removes it. Game time ×2. |
 | `Crowd.Test` | Prompt 61f: DA_CrowdSettings on the GameMode (mesh, GE_Damage, touch 12 every 0.5 s, ring 20–60 m); `gs.Crowd.Test 200` gives 200 light cops and 200 instances and no AGSEnemyCharacter, every one on a walkable cell the flow field reaches, 20–60 m out, none inside geometry; the nearest gets within 3 m in under 20 s of game time; 8 s later none has been inside geometry in any frame, no pair is closer than 70 − 10 cm and at least 15 are within 5 m; god mode off for 2 s: at least one touch hit, each 12, at most 5, at least 0.5 s apart; god mode on for 2 s: no Health lost while touching; 7 cops placed behind the plaza building (the building on the straight line to the player) all go round it to within 3 m, never inside geometry, and keep their spacing; `gs.Crowd.Test 0` removes every cop and instance. Game time ×4, god mode on except the touch window. |
+| `Crowd.Combat` | Prompt 61g, on the ring road with frozen light cops placed by the test (settings copies where a value is changed): DA_CrowdSettings (health 30, $1 / 1 XP, 2% orbs, Leech per 10, 85%, piles 2 m / 300 / 300, 60 numbers, dying materials) and MaxChainLinks 3; the hit capsule is the drawn body's height (about 154 cm) and the instances are drawn at 0.85; TraceShot hits the nearest cop on its line and not the one behind, with one Pierce both in order, nothing over their heads, and a wall in between blocks it; a real zero-spread pistol shot kills the near cop (one round), the cop behind keeps 30, combo 1, round kills +1, 30 gun damage; $1 and 1 XP lie in piles and are gained only at the pickup; Barbed Wire at Damage 1.5 with crit chance 0 / 100% / 200%: the full enemy loses 7.5 / 15 / 22.5 a tick and the light cop exactly as much, both counted as Barbed Wire; Floating Gun, Razor Cards, Lucky Coin (bouncing cop to cop), Tomahawk (three cops on its line), Dynamite and Molotov (a full enemy and two cops in one attack) each hurt every cop placed, under their own source; one Powder Keg blast hits a full enemy and two cops for 30 each; 10 kills pay $1 × the combo multiplier at each kill (more than $10) and 10 XP, count 10 combo and 10 round kills as LightCop; 50 kills inside 2 m leave 1–5 piles of each kind holding $50 and 50 XP, a big pile drawn bigger; with the cap at 2 (1 cm merge) 2 piles of each kind still hold $50 and 50 XP; orb chance 0 / 1: 0 / 10 orbs for 10 kills; Leech 1: 9 crowd kills heal 0, the 10th 1, 20 kills 2, a full enemy 1; Powder Keg at exactly 100% on 10 cops 2.5 m apart: 3 blasts, 4 dead, the 5th alive; a cop touching the player is killed: one cop left at once, gone (no dying instance) within 1.5 s, no touch hit after its death; 100 single hits ask for 100 numbers and 60 are on screen, an area scope over 30 hits adds one; gs.KillAll kills the light cops as 3 player kills; gs.Crowd.Test 50 places 50 and spawns no AGSEnemyCharacter. Game time ×2. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5099,7 +5258,13 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - cops kept 70 cm apart, 70 cm from the player, and stop inside 90 cm;
   - spawn ring 20–60 m, at most 10,000 cops;
   - touch damage 12 within 100 cm, at most every 0.5 s (GE_Damage);
-  - run loop frames 0–53, played at speed / 600; mesh turned −90°; shadows on.
+  - run loop frames 0–53, played at speed / 600; mesh turned −90°; shadows on;
+  - since Prompt 61g:
+    - 30 health, drawn at 85% with a 29 cm capsule as tall as the drawn body (154 cm);
+    - $1 and 1 XP a kill, a 2% health orb chance, and one Leech heal per 10 crowd kills;
+    - a dead cop tips over in 0.35 s and is gone at 1.0 s;
+    - piles merge within 2 m, at most 300 cash and 300 XP piles, drawn at the cube root of the value up to ×3;
+    - at most 60 crowd damage numbers.
 - **Rounds** (DA_RoundSettings, since Prompt 59): a 3 s PreRound before round 1 only; the next round starts when the
   newest has `RollOverRemaining` 3 or fewer enemies left (after one of its own kills); each round's enemies arrive one
   at a time over `RoundSpawnWindow` 20 s (gap kept within 0.25–2 s: 4 enemies 2 s apart, 13 enemies 1.54 s, 40+ 0.5 s);
@@ -5197,7 +5362,8 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   the triple-hit chance). Damage numbers: normal 20 white, crit 28 gold "N!", triple 36 orange-red "N!!".
 - **Powder Keg** (DA_CombatSettings): `ChancePerStack` 3% that a player kill explodes (10 stacks 30%, 34 stacks 102%; past 100% the rest is the chance of a double-size blast: 6 m, the same damage),
   rolled per kill on the run stream. The blast is always 30 damage × the player's Damage in 3 m, at any stack count;
-  chain kills roll again and explode 0.1 s later; no line of sight; never hurts the player; no crits.
+  chain kills roll again and explode 0.1 s later; no line of sight; never hurts the player; no crits. Since Prompt 61g a chain
+  stops after `MaxChainLinks` 3 blasts one after another (the kill that starts it, then at most 3 links), full enemies included.
 - **Floating Shield** (DA_CombatSettings): `ShieldCooldown` 10 s per shield, each on its own world timer (pauses with
   the game). Visuals on BP_GSCharacter's `FloatingShields` component: engine cylinder at (0.45, 0.45, 0.06) with
   M_FloatingShield, orbit 85 cm, 40 cm above the capsule center (chest height), 120°/s; block flash ×1.8 over 0.15 s,
@@ -5271,8 +5437,15 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
 - Crowd test (Prompt 61f; a test, not used by the game):
-  - The light cops have no health and nothing hits them; they only chase and touch. Standing cops keep jogging in place
-    (one baked loop). They don't block the player.
+  - Since Prompt 61g the light cops can be fought, but they still come only from `gs.Crowd.Test` (not from rounds or
+    waves; 61h). Standing cops keep jogging in place (one baked loop). They don't block the player.
+  - The death is a tip-over and a dithered fade of the instance (no death animation). The pose freezes on the loop's
+    first frame, so a cop can jump to that pose as it starts to fall.
+  - Dynamite's target search counts the neighbours of every enemy and light cop in range (20 m) every 0.1 s. With a big
+    crowd that is the likely cause of the worst frames in the 61g reading.
+  - Light cops get no Barbed Wire hit effect.
+  - Every Powder Keg chain now stops after 3 links (full enemies too).
+  - Piles never expire. The HUD's crowd numbers have their own pool of 60 (round robin).
   - The flow field is a whole-grid search, 1.3–2.5 ms in the frame it is rebuilt (up to 7.5 times a second while the
     player runs). On the 500 × 500 m city (250,000 cells) it will cost more.
   - The crowd's instances have no previous-frame transforms, so motion blur and temporal AA see no motion for them
@@ -5799,10 +5972,14 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     view-menu settings later.
 61c. ~~**Rushers are at most 30% of a generated wave.**~~ Done after 61e (see Prompt 61c).
 61d. ~~**The dash is earned.**~~ Done (see Prompt 61d).
-61f. ~~**Crowd test: light cops.**~~ Done (see Prompt 61f): 3,000 at 112–122 fps (p95 under 10 ms). Suggested follow-up,
-    not scheduled: turn the light cops into the real Beat Cops and Rushers (hits and kills through the spatial hash, the
-    wave director spawning light types, wind-up glow and melee per cop, more baked loops, threaded steering and a
-    region-limited flow field); see the list under Prompt 61f.
+61f. ~~**Crowd test: light cops.**~~ Done (see Prompt 61f): 3,000 at 112–122 fps (p95 under 10 ms).
+61g. ~~**Crowd combat:** the light cops can be fought.~~ Done (see Prompt 61g). Notes for 61h and 61i:
+    - Dynamite's neighbour count is the first suspect for frame cost with a big crowd.
+    - Piles merge only within a round.
+    - A crowd kill counts for the newest round today.
+61h. **The crowd in real rounds:** light Beat Cops and Rushers from the wave director, health that grows with the round,
+    the new round rules, more baked animations, and cops left behind.
+61i. **3,000 in real combat**, measured in parts.
 62. **Shield** (round 6).
 63. **Heavy** (round 10).
 64. **Grenadier** (round 8).
@@ -5957,7 +6134,8 @@ characters kept for the few special ones. Nothing about it is decided.
 
 Prompt 61f tested that lighter kind (a manager with arrays, a flow field and VAT-animated instanced meshes; not Mass):
 3,000 light cops run at 112–122 fps on this PC, and the crowd alone would reach 60 fps at roughly 10,000–11,000. What
-building it into the game would take is listed under Prompt 61f.
+building it into the game would take is listed under Prompt 61f. Prompt 61g made them fightable (every weapon, the kill path, piles).
+61h puts them in real rounds, and 61i measures 3,000 in real combat.
 
 ## Later — co-op (M6)
 

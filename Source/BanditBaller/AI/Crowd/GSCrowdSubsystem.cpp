@@ -20,7 +20,9 @@
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSMapBoundary.h"
+#include "GSPlayerController.h"
 #include "GSRunRandom.h"
+#include "GSRunStats.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
@@ -70,6 +72,79 @@ namespace GSCrowdLocal
 		}
 		return Values.Num() > 0 ? Sum / Values.Num() : 0.0;
 	}
+
+	/**
+	 * Distance along the ray (Origin + Dir * t, Dir a unit vector) where it enters the capsule A-B of radius R; 0 if it
+	 * starts inside; -1 if it misses (Inigo Quilez's ray-capsule intersection).
+	 */
+	float CrowdRayCapsule(const FVector& Origin, const FVector& Dir, const FVector& A, const FVector& B, float R)
+	{
+		const FVector BA = B - A;
+		const FVector OA = Origin - A;
+		const float BABA = BA | BA;
+		// Starting inside: the closest point of the axis is within R.
+		const float Along = BABA > 0.f ? FMath::Clamp((OA | BA) / BABA, 0.f, 1.f) : 0.f;
+		if (FVector::DistSquared(Origin, A + BA * Along) <= R * R)
+		{
+			return 0.f;
+		}
+		const float BARD = BA | Dir;
+		const float BAOA = BA | OA;
+		const float RDOA = Dir | OA;
+		const float OAOA = OA | OA;
+		const float QA = BABA - BARD * BARD;
+		float QB = BABA * RDOA - BAOA * BARD;
+		float QC = BABA * OAOA - BAOA * BAOA - R * R * BABA;
+		float H = QB * QB - QA * QC;
+		if (H >= 0.f && QA > KINDA_SMALL_NUMBER)
+		{
+			const float T = (-QB - FMath::Sqrt(H)) / QA;
+			const float Y = BAOA + T * BARD;
+			if (Y > 0.f && Y < BABA)
+			{
+				return T >= 0.f ? T : -1.f; // the body
+			}
+		}
+		// The end caps (or a ray parallel to the axis).
+		auto Sphere = [&Origin, &Dir, R](const FVector& C)
+		{
+			const FVector OC = Origin - C;
+			const float SB = Dir | OC;
+			const float SC = (OC | OC) - R * R;
+			const float SH = SB * SB - SC;
+			if (SH < 0.f)
+			{
+				return -1.f;
+			}
+			const float T = -SB - FMath::Sqrt(SH);
+			return T >= 0.f ? T : -1.f;
+		};
+		const float TA = Sphere(A);
+		const float TB = Sphere(B);
+		if (TA < 0.f)
+		{
+			return TB;
+		}
+		return TB < 0.f ? TA : FMath::Min(TA, TB);
+	}
+
+	/** The player's controller behind a hit's source ASC (its owner is the PlayerState). */
+	AGSPlayerController* CrowdHitController(const UAbilitySystemComponent* ASC)
+	{
+		const APlayerState* PS = ASC ? Cast<APlayerState>(ASC->GetOwnerActor()) : nullptr;
+		return PS ? Cast<AGSPlayerController>(PS->GetPlayerController()) : nullptr;
+	}
+
+	/** Who gets the kill: the player's pawn, else the PlayerState that owns the ASC. */
+	AActor* CrowdHitKiller(const UAbilitySystemComponent* ASC)
+	{
+		if (!ASC)
+		{
+			return nullptr;
+		}
+		AActor* Avatar = ASC->GetAvatarActor();
+		return Avatar ? Avatar : ASC->GetOwnerActor();
+	}
 }
 
 using namespace GSCrowdLocal;
@@ -107,7 +182,7 @@ TStatId UGSCrowdSubsystem::GetStatId() const
 
 bool UGSCrowdSubsystem::IsTickable() const
 {
-	return Positions.Num() > 0 || bSampling || CirclePlayer.IsValid();
+	return Positions.Num() > 0 || Dying.Num() > 0 || bSampling || CirclePlayer.IsValid();
 }
 
 // ---------------------------------------------------------------------------
@@ -134,6 +209,13 @@ bool UGSCrowdSubsystem::Prepare(APlayerController* Player)
 		GridW = GridH = 0; // settings changed (or first use): rebuild the grid
 	}
 	TargetPlayer = Player;
+	// The hit capsule is the drawn body: the mesh's height (its origin is at the feet) x DrawScale.
+	if (Settings->Mesh)
+	{
+		const FBoxSphereBounds Bounds = Settings->Mesh->GetBounds();
+		const float Height = (Bounds.Origin.Z + Bounds.BoxExtent.Z) * Settings->DrawScale;
+		HitHalfHeight = FMath::Max(Height * 0.5f, Settings->HitRadius);
+	}
 	if (!IsGridBuilt() && !BuildGrid())
 	{
 		return false;
@@ -245,6 +327,7 @@ void UGSCrowdSubsystem::EnsureDrawActor()
 	Instances->bVisibleInRayTracing = false;
 	Instances->bReceivesDecals = false;
 	Instances->NumCustomDataFloats = 4; // AnimToTexture auto-play: TimeOffset, PlayRate, StartFrame, EndFrame
+	Instances->SetRemoveSwap(); // a dead cop is swap-removed, as the crowd's arrays are (CompactDead)
 	Instances->SetStaticMesh(Settings->Mesh);
 	for (int32 Slot = 0; Slot < Settings->Materials.Num(); ++Slot)
 	{
@@ -282,11 +365,24 @@ void UGSCrowdSubsystem::ApplyLookSettings()
 
 void UGSCrowdSubsystem::ResetCrowdArrays(int32 Reserve)
 {
+	// Ids are never reused (a projectile may still hold an old one), so every old id stops resolving.
+	for (int32 Id : Ids)
+	{
+		if (IdToIndex.IsValidIndex(Id))
+		{
+			IdToIndex[Id] = INDEX_NONE;
+		}
+	}
 	Positions.Reset(Reserve);
 	Velocities.Reset(Reserve);
 	Speeds.Reset(Reserve);
 	Yaws.Reset(Reserve);
 	AnimOffsets.Reset(Reserve);
+	Healths.Reset(Reserve);
+	Dead.Reset(Reserve);
+	Ids.Reset(Reserve);
+	NumDeadPending = 0;
+	bHashValid = false;
 }
 
 void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream)
@@ -303,6 +399,11 @@ void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream)
 	const FVector ToPlayer = TargetPlayer.IsValid() && TargetPlayer->GetPawn() ? TargetPlayer->GetPawn()->GetActorLocation() - Location : FVector::ForwardVector;
 	Yaws.Add(FMath::RadiansToDegrees(FMath::Atan2(ToPlayer.Y, ToPlayer.X)));
 	AnimOffsets.Add(Stream.FRandRange(0.f, 2.f));
+	Healths.Add(Settings->Health);
+	Dead.Add(0);
+	Ids.Add(IdToIndex.Num());
+	IdToIndex.Add(Positions.Num() - 1);
+	bHashValid = false;
 }
 
 int32 UGSCrowdSubsystem::SpawnCrowd(APlayerController* Player, int32 Count)
@@ -382,6 +483,12 @@ void UGSCrowdSubsystem::ClearCrowd()
 	{
 		Instances->ClearInstances();
 	}
+	Dying.Reset();
+	if (DyingInstances)
+	{
+		DyingInstances->ClearInstances();
+	}
+	AreaStack.Reset();
 	CirclePlayer.Reset();
 }
 
@@ -396,7 +503,7 @@ void UGSCrowdSubsystem::RebuildInstances()
 	InstanceTransforms.SetNum(Num);
 	for (int32 i = 0; i < Num; ++i)
 	{
-		InstanceTransforms[i] = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[i] + Settings->MeshYawOffset)), Positions[i]);
+		InstanceTransforms[i] = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[i] + Settings->MeshYawOffset)), Positions[i], FVector(Settings->DrawScale));
 	}
 	if (Num == 0)
 	{
@@ -592,7 +699,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 		const FVector2D ToPlayer = Player2 - P;
 		const float Dist = ToPlayer.Size();
 		FVector2D Dir = FVector2D::ZeroVector;
-		if (Dist < StopDist)
+		if (Dead[i] || Dist < StopDist)
 		{
 			Dir = FVector2D::ZeroVector;
 		}
@@ -624,6 +731,12 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 		const int32 CY = C / GridW;
 		// The velocity this step: turn the current one toward the desired one (acceleration), then constrain *that*, so a
 		// cop never keeps moving into a neighbour just because its velocity lags behind the desired one.
+		if (Dead[i])
+		{
+			Desired[i] = FVector2D::ZeroVector; // a dead cop stops where it fell (it is removed next tick)
+			Push[i] = FVector2D::ZeroVector;
+			continue;
+		}
 		FVector2D V = Velocities[i];
 		{
 			const FVector2D DeltaV = Desired[i] - V;
@@ -649,7 +762,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 				for (int32 s = Start[NC]; s < Start[NC + 1]; ++s)
 				{
 					const int32 j = Slots[s];
-					if (j == i)
+					if (j == i || Dead[j])
 					{
 						continue;
 					}
@@ -738,7 +851,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 
 		const FVector2D ToPlayer = Player2 - NewP;
 		const float PlayerDistSq = ToPlayer.SizeSquared();
-		bTouching |= PlayerDistSq <= TouchSq;
+		bTouching |= !Dead[i] && PlayerDistSq <= TouchSq;
 		float TargetYaw = Yaws[i];
 		if (Vel.SizeSquared() > 900.f)
 		{
@@ -771,9 +884,10 @@ void UGSCrowdSubsystem::UpdateInstances()
 	}
 	InstanceTransforms.SetNum(Num, EAllowShrinking::No);
 	const float YawOffset = Settings->MeshYawOffset;
+	const FVector Scale(Settings->DrawScale);
 	for (int32 i = 0; i < Num; ++i)
 	{
-		InstanceTransforms[i] = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[i] + YawOffset)), Positions[i]);
+		InstanceTransforms[i] = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[i] + YawOffset)), Positions[i], Scale);
 	}
 	Instances->BatchUpdateInstancesTransforms(0, InstanceTransforms, /*bWorldSpace*/ false, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ false);
 }
@@ -814,11 +928,25 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 		return;
 	}
 	ApplyLookSettings();
+	CompactDead(World->GetTimeSeconds()); // cops killed since the last tick leave the living arrays and start falling
 
 	double CrowdMs = 0.0;
 	APlayerController* PC = TargetPlayer.Get();
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	if (!World->IsPaused() && Pawn && Positions.Num() > 0 && Settings && IsGridBuilt())
+	if (!World->IsPaused() && Pawn && Positions.Num() > 0 && Settings && IsGridBuilt() && bFrozenForTest)
+	{
+		// Tests: the cops stay where they were placed; touching and the touch damage go on.
+		const FVector2D Player2(Pawn->GetActorLocation().X, Pawn->GetActorLocation().Y);
+		const float TouchSq = FMath::Square(Settings->TouchRange);
+		bAnyTouching = false;
+		for (int32 i = 0; i < Positions.Num(); ++i)
+		{
+			bAnyTouching |= !Dead[i] && FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y)) <= TouchSq;
+		}
+		ApplyTouchDamage(World->GetTimeSeconds());
+		UpdateInstances();
+	}
+	else if (!World->IsPaused() && Pawn && Positions.Num() > 0 && Settings && IsGridBuilt())
 	{
 		const uint64 Begin = FPlatformTime::Cycles64();
 		const FVector PlayerLocation = Pawn->GetActorLocation();
@@ -853,6 +981,7 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 		{
 			StepSimulation(DeltaTime / Steps, PlayerLocation);
 		}
+		bHashValid = false; // the cops moved after the last step's hash; queries rebuild it on first use
 		ApplyTouchDamage(Now);
 
 		const uint64 I0 = FPlatformTime::Cycles64();
@@ -863,11 +992,464 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 	if (!World->IsPaused())
 	{
 		UpdateRunCircle(DeltaTime);
+		UpdateDying(World->GetTimeSeconds());
 	}
 	if (bSampling)
 	{
 		SampleStatsFrame(CrowdMs);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Combat (Prompt 61g)
+// ---------------------------------------------------------------------------
+
+float UGSCrowdSubsystem::GetHitRadius() const
+{
+	return Settings ? Settings->HitRadius : 29.f;
+}
+
+bool UGSCrowdSubsystem::IsCopAlive(int32 Id) const
+{
+	const int32 Index = GetCopIndex(Id);
+	return Index != INDEX_NONE && !Dead[Index];
+}
+
+bool UGSCrowdSubsystem::GetCopCenter(int32 Id, FVector& OutCenter) const
+{
+	const int32 Index = GetCopIndex(Id);
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+	OutCenter = FVector(Positions[Index].X, Positions[Index].Y, CopsCenterZ(Index));
+	return true;
+}
+
+FVector UGSCrowdSubsystem::GetCopVelocity(int32 Id) const
+{
+	const int32 Index = GetCopIndex(Id);
+	return Index != INDEX_NONE && !Dead[Index] && !bFrozenForTest ? FVector(Velocities[Index], 0.f) : FVector::ZeroVector;
+}
+
+float UGSCrowdSubsystem::GetCopHealth(int32 Id) const
+{
+	const int32 Index = GetCopIndex(Id);
+	return Index != INDEX_NONE ? Healths[Index] : 0.f;
+}
+
+void UGSCrowdSubsystem::EnsureHash()
+{
+	if (!bHashValid && IsGridBuilt())
+	{
+		BuildSpatialHash();
+		bHashValid = true;
+	}
+}
+
+template <typename FuncType>
+void UGSCrowdSubsystem::ForEachCopInBox(const FVector2D& Min, const FVector2D& Max, FuncType&& Fn)
+{
+	if (!IsGridBuilt() || GetNumCops() == 0)
+	{
+		return;
+	}
+	EnsureHash();
+	// One cell of margin: a cop's capsule can reach into the next cell.
+	const int32 X0 = FMath::Clamp(FMath::FloorToInt32((Min.X - GridOrigin.X) / Cell) - 1, 0, GridW - 1);
+	const int32 Y0 = FMath::Clamp(FMath::FloorToInt32((Min.Y - GridOrigin.Y) / Cell) - 1, 0, GridH - 1);
+	const int32 X1 = FMath::Clamp(FMath::FloorToInt32((Max.X - GridOrigin.X) / Cell) + 1, 0, GridW - 1);
+	const int32 Y1 = FMath::Clamp(FMath::FloorToInt32((Max.Y - GridOrigin.Y) / Cell) + 1, 0, GridH - 1);
+	const int32* Start = HashStart.GetData();
+	const int32* Slots = HashCopOfSlot.GetData();
+	for (int32 Y = Y0; Y <= Y1; ++Y)
+	{
+		for (int32 X = X0; X <= X1; ++X)
+		{
+			const int32 C = CellIndex(X, Y);
+			for (int32 s = Start[C]; s < Start[C + 1]; ++s)
+			{
+				const int32 j = Slots[s];
+				if (!Dead[j])
+				{
+					Fn(j);
+				}
+			}
+		}
+	}
+}
+
+bool UGSCrowdSubsystem::TraceCops(const FVector& Start, const FVector& End, float Radius, const TArray<int32>* Ignore, FGSCrowdQueryHit& OutHit)
+{
+	if (!IsGridBuilt() || GetNumCops() == 0)
+	{
+		return false;
+	}
+	EnsureHash();
+	const FVector Delta = End - Start;
+	const float Length = Delta.Size();
+	const FVector Dir = Length > KINDA_SMALL_NUMBER ? Delta / Length : FVector::ForwardVector;
+	const float CapsuleRadius = GetHitRadius();
+	const float R = CapsuleRadius + FMath::Max(Radius, 0.f);
+	const FVector AxisBottom(0.f, 0.f, CapsuleRadius);
+	const FVector AxisTop(0.f, 0.f, FMath::Max(HitHalfHeight * 2.f - CapsuleRadius, CapsuleRadius));
+
+	if (QueryStamp.Num() != Walkable.Num())
+	{
+		QueryStamp.Init(0, Walkable.Num());
+		QueryStampValue = 0;
+	}
+	if (++QueryStampValue == 0)
+	{
+		FMemory::Memzero(QueryStamp.GetData(), QueryStamp.Num() * sizeof(int32));
+		QueryStampValue = 1;
+	}
+	const int32 Stamp = static_cast<int32>(QueryStampValue);
+
+	// Walk the segment in half-cell steps, testing every cop in the cells within Margin of each step (each cell once).
+	const int32 Margin = 1 + FMath::CeilToInt32(FMath::Max(Radius, 0.f) / Cell);
+	const float StepLength = Cell * 0.5f;
+	const int32 NumSteps = FMath::CeilToInt32(Length / StepLength);
+	const int32* HStart = HashStart.GetData();
+	const int32* Slots = HashCopOfSlot.GetData();
+	int32 Best = INDEX_NONE;
+	float BestT = Length;
+	for (int32 Step = 0; Step <= NumSteps; ++Step)
+	{
+		const float T = FMath::Min(Step * StepLength, Length);
+		if (Best != INDEX_NONE && T > BestT + Cell * (Margin + 1))
+		{
+			break; // nothing further along can be nearer
+		}
+		const FVector P = Start + Dir * T;
+		const int32 CX = FMath::FloorToInt32((P.X - GridOrigin.X) / Cell);
+		const int32 CY = FMath::FloorToInt32((P.Y - GridOrigin.Y) / Cell);
+		for (int32 Y = CY - Margin; Y <= CY + Margin; ++Y)
+		{
+			if (Y < 0 || Y >= GridH)
+			{
+				continue;
+			}
+			for (int32 X = CX - Margin; X <= CX + Margin; ++X)
+			{
+				if (X < 0 || X >= GridW)
+				{
+					continue;
+				}
+				const int32 C = CellIndex(X, Y);
+				if (QueryStamp[C] == Stamp)
+				{
+					continue;
+				}
+				QueryStamp[C] = Stamp;
+				for (int32 s = HStart[C]; s < HStart[C + 1]; ++s)
+				{
+					const int32 j = Slots[s];
+					if (Dead[j] || (Ignore && Ignore->Contains(Ids[j])))
+					{
+						continue;
+					}
+					const float Hit = CrowdRayCapsule(Start, Dir, Positions[j] + AxisBottom, Positions[j] + AxisTop, R);
+					if (Hit >= 0.f && Hit <= BestT)
+					{
+						BestT = Hit;
+						Best = j;
+					}
+				}
+			}
+		}
+	}
+	if (Best == INDEX_NONE)
+	{
+		return false;
+	}
+	OutHit.Id = Ids[Best];
+	OutHit.Distance = BestT;
+	OutHit.Location = Start + Dir * BestT;
+	return true;
+}
+
+void UGSCrowdSubsystem::GatherInSphere(const FVector& Center, float Radius, TArray<int32>& OutIds)
+{
+	const FVector2D C2(Center.X, Center.Y);
+	const float RadiusSq = Radius * Radius;
+	ForEachCopInBox(C2 - FVector2D(Radius), C2 + FVector2D(Radius), [&](int32 j)
+	{
+		if (FVector::DistSquared(FVector(Positions[j].X, Positions[j].Y, CopsCenterZ(j)), Center) <= RadiusSq)
+		{
+			OutIds.Add(Ids[j]);
+		}
+	});
+}
+
+void UGSCrowdSubsystem::GatherInCylinder(const FVector& Center, float Radius, float MaxHeightDifference, TArray<int32>& OutIds)
+{
+	const FVector2D C2(Center.X, Center.Y);
+	const float RadiusSq = Radius * Radius;
+	ForEachCopInBox(C2 - FVector2D(Radius), C2 + FVector2D(Radius), [&](int32 j)
+	{
+		if (FVector2D::DistSquared(FVector2D(Positions[j].X, Positions[j].Y), C2) <= RadiusSq
+			&& FMath::Abs(CopsCenterZ(j) - Center.Z) <= MaxHeightDifference)
+		{
+			OutIds.Add(Ids[j]);
+		}
+	});
+}
+
+void UGSCrowdSubsystem::GatherInRange(const FVector& From, float Range, TArray<TPair<float, int32>>& Out)
+{
+	const FVector2D F2(From.X, From.Y);
+	const float RangeSq = Range * Range;
+	ForEachCopInBox(F2 - FVector2D(Range), F2 + FVector2D(Range), [&](int32 j)
+	{
+		const float DistSq = FVector::DistSquared(FVector(Positions[j].X, Positions[j].Y, CopsCenterZ(j)), From);
+		if (DistSq <= RangeSq)
+		{
+			Out.Emplace(DistSq, Ids[j]);
+		}
+	});
+}
+
+void UGSCrowdSubsystem::BeginAreaHit(const FVector& Center)
+{
+	FAreaHit& Area = AreaStack.AddDefaulted_GetRef();
+	Area.Center = Center;
+}
+
+void UGSCrowdSubsystem::EndAreaHit()
+{
+	if (AreaStack.Num() == 0)
+	{
+		return;
+	}
+	const FAreaHit Area = AreaStack.Pop(EAllowShrinking::No);
+	if (Area.Total > 0.f)
+	{
+		if (AGSPlayerController* PC = CrowdHitController(Area.Source.Get()))
+		{
+			PC->NotifyCrowdDamage(Area.Center, Area.Total, 0, /*bKilled*/ false, /*bHitMarker*/ false);
+		}
+	}
+}
+
+float UGSCrowdSubsystem::DamageCop(int32 Id, const FGSCrowdHit& Hit)
+{
+	const int32 Index = GetCopIndex(Id);
+	if (Index == INDEX_NONE || Dead[Index] || Hit.Amount <= 0.f)
+	{
+		return 0.f;
+	}
+	UAbilitySystemComponent* SourceASC = Hit.SourceASC.Get();
+	const float Before = Healths[Index];
+	Healths[Index] = FMath::Max(Before - Hit.Amount, 0.f);
+	const float Applied = Before - Healths[Index]; // health actually removed (no overkill), as for a full enemy
+	const bool bKilled = Healths[Index] <= 0.f;
+	const FVector Center(Positions[Index].X, Positions[Index].Y, CopsCenterZ(Index));
+
+	UWorld* World = GetWorld();
+	if (AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr)
+	{
+		GameMode->HandleCrowdDamage(Applied, GSDamageSource::FromTags(FGameplayTagContainer(Hit.SourceTag)), SourceASC ? SourceASC->GetOwnerActor() : nullptr);
+	}
+
+	// The damage number shows the hit's amount, as a full enemy's does. Inside an area attack the plain hits add up to one
+	// number; critical hits always show their own.
+	if (AreaStack.Num() > 0 && Hit.CritLevel == 0)
+	{
+		FAreaHit& Area = AreaStack.Last();
+		Area.Total += Hit.Amount;
+		Area.Source = Hit.SourceASC;
+	}
+	else if (AGSPlayerController* PC = CrowdHitController(SourceASC))
+	{
+		const FVector NumberAt = Hit.Location.IsSet() ? Hit.Location.GetValue() : Center + FVector(0.f, 0.f, HitHalfHeight * 0.6f);
+		PC->NotifyCrowdDamage(NumberAt, Hit.Amount, Hit.CritLevel, bKilled, /*bHitMarker*/ AreaStack.Num() == 0);
+	}
+
+	if (bKilled)
+	{
+		KillCopAt(Index, CrowdHitKiller(SourceASC));
+	}
+	return Applied;
+}
+
+bool UGSCrowdSubsystem::KillCop(int32 Id, AActor* Killer)
+{
+	const int32 Index = GetCopIndex(Id);
+	if (Index == INDEX_NONE || Dead[Index])
+	{
+		return false;
+	}
+	Healths[Index] = 0.f;
+	KillCopAt(Index, Killer);
+	return true;
+}
+
+int32 UGSCrowdSubsystem::KillAllCops(AActor* Killer)
+{
+	int32 Killed = 0;
+	// By id: a kill can't move another cop (removal waits for the next tick), but it can kill others (Powder Keg).
+	const TArray<int32> AllIds = Ids;
+	for (int32 Id : AllIds)
+	{
+		Killed += KillCop(Id, Killer) ? 1 : 0;
+	}
+	return Killed;
+}
+
+void UGSCrowdSubsystem::KillCopAt(int32 Index, AActor* Killer)
+{
+	Dead[Index] = 1;
+	++NumDeadPending;
+	++CopsKilled;
+	const FVector Center(Positions[Index].X, Positions[Index].Y, CopsCenterZ(Index));
+	UWorld* World = GetWorld();
+	if (AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr)
+	{
+		GameMode->HandleCrowdKill(Center, Killer);
+	}
+}
+
+void UGSCrowdSubsystem::CompactDead(double Now)
+{
+	if (NumDeadPending <= 0)
+	{
+		return;
+	}
+	const FVector PlayerLocation = TargetPlayer.IsValid() && TargetPlayer->GetPawn() ? TargetPlayer->GetPawn()->GetActorLocation() : FVector::ZeroVector;
+	const bool bInstancesMatch = Instances && Instances->GetInstanceCount() == Positions.Num();
+	TArray<int32> Removed; // descending
+	for (int32 i = Positions.Num() - 1; i >= 0; --i)
+	{
+		if (!Dead[i])
+		{
+			continue;
+		}
+		FDyingCop& Cop = Dying.AddDefaulted_GetRef();
+		Cop.Location = Positions[i];
+		Cop.Yaw = Yaws[i];
+		Cop.AnimOffset = AnimOffsets[i];
+		Cop.DeathTime = Now;
+		const FVector2D Away = FVector2D(Positions[i].X - PlayerLocation.X, Positions[i].Y - PlayerLocation.Y).GetSafeNormal();
+		Cop.FallDirection = Away.IsNearlyZero() ? FVector2D(-FMath::Cos(FMath::DegreesToRadians(Yaws[i])), -FMath::Sin(FMath::DegreesToRadians(Yaws[i]))) : Away;
+
+		IdToIndex[Ids[i]] = INDEX_NONE;
+		Positions.RemoveAtSwap(i, EAllowShrinking::No);
+		Velocities.RemoveAtSwap(i, EAllowShrinking::No);
+		Speeds.RemoveAtSwap(i, EAllowShrinking::No);
+		Yaws.RemoveAtSwap(i, EAllowShrinking::No);
+		AnimOffsets.RemoveAtSwap(i, EAllowShrinking::No);
+		Healths.RemoveAtSwap(i, EAllowShrinking::No);
+		Dead.RemoveAtSwap(i, EAllowShrinking::No);
+		Ids.RemoveAtSwap(i, EAllowShrinking::No);
+		if (i < Ids.Num())
+		{
+			IdToIndex[Ids[i]] = i; // the last cop moved into this slot
+		}
+		Removed.Add(i);
+	}
+	NumDeadPending = 0;
+	bHashValid = false;
+	// The instances are swap-removed in the same order, so instance i is still cop i (custom data moves with it).
+	if (bInstancesMatch)
+	{
+		Instances->RemoveInstances(Removed, /*bInstanceArrayAlreadySortedInReverseOrder*/ true);
+	}
+	else
+	{
+		RebuildInstances();
+	}
+}
+
+void UGSCrowdSubsystem::EnsureDyingActor()
+{
+	if (DyingInstances || !Settings)
+	{
+		return;
+	}
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags |= RF_Transient;
+	DyingActor = GetWorld()->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParams);
+	if (!DyingActor)
+	{
+		return;
+	}
+	DyingInstances = NewObject<UInstancedStaticMeshComponent>(DyingActor, TEXT("CrowdDyingInstances"), RF_Transient);
+	DyingInstances->SetMobility(EComponentMobility::Movable);
+	DyingInstances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	DyingInstances->SetCollisionResponseToAllChannels(ECR_Ignore);
+	DyingInstances->SetGenerateOverlapEvents(false);
+	DyingInstances->SetCanEverAffectNavigation(false);
+	DyingInstances->bAffectDistanceFieldLighting = false;
+	DyingInstances->bVisibleInRayTracing = false;
+	DyingInstances->bReceivesDecals = false;
+	DyingInstances->NumCustomDataFloats = 5; // the auto-play four, then the fade (0 = solid, 1 = gone)
+	DyingInstances->SetStaticMesh(Settings->Mesh);
+	const TArray<TObjectPtr<UMaterialInterface>>& Materials = Settings->DyingMaterials.Num() > 0 ? Settings->DyingMaterials : Settings->Materials;
+	for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
+	{
+		if (Materials[Slot])
+		{
+			DyingInstances->SetMaterial(Slot, Materials[Slot]);
+		}
+	}
+	DyingInstances->SetCastShadow(Settings->bCastShadows);
+	DyingActor->SetRootComponent(DyingInstances);
+	DyingInstances->RegisterComponent();
+}
+
+void UGSCrowdSubsystem::UpdateDying(double Now)
+{
+	if (!Settings)
+	{
+		return;
+	}
+	const float FadeTime = FMath::Max(Settings->DeathFadeTime, 0.05f);
+	const float FallTime = FMath::Clamp(Settings->DeathFallTime, 0.01f, FadeTime);
+	const int32 Before = Dying.Num();
+	Dying.RemoveAll([Now, FadeTime](const FDyingCop& Cop) { return Now - Cop.DeathTime >= FadeTime; });
+	if (Dying.Num() == 0)
+	{
+		if (Before > 0 && DyingInstances)
+		{
+			DyingInstances->ClearInstances();
+		}
+		return;
+	}
+	EnsureDyingActor();
+	if (!DyingInstances)
+	{
+		return;
+	}
+	// A handful of cops at a time: rebuilt every frame (transforms and the fade).
+	const int32 Num = Dying.Num();
+	TArray<FTransform> Transforms;
+	Transforms.SetNumUninitialized(Num);
+	TArray<float> Custom;
+	Custom.SetNumUninitialized(Num * 5);
+	const FVector Scale(Settings->DrawScale);
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FDyingCop& Cop = Dying[i];
+		const float Age = static_cast<float>(Now - Cop.DeathTime);
+		// Tip over about the feet, away from the player, easing out; then fade and sink a little.
+		const float FallAlpha = FMath::Clamp(Age / FallTime, 0.f, 1.f);
+		const float Tip = FMath::DegreesToRadians(88.f) * (1.f - FMath::Square(1.f - FallAlpha));
+		const float Fade = FMath::Clamp((Age - FallTime) / FMath::Max(FadeTime - FallTime, 0.01f), 0.f, 1.f);
+		const FVector FallDir(Cop.FallDirection, 0.f);
+		const FQuat Yaw(FVector::UpVector, FMath::DegreesToRadians(Cop.Yaw + Settings->MeshYawOffset));
+		const FQuat TipQuat((FVector::UpVector ^ FallDir).GetSafeNormal(), Tip);
+		Transforms[i] = FTransform(TipQuat * Yaw, Cop.Location - FVector(0.f, 0.f, 25.f * Fade), Scale);
+		Custom[i * 5 + 0] = Cop.AnimOffset;
+		Custom[i * 5 + 1] = 0.f; // the pose stops
+		Custom[i * 5 + 2] = static_cast<float>(Settings->AnimStartFrame);
+		Custom[i * 5 + 3] = static_cast<float>(Settings->AnimEndFrame);
+		Custom[i * 5 + 4] = Fade;
+	}
+	DyingInstances->ClearInstances();
+	DyingInstances->SetNumCustomDataFloats(5);
+	DyingInstances->AddInstances(Transforms, false, false, false);
+	DyingInstances->SetCustomData(0, Num - 1, Custom, true);
 }
 
 // ---------------------------------------------------------------------------

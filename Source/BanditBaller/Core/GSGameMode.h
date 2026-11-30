@@ -35,6 +35,27 @@ class UGSRunSummaryWidget;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSOnEnemyKilledSignature, AActor*, Enemy, AActor*, Killer);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSOnPlayerDiedSignature, APawn*, Player, AActor*, Killer);
+/** Prompt 61g: a light cop of the crowd died (it has no actor: Location is its body centre). */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FGSOnCrowdKilledNative, const FVector& /*Location*/, AActor* /*Killer*/);
+
+/** Everything one kill needs (HandleEnemyKilled for an actor, HandleCrowdKill for a light cop). */
+struct FGSKillInfo
+{
+	/** The actor that died (null for a light cop). */
+	AActor* Enemy = nullptr;
+	AActor* Killer = nullptr;
+	/** Where it died (an actor: its location; a light cop: its body centre). Drops, health orbs and Powder Keg go here. */
+	FVector Location = FVector::ZeroVector;
+	FName TypeName = NAME_None;
+	int32 Round = 0;
+	/** Cash and XP before the combo (0 = no drop). */
+	int32 CashValue = 0;
+	int32 XPValue = 0;
+	/** An enemy (not a target dummy): it counts for the combo, Leech, the health orb roll and Powder Keg. */
+	bool bEnemy = false;
+	/** A light cop: drops go into piles, Leech counts every KillsPerLeechHeal-th kill, its own health orb chance. */
+	bool bCrowd = false;
+};
 
 /**
  * Server-only game rules of the town map (L_Town_Graybox; the global default GameMode). A run starts when the map
@@ -55,6 +76,19 @@ public:
 
 	/** Called by UGSHealthComponent when a non-player actor dies. */
 	void HandleEnemyKilled(AActor* Enemy, AActor* Killer);
+
+	/**
+	 * Prompt 61g: a light cop died (UGSCrowdSubsystem). The same kill path as an enemy, at a position: combo, cash (x the
+	 * combo) and XP into piles, the crowd health orb chance, Leech (every KillsPerLeechHeal-th crowd kill), Powder Keg,
+	 * run stats, OnCrowdKilled.
+	 */
+	void HandleCrowdKill(const FVector& Location, AActor* Killer);
+
+	/** Prompt 61g: a light cop lost Amount health to Instigator (UGSCrowdSubsystem::DamageCop): run stats by source. */
+	void HandleCrowdDamage(float Amount, EGSDamageSource Source, AActor* DamageInstigator);
+
+	/** Server-only: a light cop died (Prompt 61g). */
+	FGSOnCrowdKilledNative OnCrowdKilled;
 
 	/**
 	 * Called by UGSHealthComponent when a player-controlled pawn dies: the run is over. Enters GameOver (stops the wave:
@@ -216,7 +250,10 @@ public:
 	const UGSCombatSettings* GetCombatSettings() const;
 
 	/** Crowd test tuning (DA_CrowdSettings, Prompt 61f); gs.Crowd.Test refuses if unset. */
-	const UGSCrowdSettings* GetCrowdSettings() const { return CrowdSettings; }
+	const UGSCrowdSettings* GetCrowdSettings() const { return CrowdSettingsOverride ? CrowdSettingsOverride.Get() : CrowdSettings.Get(); }
+
+	/** Tests: use Settings instead of DA_CrowdSettings until cleared (nullptr). */
+	void SetCrowdSettingsOverride(const UGSCrowdSettings* Settings) { CrowdSettingsOverride = Settings; }
 
 	/** Floating Gun tuning (DA_FloatingGunSettings); no guns if unset. */
 	const UGSFloatingGunSettings* GetFloatingGunSettings() const { return FloatingGunSettings; }
@@ -256,7 +293,10 @@ public:
 	 * Damage attribute; the same at every stack count. Enemies it kills roll their own chance and, if it hits, explode
 	 * ChainDelay later. Returns how many enemies it damaged. Does nothing without stacks.
 	 */
-	int32 ExplodePowderKeg(const FVector& Location, const AGSPlayerState* Player);
+	int32 ExplodePowderKeg(const FVector& Location, const AGSPlayerState* Player, int32 Link = 1);
+
+	/** The chain link of the blast now applying its damage (0 = none): kills it makes set off link + 1, up to the limit. */
+	int32 GetPowderKegLinkApplying() const { return PowderKegLinkApplying; }
 
 	/** Chance (0..1) that an enemy Player kills explodes: PowderKeg stacks x DA_CombatSettings ChancePerStack, clamped. */
 	float GetPowderKegChance(const AGSPlayerState* Player) const;
@@ -494,13 +534,16 @@ private:
 	float HealthOrbDropChanceOverride = -1.f;
 
 	/** An enemy the player killed at Location: roll the health orb chance (run stream; none at 0, no dice at 1). */
-	void RollHealthOrbDrop(const FVector& Location);
+	void RollHealthOrbDrop(const FVector& Location, float Chance);
+
+	/** The shared kill path (HandleEnemyKilled, HandleCrowdKill). */
+	void HandleKill(const FGSKillInfo& Kill);
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSCrowdSettings> CrowdSettingsOverride;
 
 	/** This GameMode paused the game for an upgrade choice (so it only unpauses its own pause). */
 	bool bPausedForUpgradeChoice = false;
-
-	/** True while a Powder Keg blast applies its damage: enemies it kills then explode after ChainDelay, not at once. */
-	bool bApplyingPowderKeg = false;
 
 	/** Chain blasts waiting for their ChainDelay (cleared when a run starts). */
 	TArray<FTimerHandle> PendingPowderKegs;
@@ -511,6 +554,9 @@ private:
 
 	/** Player killed an enemy at Location: roll the chance; on a hit, blast now, or after ChainDelay if a blast made the kill. */
 	void TriggerPowderKeg(const FVector& Location, const AGSPlayerState* Player);
+
+	/** The chain link of the blast now applying its damage (0 = none). Replaces the old bApplyingPowderKeg. */
+	int32 PowderKegLinkApplying = 0;
 
 	/** SetComboSettingsOverride (tests). */
 	UPROPERTY(Transient)

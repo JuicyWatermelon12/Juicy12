@@ -105,48 +105,51 @@ bool UGSTomahawkComponent::CanThrow() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool UGSTomahawkComponent::HasClearLine(const AActor* Candidate) const
+bool UGSTomahawkComponent::HasClearLine(const FGSTarget& Candidate) const
 {
 	// World geometry blocks the line; other enemies and the player don't (pawns aren't queried).
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSTomahawkLine), false, GetOwner());
-	Params.AddIgnoredActor(Candidate);
-	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByObjectType(Hit, GetThrowOrigin(), Candidate->GetActorLocation(), Objects, Params);
+	return GSTargets::HasClearLine(GetWorld(), GetThrowOrigin(), Candidate, GetOwner());
 }
 
-TArray<AGSEnemyCharacter*> UGSTomahawkComponent::FindTargets() const
+TArray<FGSTarget> UGSTomahawkComponent::FindAnyTargets(int32 MaxCount) const
 {
-	TArray<AGSEnemyCharacter*> Targets;
+	TArray<FGSTarget> Targets;
 	const UGSTomahawkSettings* Settings = GetSettings();
-	if (!Settings)
+	if (!Settings || MaxCount <= 0)
 	{
 		return Targets;
 	}
-	const FVector From = GetThrowOrigin();
-	const float RangeSq = FMath::Square(Settings->Range);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq)
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
-	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	// Enemies and light cops (Prompt 61g) in range with a clear line, nearest first; only as many as are needed (a crowd
+	// would otherwise mean a line check per cop).
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), GetThrowOrigin(), Settings->Range, Candidates);
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(Candidate.Value))
 		{
 			Targets.Add(Candidate.Value);
+			if (Targets.Num() >= MaxCount)
+			{
+				break;
+			}
 		}
 	}
 	return Targets;
 }
+
+TArray<AGSEnemyCharacter*> UGSTomahawkComponent::FindTargets() const
+{
+	TArray<AGSEnemyCharacter*> Enemies;
+	for (const FGSTarget& Target : FindAnyTargets(MAX_int32))
+	{
+		if (AGSEnemyCharacter* Enemy = Target.GetEnemy())
+		{
+			Enemies.Add(Enemy);
+		}
+	}
+	return Enemies;
+}
+
 
 TArray<AGSTomahawk*> UGSTomahawkComponent::GetActiveTomahawks() const
 {
@@ -215,7 +218,7 @@ void UGSTomahawkComponent::UpdateThrowing(float DeltaSeconds)
 	TargetRefreshRemaining -= DeltaSeconds;
 	if (TargetRefreshRemaining <= 0.f || !bTargetInRange)
 	{
-		bTargetInRange = FindTargets().Num() > 0;
+		bTargetInRange = FindAnyTargets(1).Num() > 0;
 		TargetRefreshRemaining = GetSettings()->TargetRefreshInterval;
 	}
 	if (!bTargetInRange)
@@ -234,7 +237,7 @@ void UGSTomahawkComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxTomahawkThrowsPerFrame; ++Guard)
 	{
-		const TArray<AGSEnemyCharacter*> Targets = FindTargets();
+		const TArray<FGSTarget> Targets = FindAnyTargets(GetTomahawksPerThrow());
 		if (Targets.Num() == 0)
 		{
 			StopThrowing(Now);
@@ -246,7 +249,7 @@ void UGSTomahawkComponent::UpdateThrowing(float DeltaSeconds)
 	}
 }
 
-void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets, float Lateness)
+void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness)
 {
 	const UGSTomahawkSettings* Settings = GetSettings();
 	AGSCharacter* Character = GetCharacter();
@@ -259,10 +262,16 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets
 	const int32 Count = GetTomahawksPerThrow();
 	const float Damage = GetHitDamage(); // set at the throw
 	LastTargets.Reset();
+	LastAnyTargets.Reset();
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		// The nearest first, then the next nearest; with fewer targets than tomahawks they go round the targets again.
-		AGSEnemyCharacter* Target = Targets[Index % Targets.Num()];
+		const FGSTarget& Target = Targets[Index % Targets.Num()];
+		FVector TargetCenter;
+		if (!GSTargets::GetCenter(GetWorld(), Target, TargetCenter))
+		{
+			continue;
+		}
 		AGSTomahawk* Tomahawk = Thrown->Acquire<AGSTomahawk>();
 		if (!Tomahawk)
 		{
@@ -270,7 +279,7 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets
 		}
 		FGSTomahawkLaunch Launch;
 		Launch.Start = Origin;
-		Launch.Direction = Target->GetActorLocation() - Origin; // flattened by the tomahawk: it flies level
+		Launch.Direction = TargetCenter - Origin; // flattened by the tomahawk: it flies level
 		Launch.Distance = Settings->Distance;
 		Launch.Speed = Settings->Speed;
 		Launch.SweepRadius = Settings->SweepRadius;
@@ -290,7 +299,11 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets
 		Launch.HitEffect = Settings->HitEffect;
 		Launch.HitEffectScale = Settings->HitEffectScale;
 		Tomahawk->Launch(Launch);
-		LastTargets.Add(Target);
+		if (AGSEnemyCharacter* Enemy = Target.GetEnemy())
+		{
+			LastTargets.Add(Enemy);
+		}
+		LastAnyTargets.Add(Target);
 		++TomahawksThrown;
 	}
 	++Throws;

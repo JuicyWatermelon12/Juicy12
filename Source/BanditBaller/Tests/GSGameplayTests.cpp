@@ -44,6 +44,9 @@
 #include "GSComboSettings.h"
 #include "GSCrowdSettings.h"
 #include "GSCrowdSubsystem.h"
+#include "GSTarget.h"
+#include "GSComboSettings.h"
+#include "GSCombatSettings.h"
 #include "GSRoundClearSettings.h"
 
 #include "GSRunSummaryWidget.h"
@@ -11167,7 +11170,8 @@ bool FGSCheckpointWeaponLimitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Powder Keg at 100%: a chain along a line of cops ends once nobody is left in reach; the player is never hurt.
+// Powder Keg at 100%: a chain along a line of cops stops after 3 links (Prompt 61g; before that it ran down the whole line);
+// the player is never hurt.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSPowderKegChainEndsTest, "BanditBaller.Upgrades.PowderKegChainEnds", GSTests::TestFlags)
 bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 {
@@ -11191,7 +11195,12 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 			return;
 		}
 		GetPlayer()->TeleportTo(Lane, Dir.Rotation());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 34); // 102%: every kill explodes
+		// Exactly 100% (one stack on a 100%-per-stack copy): every kill explodes and no blast is double size, so the chain's
+		// length is exact (34 stacks = 102% would give a 2% double-size blast that can reach two cops at once).
+		UGSCombatSettings* Sure = DuplicateObject<UGSCombatSettings>(GameMode->GetCombatSettings(), GetTransientPackage());
+		Sure->ChancePerStack = 1.f;
+		GameMode->SetCombatSettingsOverride(Sure);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 1);
 		const FVector Ground(Lane.X, Lane.Y, 0.f);
 		for (int32 Index = 0; Index < 8; ++Index)
 		{
@@ -11216,14 +11225,12 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 	});
 	WaitUntil(this, TEXT("the chain to run down the line and end"), [S]()
 	{
+		int32 Dead = 0;
 		for (const TWeakObjectPtr<AGSEnemyCharacter>& Cop : S->Cops)
 		{
-			if (Cop.IsValid() && !Cop->GetHealthComponent()->IsDead())
-			{
-				return false;
-			}
+			Dead += (!Cop.IsValid() || Cop->GetHealthComponent()->IsDead()) ? 1 : 0;
 		}
-		return GetGameMode()->GetPendingPowderKegs() == 0;
+		return Dead >= 4 && GetGameMode()->GetPendingPowderKegs() == 0;
 	}, 10.0);
 	WaitWorldSeconds(this, 1.0);
 	Step([this, S]()
@@ -11233,12 +11240,14 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 		{
 			Dead += (!Cop.IsValid() || Cop->GetHealthComponent()->IsDead()) ? 1 : 0;
 		}
-		TestEqual(TEXT("The chain killed the whole line"), Dead, 8);
-		TestEqual(TEXT("Each death exploded once: 8 blasts"), GetGameMode()->GetPowderKegBlasts() - S->BlastsBefore, 8);
+		TestEqual(TEXT("The chain killed the first cop and the next three (3 links), not the rest of the line"), Dead, 4);
+		TestEqual(TEXT("3 blasts: the chain stops after 3 links"), GetGameMode()->GetPowderKegBlasts() - S->BlastsBefore, 3);
+		TestTrue(TEXT("The 5th cop is alive"), S->Cops.IsValidIndex(4) && S->Cops[4].IsValid() && !S->Cops[4]->GetHealthComponent()->IsDead());
 		TestEqual(TEXT("The chain ended: nothing pending"), GetGameMode()->GetPendingPowderKegs(), 0);
 		TestEqual(TEXT("The blasts never hurt the player (no god mode)"), GetHealth(GetPlayerASC()), S->PlayerHealth, 0.01f);
 		TestTrue(TEXT("Run stats: Powder Keg damage recorded"), GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::PowderKeg) > 0.f);
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		GetGameMode()->SetCombatSettingsOverride(nullptr);
 		RestoreWorldSpeed();
 	});
 	EndPIE();
@@ -17420,6 +17429,647 @@ bool FGSCrowdTest::RunTest(const FString& Parameters)
 		CrowdConsole(TEXT("gs.Crowd.Test 0"));
 		TestEqual(TEXT("gs.Crowd.Test 0 removes every light cop"), GetCrowd()->GetNumCops(), 0);
 		TestEqual(TEXT("and every instance"), GetCrowd()->GetNumInstances(), 0);
+		CrowdConsole(TEXT("gs.God 0"));
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// Prompt 61g: crowd combat (light cops can be hurt, killed and paid for)
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	const UGSCrowdSettings* CrowdSettingsAsset()
+	{
+		return LoadObject<UGSCrowdSettings>(nullptr, TEXT("/Game/BanditBaller/Data/DA_CrowdSettings.DA_CrowdSettings"));
+	}
+
+	/** A copy of DA_CrowdSettings, edited, set as the GameMode's crowd settings (cleared at the end of the test). */
+	UGSCrowdSettings* UseCrowdSettingsCopy(TFunction<void(UGSCrowdSettings&)> Edit)
+	{
+		UGSCrowdSettings* Copy = DuplicateObject<UGSCrowdSettings>(CrowdSettingsAsset(), GetTransientPackage());
+		if (Edit)
+		{
+			Edit(*Copy);
+		}
+		GetGameMode()->SetCrowdSettingsOverride(Copy);
+		return Copy;
+	}
+
+	/** Replace the crowd with frozen light cops at these points (each must be on a walkable cell); returns their ids. */
+	TArray<int32> PlaceFrozenCrowd(FAutomationTestBase* Test, const TArray<FVector>& At)
+	{
+		TArray<int32> Ids;
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		const int32 Placed = Crowd ? Crowd->SpawnCrowdAt(GetPC(), At) : 0;
+		Test->TestEqual(TEXT("every light cop placed on walkable ground"), Placed, At.Num());
+		if (Crowd)
+		{
+			Crowd->SetFrozenForTest(true);
+			for (int32 i = 0; i < Crowd->GetNumCops(); ++i)
+			{
+				Ids.Add(Crowd->GetCopId(i));
+			}
+		}
+		return Ids;
+	}
+
+	FVector CopCenterOf(int32 Id)
+	{
+		FVector Center = FVector::ZeroVector;
+		if (const UGSCrowdSubsystem* Crowd = GetCrowd())
+		{
+			Crowd->GetCopCenter(Id, Center);
+		}
+		return Center;
+	}
+
+	float CopHealthOf(int32 Id)
+	{
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		return Crowd ? Crowd->GetCopHealth(Id) : -1.f;
+	}
+
+	int32 CountLivingCops(const TArray<int32>& Ids)
+	{
+		int32 Alive = 0;
+		for (int32 Id : Ids)
+		{
+			Alive += GetCrowd() && GetCrowd()->IsCopAlive(Id) ? 1 : 0;
+		}
+		return Alive;
+	}
+
+	float DamageBySource(EGSDamageSource Source)
+	{
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		return Stats ? Stats->GetDamageDealtBy(Source) : 0.f;
+	}
+
+	void ResetPlayerUpgrades()
+	{
+		if (AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>())
+		{
+			PS->GetUpgradeComponent()->ResetUpgrades();
+		}
+	}
+
+	struct FCrowdCombatState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TArray<int32> Cops;
+		TWeakObjectPtr<AGSEnemyCharacter> Enemy;
+		float EnemyBefore = 0.f;
+		TArray<float> CopsBefore;
+		float SourceBefore = 0.f;
+		int32 Counter = 0;
+		int32 Counter2 = 0;
+		double Time = 0.0;
+		int64 Xp = 0;
+		int32 Cash = 0;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+	};
+
+	/** A point on the ground at the player's feet + (X, Y) cm. */
+	FVector CrowdSpot(const FCrowdCombatState& S, float X, float Y)
+	{
+		return FVector(S.P.X + X, S.P.Y + Y, S.P.Z);
+	}
+
+	struct FCrowdWeaponCase
+	{
+		const TCHAR* Upgrade;
+		EGSDamageSource Source;
+		TArray<FVector2D> Cops; // cm from the player
+		bool bWithEnemy;        // an area weapon: a full enemy in the same attack
+		FVector2D EnemyAt;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdCombatTest, "BanditBaller.Crowd.Combat", GSTests::TestFlags)
+bool FGSCrowdCombatTest::RunTest(const FString& Parameters)
+{
+	TSharedRef<FCrowdCombatState> S = MakeShared<FCrowdCombatState>();
+	BeginPIE(this);
+
+	// Setup: PreRound (no real cops), god mode, the open ring road south of the town centre.
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		SpeedUpWorld(2.f);
+		CrowdConsole(TEXT("gs.God 1"));
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f); // no orb from a full enemy heals the player (Leech is checked exactly)
+		GetPlayer()->TeleportTo(FVector(0.f, -8300.f, 150.f), FRotator::ZeroRotator);
+
+		const UGSCrowdSettings* Asset = CrowdSettingsAsset();
+		if (TestNotNull(TEXT("DA_CrowdSettings"), Asset))
+		{
+			TestEqual(TEXT("Health 30"), Asset->Health, 30.f);
+			TestEqual(TEXT("$1 per kill"), Asset->CashPerKill, 1);
+			TestEqual(TEXT("1 XP per kill"), Asset->XPPerKill, 1);
+			TestEqual(TEXT("health orb chance 2%"), Asset->HealthOrbDropChance, 0.02f, 0.0001f);
+			TestEqual(TEXT("Leech every 10 crowd kills"), Asset->KillsPerLeechHeal, 10);
+			TestEqual(TEXT("drawn at 85%"), Asset->DrawScale, 0.85f, 0.0001f);
+			TestEqual(TEXT("piles merge within 2 m"), Asset->PileMergeRadius, 200.f);
+			TestEqual(TEXT("at most 300 cash piles"), Asset->MaxCashPiles, 300);
+			TestEqual(TEXT("at most 300 XP piles"), Asset->MaxXPPiles, 300);
+			TestEqual(TEXT("at most 60 crowd damage numbers"), Asset->MaxDamageNumbers, 60);
+			TestTrue(TEXT("dying (masked) materials for the fade"), Asset->DyingMaterials.Num() > 0);
+		}
+		const UGSCombatSettings* Combat = GetGameMode()->GetCombatSettings();
+		if (TestNotNull(TEXT("DA_CombatSettings"), Combat))
+		{
+			TestEqual(TEXT("a Powder Keg chain stops after 3 links"), Combat->MaxChainLinks, 3);
+		}
+	});
+	WaitUntil(this, TEXT("the player on the ground"), []()
+	{
+		return GetPlayer() && GetPlayer()->GetCharacterMovement()->IsMovingOnGround();
+	});
+
+	// --- The hit shape and the gun's line ---
+	Step([this, S]()
+	{
+		S->P = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		UseCrowdSettingsCopy(nullptr);
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 400.f, 0.f), CrowdSpot(*S, 650.f, 0.f) });
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!TestEqual(TEXT("two cops"), S->Cops.Num(), 2))
+		{
+			return;
+		}
+		const UGSCrowdSettings* Settings = Crowd->GetSettings();
+		const FBoxSphereBounds Bounds = Settings->Mesh->GetBounds();
+		const float DrawnHeight = (Bounds.Origin.Z + Bounds.BoxExtent.Z) * Settings->DrawScale;
+		TestEqual(TEXT("the hit capsule is the drawn body's height (85%)"), Crowd->GetHitHalfHeight() * 2.f, DrawnHeight, 1.f);
+		TestTrue(FString::Printf(TEXT("the drawn cop is about 154 cm tall (%.0f)"), DrawnHeight), DrawnHeight > 140.f && DrawnHeight < 165.f);
+		FTransform First;
+		if (Crowd->GetInstances() && Crowd->GetInstances()->GetInstanceTransform(0, First, true))
+		{
+			TestEqual(TEXT("instances are drawn at 85%"), static_cast<float>(First.GetScale3D().Z), 0.85f, 0.001f);
+		}
+
+		const float Z = CopCenterOf(S->Cops[0]).Z;
+		const FVector Start(S->P.X, S->P.Y, Z);
+		const FVector End = Start + FVector(2000.f, 0.f, 0.f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdShot), false, GetPlayer());
+		const FGSShotTrace One = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start, End, 0, Params);
+		TestTrue(TEXT("the shot hits the nearest cop on its line and stops there"), One.TargetHits.Num() == 1 && One.TargetCrowdIds.Num() == 1 && One.TargetCrowdIds[0] == S->Cops[0]);
+		const FGSShotTrace Two = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start, End, 1, Params);
+		TestTrue(TEXT("with one Pierce it hits both, nearest first"), Two.TargetCrowdIds.Num() == 2 && Two.TargetCrowdIds[0] == S->Cops[0] && Two.TargetCrowdIds[1] == S->Cops[1]);
+		const FGSShotTrace Above = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start + FVector(0.f, 0.f, 150.f), End + FVector(0.f, 0.f, 150.f), 0, Params);
+		TestEqual(TEXT("a shot over their heads hits nobody"), Above.TargetHits.Num(), 0);
+		S->Wall = SpawnTestWall(FVector(S->P.X + 250.f, S->P.Y, Z), FVector(0.2f, 3.f, 3.f));
+	});
+	Step([this, S]()
+	{
+		const float Z = CopCenterOf(S->Cops[0]).Z;
+		const FVector Start(S->P.X, S->P.Y, Z);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdShot), false, GetPlayer());
+		const FGSShotTrace Walled = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start, Start + FVector(2000.f, 0.f, 0.f), 5, Params);
+		TestTrue(TEXT("a wall in between blocks the shot"), Walled.TargetHits.Num() == 0 && Walled.BlockingHit.bBlockingHit);
+		if (S->Wall.IsValid())
+		{
+			S->Wall->Destroy();
+		}
+		// A zero-spread pistol, aimed at the near cop.
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Pistol")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetPickupRadiusAttribute(), 10.f); // drops stay on the ground for now
+		S->Counter = 0;
+	});
+	WaitUntil(this, TEXT("aim at the near cop"), [S]()
+	{
+		GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(CopCenterOf(S->Cops[0])));
+		return ++S->Counter >= 8;
+	});
+	Step([this, S]()
+	{
+		S->Xp = GetPlayerTotalXP();
+		S->Cash = GetPlayerCash();
+		S->Counter = GetPlayerAmmo();
+		S->Counter2 = GetGameState()->GetRunStats()->GetCurrentRound().Kills;
+		S->SourceBefore = DamageBySource(EGSDamageSource::Gun);
+		GetCashSubsystem()->ReleaseAll();
+		GetPlayerCombo()->EndCombo(EGSComboEndReason::Reset);
+		TapInput(GSGameplayTags::Ability_Fire);
+	});
+	WaitUntil(this, TEXT("the pistol shot to kill the near cop"), [S]() { return !GetCrowd()->IsCopAlive(S->Cops[0]); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("one pistol shot"), S->Counter - GetPlayerAmmo(), 1);
+		TestEqual(TEXT("the cop behind it is untouched"), CopHealthOf(S->Cops[1]), 30.f);
+		TestEqual(TEXT("the kill counts for the combo"), GetPlayerCombo()->GetComboCount(), 1);
+		TestEqual(TEXT("and for the round's kills"), GetGameState()->GetRunStats()->GetCurrentRound().Kills, S->Counter2 + 1);
+		TestEqual(TEXT("its 30 health counts as gun damage"), DamageBySource(EGSDamageSource::Gun) - S->SourceBefore, 30.f, 0.01f);
+		TestEqual(TEXT("$1 on the ground"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), 1);
+		TestEqual(TEXT("1 XP on the ground"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 1);
+		TestEqual(TEXT("no XP before the pickup"), GetPlayerTotalXP(), static_cast<int32>(S->Xp));
+		TestEqual(TEXT("no cash before the pickup"), GetPlayerCash(), S->Cash);
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("the piles to fly in"), []()
+	{
+		return GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash) + GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP) == 0;
+	});
+	Step([this, S]()
+	{
+		TestEqual(TEXT("1 XP gained at the pickup"), static_cast<int32>(GetPlayerTotalXP() - S->Xp), 1);
+		TestEqual(TEXT("$1 gained at the pickup (combo x1)"), GetPlayerCash() - S->Cash, 1);
+	});
+
+	// --- The Damage attribute and crits: the same hit gives the same number on a full enemy and on a light cop ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Health = 100000.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 0.f, 150.f) });
+		S->Enemy = SpawnToughCop(CrowdSpot(*S, 150.f, 0.f) + FVector(0.f, 0.f, 90.f));
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetDamageAttribute(), 1.5f);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("BarbedWire") });
+	});
+	for (const float CritChance : { 0.f, 1.f, 2.f })
+	{
+		Step([this, S, CritChance]()
+		{
+			GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetCritChanceAttribute(), CritChance);
+			S->EnemyBefore = GetActorHealth(S->Enemy.Get());
+			S->CopsBefore = { CopHealthOf(S->Cops[0]) };
+			S->SourceBefore = DamageBySource(EGSDamageSource::BarbedWire);
+			S->Counter = GetPlayer()->GetBarbedWire()->GetTicks();
+		});
+		WaitUntil(this, TEXT("two Barbed Wire ticks"), [S]() { return GetPlayer()->GetBarbedWire()->GetTicks() >= S->Counter + 2; });
+		Step([this, S, CritChance]()
+		{
+			const int32 Ticks = GetPlayer()->GetBarbedWire()->GetTicks() - S->Counter;
+			const float Multiplier = CritChance >= 2.f ? 3.f : (CritChance >= 1.f ? 2.f : 1.f);
+			const float Expected = 5.f * 1.5f * Multiplier * Ticks;
+			const float OnEnemy = S->EnemyBefore - GetActorHealth(S->Enemy.Get());
+			const float OnCop = S->CopsBefore[0] - CopHealthOf(S->Cops[0]);
+			TestEqual(FString::Printf(TEXT("crit chance %.0f%%: the full enemy loses Barbed Wire x Damage 1.5 x crit, %d ticks"), CritChance * 100.f, Ticks), OnEnemy, Expected, 0.1f);
+			TestEqual(FString::Printf(TEXT("crit chance %.0f%%: the light cop loses exactly as much"), CritChance * 100.f), OnCop, OnEnemy, 0.1f);
+			TestEqual(TEXT("both count as Barbed Wire damage"), DamageBySource(EGSDamageSource::BarbedWire) - S->SourceBefore, OnEnemy + OnCop, 0.2f);
+		});
+	}
+	Step([this, S]()
+	{
+		ResetPlayerUpgrades();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetDamageAttribute(), 1.f);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetCritChanceAttribute(), 0.f);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- Each weapon against light cops (tough copies so nothing dies; one weapon at a time) ---
+	const TArray<FCrowdWeaponCase> Cases = {
+		{ TEXT("FloatingGun"), EGSDamageSource::FloatingGun, { FVector2D(800.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("RazorCards"), EGSDamageSource::RazorCards, { FVector2D(800.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("LuckyCoin"), EGSDamageSource::LuckyCoin, { FVector2D(800.f, 0.f), FVector2D(1100.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("Tomahawk"), EGSDamageSource::Tomahawk, { FVector2D(400.f, 0.f), FVector2D(700.f, 0.f), FVector2D(1000.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("Dynamite"), EGSDamageSource::Dynamite, { FVector2D(800.f, 120.f), FVector2D(800.f, -120.f) }, true, FVector2D(800.f, 0.f) },
+		{ TEXT("Molotov"), EGSDamageSource::Molotov, { FVector2D(600.f, 100.f), FVector2D(600.f, -100.f) }, true, FVector2D(600.f, 0.f) },
+	};
+	for (const FCrowdWeaponCase& Case : Cases)
+	{
+		Step([this, S, Case]()
+		{
+			UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Health = 100000.f; });
+			TArray<FVector> At;
+			for (const FVector2D& C : Case.Cops)
+			{
+				At.Add(CrowdSpot(*S, C.X, C.Y));
+			}
+			S->Cops = PlaceFrozenCrowd(this, At);
+			S->CopsBefore.Reset();
+			for (int32 Id : S->Cops)
+			{
+				S->CopsBefore.Add(CopHealthOf(Id));
+			}
+			S->Enemy = Case.bWithEnemy ? SpawnToughCop(CrowdSpot(*S, Case.EnemyAt.X, Case.EnemyAt.Y) + FVector(0.f, 0.f, 90.f)) : nullptr;
+			S->EnemyBefore = S->Enemy.IsValid() ? GetActorHealth(S->Enemy.Get()) : 0.f;
+			S->SourceBefore = DamageBySource(Case.Source);
+			UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { Case.Upgrade });
+		});
+		WaitUntil(this, FString::Printf(TEXT("%s to hurt every light cop placed"), Case.Upgrade), [S, Case]()
+		{
+			for (int32 i = 0; i < S->Cops.Num(); ++i)
+			{
+				if (CopHealthOf(S->Cops[i]) >= S->CopsBefore[i])
+				{
+					return false;
+				}
+			}
+			return !Case.bWithEnemy || (S->Enemy.IsValid() && GetActorHealth(S->Enemy.Get()) < S->EnemyBefore);
+		}, 20.0);
+		Step([this, S, Case]()
+		{
+			TestTrue(FString::Printf(TEXT("%s's damage on light cops counts as its own source"), Case.Upgrade), DamageBySource(Case.Source) > S->SourceBefore);
+			if (Case.Source == EGSDamageSource::Dynamite)
+			{
+				TestTrue(TEXT("one Dynamite blast hit the full enemy and both light cops"), GetPlayer()->GetDynamite()->GetLastBlastHits() >= 3);
+			}
+			if (Case.Source == EGSDamageSource::LuckyCoin)
+			{
+				TestTrue(TEXT("the coin bounced from a light cop to a light cop"), GetPlayer()->GetLuckyCoin()->GetLastFlipCrowdHits().Num() >= 2);
+			}
+			ResetPlayerUpgrades();
+			RemoveAllEnemies(GetPIEWorld());
+			S->Time = GetPIEWorld()->GetTimeSeconds();
+		});
+		WaitUntil(this, TEXT("anything still in the air to land"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->Time > 2.0; });
+	}
+
+	// --- Powder Keg: one blast hits a full enemy and light cops ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Health = 100000.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 800.f, 120.f), CrowdSpot(*S, 800.f, -120.f) });
+		S->Enemy = SpawnToughCop(CrowdSpot(*S, 800.f, 0.f) + FVector(0.f, 0.f, 90.f));
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg") });
+		S->EnemyBefore = GetActorHealth(S->Enemy.Get());
+		S->CopsBefore = { CopHealthOf(S->Cops[0]), CopHealthOf(S->Cops[1]) };
+		S->SourceBefore = DamageBySource(EGSDamageSource::PowderKeg);
+		const int32 Hit = GetGameMode()->ExplodePowderKeg(CrowdSpot(*S, 800.f, 0.f) + FVector(0.f, 0.f, 80.f), GetPC()->GetPlayerState<AGSPlayerState>());
+		TestEqual(TEXT("the Powder Keg blast hits the full enemy and both light cops"), Hit, 3);
+		TestEqual(TEXT("the full enemy loses 30"), S->EnemyBefore - GetActorHealth(S->Enemy.Get()), 30.f, 0.1f);
+		TestEqual(TEXT("each light cop loses 30"), (S->CopsBefore[0] - CopHealthOf(S->Cops[0])) + (S->CopsBefore[1] - CopHealthOf(S->Cops[1])), 60.f, 0.1f);
+		TestEqual(TEXT("all of it counts as Powder Keg damage"), DamageBySource(EGSDamageSource::PowderKeg) - S->SourceBefore, 90.f, 0.2f);
+		ResetPlayerUpgrades();
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- A kill pays $1 x the combo's multiplier ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1000.f + (i % 5) * 40.f, (i / 5) * 40.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		GetCashSubsystem()->ReleaseAll();
+		GetPlayerCombo()->EndCombo(EGSComboEndReason::Reset);
+		S->Counter2 = GetGameState()->GetRunStats()->GetCurrentRound().Kills;
+		int32 Expected = 0;
+		for (int32 Id : S->Cops)
+		{
+			GetCrowd()->KillCop(Id, GetPlayer());
+			Expected += FMath::RoundToInt(1.f * GetPlayerCombo()->GetCashMultiplier());
+		}
+		TestEqual(TEXT("10 kills: combo 10"), GetPlayerCombo()->GetComboCount(), 10);
+		TestTrue(FString::Printf(TEXT("the combo raised the pay ($%d for 10 kills)"), Expected), Expected > 10);
+		TestEqual(TEXT("cash on the ground = $1 x the combo's multiplier at each kill"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), Expected);
+		TestEqual(TEXT("10 XP on the ground (the combo doesn't multiply XP)"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 10);
+		TestEqual(TEXT("10 kills in the round's stats"), GetGameState()->GetRunStats()->GetCurrentRound().Kills, S->Counter2 + 10);
+		TestTrue(TEXT("counted as LightCop kills"), GetGameState()->GetRunStats()->GetKillsOf(TEXT("LightCop")) >= 10);
+		GetCashSubsystem()->ReleaseAll();
+	});
+
+	// --- Drops in bulk: 50 kills inside 2 m leave a few piles; a lowered limit holds and nothing is lost ---
+	Step([this, S]()
+	{
+		UGSComboSettings* NoCombo = DuplicateObject<UGSComboSettings>(GetGameMode()->GetComboSettings(), GetTransientPackage());
+		NoCombo->CashMultiplierSteps = { FGSComboStep(1, 1.f) };
+		GetGameMode()->SetComboSettingsOverride(NoCombo);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 50; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1200.f + (i % 7) * 25.f, -80.f + (i / 7) * 25.f)); // all within 2 m of each other
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		for (int32 Id : S->Cops)
+		{
+			GetCrowd()->KillCop(Id, GetPlayer());
+		}
+		const int32 CashPiles = GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash);
+		const int32 XPPiles = GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP);
+		AddInfo(FString::Printf(TEXT("[crowd] 50 kills inside 2 m: %d cash pile(s), %d XP pile(s)"), CashPiles, XPPiles));
+		TestTrue(TEXT("50 kills inside 2 m leave a few cash piles"), CashPiles >= 1 && CashPiles <= 5);
+		TestTrue(TEXT("and a few XP piles"), XPPiles >= 1 && XPPiles <= 5);
+		TestEqual(TEXT("cash piles add up to $50"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), 50);
+		TestEqual(TEXT("XP piles add up to 50"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 50);
+		float MaxScale = 0.f;
+		for (const AGSCashPickup* Pickup : GetCashSubsystem()->GetActivePickups())
+		{
+			MaxScale = (Pickup && Pickup->IsPile()) ? FMath::Max(MaxScale, Pickup->GetPileScale()) : MaxScale;
+		}
+		TestTrue(FString::Printf(TEXT("a big pile is drawn bigger (x%.2f)"), MaxScale), MaxScale > 1.5f);
+		GetCashSubsystem()->ReleaseAll();
+
+		// The cap: two piles of each kind, and drops that would each start a pile (a 1 cm merge radius).
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.MaxCashPiles = 2; C.MaxXPPiles = 2; C.PileMergeRadius = 1.f; C.HealthOrbDropChance = 0.f; });
+		At.Reset();
+		for (int32 i = 0; i < 50; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1200.f + (i % 10) * 60.f, -150.f + (i / 10) * 60.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		for (int32 Id : S->Cops)
+		{
+			GetCrowd()->KillCop(Id, GetPlayer());
+		}
+		TestEqual(TEXT("with the limit lowered to 2: 2 cash piles"), GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash), 2);
+		TestEqual(TEXT("and 2 XP piles"), GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP), 2);
+		TestEqual(TEXT("still $50 in them"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), 50);
+		TestEqual(TEXT("still 50 XP in them"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 50);
+		GetCashSubsystem()->ReleaseAll();
+		GetGameMode()->SetComboSettingsOverride(nullptr);
+	});
+
+	// --- Health orbs: the crowd's own chance ---
+	Step([this, S]()
+	{
+		for (const float Chance : { 0.f, 1.f })
+		{
+			UseCrowdSettingsCopy([Chance](UGSCrowdSettings& C) { C.HealthOrbDropChance = Chance; });
+			TArray<FVector> At;
+			for (int32 i = 0; i < 10; ++i)
+			{
+				At.Add(CrowdSpot(*S, 1000.f + i * 50.f, 300.f));
+			}
+			S->Cops = PlaceFrozenCrowd(this, At);
+			const int32 Before = GetCashSubsystem()->GetNumHealthOrbsDropped();
+			for (int32 Id : S->Cops)
+			{
+				GetCrowd()->KillCop(Id, GetPlayer());
+			}
+			TestEqual(FString::Printf(TEXT("health orb chance %.0f: %d orbs for 10 kills"), Chance, FMath::RoundToInt(Chance * 10.f)),
+				GetCashSubsystem()->GetNumHealthOrbsDropped() - Before, FMath::RoundToInt(Chance * 10.f));
+			GetCashSubsystem()->ReleaseAll();
+		}
+	});
+
+	// --- Leech: 1 health per 10 crowd kills per point; a full enemy still heals on every kill ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
+		GetPC()->GetPlayerState<AGSPlayerState>()->ResetCrowdLeech();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 50.f);
+		TArray<FVector> At;
+		for (int32 i = 0; i < 20; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1000.f + (i % 10) * 50.f, -300.f - (i / 10) * 50.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		for (int32 i = 0; i < 9; ++i)
+		{
+			GetCrowd()->KillCop(S->Cops[i], GetPlayer());
+		}
+		TestEqual(TEXT("Leech 1: 9 crowd kills heal nothing yet"), GetHealth(GetPlayerASC()), 50.f);
+		GetCrowd()->KillCop(S->Cops[9], GetPlayer());
+		TestEqual(TEXT("the 10th heals 1"), GetHealth(GetPlayerASC()), 51.f);
+		for (int32 i = 10; i < 20; ++i)
+		{
+			GetCrowd()->KillCop(S->Cops[i], GetPlayer());
+		}
+		TestEqual(TEXT("20 crowd kills heal 2"), GetHealth(GetPlayerASC()), 52.f);
+		KillTestEnemyAsPlayer(this);
+		TestEqual(TEXT("a full enemy still heals 1"), GetHealth(GetPlayerASC()), 53.f);
+		ResetPlayerUpgrades();
+		RemoveAllEnemies(GetPIEWorld());
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 100.f);
+		GetCashSubsystem()->ReleaseAll();
+	});
+
+	// --- Powder Keg at 100% in a dense line: the chain stops after 3 links ---
+	Step([this, S]()
+	{
+		UGSCombatSettings* Sure = DuplicateObject<UGSCombatSettings>(GetGameMode()->GetCombatSettings(), GetTransientPackage());
+		Sure->ChancePerStack = 1.f; // one stack = exactly 100%: no dice, no double-size roll
+		GetGameMode()->SetCombatSettingsOverride(Sure);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg") });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1000.f + i * 250.f, 0.f)); // 2.5 m apart: each blast (3 m) reaches the next cop only
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		S->Counter = GetGameMode()->GetPowderKegBlasts();
+		GetCrowd()->KillCop(S->Cops[0], GetPlayer());
+		S->Time = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the chain to end"), [S]()
+	{
+		return GetGameMode()->GetPendingPowderKegs() == 0 && GetPIEWorld()->GetTimeSeconds() - S->Time > 1.0;
+	});
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3 blasts: the kill that starts it, then at most 3 links"), GetGameMode()->GetPowderKegBlasts() - S->Counter, 3);
+		TestEqual(TEXT("the first 4 cops died (the kill + 3 links); the other 6 are untouched"), CountLivingCops(S->Cops), 6);
+		TestTrue(TEXT("the 5th cop is alive"), GetCrowd()->IsCopAlive(S->Cops[4]));
+		GetGameMode()->SetCombatSettingsOverride(nullptr);
+		ResetPlayerUpgrades();
+		GetCashSubsystem()->ReleaseAll();
+	});
+
+	// --- A dead cop stops hurting at once and is gone within 1.5 s ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 60.f, 0.f), CrowdSpot(*S, 1500.f, 0.f) });
+		CrowdConsole(TEXT("gs.God 0"));
+		S->Counter = GetCrowd()->GetTouchHits();
+	});
+	WaitUntil(this, TEXT("the near cop to touch the player"), [S]() { return GetCrowd()->GetTouchHits() > S->Counter; });
+	Step([this, S]()
+	{
+		GetCrowd()->KillCop(S->Cops[0], GetPlayer());
+		TestEqual(TEXT("one cop left at once"), GetCrowd()->GetNumCops(), 1);
+		S->Counter = GetCrowd()->GetTouchHits();
+		S->Time = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the dead cop to fade and go"), [S]()
+	{
+		return GetCrowd()->GetNumDying() == 0 && GetCrowd()->GetNumInstances() == 1 && GetPIEWorld()->GetTimeSeconds() - S->Time > 0.05;
+	});
+	Step([this, S]()
+	{
+		const double Gone = GetPIEWorld()->GetTimeSeconds() - S->Time;
+		TestTrue(FString::Printf(TEXT("gone within 1.5 s (%.2f s)"), Gone), Gone <= 1.5);
+		S->Time = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("a second"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->Time > 1.0; });
+	Step([this, S]()
+	{
+		TestEqual(TEXT("the dead cop never touched the player again"), GetCrowd()->GetTouchHits(), S->Counter);
+		TestEqual(TEXT("one living cop"), GetCrowd()->GetNumCops(), 1);
+		TestEqual(TEXT("one instance"), GetCrowd()->GetNumInstances(), 1);
+		CrowdConsole(TEXT("gs.God 1"));
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 100.f);
+	});
+
+	// --- At most 60 crowd damage numbers; an area attack shows one ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Health = 100000.f; });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 100; ++i)
+		{
+			At.Add(CrowdSpot(*S, 600.f + (i % 10) * 50.f, -250.f + (i / 10) * 50.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		UGSHUDWidget* HUD = GetHUD();
+		if (!TestNotNull(TEXT("HUD"), HUD))
+		{
+			return;
+		}
+		const int32 Added = HUD->GetCrowdDamageNumbersAdded();
+		FGSTargetHit Hit;
+		Hit.SourceASC = GetPlayerASC();
+		Hit.Amount = 5.f;
+		Hit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+		for (int32 Id : S->Cops)
+		{
+			GSTargets::DamageTarget(GetPIEWorld(), FGSTarget::FromCrowd(Id), Hit);
+		}
+		TestEqual(TEXT("100 single hits: 100 numbers asked for"), HUD->GetCrowdDamageNumbersAdded() - Added, 100);
+		TestEqual(TEXT("at most 60 on screen"), HUD->GetActiveCrowdDamageNumbers(), 60);
+		{
+			GSTargets::FAreaHitScope Area(GetPIEWorld(), CrowdSpot(*S, 800.f, 0.f));
+			for (int32 i = 0; i < 30; ++i)
+			{
+				GSTargets::DamageTarget(GetPIEWorld(), FGSTarget::FromCrowd(S->Cops[i]), Hit);
+			}
+		}
+		TestEqual(TEXT("an area attack on 30 light cops shows one total"), HUD->GetCrowdDamageNumbersAdded() - Added, 101);
+		TestEqual(TEXT("still at most 60"), HUD->GetActiveCrowdDamageNumbers(), 60);
+	});
+
+	// --- gs.KillAll kills the crowd as the player's; gs.Crowd.Test spawns no full enemy ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 1000.f, 0.f), CrowdSpot(*S, 1100.f, 0.f), CrowdSpot(*S, 1200.f, 0.f) });
+		const int32 KillsBefore = GetGameState()->GetRunStats()->GetTotalKills();
+		CrowdConsole(TEXT("gs.KillAll"));
+		TestEqual(TEXT("gs.KillAll kills every light cop"), CountLivingCops(S->Cops), 0);
+		TestEqual(TEXT("as the player's kills"), GetGameState()->GetRunStats()->GetTotalKills() - KillsBefore, 3);
+		GetCashSubsystem()->ReleaseAll();
+
+		GetGameMode()->SetCrowdSettingsOverride(nullptr);
+		int32 Before = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++Before;
+		}
+		CrowdConsole(TEXT("gs.Crowd.Test 50"));
+		int32 After = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++After;
+		}
+		TestEqual(TEXT("gs.Crowd.Test 50 places 50 light cops"), GetCrowd()->GetNumCops(), 50);
+		TestEqual(TEXT("and spawns no AGSEnemyCharacter"), After, Before);
+		CrowdConsole(TEXT("gs.Crowd.Test 0"));
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
 		CrowdConsole(TEXT("gs.God 0"));
 		RestoreWorldSpeed();
 	});

@@ -12,6 +12,7 @@
 #include "GSGameplayTags.h"
 #include "GSHealthComponent.h"
 #include "GSLuckyCoinSettings.h"
+#include "GSCrowdSubsystem.h"
 #include "GSProjectileSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -104,84 +105,61 @@ bool UGSLuckyCoinComponent::CanFlip() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool UGSLuckyCoinComponent::HasClearLine(const FVector& From, const AActor* Candidate) const
+bool UGSLuckyCoinComponent::HasClearLine(const FVector& From, const FGSTarget& Candidate) const
 {
 	// World geometry blocks the line; other enemies and the player don't (pawns aren't queried).
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSLuckyCoinLine), false, GetOwner());
-	Params.AddIgnoredActor(Candidate);
-	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByObjectType(Hit, From, Candidate->GetActorLocation(), Objects, Params);
+	return GSTargets::HasClearLine(GetWorld(), From, Candidate, GetOwner());
 }
 
-bool UGSLuckyCoinComponent::IsValidTarget(const AGSEnemyCharacter* Candidate) const
+bool UGSLuckyCoinComponent::IsValidTarget(const FGSTarget& Candidate) const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	const UGSHealthComponent* Health = IsValid(Candidate) ? Candidate->GetHealthComponent() : nullptr;
-	return Settings && Health && !Health->IsDead()
-		&& FVector::DistSquared(Candidate->GetActorLocation(), GetThrowOrigin()) <= FMath::Square(Settings->Range)
+	FVector Center;
+	return Settings && GSTargets::IsAlive(GetWorld(), Candidate) && GSTargets::GetCenter(GetWorld(), Candidate, Center)
+		&& FVector::DistSquared(Center, GetThrowOrigin()) <= FMath::Square(Settings->Range)
 		&& HasClearLine(GetThrowOrigin(), Candidate);
 }
 
-AGSEnemyCharacter* UGSLuckyCoinComponent::FindTarget() const
+FGSTarget UGSLuckyCoinComponent::FindAnyTarget() const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
 	if (!Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
+	// Enemies and light cops (Prompt 61g), nearest first; the first with a clear line.
 	const FVector From = GetThrowOrigin();
-	const float RangeSq = FMath::Square(Settings->Range);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq)
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
-	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), From, Settings->Range, Candidates);
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(From, Candidate.Value))
 		{
 			return Candidate.Value;
 		}
 	}
-	return nullptr;
+	return FGSTarget();
 }
 
-AGSEnemyCharacter* UGSLuckyCoinComponent::FindBounceTarget(const FVector& From, const TArray<TWeakObjectPtr<AActor>>& Exclude) const
+FGSTarget UGSLuckyCoinComponent::FindAnyBounceTarget(const FVector& From, const TArray<TWeakObjectPtr<AActor>>& Exclude, const TArray<int32>& ExcludeCops) const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
 	if (!Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
-	const float RangeSq = FMath::Square(Settings->BounceRange);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), From, Settings->BounceRange, Candidates);
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq && !Exclude.Contains(*It))
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
-	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
-	{
-		if (HasClearLine(From, Candidate.Value))
+		const bool bExcluded = Candidate.Value.IsCrowd() ? ExcludeCops.Contains(Candidate.Value.CrowdId)
+			: Exclude.Contains(TWeakObjectPtr<AActor>(Candidate.Value.GetEnemy()));
+		if (!bExcluded && HasClearLine(From, Candidate.Value))
 		{
 			return Candidate.Value;
 		}
 	}
-	return nullptr;
+	return FGSTarget();
 }
 
 void UGSLuckyCoinComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -245,12 +223,12 @@ void UGSLuckyCoinComponent::UpdateFlipping(float DeltaSeconds)
 	const double Interval = GetFlipInterval();
 
 	TargetRefreshRemaining -= DeltaSeconds;
-	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target.Get()))
+	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target))
 	{
-		Target = FindTarget();
+		Target = FindAnyTarget();
 		TargetRefreshRemaining = GetSettings()->TargetRefreshInterval;
 	}
-	if (!Target.IsValid())
+	if (!Target.IsSet())
 	{
 		StopFlipping(Now);
 		return;
@@ -266,25 +244,25 @@ void UGSLuckyCoinComponent::UpdateFlipping(float DeltaSeconds)
 	// Every flip due by now, each on its own scheduled time (a long frame flips all it owes).
 	for (int32 Guard = 0; NextFlipTime <= Now && Guard < MaxFlipsPerFrame; ++Guard)
 	{
-		if (!IsValidTarget(Target.Get()))
+		if (!IsValidTarget(Target))
 		{
-			Target = FindTarget();
-			if (!Target.IsValid())
+			Target = FindAnyTarget();
+			if (!Target.IsSet())
 			{
 				StopFlipping(Now);
 				return;
 			}
 		}
-		FlipAt(Target.Get(), static_cast<float>(Now - NextFlipTime));
+		FlipAt(Target, static_cast<float>(Now - NextFlipTime));
 		NextFlipTime += Interval;
 		++BurstShots;
 	}
 }
 
-void UGSLuckyCoinComponent::FlipAt(AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSLuckyCoinComponent::FlipAt(const FGSTarget& AtTarget, float Lateness)
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	if (!AtTarget || !Settings)
+	if (!AtTarget.IsSet() || !Settings)
 	{
 		return;
 	}
@@ -301,20 +279,21 @@ void UGSLuckyCoinComponent::FlipAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	}
 }
 
-void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVector& Start, AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVector& Start, const FGSTarget& AtTarget, float Lateness)
 {
 	AGSCharacter* Character = GetCharacter();
 	UAbilitySystemComponent* SourceASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
 	UGSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGSProjectileSubsystem>();
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	if (!AtTarget || !SourceASC || !Projectiles || !Settings)
+	FVector TargetCenter;
+	if (!SourceASC || !Projectiles || !Settings || !GSTargets::GetCenter(GetWorld(), AtTarget, TargetCenter))
 	{
 		EndFlip(Flip);
 		return;
 	}
 
 	FGSProjectileLaunch Launch;
-	Launch.Direction = (AtTarget->GetActorLocation() - Start).GetSafeNormal(); // homing does the rest
+	Launch.Direction = (TargetCenter - Start).GetSafeNormal(); // homing does the rest
 	// A late coin (flipped in a frame after its scheduled time) starts as far along as it would be by now.
 	const float Late = FMath::Clamp(Lateness, 0.f, Settings->CoinLifetime);
 	Launch.Start = Start + Launch.Direction * Settings->CoinSpeed * Late;
@@ -330,16 +309,18 @@ void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVec
 	Launch.Scale = Settings->CoinScale;
 	Launch.ImpactEffect = Settings->ImpactEffect;
 	Launch.ImpactEffectScale = Settings->ImpactEffectScale;
-	Launch.HomingTarget = AtTarget;
+	Launch.HomingTarget = AtTarget.GetEnemy();
+	Launch.HomingCrowdId = AtTarget.CrowdId;
 	Launch.HomingTurnRate = Settings->HomingTurnRate;
 	Launch.SpinRate = Settings->CoinSpinRate;
 	Launch.IgnoredTargets = Flip->Hit; // never the same enemy twice in one flip
+	Launch.IgnoredCrowdIds = Flip->HitCops; // nor the same light cop
 	TWeakObjectPtr<UGSLuckyCoinComponent> WeakThis(this);
-	Launch.OnFinished = [WeakThis, Flip](EGSProjectileEnd Reason, AActor* HitActor, const FVector& Where)
+	Launch.OnFinished = [WeakThis, Flip](EGSProjectileEnd Reason, AActor* HitActor, int32 HitCrowdId, const FVector& Where)
 	{
 		if (UGSLuckyCoinComponent* Self = WeakThis.Get())
 		{
-			Self->HandleCoinFinished(Flip, Reason, HitActor, Where);
+			Self->HandleCoinFinished(Flip, Reason, HitActor, HitCrowdId, Where);
 		}
 	};
 	if (!Projectiles->FireProjectile(Launch))
@@ -348,23 +329,37 @@ void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVec
 	}
 }
 
-void UGSLuckyCoinComponent::HandleCoinFinished(const TSharedRef<FFlip>& Flip, EGSProjectileEnd Reason, AActor* HitActor, const FVector& Where)
+void UGSLuckyCoinComponent::HandleCoinFinished(const TSharedRef<FFlip>& Flip, EGSProjectileEnd Reason, AActor* HitActor, int32 HitCrowdId, const FVector& Where)
 {
-	if (Reason != EGSProjectileEnd::HitTarget || !HitActor)
+	if (Reason != EGSProjectileEnd::HitTarget || (!HitActor && HitCrowdId == INDEX_NONE))
 	{
 		EndFlip(Flip); // a miss: the wall or the end of its flight
 		return;
 	}
-	Flip->Hit.Add(HitActor);
+	// Where the bounce is measured from: the enemy just hit (a light cop that died of the hit is still where it fell).
+	FVector HitCenter = Where;
+	if (HitActor)
+	{
+		Flip->Hit.Add(HitActor);
+		HitCenter = HitActor->GetActorLocation();
+	}
+	else
+	{
+		Flip->HitCops.Add(HitCrowdId);
+		if (const UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(GetWorld()))
+		{
+			Crowd->GetCopCenter(HitCrowdId, HitCenter);
+		}
+	}
 	++HitsDealt;
 	if (Flip->BouncesLeft <= 0 || !CanFlip())
 	{
 		EndFlip(Flip);
 		return;
 	}
-	// Bounce: the nearest other living enemy within reach of the one just hit, not hit yet this flip.
-	AGSEnemyCharacter* Next = FindBounceTarget(HitActor->GetActorLocation(), Flip->Hit);
-	if (!Next)
+	// Bounce: the nearest other living enemy or light cop within reach of the one just hit, not hit yet this flip.
+	const FGSTarget Next = FindAnyBounceTarget(HitCenter, Flip->Hit, Flip->HitCops);
+	if (!Next.IsSet())
 	{
 		EndFlip(Flip); // nobody else in bounce range
 		return;
@@ -377,6 +372,7 @@ void UGSLuckyCoinComponent::EndFlip(const TSharedRef<FFlip>& Flip)
 {
 	++FlipsDone;
 	LastFlipHits = Flip->Hit;
+	LastFlipCrowdHits = Flip->HitCops;
 	LastFlipDamage = Flip->Damage;
-	UE_LOG(LogBanditBaller, Verbose, TEXT("[coin] flip done: %d hit(s), %.1f damage each"), Flip->Hit.Num(), Flip->Damage);
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[coin] flip done: %d hit(s), %.1f damage each"), Flip->Hit.Num() + Flip->HitCops.Num(), Flip->Damage);
 }

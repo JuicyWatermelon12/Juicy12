@@ -12,6 +12,7 @@
 #include "GSCharacter.h"
 #include "GSDebugLibrary.h"
 #include "GSGameMode.h"
+#include "GSCrowdSettings.h"
 #include "GSGameplayTags.h"
 #include "GSHUDWidget.h"
 #include "GSUpgradeChoiceWidget.h"
@@ -135,6 +136,21 @@ void AGSPlayerController::ClientNotifyDamageDealt_Implementation(FVector_NetQuan
 	{
 		HUD->AddDamageNumber(WorldLocation, Damage, CritLevel);
 		HUD->ShowHitMarker(bKilled); // kills give no XP themselves (it comes from the dropped orb)
+	}
+}
+
+void AGSPlayerController::NotifyCrowdDamage(const FVector& WorldLocation, float Damage, uint8 CritLevel, bool bKilled, bool bHitMarker)
+{
+	// TODO(co-op): local HUD only (no RPC, single-player first).
+	if (UGSHUDWidget* HUD = GetGSHUD())
+	{
+		const AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+		const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+		HUD->AddCrowdDamageNumber(WorldLocation, Damage, CritLevel, Crowd ? Crowd->MaxDamageNumbers : 60);
+		if (bHitMarker)
+		{
+			HUD->ShowHitMarker(bKilled);
+		}
 	}
 }
 

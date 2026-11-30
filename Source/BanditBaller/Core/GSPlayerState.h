@@ -59,6 +59,18 @@ public:
 	/** Second Winds: survive a killing blow (UGSAttributeSet's damage path), feedback event for the HUD. */
 	UGSSecondWindComponent* GetSecondWindComponent() const { return SecondWind; }
 
+	/**
+	 * Prompt 61g, Leech on light cops: count one crowd kill; true on every KillsPerHeal-th (the kill that heals once), the
+	 * rest carries over. Run state: reset when a run starts.
+	 */
+	bool CountCrowdKillForLeech(int32 KillsPerHeal)
+	{
+		CrowdKillsTowardLeech = (CrowdKillsTowardLeech + 1) % FMath::Max(KillsPerHeal, 1);
+		return CrowdKillsTowardLeech == 0;
+	}
+	void ResetCrowdLeech() { CrowdKillsTowardLeech = 0; }
+	int32 GetCrowdKillsTowardLeech() const { return CrowdKillsTowardLeech; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities")
 	TObjectPtr<UGSAbilitySystemComponent> AbilitySystemComponent;
@@ -84,4 +96,5 @@ protected:
 private:
 	FGSAbilitySetGrantedHandles StartupAbilitySetHandles;
 	bool bStartupAbilitySetGranted = false;
+	int32 CrowdKillsTowardLeech = 0;
 };

@@ -70,6 +70,11 @@ public:
 	 */
 	void AddDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel);
 
+	/** Prompt 61g: a damage number on a light cop (own pool of Limit, DA_CrowdSettings MaxDamageNumbers; the oldest goes first). */
+	void AddCrowdDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel, int32 Limit);
+	int32 GetActiveCrowdDamageNumbers() const;
+	int32 GetCrowdDamageNumbersAdded() const { return CrowdDamageNumbersAdded; }
+
 	// --- Damage number test hooks ---
 	int32 GetDamageNumbersAdded() const { return DamageNumbersAdded; }
 	int32 GetCriticalDamageNumbersAdded() const { return CriticalDamageNumbersAdded; }
@@ -705,6 +710,9 @@ private:
 	/** Fixed-size pool, reused round-robin. */
 	TArray<FDamageNumber> DamageNumbers;
 	int32 NextDamageNumber = 0;
+	TArray<FDamageNumber> CrowdDamageNumbers;
+	int32 NextCrowdDamageNumber = 0;
+	int32 CrowdDamageNumbersAdded = 0;
 
 	// Damage number test hooks.
 	int32 DamageNumbersAdded = 0;

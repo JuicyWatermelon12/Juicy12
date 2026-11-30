@@ -19,6 +19,9 @@
 #include "GSShieldComponent.h"
 #include "GSRunSummaryWidget.h"
 #include "GSWaveDirector.h"
+#include "GSTarget.h"
+#include "GSCrowdSettings.h"
+#include "GSCrowdSubsystem.h"
 #include "GameFramework/PlayerState.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -110,20 +113,57 @@ void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 {
 	UE_LOG(LogBanditBaller, Log, TEXT("OnEnemyKilled: %s killed by %s"), *GetNameSafe(Enemy), *GetNameSafe(Killer));
 
-	// Run stats count enemies the party killed, for the round the enemy belonged to.
-	UGSRunStats* Stats = GetRunStats();
-	const int32 EnemyRound = GetEnemyStatsRound(Enemy);
-	if (Stats && IsPlayerActor(Killer))
-	{
-		Stats->RecordKill(GetEnemyTypeName(Enemy), EnemyRound);
-	}
-
 	const AGSEnemyCharacter* EnemyCharacter = Cast<AGSEnemyCharacter>(Enemy);
 	const UGSEnemyData* EnemyData = EnemyCharacter ? EnemyCharacter->GetEnemyData() : nullptr;
+	FGSKillInfo Kill;
+	Kill.Enemy = Enemy;
+	Kill.Killer = Killer;
+	Kill.Location = Enemy ? Enemy->GetActorLocation() : FVector::ZeroVector;
+	Kill.TypeName = GetEnemyTypeName(Enemy);
+	Kill.Round = GetEnemyStatsRound(Enemy);
+	Kill.CashValue = EnemyData ? EnemyData->CashValue : 0;
+	Kill.XPValue = EnemyData ? EnemyData->XPValue : 0;
+	Kill.bEnemy = EnemyCharacter != nullptr;
+	HandleKill(Kill);
+}
+
+void AGSGameMode::HandleCrowdKill(const FVector& Location, AActor* Killer)
+{
+	const UGSCrowdSettings* Crowd = GetCrowdSettings();
+	UE_LOG(LogBanditBaller, Verbose, TEXT("OnCrowdKilled: a light cop at %s killed by %s"), *Location.ToCompactString(), *GetNameSafe(Killer));
+	FGSKillInfo Kill;
+	Kill.Killer = Killer;
+	Kill.Location = Location;
+	Kill.TypeName = Crowd ? Crowd->KillTypeName : FName(TEXT("LightCop"));
+	Kill.Round = GetEnemyStatsRound(nullptr); // the newest round (the crowd test has no rounds of its own yet)
+	Kill.CashValue = Crowd ? Crowd->CashPerKill : 0;
+	Kill.XPValue = Crowd ? Crowd->XPPerKill : 0;
+	Kill.bEnemy = true;
+	Kill.bCrowd = true;
+	HandleKill(Kill);
+}
+
+void AGSGameMode::HandleCrowdDamage(float Amount, EGSDamageSource Source, AActor* DamageInstigator)
+{
+	UGSRunStats* Stats = GetRunStats();
+	if (Stats && Amount > 0.f && IsPlayerActor(DamageInstigator))
+	{
+		Stats->AddDamageDealt(Amount, Source, GetEnemyStatsRound(nullptr)); // by source and by the newest round
+	}
+}
+
+void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
+{
+	// Run stats count enemies the party killed, for the round the enemy belonged to.
+	UGSRunStats* Stats = GetRunStats();
+	if (Stats && IsPlayerActor(Kill.Killer))
+	{
+		Stats->RecordKill(Kill.TypeName, Kill.Round);
+	}
 
 	// Kill combo: enemy kills (not target dummies) count for the player who made them. Counted before the drops, so
 	// this kill already pays at the step it reaches, and the drop keeps that multiplier however late it is collected.
-	const AGSPlayerState* KillerState = EnemyCharacter ? GetGSPlayerStateOf(Killer) : nullptr;
+	AGSPlayerState* KillerState = Kill.bEnemy ? GetGSPlayerStateOf(Kill.Killer) : nullptr;
 	UGSComboComponent* Combo = KillerState ? KillerState->GetComboComponent() : nullptr;
 	const int32 ComboCount = Combo ? Combo->RegisterKill() : 0;
 	const float ComboMultiplier = ComboCount > 0 ? Combo->GetCashMultiplier() : 1.f;
@@ -133,48 +173,70 @@ void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 	}
 
 	// Leech: the killer heals its HealthOnKill (enemy kills only, like the combo; never above MaxHealth, never if dead).
+	// A light cop counts toward it: every KillsPerLeechHeal-th crowd kill heals once (the rest carries over).
 	if (UAbilitySystemComponent* KillerASC = KillerState ? KillerState->GetAbilitySystemComponent() : nullptr)
 	{
 		const float HealthOnKill = KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthOnKillAttribute());
-		if (HealthOnKill > 0.f && HealthOnKillEffect && !KillerASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
+		const UGSCrowdSettings* Crowd = GetCrowdSettings();
+		const bool bHeal = !Kill.bCrowd || KillerState->CountCrowdKillForLeech(Crowd ? Crowd->KillsPerLeechHeal : 1);
+		if (bHeal && HealthOnKill > 0.f && HealthOnKillEffect && !KillerASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
 		{
 			const float Before = KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
 			KillerASC->ApplyGameplayEffectToSelf(HealthOnKillEffect->GetDefaultObject<UGameplayEffect>(), 1.f, KillerASC->MakeEffectContext());
-			UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: Leech +%.0f on kill -> Health %.0f -> %.0f"), *GetNameSafe(KillerState), HealthOnKill,
-				Before, KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()));
+			UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: Leech +%.0f on %s -> Health %.0f -> %.0f"), *GetNameSafe(KillerState), HealthOnKill,
+				Kill.bCrowd ? TEXT("crowd kills") : TEXT("kill"), Before, KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()));
 		}
 	}
 
 	// Drops before the broadcast: if this kill clears its round, the clear's vacuum includes them. Cash and XP per
 	// enemy are flat (the same every round); only the combo multiplies them. No XP on the kill itself: it comes from
 	// the orb, at pickup. Each pickup remembers the enemy's round, so its stats go to that round when collected.
+	// A light cop's cash and XP go into piles (a pile within PileMergeRadius, else a new one; at the cap, the nearest).
 	UGSCashPickupSubsystem* Pickups = GetWorld()->GetSubsystem<UGSCashPickupSubsystem>();
 	if (Pickups)
 	{
-		Pickups->SetDropRound(EnemyRound);
+		Pickups->SetDropRound(Kill.Round);
 	}
-	if (EnemyData && Pickups && CashSettings)
+	if ((Kill.CashValue > 0 || Kill.XPValue > 0) && Pickups && CashSettings)
 	{
 		const UGSComboSettings* Combos = GetComboSettings();
-		const int32 Cash = FMath::RoundToInt(EnemyData->CashValue * ComboMultiplier);
-		const int32 XP = (Combos && Combos->bApplyComboToXP) ? FMath::RoundToInt(EnemyData->XPValue * ComboMultiplier) : EnemyData->XPValue;
-		if (ComboCount > 0)
+		const int32 Cash = FMath::RoundToInt(Kill.CashValue * ComboMultiplier);
+		const int32 XP = (Combos && Combos->bApplyComboToXP) ? FMath::RoundToInt(Kill.XPValue * ComboMultiplier) : Kill.XPValue;
+		if (ComboCount > 0 && !Kill.bCrowd)
 		{
 			UE_LOG(LogBanditBaller, Log, TEXT("[combo] %s: combo %d (x%.2f): cash $%d -> $%d, XP %d"), *GetNameSafe(KillerState), ComboCount,
-				ComboMultiplier, EnemyData->CashValue, Cash, XP);
+				ComboMultiplier, Kill.CashValue, Cash, XP);
 		}
-		if (Cash > 0)
+		if (Kill.bCrowd)
 		{
-			Pickups->SpawnCashDrop(CashSettings, Enemy->GetActorLocation(), Cash);
+			const UGSCrowdSettings* Crowd = GetCrowdSettings();
+			const float MergeRadius = Crowd ? Crowd->PileMergeRadius : 200.f;
+			const float MaxScale = Crowd ? Crowd->MaxPileScale : 3.f;
+			if (Cash > 0)
+			{
+				Pickups->AddToPile(CashSettings, EGSPickupKind::Cash, Kill.Location, Cash, MergeRadius, Crowd ? Crowd->MaxCashPiles : 300, MaxScale);
+			}
+			if (XP > 0)
+			{
+				Pickups->AddToPile(CashSettings, EGSPickupKind::XP, Kill.Location, XP, MergeRadius, Crowd ? Crowd->MaxXPPiles : 300, MaxScale);
+			}
 		}
-		if (XP > 0)
+		else
 		{
-			Pickups->SpawnXPDrop(CashSettings, Enemy->GetActorLocation(), XP);
+			if (Cash > 0)
+			{
+				Pickups->SpawnCashDrop(CashSettings, Kill.Location, Cash);
+			}
+			if (XP > 0)
+			{
+				Pickups->SpawnXPDrop(CashSettings, Kill.Location, XP);
+			}
 		}
-		// Health orb: only enemies the player killed (shots, Powder Keg blasts; the Floating Gun later).
+		// Health orb: only enemies the player killed (shots, weapons, Powder Keg blasts). Light cops have their own chance.
 		if (KillerState)
 		{
-			RollHealthOrbDrop(Enemy->GetActorLocation());
+			const UGSCrowdSettings* Crowd = GetCrowdSettings();
+			RollHealthOrbDrop(Kill.Location, Kill.bCrowd ? (Crowd ? FMath::Clamp(Crowd->HealthOrbDropChance, 0.f, 1.f) : 0.f) : GetHealthOrbDropChance());
 		}
 	}
 	if (Pickups)
@@ -182,12 +244,19 @@ void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 		Pickups->SetDropRound(0);
 	}
 
-	OnEnemyKilled.Broadcast(Enemy, Killer);
+	if (Kill.bCrowd)
+	{
+		OnCrowdKilled.Broadcast(Kill.Location, Kill.Killer);
+	}
+	else
+	{
+		OnEnemyKilled.Broadcast(Kill.Enemy, Kill.Killer);
+	}
 
 	// Powder Keg: an enemy the player killed may explode where it died (after the kill is fully counted).
-	if (KillerState && EnemyCharacter)
+	if (KillerState && Kill.bEnemy)
 	{
-		TriggerPowderKeg(Enemy->GetActorLocation(), KillerState);
+		TriggerPowderKeg(Kill.Location, KillerState);
 	}
 }
 
@@ -220,27 +289,34 @@ bool AGSGameMode::RollPowderKegDoubleSize(const AGSPlayerState* Player)
 
 void AGSGameMode::TriggerPowderKeg(const FVector& Location, const AGSPlayerState* Player)
 {
+	// Prompt 61g: a chain stops after MaxChainLinks blasts. A kill made by blast link N would set off link N + 1; past the
+	// limit there is no roll at all (the run stream is untouched).
+	const UGSCombatSettings* Settings = GetCombatSettings() ? GetCombatSettings() : GetDefault<UGSCombatSettings>();
+	const int32 Link = PowderKegLinkApplying + 1;
+	if (Link > FMath::Max(Settings->MaxChainLinks, 1))
+	{
+		return;
+	}
 	// Every kill rolls its own chance at the moment it dies (chain kills too, so the order of rolls follows the kills).
 	if (!RollPowderKegChance(Player))
 	{
 		return;
 	}
-	if (!bApplyingPowderKeg)
+	if (PowderKegLinkApplying == 0)
 	{
-		ExplodePowderKeg(Location, Player);
+		ExplodePowderKeg(Location, Player, Link);
 		return;
 	}
 
 	// Killed by a blast: explode a moment later, so a chain ripples outwards instead of happening in one frame.
-	const UGSCombatSettings* Settings = GetCombatSettings() ? GetCombatSettings() : GetDefault<UGSCombatSettings>();
 	PendingPowderKegs.RemoveAll([this](const FTimerHandle& Handle) { return !GetWorldTimerManager().IsTimerActive(Handle); });
 	FTimerHandle& Handle = PendingPowderKegs.AddDefaulted_GetRef();
 	const TWeakObjectPtr<const AGSPlayerState> WeakPlayer(Player);
-	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Location, WeakPlayer]()
+	GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, Location, WeakPlayer, Link]()
 	{
 		if (const AGSPlayerState* PlayerState = WeakPlayer.Get())
 		{
-			ExplodePowderKeg(Location, PlayerState);
+			ExplodePowderKeg(Location, PlayerState, Link);
 		}
 	}), FMath::Max(Settings->ChainDelay, 0.001f), false);
 }
@@ -255,7 +331,7 @@ int32 AGSGameMode::GetPendingPowderKegs() const
 	return Count;
 }
 
-int32 AGSGameMode::ExplodePowderKeg(const FVector& Location, const AGSPlayerState* Player)
+int32 AGSGameMode::ExplodePowderKeg(const FVector& Location, const AGSPlayerState* Player, int32 Link)
 {
 	UAbilitySystemComponent* SourceASC = Player ? Player->GetAbilitySystemComponent() : nullptr;
 	const float Stacks = SourceASC ? SourceASC->GetNumericAttribute(UGSAttributeSet::GetPowderKegAttribute()) : 0.f;
@@ -275,34 +351,26 @@ int32 AGSGameMode::ExplodePowderKeg(const FVector& Location, const AGSPlayerStat
 	DoublePowderKegBlasts += bDouble ? 1 : 0;
 	LastPowderKegRadius = Radius;
 
-	// Every living enemy in the radius (no line of sight); players are never targets.
-	TArray<AGSEnemyCharacter*> Targets;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		if (Health && !Health->IsDead() && FVector::DistSquared(It->GetActorLocation(), Location) <= FMath::Square(Radius))
-		{
-			Targets.Add(*It);
-		}
-	}
+	// Every living enemy and light cop in the radius (no line of sight); players are never targets.
+	TArray<FGSTarget> Targets;
+	GSTargets::GatherInSphere(GetWorld(), Location, Radius, Targets);
 
 	int32 Killed = 0;
 	if (Settings->BlastDamageEffect && Damage > 0.f)
 	{
-		// Enemies this blast kills come back through HandleEnemyKilled as the player's kills and chain after ChainDelay.
-		TGuardValue<bool> ApplyingBlast(bApplyingPowderKeg, true);
-		for (AGSEnemyCharacter* Target : Targets)
+		// Enemies this blast kills come back through the kill path as the player's kills; their own blasts are the next
+		// link, after ChainDelay.
+		TGuardValue<int32> ApplyingBlast(PowderKegLinkApplying, Link);
+		GSTargets::FAreaHitScope Area(GetWorld(), Location); // one damage number for the light cops it hits
+		for (const FGSTarget& Target : Targets)
 		{
-			UAbilitySystemComponent* TargetASC = Target->GetAbilitySystemComponent();
-			FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Settings->BlastDamageEffect, 1.f, SourceASC->MakeEffectContext());
-			if (!TargetASC || !Spec.IsValid())
-			{
-				continue;
-			}
-			Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, Damage);
-			Spec.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_PowderKeg); // run stats by source
-			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
-			Killed += Target->GetHealthComponent()->IsDead() ? 1 : 0;
+			FGSTargetHit Hit;
+			Hit.SourceASC = SourceASC;
+			Hit.DamageEffect = Settings->BlastDamageEffect;
+			Hit.Amount = Damage; // blasts don't crit
+			Hit.SourceTag = GSGameplayTags::Damage_Source_PowderKeg; // run stats by source
+			GSTargets::DamageTarget(GetWorld(), Target, Hit);
+			Killed += GSTargets::IsAlive(GetWorld(), Target) ? 0 : 1;
 		}
 	}
 	else if (!Settings->BlastDamageEffect)
@@ -324,8 +392,8 @@ int32 AGSGameMode::ExplodePowderKeg(const FVector& Location, const AGSPlayerStat
 		DrawDebugSphere(GetWorld(), Location, Radius, 16, FColor::Orange, false, GSWeaponDebug::DrawDuration);
 	}
 
-	UE_LOG(LogBanditBaller, Log, TEXT("[blast] Powder Keg x%g (%.1f%% chance per kill) at %s: %sradius %.0f, damage %.0f, %d enemies hit, %d killed (blast %d this run)"),
-		Stacks, Settings->GetRawExplodeChance(Stacks) * 100.f, *Location.ToCompactString(), bDouble ? TEXT("DOUBLE SIZE, ") : TEXT(""), Radius, Damage,
+	UE_LOG(LogBanditBaller, Log, TEXT("[blast] Powder Keg x%g (%.1f%% chance per kill) at %s: link %d of %d, %sradius %.0f, damage %.0f, %d enemies hit, %d killed (blast %d this run)"),
+		Stacks, Settings->GetRawExplodeChance(Stacks) * 100.f, *Location.ToCompactString(), Link, Settings->MaxChainLinks, bDouble ? TEXT("DOUBLE SIZE, ") : TEXT(""), Radius, Damage,
 		Targets.Num(), Killed, PowderKegBlasts);
 	return Targets.Num();
 }
@@ -511,10 +579,9 @@ float AGSGameMode::GetHealthOrbDropChance() const
 	return CashSettings ? FMath::Clamp(CashSettings->HealthOrbDropChance, 0.f, 1.f) : 0.f;
 }
 
-void AGSGameMode::RollHealthOrbDrop(const FVector& Location)
+void AGSGameMode::RollHealthOrbDrop(const FVector& Location, float Chance)
 {
 	UGSCashPickupSubsystem* Pickups = GetWorld()->GetSubsystem<UGSCashPickupSubsystem>();
-	const float Chance = GetHealthOrbDropChance();
 	if (!Pickups || !CashSettings || Chance <= 0.f)
 	{
 		return; // no dice: a 0 chance leaves the run stream untouched
@@ -761,7 +828,16 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 			{
 				SecondWind->ResetSecondWind();
 			}
+			if (AGSPlayerState* MutablePS = Cast<AGSPlayerState>(PS))
+			{
+				MutablePS->ResetCrowdLeech();
+			}
 		}
+	}
+	// The crowd test's light cops don't outlive a run either (Prompt 61g).
+	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
+	{
+		Crowd->ClearCrowd();
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("Run started: seed %d (%s). Replay with -GSSeed=%d or gs.Run.Seed %d"), Seed, Source, Seed, Seed);
 }

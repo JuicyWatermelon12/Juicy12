@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "GameplayEffect.h"
 #include "GSCriticalHit.h"
+#include "GSCrowdSubsystem.h"
+#include "GSTarget.h"
 #include "GSGameplayTags.h"
 #include "GSHealthComponent.h"
 #include "GSProjectileSubsystem.h"
@@ -41,6 +43,7 @@ void AGSProjectile::Launch(const FGSProjectileLaunch& InLaunch)
 	bActive = true;
 	EndLocation = InLaunch.Start;
 	LastHitActor.Reset();
+	LastHitCrowdId = INDEX_NONE;
 
 	if (InLaunch.Mesh)
 	{
@@ -64,6 +67,8 @@ void AGSProjectile::Deactivate()
 	Params.SourceASC.Reset();
 	Params.OnFinished = nullptr; // released by a new run: no callback
 	Params.IgnoredTargets.Reset();
+	Params.IgnoredCrowdIds.Reset();
+	Params.HomingCrowdId = INDEX_NONE;
 }
 
 void AGSProjectile::Tick(float DeltaSeconds)
@@ -91,12 +96,26 @@ void AGSProjectile::Tick(float DeltaSeconds)
 	TArray<FHitResult> Hits;
 	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Params.Radius), QueryParams);
 	Hits.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
+
+	// Prompt 61g: light cops have no collision; the crowd's capsules are swept here. Whatever comes first stops it.
+	FGSCrowdQueryHit CopHit;
+	UGSCrowdSubsystem* Crowd = Params.bEnemyShot ? nullptr : GSTargets::GetCrowd(GetWorld());
+	const bool bCop = Crowd && Crowd->TraceCops(From, To, Params.Radius, &Params.IgnoredCrowdIds, CopHit);
+	const float SegmentLength = FVector::Dist(From, To);
 	for (const FHitResult& Hit : Hits)
 	{
+		if (bCop && Hit.Time * SegmentLength > CopHit.Distance)
+		{
+			break; // the cop is nearer
+		}
 		if (HandleHit(Hit))
 		{
 			return;
 		}
+	}
+	if (bCop && HandleCrowdHit(CopHit.Id, CopHit.Location))
+	{
+		return;
 	}
 
 	// Face the direction of travel (homing turns it), plus the cosmetic spin around its own up axis.
@@ -118,18 +137,33 @@ void AGSProjectile::Tick(float DeltaSeconds)
 
 void AGSProjectile::UpdateHoming(float DeltaSeconds)
 {
-	AActor* HomingTarget = Params.HomingTarget.Get();
-	if (!HomingTarget)
+	FVector TargetLocation;
+	if (Params.HomingCrowdId != INDEX_NONE)
 	{
-		return;
+		// A light cop (Prompt 61g): homes on its capsule centre until it dies.
+		const UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(GetWorld());
+		if (!Crowd || !Crowd->IsCopAlive(Params.HomingCrowdId) || !Crowd->GetCopCenter(Params.HomingCrowdId, TargetLocation))
+		{
+			Params.HomingCrowdId = INDEX_NONE; // the target died first: fly on straight
+			return;
+		}
 	}
-	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(HomingTarget);
-	if (!IsValid(HomingTarget) || (Health && Health->IsDead()))
+	else
 	{
-		Params.HomingTarget.Reset(); // the target died first: fly on straight
-		return;
+		AActor* HomingTarget = Params.HomingTarget.Get();
+		if (!HomingTarget)
+		{
+			return;
+		}
+		const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(HomingTarget);
+		if (!IsValid(HomingTarget) || (Health && Health->IsDead()))
+		{
+			Params.HomingTarget.Reset(); // the target died first: fly on straight
+			return;
+		}
+		TargetLocation = HomingTarget->GetActorLocation();
 	}
-	const FVector ToTarget = HomingTarget->GetActorLocation() - GetActorLocation();
+	const FVector ToTarget = TargetLocation - GetActorLocation();
 	const FVector Current = Velocity.GetSafeNormal();
 	if (ToTarget.IsNearlyZero() || Current.IsNearlyZero() || Params.HomingTurnRate <= 0.f || DeltaSeconds <= 0.f)
 	{
@@ -190,6 +224,7 @@ bool AGSProjectile::HandleHit(const FHitResult& Hit)
 
 	// A living target: its own critical roll (Loaded Dice), GE_Damage from the shooter (kills are the player's).
 	LastHitActor = Actor;
+	LastHitCrowdId = INDEX_NONE;
 	UAbilitySystemComponent* SourceASC = Params.SourceASC.Get();
 	if (SourceASC && Params.DamageEffect && Params.Damage > 0.f)
 	{
@@ -264,6 +299,30 @@ bool AGSProjectile::HandleEnemyShotHit(const FHitResult& Hit, AActor* Actor, con
 	return true;
 }
 
+bool AGSProjectile::HandleCrowdHit(int32 CopId, const FVector& Where)
+{
+	// A light cop: its own critical roll, the same numbers through the crowd's damage function (kills are the player's).
+	LastHitCrowdId = CopId;
+	LastHitActor.Reset();
+	UAbilitySystemComponent* SourceASC = Params.SourceASC.Get();
+	if (SourceASC && Params.Damage > 0.f)
+	{
+		const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+		FGSTargetHit Hit;
+		Hit.SourceASC = SourceASC;
+		Hit.DamageEffect = Params.DamageEffect;
+		Hit.Amount = Params.Damage * Crit.DamageMultiplier;
+		Hit.CritLevel = Crit.GetLevel();
+		Hit.SourceTag = Params.DamageSource;
+		FHitResult ContextHit;
+		ContextHit.ImpactPoint = Where;
+		Hit.HitResult = &ContextHit;
+		GSTargets::DamageTarget(GetWorld(), FGSTarget::FromCrowd(CopId), Hit);
+	}
+	Finish(EGSProjectileEnd::HitTarget, Where);
+	return true;
+}
+
 void AGSProjectile::Finish(EGSProjectileEnd Reason, const FVector& Where)
 {
 	EndLocation = Where;
@@ -276,9 +335,10 @@ void AGSProjectile::Finish(EGSProjectileEnd Reason, const FVector& Where)
 		UGameplayStatics::PlaySoundAtLocation(GetWorld(), Params.ImpactSound, Where);
 	}
 	// Back to the pool first, then the owner's callback (it may launch another projectile from the pool: a bounce).
-	TFunction<void(EGSProjectileEnd, AActor*, const FVector&)> OnFinished = MoveTemp(Params.OnFinished);
+	TFunction<void(EGSProjectileEnd, AActor*, int32, const FVector&)> OnFinished = MoveTemp(Params.OnFinished);
 	Params.OnFinished = nullptr;
 	AActor* HitActor = Reason == EGSProjectileEnd::HitTarget ? LastHitActor.Get() : nullptr;
+	const int32 HitCrowdId = Reason == EGSProjectileEnd::HitTarget ? LastHitCrowdId : INDEX_NONE;
 	if (UGSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGSProjectileSubsystem>())
 	{
 		Projectiles->ReleaseProjectile(this, Reason);
@@ -289,6 +349,6 @@ void AGSProjectile::Finish(EGSProjectileEnd Reason, const FVector& Where)
 	}
 	if (OnFinished && Reason != EGSProjectileEnd::Released)
 	{
-		OnFinished(Reason, HitActor, Where);
+		OnFinished(Reason, HitActor, HitCrowdId, Where);
 	}
 }

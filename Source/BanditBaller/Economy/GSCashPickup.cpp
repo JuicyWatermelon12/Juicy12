@@ -60,6 +60,8 @@ void AGSCashPickup::ActivatePickup(EGSPickupKind InKind, int32 InValue, bool bIn
 {
 	Kind = InKind;
 	Value = InValue;
+	bPile = false;
+	PileScale = 1.f;
 	bBill = bInBill;
 	Settings = InSettings;
 	ExpireAtServerTime = InExpireAtServerTime;
@@ -174,7 +176,20 @@ void AGSCashPickup::ApplyLook()
 	{
 		Mesh->SetMaterial(0, Look->Material);
 	}
-	Mesh->SetRelativeScale3D(Look->Scale);
+	Mesh->SetRelativeScale3D(Look->Scale * PileScale);
+}
+
+void AGSCashPickup::MakePile(float MaxScale)
+{
+	bPile = true;
+	AddPileValue(0, MaxScale);
+}
+
+void AGSCashPickup::AddPileValue(int32 Amount, float MaxScale)
+{
+	Value += FMath::Max(Amount, 0);
+	PileScale = FMath::Clamp(FMath::Pow(static_cast<float>(FMath::Max(Value, 1)), 1.f / 3.f), 1.f, FMath::Max(MaxScale, 1.f));
+	ApplyLook();
 }
 
 // ---------------------------------------------------------------------------
@@ -317,7 +332,7 @@ void AGSCashPickup::TickCosmetic(float DeltaSeconds)
 		const float Amount = Settings ? (bHealth ? Settings->HealthOrbPulseAmount : Settings->XPOrbPulseAmount) : 0.f;
 		const float Speed = Settings ? (bHealth ? Settings->HealthOrbPulseSpeed : Settings->XPOrbPulseSpeed) : 0.f;
 		const float Pulse = 1.f + Amount * FMath::Sin(CosmeticTime * Speed * UE_TWO_PI);
-		Mesh->SetRelativeScale3D((Look ? Look->Scale : FVector::OneVector) * Pulse);
+		Mesh->SetRelativeScale3D((Look ? Look->Scale : FVector::OneVector) * Pulse * PileScale);
 		Mesh->SetRelativeRotation(BaseRotation);
 	}
 	else

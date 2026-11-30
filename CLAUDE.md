@@ -28,8 +28,9 @@ single-player is finished or nearly finished.
   - A full enemy character can't get there: 100 cost about 8.4 ms.
   - The crowd test (Prompt 61f; see **Crowd** below) ran 3,000 light cops at 112–122 fps on this PC (p95 under 10 ms).
     They are one manager with a flow field and instanced, VAT-animated meshes.
-  - The light cops aren't in the game yet: they can't be hit and don't come from waves. Turning them into the real Beat
-    Cops and Rushers is the suggested follow-up (the list under Prompt 61f in `docs/PROGRESS.md`).
+  - Since Prompt 61g the light cops can be fought: every weapon hurts them, and kills pay into piles.
+  - They aren't in the game yet: they don't come from rounds or waves.
+  - Next: 61h (the crowd in real rounds), then 61i (3,000 in real combat, measured in parts), then 62.
 - **After death:** a run summary, then back to the hub to spend or gamble cash.
 - **Playthrough progression:** cash, owned items and the gear loadout, saved to a player profile and kept across
   runs and deaths. Everything the player owns is active or usable from the start of the next run; how depends on the
@@ -98,9 +99,10 @@ Source/BanditBaller/
   Combat/     weapons, health/death component, target dummy, hit camera shake, critical hits, projectile + pool
               (optional homing, ignore list, finish callback), floating gun (gun actor + character component +
               settings), razor cards, barbed wire, dynamite, lucky coin, molotov and tomahawk (character component +
-              settings each), thrown weapon actors + pool (lobbed throw, fire patch, tomahawk)
+              settings each), thrown weapon actors + pool (lobbed throw, fire patch, tomahawk), targets
+              (`GSTarget.h`: a full enemy or a light cop, shared gathers and the damage path; Prompt 61g)
   AI/         enemies, AI controller, StateTree tasks/builder, spawn finder, wave director, spawn telegraph;
-              AI/Crowd/ the crowd test (light cops, UGSCrowdSubsystem + settings; Prompt 61f)
+              AI/Crowd/ the crowd (light cops, UGSCrowdSubsystem + settings; Prompts 61f–61g)
   Economy/    enemy-drop pickups: cash pieces, XP orbs and health orbs (actor, pool subsystem, settings)
   UI/         UMG C++ bases (HUD, run summary, ability icon, enemy health bar, upgrade choice screen + card,
               upgrade icon; the round-clear pop-up is part of the HUD since Prompt 59)
@@ -174,6 +176,11 @@ docs/PROGRESS.md  progress log and reference
 - **Everything goes through GAS**: stats, buffs/debuffs, abilities and item effects are AttributeSets,
   GameplayEffects and GameplayAbilities with GameplayTags. Damage always goes through `GE_Damage`
   (SetByCaller `Data.Damage`).
+  - **The one exception: the crowd's light cops** have no ability system. Full characters take GE_Damage; light cops take
+    `UGSCrowdSubsystem::DamageCop` (Prompt 61g).
+  - The two must give the same result for the same hit: the same amount (× the player's Damage and the crit multiplier),
+    the same crit roll, the same `Damage.Source.*` tag, and the kill credited to the player.
+  - Weapons send each hit through `GSTargets::DamageTarget`, which picks the path. Never compute a crowd hit differently.
 - **Art and placeholders** (M2d):
   - **The target look is low poly** (faceted, flat shaded, clean blocks of colour, no texture detail) with
     high-quality shaders and lighting: coloured rim light, glowing emissives with bloom, coloured shadows, soft
@@ -246,8 +253,27 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - It gets a new test, `Enemies.<Name>`, and a row in the enemy table in `docs/PROGRESS.md` (Tuning values).
 
 ## Crowd
-A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapons uses it. Details and results are in
-`docs/PROGRESS.md` (**Prompt 61f**).
+Built as a **test** (Prompt 61f) and made fightable in Prompt 61g. Rounds and waves don't use it yet (61h). Details and
+results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**).
+- **Combat (61g):**
+  - **A light cop:** 30 health in the crowd's arrays, drawn at 85% with a matching capsule, stable ids
+    (`GetCopIndex` / `GetCopId`).
+  - **Damage:** one damage function, `DamageCop` (see the GE_Damage rule).
+  - **Weapons:** they target and hit enemies and light cops alike through `Combat/GSTarget.h` (`FGSTarget`,
+    `GSTargets::GatherNearest` / `GatherInSphere` / `GatherInCylinder` / `HasClearLine` / `DamageTarget`). The crowd
+    queries are `TraceCops` and `Gather*`.
+  - **Kills:** a crowd kill goes through `AGSGameMode::HandleCrowdKill` → the shared `HandleKill`:
+    - combo, cash and XP into piles (`AddToPile`);
+    - its own 2% health orb chance;
+    - Leech once per 10 crowd kills;
+    - Powder Keg;
+    - `OnCrowdKilled`.
+  - **Powder Keg:** every chain stops after 3 links (`MaxChainLinks`).
+  - **Damage numbers:** at most 60 crowd numbers; an area attack shows one total (`GSTargets::FAreaHitScope`).
+  - **Death:** a dead cop stops at once, tips over and dither-fades (masked `_Dying` MIs, custom float 4), and is gone
+    after 1 s.
+  - Existing actor getters on weapons (`GetTarget`, `FindTarget`, …) return only full enemies; the `…Any…` versions
+    include light cops.
 - **What it is:** thousands of "light cops" in one manager, `UGSCrowdSubsystem` (`AI/Crowd/`).
   - No actor, AI or ASC per cop: plain arrays, a 1 m flow field toward the player, spatial-hash separation and touch
     damage (12 every 0.5 s, GE_Damage).
@@ -258,14 +284,14 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
 - **Commands:** `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
   - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows` and
     `gs.Crowd.Draw`.
-- Test `Crowd.Test`. `TODO(co-op)`: single-player only.
+- Tests `Crowd.Test` and `Crowd.Combat`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
 - **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the body with the cap and baton merged, each vertex
   on one bone) → AnimToTexture.
   - `ConvertSkeletalMeshToStaticMesh` gives `SM_CrowdBeatCop`.
   - `DA_CrowdBeatCop_VAT` holds the bake: bone mode, one influence, `MF_Unarmed_Jog_Fwd`, frames 0–53.
   - `M_CrowdVAT` and one `MI_CrowdBeatCop_*` per colour (`UpdateMaterialInstanceFromDataAsset` fills their VAT
     parameters).
-  - It all lives in `/Game/Art/Placeholders/Enemies/Crowd/`. To re-bake, see **Prompt 61f** in `docs/PROGRESS.md`.
+  - It all lives in `/Game/Art/Placeholders/Enemies/Crowd/`. To re-bake, see **Prompt 61f** in `docs/PROGRESS.md`; the fade material and `_Dying` MIs: **Prompt 61g**.
 
 ## Conventions
 - C++ classes use the `GS` prefix (`AGSGameMode`, `UGSWaveDirector`); asset prefixes `BP_`, `DA_`, `DT_`, `GA_`,
@@ -342,7 +368,7 @@ A **test** (Prompt 61f), not part of the game: nothing in rounds, waves or weapo
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 5 minutes (291 s for 79 tests in Prompt 61f). Tests that use the
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 5 minutes (303 s for 80 tests in Prompt 61g). Tests that use the
   real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with

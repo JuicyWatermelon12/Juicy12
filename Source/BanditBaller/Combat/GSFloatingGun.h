@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "GSTarget.h"
 #include "GSFloatingGun.generated.h"
 
 class AGSCharacter;
@@ -51,10 +52,13 @@ public:
 	 * The nearest living enemy in range with a clear line, preferring one the other gun isn't shooting at (it only takes
 	 * the other gun's target when nothing else qualifies), or nullptr (server).
 	 */
-	AGSEnemyCharacter* FindTarget() const;
+	FGSTarget FindAnyTarget() const;
 
-	/** FindTarget, avoiding Avoid instead of the other gun's target. */
-	AGSEnemyCharacter* FindTargetAvoiding(const AActor* Avoid) const;
+	/** FindAnyTarget, avoiding Avoid instead of the other gun's target. */
+	FGSTarget FindAnyTargetAvoiding(const FGSTarget& Avoid) const;
+
+	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
+	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
 	/** The owner's FloatingGunLevel (0 without an owner). */
 	int32 GetLevel() const;
@@ -73,7 +77,9 @@ public:
 	bool CanShoot() const;
 
 	// --- State for tests / debug ---
-	AGSEnemyCharacter* GetTarget() const { return Target.Get(); }
+	/** The full enemy it is shooting at (null for a light cop or none); GetAnyTarget includes light cops (Prompt 61g). */
+	AGSEnemyCharacter* GetTarget() const { return Target.GetEnemy(); }
+	const FGSTarget& GetAnyTarget() const { return Target; }
 	int32 GetShotsFired() const { return ShotsFired; }
 	/** Scheduled time of the first shot of the current burst (shots at one target without a pause), and its shots. */
 	double GetBurstStartTime() const { return BurstStartTime; }
@@ -96,8 +102,8 @@ private:
 	void UpdatePlacement(float DeltaSeconds, bool bSnap);
 	void UpdateCrosshairClearance(float DeltaSeconds);
 	void UpdateShooting(float DeltaSeconds);
-	void FireAt(AGSEnemyCharacter* AtTarget, float Lateness);
-	bool HasClearLine(const AActor* Candidate) const;
+	void FireAt(const FGSTarget& AtTarget, float Lateness);
+	bool HasClearLine(const FGSTarget& Candidate) const;
 
 	TWeakObjectPtr<AGSCharacter> OwnerCharacter;
 
@@ -109,7 +115,7 @@ private:
 	FVector AvoidOffset = FVector::ZeroVector;
 	float LastCrosshairDistance = -1.f;
 
-	TWeakObjectPtr<AGSEnemyCharacter> Target;
+	FGSTarget Target;
 	float TargetRefreshRemaining = 0.f;
 	double NextShotTime = 0.0;
 	bool bShooting = false;

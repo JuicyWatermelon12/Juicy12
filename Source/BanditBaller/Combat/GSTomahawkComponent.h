@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GSTarget.h"
 #include "GSTomahawkComponent.generated.h"
 
 class AGSCharacter;
@@ -63,6 +64,8 @@ public:
 
 	/** Living enemies within Range of the throw origin with a clear line, nearest first. */
 	TArray<AGSEnemyCharacter*> FindTargets() const;
+	/** Up to MaxCount enemies or light cops in range with a clear line, nearest first (Prompt 61g). */
+	TArray<FGSTarget> FindAnyTargets(int32 MaxCount) const;
 
 	/** It could throw now if it had a target: owned, settings, alive, not in a safe zone, server. */
 	bool CanThrow() const;
@@ -79,15 +82,16 @@ public:
 	int32 GetHitsDealt() const { return HitsDealt; }
 	/** The targets of the last throw, one per tomahawk, in throw order. */
 	const TArray<TWeakObjectPtr<AGSEnemyCharacter>>& GetLastTargets() const { return LastTargets; }
+	const TArray<FGSTarget>& GetLastAnyTargets() const { return LastAnyTargets; }
 	double GetBurstStartTime() const { return BurstStartTime; }
 	int32 GetBurstShots() const { return BurstShots; }
 
 private:
 	AGSCharacter* GetCharacter() const;
-	bool HasClearLine(const AActor* Candidate) const;
+	bool HasClearLine(const FGSTarget& Candidate) const;
 	void UpdateThrowing(float DeltaSeconds);
 	void StopThrowing(double Now);
-	void ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets, float Lateness);
+	void ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness);
 
 	bool bTargetInRange = false;
 	float TargetRefreshRemaining = 0.f;
@@ -99,6 +103,7 @@ private:
 	int32 TomahawksThrown = 0;
 	int32 HitsDealt = 0;
 	TArray<TWeakObjectPtr<AGSEnemyCharacter>> LastTargets;
+	TArray<FGSTarget> LastAnyTargets;
 	int32 LoggedLevel = 0;
 	float LoggedPower = 0.f;
 };

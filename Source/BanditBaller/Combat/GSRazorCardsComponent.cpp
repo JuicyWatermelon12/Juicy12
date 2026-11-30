@@ -91,55 +91,39 @@ bool UGSRazorCardsComponent::CanThrow() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool UGSRazorCardsComponent::HasClearLine(const AActor* Candidate) const
+bool UGSRazorCardsComponent::HasClearLine(const FGSTarget& Candidate) const
 {
 	// World geometry blocks the line; other enemies and the player don't (pawns aren't queried).
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSRazorCardsLine), false, GetOwner());
-	Params.AddIgnoredActor(Candidate);
-	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByObjectType(Hit, GetThrowOrigin(), Candidate->GetActorLocation(), Objects, Params);
+	return GSTargets::HasClearLine(GetWorld(), GetThrowOrigin(), Candidate, GetOwner());
 }
 
-bool UGSRazorCardsComponent::IsValidTarget(const AGSEnemyCharacter* Candidate) const
+bool UGSRazorCardsComponent::IsValidTarget(const FGSTarget& Candidate) const
 {
 	const UGSRazorCardsSettings* Settings = GetSettings();
-	const UGSHealthComponent* Health = Candidate ? Candidate->GetHealthComponent() : nullptr;
-	return Settings && Health && !Health->IsDead()
-		&& FVector::DistSquared(Candidate->GetActorLocation(), GetThrowOrigin()) <= FMath::Square(Settings->Range)
+	FVector Center;
+	return Settings && GSTargets::IsAlive(GetWorld(), Candidate) && GSTargets::GetCenter(GetWorld(), Candidate, Center)
+		&& FVector::DistSquared(Center, GetThrowOrigin()) <= FMath::Square(Settings->Range)
 		&& HasClearLine(Candidate);
 }
 
-AGSEnemyCharacter* UGSRazorCardsComponent::FindTarget() const
+FGSTarget UGSRazorCardsComponent::FindAnyTarget() const
 {
 	const UGSRazorCardsSettings* Settings = GetSettings();
 	if (!Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
-	const FVector From = GetThrowOrigin();
-	const float RangeSq = FMath::Square(Settings->Range);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq)
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
-	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	// Enemies and light cops (Prompt 61g), nearest first; the first with a clear line.
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), GetThrowOrigin(), Settings->Range, Candidates);
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(Candidate.Value))
 		{
 			return Candidate.Value;
 		}
 	}
-	return nullptr;
+	return FGSTarget();
 }
 
 void UGSRazorCardsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -200,12 +184,12 @@ void UGSRazorCardsComponent::UpdateThrowing(float DeltaSeconds)
 	const double Interval = Settings->GetThrowInterval(GetPower()); // the power's fire rate bonus included
 
 	TargetRefreshRemaining -= DeltaSeconds;
-	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target.Get()))
+	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target))
 	{
-		Target = FindTarget();
+		Target = FindAnyTarget();
 		TargetRefreshRemaining = Settings->TargetRefreshInterval;
 	}
-	if (!Target.IsValid())
+	if (!Target.IsSet())
 	{
 		StopThrowing(Now);
 		return;
@@ -231,36 +215,37 @@ void UGSRazorCardsComponent::UpdateThrowing(float DeltaSeconds)
 	// Every card due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxCardsPerFrame; ++Guard)
 	{
-		if (!IsValidTarget(Target.Get()))
+		if (!IsValidTarget(Target))
 		{
-			Target = FindTarget();
-			if (!Target.IsValid())
+			Target = FindAnyTarget();
+			if (!Target.IsSet())
 			{
 				StopThrowing(Now);
 				return;
 			}
 		}
-		ThrowAt(Target.Get(), static_cast<float>(Now - NextThrowTime));
+		ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
 		LastThrowTime = NextThrowTime;
 		NextThrowTime += Interval;
 		++BurstShots;
 	}
 }
 
-void UGSRazorCardsComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSRazorCardsComponent::ThrowAt(const FGSTarget& AtTarget, float Lateness)
 {
 	AGSCharacter* Character = GetCharacter();
 	UAbilitySystemComponent* SourceASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
 	UGSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGSProjectileSubsystem>();
 	const UGSRazorCardsSettings* Settings = GetSettings();
-	if (!AtTarget || !SourceASC || !Projectiles || !Settings)
+	FVector TargetCenter;
+	if (!SourceASC || !Projectiles || !Settings || !GSTargets::GetCenter(GetWorld(), AtTarget, TargetCenter))
 	{
 		return;
 	}
 
 	const FVector Origin = GetThrowOrigin();
 	FGSProjectileLaunch Launch;
-	Launch.Direction = (AtTarget->GetActorLocation() - Origin).GetSafeNormal(); // homing does the rest
+	Launch.Direction = (TargetCenter - Origin).GetSafeNormal(); // homing does the rest
 	// A late card (thrown in a frame after its scheduled time) starts as far along as it would be by now.
 	const float Late = FMath::Clamp(Lateness, 0.f, Settings->CardLifetime);
 	Launch.Start = Origin + Launch.Direction * Settings->CardSpeed * Late;
@@ -276,7 +261,8 @@ void UGSRazorCardsComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness
 	Launch.Scale = Settings->CardScale;
 	Launch.ImpactEffect = Settings->ImpactEffect;
 	Launch.ImpactEffectScale = Settings->ImpactEffectScale;
-	Launch.HomingTarget = AtTarget;
+	Launch.HomingTarget = AtTarget.GetEnemy();
+	Launch.HomingCrowdId = AtTarget.CrowdId;
 	Launch.HomingTurnRate = Settings->HomingTurnRate;
 	Launch.SpinRate = Settings->CardSpinRate;
 	Projectiles->FireProjectile(Launch);
@@ -287,5 +273,5 @@ void UGSRazorCardsComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Settings->ThrowSound, Origin);
 	}
-	UE_LOG(LogBanditBaller, Verbose, TEXT("[cards] card %d at %s (%.1f damage, %.3f s late)"), CardsThrown, *GetNameSafe(AtTarget), Launch.Damage, Lateness);
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[cards] card %d at %s (%.1f damage, %.3f s late)"), CardsThrown, *GSTargets::Describe(AtTarget), Launch.Damage, Lateness);
 }

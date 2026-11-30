@@ -52,6 +52,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Powder Keg", meta = (ClampMin = "0", Units = "s"))
 	float ChainDelay = 0.1f;
 
+	/**
+	 * Prompt 61g: a chain stops after this many blasts one after another (the kill that starts it, then at most this many
+	 * links). Kills by the last link don't roll. Every chain, full enemies included.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Powder Keg", meta = (ClampMin = "1"))
+	int32 MaxChainLinks = 3;
+
 	/** The damage effect blasts apply (GE_Damage: SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Powder Keg")
 	TSubclassOf<UGameplayEffect> BlastDamageEffect;
