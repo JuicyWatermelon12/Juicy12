@@ -442,6 +442,8 @@ AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings
 	float NearbyDistSq = FMath::Square(MergeRadius);
 	AGSCashPickup* NearestPile = nullptr;
 	float NearestDistSq = TNumericLimits<float>::Max();
+	AGSCashPickup* NearestOfRound = nullptr; // Prompt 61h: at the cap, a pile of this round first (its drops stay its own)
+	float NearestOfRoundDistSq = TNumericLimits<float>::Max();
 	int32 NumPiles = 0;
 	for (AGSCashPickup* Pickup : Active)
 	{
@@ -456,13 +458,19 @@ AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings
 			NearestDistSq = DistSq;
 			NearestPile = Pickup;
 		}
+		if (DistSq < NearestOfRoundDistSq && Pickup->GetSourceRound() == DropRound)
+		{
+			NearestOfRoundDistSq = DistSq;
+			NearestOfRound = Pickup;
+		}
 		if (DistSq <= NearbyDistSq && !Pickup->IsMagnetized() && Pickup->GetSourceRound() == DropRound)
 		{
 			NearbyDistSq = DistSq;
 			NearbyPile = Pickup;
 		}
 	}
-	AGSCashPickup* Pile = NearbyPile ? NearbyPile : (NumPiles >= FMath::Max(MaxPiles, 1) ? NearestPile : nullptr);
+	// At the cap a drop joins the nearest pile of its round; a round with no pile yet starts one (its drops stay its own).
+	AGSCashPickup* Pile = NearbyPile ? NearbyPile : (NumPiles >= FMath::Max(MaxPiles, 1) ? NearestOfRound : nullptr);
 	if (Pile)
 	{
 		Pile->AddPileValue(Value, MaxScale);

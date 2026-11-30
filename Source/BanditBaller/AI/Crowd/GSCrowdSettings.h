@@ -3,20 +3,113 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/DataAsset.h"
 #include "GSCrowdSettings.generated.h"
 
 class UGameplayEffect;
-class UGSEnemyData;
 class UMaterialInterface;
 class UStaticMesh;
 
 /**
- * Prompt 61f crowd test: tuning for the light cops of UGSCrowdSubsystem (DA_CrowdSettings, set on BP_GSGameMode).
+ * Prompt 61h: one kind of light cop (DA_CrowdSettings Types: 0 = Beat Cop, 1 = Rusher). Its health and touch damage are
+ * the base here x the difficulty curve of the round it belongs to.
+ */
+USTRUCT(BlueprintType)
+struct FGSCrowdCopType
+{
+	GENERATED_BODY()
+
+	/** Its name in run stats and gs.Spawn ("BeatCop", "Rusher"). */
+	UPROPERTY(EditDefaultsOnly, Category = "Type")
+	FName Name;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Type")
+	FText DisplayName;
+
+	/** Base health (x the round's health multiplier when it spawns). */
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "1"))
+	float Health = 30.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (Units = "cm/s"))
+	float Speed = 520.f;
+
+	/** Each cop's speed is Speed x (1 +- this), rolled when it spawns. */
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "0", ClampMax = "0.9"))
+	float SpeedVariance = 0.15f;
+
+	/** Base touch damage (x the round's damage multiplier). */
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "0"))
+	float TouchDamage = 12.f;
+
+	/** Cash and XP per kill (cash x the combo's multiplier), flat like every enemy's. */
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "0"))
+	int32 CashPerKill = 1;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "0"))
+	int32 XPPerKill = 1;
+
+	/** First round it appears in a round's crowd (type 0 fills what the others leave). */
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "1"))
+	int32 MinRound = 1;
+
+	/** Its share of a round's crowd, rolled between these on the round's stream (ignored for type 0). */
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "0", ClampMax = "1"))
+	float RoundShareMin = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Type", meta = (ClampMin = "0", ClampMax = "1"))
+	float RoundShareMax = 0.f;
+
+	// --- Look ---
+
+	/** Drawn at this share of today's full cop; the hit capsule's height follows the drawn body. */
+	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (ClampMin = "0.1"))
+	float DrawScale = 0.85f;
+
+	/** Width and depth on top of DrawScale (a lean body: < 1; the full Rusher's MeshScale is 0.85, 0.85, 1). */
+	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (ClampMin = "0.1"))
+	float WidthScale = 1.f;
+
+	/** The hit capsule's radius. */
+	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (ClampMin = "5", Units = "cm"))
+	float HitRadius = 29.f;
+
+	/** The merged body converted to a static mesh with the VAT UVs (SM_CrowdBeatCop, SM_CrowdRusher). */
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	TObjectPtr<UStaticMesh> Mesh;
+
+	/** Per-section materials (instances of M_CrowdVAT); empty = the mesh's own. */
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	/** Masked copies (same order) for the fade after death (custom float 4). Empty = Materials (no fade). */
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	TArray<TObjectPtr<UMaterialInterface>> DyingMaterials;
+
+	/** The baked loops' frames: the run, and the attack played within reach of the player. */
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	int32 RunStartFrame = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	int32 RunEndFrame = 53;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	int32 AttackStartFrame = 54;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Look")
+	int32 AttackEndFrame = 84;
+
+	/** The ground speed the run loop was authored at: the play rate is the cop's speed / this. */
+	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (Units = "cm/s"))
+	float AnimAuthoredSpeed = 600.f;
+};
+
+/**
+ * The crowd's tuning (DA_CrowdSettings, set on BP_GSGameMode): light cops in UGSCrowdSubsystem.
  *
  * A light cop is not an actor: the subsystem keeps every cop in plain arrays, moves them along one flow field toward the
- * player, keeps them apart with a spatial grid and draws them all with one instanced static mesh whose material plays a
- * baked run loop (a vertex animation texture). This is a test of how many this PC can run; it isn't the game's enemy.
+ * player, keeps them apart with a spatial grid and draws each type with one instanced static mesh whose material plays
+ * baked loops (vertex animation textures). Since Prompt 61h every Beat Cop and Rusher in a round is a light cop.
  */
 UCLASS(BlueprintType, Const)
 class BANDITBALLER_API UGSCrowdSettings : public UPrimaryDataAsset
@@ -24,6 +117,43 @@ class BANDITBALLER_API UGSCrowdSettings : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+	UGSCrowdSettings();
+
+	/** Light cops a round sends (and the cap on light cops alive while it is the newest round). */
+	int32 GetCopsForRound(int32 Round) const;
+
+	const FGSCrowdCopType* GetType(int32 Index) const { return Types.IsValidIndex(Index) ? &Types[Index] : nullptr; }
+
+	/** The type named Name (case-insensitive), or INDEX_NONE. */
+	int32 FindType(FName Name) const;
+
+	// --- Types (Prompt 61h) ---
+
+	/** 0 = Beat Cop (fills the rest of a round's crowd), 1 = Rusher. */
+	UPROPERTY(EditDefaultsOnly, Category = "Types")
+	TArray<FGSCrowdCopType> Types;
+
+	// --- Rounds (Prompt 61h) ---
+
+	/** Light cops per round (X = round, Y = cops): 50 in round 1, 500 in 10, 1,500 in 20, 3,000 from 30 on. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rounds")
+	FRuntimeFloatCurve CopsByRound;
+
+	/** A round's cops appear on walkable cells the flow field reaches this far from the player (off camera if possible). */
+	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (Units = "cm"))
+	float RoundSpawnRingMin = 3500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (Units = "cm"))
+	float RoundSpawnRingMax = 6000.f;
+
+	/** A cop farther than this from the player is moved to a fresh spot by the spawn rule (its health and round kept). */
+	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (Units = "cm"))
+	float LeftBehindDistance = 9000.f;
+
+	/** How often the crowd looks for cops left behind. */
+	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (ClampMin = "0.05", Units = "s"))
+	float LeftBehindCheckInterval = 0.5f;
+
 	// --- Grid and flow field ---
 
 	/** Flow-field / walkable grid cell size. The town (300 x 300 m) at 1 m is 90,000 cells. */
@@ -51,14 +181,6 @@ public:
 
 	// --- Steering ---
 
-	/** Speed source: the Beat Cop's MoveSpeed and MoveSpeedVariance (520 cm/s +-15%). */
-	UPROPERTY(EditDefaultsOnly, Category = "Steering")
-	TObjectPtr<UGSEnemyData> SpeedFrom;
-
-	/** Used if SpeedFrom is unset. */
-	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (Units = "cm/s"))
-	float FallbackSpeed = 520.f;
-
 	/** Two cops' centres are kept at least this far apart. */
 	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ClampMin = "10", Units = "cm"))
 	float SeparationDistance = 70.f;
@@ -79,7 +201,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ForceUnits = "deg"))
 	float TurnRate = 720.f;
 
-	// --- Spawning ---
+	/** A cop within this of the player (flat) and nearly still plays the attack loop instead of jogging on the spot. */
+	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (Units = "cm"))
+	float AttackLoopDistance = 150.f;
+
+	// --- gs.Crowd.Test ---
 
 	UPROPERTY(EditDefaultsOnly, Category = "Spawning", meta = (Units = "cm"))
 	float SpawnRingMin = 2000.f;
@@ -91,16 +217,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Spawning", meta = (ClampMin = "1"))
 	int32 MaxCops = 10000;
 
-	// --- Touch damage (the only combat in the test) ---
+	// --- Touch damage ---
 
 	/** A cop whose centre is within this (flat) of the player's centre touches the player. */
 	UPROPERTY(EditDefaultsOnly, Category = "Touch", meta = (Units = "cm"))
 	float TouchRange = 100.f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Touch")
-	float TouchDamage = 12.f;
-
-	/** At most one hit from the whole crowd this often. */
+	/** At most one hit from the whole crowd this often (the nearest touching cop's damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Touch", meta = (Units = "s"))
 	float TouchInterval = 0.5f;
 
@@ -110,26 +233,7 @@ public:
 
 	// --- Look ---
 
-	/** The merged Beat Cop (body, cap and baton) converted to a static mesh with the VAT UVs (SM_CrowdBeatCop). */
-	UPROPERTY(EditDefaultsOnly, Category = "Look")
-	TObjectPtr<UStaticMesh> Mesh;
-
-	/** Per-section materials (instances of M_CrowdVAT); empty = the mesh's own. */
-	UPROPERTY(EditDefaultsOnly, Category = "Look")
-	TArray<TObjectPtr<UMaterialInterface>> Materials;
-
-	/** The baked run loop's frames in the VAT (from DA_CrowdBeatCop_VAT's Animations[0]). */
-	UPROPERTY(EditDefaultsOnly, Category = "Look")
-	int32 AnimStartFrame = 0;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Look")
-	int32 AnimEndFrame = 0;
-
-	/** The ground speed the run loop was authored at: a cop's play rate is its speed / this. */
-	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (Units = "cm/s"))
-	float AnimAuthoredSpeed = 600.f;
-
-	/** The body mesh faces +Y; this turns it to face the way the cop moves (+X). */
+	/** The body meshes face +Y; this turns them to face the way the cop moves (+X). */
 	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (Units = "deg"))
 	float MeshYawOffset = -90.f;
 
@@ -137,31 +241,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Look")
 	bool bCastShadows = true;
 
-	/** Prompt 61g: a light cop is drawn at this share of today's cop (the hit capsule follows the drawn body). */
-	UPROPERTY(EditDefaultsOnly, Category = "Look", meta = (ClampMin = "0.1"))
-	float DrawScale = 0.85f;
-
-	/** Masked copies of Materials (same order) used while a dead cop falls over and fades (custom float 4 = fade 0..1). Empty = Materials (no fade). */
-	UPROPERTY(EditDefaultsOnly, Category = "Look")
-	TArray<TObjectPtr<UMaterialInterface>> DyingMaterials;
-
 	// --- Combat (Prompt 61g) ---
-
-	/** Health per light cop (in the crowd's arrays; a light cop has no ability system). */
-	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
-	float Health = 30.f;
-
-	/** The hit capsule's radius; its half height is the drawn body's (mesh bounds x DrawScale). */
-	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "5", Units = "cm"))
-	float HitRadius = 29.f;
-
-	/** Cash per kill (x the kill combo's multiplier, rounded), flat like every enemy's. */
-	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0"))
-	int32 CashPerKill = 1;
-
-	/** XP per kill (gained when the XP is picked up). */
-	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0"))
-	int32 XPPerKill = 1;
 
 	/** Chance that a crowd kill drops a health orb (full enemies use DA_CashSettings' own chance). */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0", ClampMax = "1"))
@@ -170,10 +250,6 @@ public:
 	/** Leech: every this many crowd kills heals the player's HealthOnKill once (a full enemy heals on every kill). */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
 	int32 KillsPerLeechHeal = 10;
-
-	/** The kill's type name in the run stats. */
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	FName KillTypeName = TEXT("LightCop");
 
 	/** A dead cop tips over in this time... */
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.01", Units = "s"))
@@ -185,7 +261,7 @@ public:
 
 	// --- Drops in bulk (Prompt 61g) ---
 
-	/** A crowd kill's cash / XP is added to a pile of its kind within this distance, else it starts a new pile. */
+	/** A crowd kill's cash / XP is added to a pile of its kind and round within this distance, else it starts a new pile. */
 	UPROPERTY(EditDefaultsOnly, Category = "Drops", meta = (Units = "cm"))
 	float PileMergeRadius = 200.f;
 

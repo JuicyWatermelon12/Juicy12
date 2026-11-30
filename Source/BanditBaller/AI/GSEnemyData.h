@@ -75,6 +75,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
 	FVector MeshScale = FVector(1.f);
 
+	/**
+	 * Prompt 61h: scale of the capsule (radius and half height), with the body kept standing on its bottom. A bigger body
+	 * (MeshScale 1.1) needs a matching capsule, since a living enemy is hit on its capsule (Prompt 60). 1 = the class's.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look", meta = (ClampMin = "0.1"))
+	float CapsuleScale = 1.f;
+
 	/** Health bar shown above the head after taking damage (WBP_EnemyHealthBar). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
 	TSubclassOf<UUserWidget> HealthBarWidgetClass;

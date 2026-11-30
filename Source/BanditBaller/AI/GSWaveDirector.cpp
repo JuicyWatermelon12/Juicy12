@@ -2,6 +2,8 @@
 
 #include "GSWaveDirector.h"
 #include "BanditBaller.h"
+#include "GSCrowdSettings.h"
+#include "GSCrowdSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GSEnemyCharacter.h"
@@ -61,19 +63,20 @@ void UGSWaveDirector::BeginPlay()
 	if (AGSGameMode* GameMode = Cast<AGSGameMode>(GetOwner()))
 	{
 		GameMode->OnEnemyKilled.AddDynamic(this, &UGSWaveDirector::HandleEnemyKilled);
-	}
-	if (!WavesTable)
-	{
-		UE_LOG(LogBanditBaller, Warning, TEXT("UGSWaveDirector on %s has no WavesTable (DT_Waves); every round will be generated."), *GetNameSafe(GetOwner()));
+		GameMode->OnCrowdKilled.AddUObject(this, &UGSWaveDirector::HandleCrowdKilled);
 	}
 	if (!WaveSettings)
 	{
-		UE_LOG(LogBanditBaller, Warning, TEXT("UGSWaveDirector on %s has no WaveSettings (DA_WaveSettings); generated waves have an empty pool."), *GetNameSafe(GetOwner()));
+		UE_LOG(LogBanditBaller, Warning, TEXT("UGSWaveDirector on %s has no WaveSettings (DA_WaveSettings); rounds have no special enemies."), *GetNameSafe(GetOwner()));
 	}
 }
 
 const UGSWaveSettings& UGSWaveDirector::GetSettings() const
 {
+	if (WaveSettingsOverride)
+	{
+		return *WaveSettingsOverride;
+	}
 	return WaveSettings ? *WaveSettings : *GetDefault<UGSWaveSettings>();
 }
 
@@ -168,16 +171,17 @@ float UGSWaveDirector::GetTypeShare(const TArray<UGSEnemyData*>& Enemies, const 
 }
 
 void UGSWaveDirector::PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
+	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes, int32 OtherEnemies)
 {
 	PurchaseWaveFromStream(UGSRunRandom::GetStream(WorldContextObject), Pool, Budget, Round, MaxCount, OutEnemies, OutBudgetLeft, MaxRangedShare,
-		OutArrivalSizes);
+		OutArrivalSizes, OtherEnemies);
 }
 
 void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
+	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes, int32 OtherEnemies)
 {
 	OutEnemies.Reset();
+	const int32 Others = FMath::Max(OtherEnemies, 0); // the wave's light cops: in the shares' totals (Prompt 61h)
 	if (OutArrivalSizes)
 	{
 		OutArrivalSizes->Reset();
@@ -197,7 +201,7 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 	auto RangedFits = [&](int32 Count)
 	{
 		return MaxRangedShare >= 1.f
-			|| static_cast<float>(RangedBought + Count) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
+			|| static_cast<float>(RangedBought + Count) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + Others + Count) + KINDA_SMALL_NUMBER;
 	};
 	// Per-type cap (Prompt 61c, UGSEnemyData::MaxWaveShare), the same rule per type. Both caps must hold. A type with no
 	// share and not ranged always fits, so it draws from the stream exactly as before.
@@ -209,7 +213,7 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 			return false;
 		}
 		return !Data->HasWaveShareLimit()
-			|| static_cast<float>(TypeBought.FindRef(Data) + Count) <= Data->MaxWaveShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
+			|| static_cast<float>(TypeBought.FindRef(Data) + Count) <= Data->MaxWaveShare * static_cast<float>(OutEnemies.Num() + Others + Count) + KINDA_SMALL_NUMBER;
 	};
 
 	float Left = Budget;
@@ -263,7 +267,58 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 	}
 }
 
-void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource, TArray<int32>* OutArrivalSizes) const
+void UGSWaveDirector::BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray<uint8>& OutCrowd, TArray<int32>* OutByType) const
+{
+	OutCrowd.Reset();
+	const AGSGameMode* GameMode = Cast<AGSGameMode>(GetOwner());
+	const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+	const int32 Count = Crowd ? Crowd->GetCopsForRound(Round) : 0;
+	if (OutByType)
+	{
+		OutByType->Init(0, Crowd ? Crowd->Types.Num() : 0);
+	}
+	if (Count <= 0 || Crowd->Types.Num() == 0)
+	{
+		return;
+	}
+	// Every type past the first that is unlocked gets its rolled share; the first (Beat Cop) fills the rest.
+	int32 Left = Count;
+	for (int32 T = 1; T < Crowd->Types.Num(); ++T)
+	{
+		const FGSCrowdCopType& Type = Crowd->Types[T];
+		if (Type.MinRound > Round || Type.RoundShareMax <= 0.f)
+		{
+			continue;
+		}
+		const float Share = Stream.FRandRange(Type.RoundShareMin, FMath::Max(Type.RoundShareMin, Type.RoundShareMax));
+		const int32 N = FMath::Min(FMath::RoundToInt32(Share * Count), Left);
+		for (int32 i = 0; i < N; ++i)
+		{
+			OutCrowd.Add(static_cast<uint8>(T));
+		}
+		Left -= N;
+		if (OutByType)
+		{
+			(*OutByType)[T] = N;
+		}
+	}
+	for (int32 i = 0; i < Left; ++i)
+	{
+		OutCrowd.Add(0);
+	}
+	if (OutByType)
+	{
+		(*OutByType)[0] = Left;
+	}
+	// Mixed in: the arrival order is shuffled with the round's stream (Fisher-Yates).
+	for (int32 Index = OutCrowd.Num() - 1; Index > 0; --Index)
+	{
+		OutCrowd.Swap(Index, Stream.RandRange(0, Index));
+	}
+}
+
+void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource, TArray<int32>* OutArrivalSizes,
+	TArray<uint8>* OutCrowd) const
 {
 	OutQueue.Reset();
 	if (OutArrivalSizes)
@@ -273,60 +328,46 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 	FRandomStream Stream = UGSRunRandom::MakeRoundStream(this, Round);
 	const UGSWaveSettings& Settings = GetSettings();
 
-	// The wave as arrivals: one enemy, or a pack that arrives together (Prompt 61).
+	// 1) The crowd: count, the Rusher share, the order (Prompt 61h). DT_Waves is no longer read.
+	TArray<uint8> Crowd;
+	TArray<int32> ByType;
+	BuildRoundCrowd(Round, Stream, Crowd, &ByType);
+
+	// 2) The specials, bought with crowd / CrowdPerBudgetPoint; the shares count the whole wave (light cops included).
 	TArray<TPair<UGSEnemyData*, int32>> Arrivals;
-	if (const FGSWaveRow* Row = FindWaveRow(Round))
+	const float Budget = Settings.GetSpecialsBudget(Crowd.Num());
+	float Left = 0.f;
+	TArray<UGSEnemyData*> Bought;
+	TArray<int32> Sizes;
+	PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Bought, &Left, Settings.MaxRangedShare, &Sizes, Crowd.Num());
+	int32 Next = 0;
+	for (const int32 Size : Sizes)
 	{
-		for (const FGSWaveEntry& Entry : Row->Enemies)
-		{
-			if (!Entry.EnemyData)
-			{
-				continue;
-			}
-			// A pack type's count is split into packs of at most PackMax (a row of 4 Rushers is one pack).
-			const int32 Chunk = Entry.EnemyData->IsPackType() ? Entry.EnemyData->GetPackMax() : 1;
-			for (int32 Left = Entry.Count; Left > 0; Left -= Chunk)
-			{
-				Arrivals.Emplace(Entry.EnemyData, FMath::Min(Chunk, Left));
-			}
-		}
-		if (OutSource)
-		{
-			*OutSource = FString::Printf(TEXT("DT_Waves Round%d"), Round);
-		}
+		Arrivals.Emplace(Bought[Next], Size);
+		Next += Size;
 	}
-	else
+	if (OutSource)
 	{
-		// Past the table: buy the wave from the round's budget.
-		const float Budget = Settings.GetBudget(Round);
-		float Left = 0.f;
-		TArray<UGSEnemyData*> Bought;
-		TArray<int32> Sizes;
-		PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Bought, &Left, Settings.MaxRangedShare, &Sizes);
-		int32 Next = 0;
-		for (const int32 Size : Sizes)
+		FString CrowdText;
+		const AGSGameMode* GameMode = Cast<AGSGameMode>(GetOwner());
+		const UGSCrowdSettings* CrowdSettings = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+		for (int32 T = 0; T < ByType.Num(); ++T)
 		{
-			Arrivals.Emplace(Bought[Next], Size);
-			Next += Size;
+			CrowdText += FString::Printf(TEXT("%s%d %s"), CrowdText.IsEmpty() ? TEXT("") : TEXT(", "), ByType[T],
+				CrowdSettings && CrowdSettings->GetType(T) ? *CrowdSettings->Types[T].Name.ToString() : TEXT("?"));
 		}
-		if (OutSource)
+		*OutSource = FString::Printf(TEXT("crowd %d (%s), specials budget %.1f, %.1f left"), Crowd.Num(), *CrowdText, Budget, Left);
+		for (const UGSEnemyData* Data : Settings.EnemyPool)
 		{
-			*OutSource = FString::Printf(TEXT("generated, budget %.1f, %.1f left, %.0f%% ranged (cap %.0f%%)"), Budget, Left,
-				GetRangedShare(Bought) * 100.f, Settings.MaxRangedShare * 100.f);
-			// Types with their own share (Prompt 61c): "Rusher 29% (cap 30%)".
-			for (const UGSEnemyData* Data : Settings.EnemyPool)
+			if (Data && Data->HasWaveShareLimit() && Data->MinRound <= Round)
 			{
-				if (Data && Data->HasWaveShareLimit() && Data->MinRound <= Round)
-				{
-					*OutSource += FString::Printf(TEXT(", %s %.0f%% (cap %.0f%%)"), *Data->DisplayName.ToString(),
-						GetTypeShare(Bought, Data) * 100.f, Data->MaxWaveShare * 100.f);
-				}
+				*OutSource += FString::Printf(TEXT(", %s %.0f%% (cap %.0f%%)"), *Data->DisplayName.ToString(),
+					GetTypeShare(Bought, Data) * 100.f, Data->MaxWaveShare * 100.f);
 			}
 		}
 	}
 
-	// Shuffle the arrivals with the round's stream (Fisher-Yates) so the order is seeded too; a pack stays together. With
-	// no packs this is the same shuffle (and the same order) as before Prompt 61.
+	// 3) Shuffle the specials' arrivals with the round's stream (Fisher-Yates); a pack stays together.
 	for (int32 Index = Arrivals.Num() - 1; Index > 0; --Index)
 	{
 		Arrivals.Swap(Index, Stream.RandRange(0, Index));
@@ -341,6 +382,10 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 		{
 			OutArrivalSizes->Add(Arrival.Value);
 		}
+	}
+	if (OutCrowd)
+	{
+		*OutCrowd = MoveTemp(Crowd);
 	}
 }
 
@@ -370,7 +415,7 @@ const FGSRoundWave* UGSWaveDirector::GetReportedRound() const
 	return Newest > 0 ? FindRoundWave(Newest) : (LastFinished.Round > 0 ? &LastFinished : nullptr);
 }
 
-int32 UGSWaveDirector::GetTotal() const { const FGSRoundWave* W = GetReportedRound(); return W && IsWaveActive() ? W->Total : 0; }
+int32 UGSWaveDirector::GetTotal() const { const FGSRoundWave* W = GetReportedRound(); return W && IsWaveActive() ? W->GetTotalAll() : 0; }
 int32 UGSWaveDirector::GetSpawned() const { const FGSRoundWave* W = GetReportedRound(); return W ? W->Spawned : 0; }
 int32 UGSWaveDirector::GetKilled() const { const FGSRoundWave* W = GetReportedRound(); return W ? W->Killed : 0; }
 int32 UGSWaveDirector::GetRemaining() const { const FGSRoundWave* W = IsWaveActive() ? GetReportedRound() : nullptr; return W ? W->GetRemaining() : 0; }
@@ -389,6 +434,77 @@ int32 UGSWaveDirector::GetAlive() const
 	return Alive;
 }
 
+int32 UGSWaveDirector::GetCrowdAlive() const
+{
+	int32 Alive = 0;
+	for (const FGSRoundWave& Wave : ActiveRounds)
+	{
+		Alive += Wave.GetCrowdAlive();
+	}
+	return Alive;
+}
+
+int32 UGSWaveDirector::GetCrowdCap() const
+{
+	const AGSGameMode* GameMode = Cast<AGSGameMode>(GetOwner());
+	const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+	return Crowd ? Crowd->GetCopsForRound(GetNewestRound()) : 0;
+}
+
+void UGSWaveDirector::SetSpawningPaused(bool bPaused)
+{
+	if (bSpawningPaused == bPaused)
+	{
+		return;
+	}
+	bSpawningPaused = bPaused;
+	if (bPaused)
+	{
+		// Nothing spawns in the breather: telegraphs already showing are cancelled and their enemies go back to the front of
+		// their round's queue (they come first after it).
+		for (const FGSPendingSpawn& Pending : PendingSpawns)
+		{
+			if (AGSSpawnTelegraph* Telegraph = Pending.Telegraph.Get())
+			{
+				Telegraph->Destroy();
+			}
+			if (FGSRoundWave* Wave = FindRoundWaveMutable(Pending.Round))
+			{
+				--Wave->Pending;
+				Wave->Queue.Add(Pending.EnemyData);
+				Wave->ArrivalSizes.Add(1);
+			}
+		}
+		PendingSpawns.Reset();
+	}
+	else
+	{
+		// Nothing was banked while paused: what is still to come is due from now on.
+		const double Now = GetWorld()->GetTimeSeconds();
+		for (FGSRoundWave& Wave : ActiveRounds)
+		{
+			Wave.CrowdNextAt = FMath::Max(Wave.CrowdNextAt, Now);
+			Wave.NextSpawnAt = FMath::Max(Wave.NextSpawnAt, Now);
+		}
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Spawning %s."), bPaused ? TEXT("paused (breather)") : TEXT("resumed"));
+}
+
+APlayerController* UGSWaveDirector::PickLivingPlayer() const
+{
+	TArray<APlayerController*> Living;
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
+		if (Pawn && (!Health || !Health->IsDead()))
+		{
+			Living.Add(It->Get());
+		}
+	}
+	return Living.IsEmpty() ? nullptr : Living[0]; // TODO(co-op): the crowd chases one player
+}
+
 const TArray<TObjectPtr<UGSEnemyData>>& UGSWaveDirector::GetSpawnQueue() const
 {
 	static const TArray<TObjectPtr<UGSEnemyData>> Empty;
@@ -404,8 +520,7 @@ bool UGSWaveDirector::IsRollOverReady(int32 Round) const
 	{
 		return false;
 	}
-	const bool bOneDied = Wave->Killed + Wave->Lost > 0 || Wave->Total == 0;
-	return bOneDied && Wave->GetRemaining() <= FMath::Max(GetRoundSettings().RollOverRemaining, 0);
+	return GetRoundSettings().IsRollOverReady(Wave->GetTotalAll(), Wave->GetRemaining(), GetWorld()->GetTimeSeconds() - Wave->StartTime);
 }
 
 void UGSWaveDirector::StartRoundWave(int32 Round)
@@ -419,20 +534,35 @@ void UGSWaveDirector::StartRoundWave(int32 Round)
 	FGSRoundWave& Wave = ActiveRounds.AddDefaulted_GetRef();
 	Wave.Round = Round;
 	FString Source;
-	BuildRoundWave(Round, Wave.Queue, &Source, &Wave.ArrivalSizes);
+	BuildRoundWave(Round, Wave.Queue, &Source, &Wave.ArrivalSizes, &Wave.CrowdQueue);
 	Wave.Total = Wave.Queue.Num();
+	Wave.CrowdTotal = Wave.CrowdQueue.Num();
+	Wave.CrowdByType.Init(0, 4);
+	for (const uint8 Type : Wave.CrowdQueue)
+	{
+		if (!Wave.CrowdByType.IsValidIndex(Type))
+		{
+			Wave.CrowdByType.SetNumZeroed(Type + 1);
+		}
+		++Wave.CrowdByType[Type];
+	}
 	Wave.Arrivals = Wave.ArrivalSizes.Num();
 	Wave.StartTime = GetWorld()->GetTimeSeconds();
 	// A pack is one arrival in the steady stream (Prompt 61), so the gap is the window over the arrivals.
 	Wave.Gap = GetRoundSettings().GetSpawnGap(Wave.Arrivals);
 	Wave.NextSpawnAt = Wave.StartTime; // the first enemy is due at once
+	Wave.CrowdGap = GetRoundSettings().GetCrowdGap(Wave.CrowdTotal);
+	Wave.CrowdNextAt = Wave.StartTime;
+	CrowdStreams.Add(Round, UGSRunRandom::MakeRoundStream(this, 100000 + Round)); // where its light cops appear (same seed, same spots)
 	bLoggedCap = false;
+	bLoggedCrowdCap = false;
 
-	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d (%s): %d enemies in %d arrivals (%s), one arrival every %.2f s, max alive %d, telegraph %.2f s, %d round(s) open"),
-		Round, *Source, Wave.Total, Wave.Arrivals, *DescribeWaveComposition(Wave.Queue), Wave.Gap, GetMaxAlive(), GetSettings().SpawnTelegraphTime, ActiveRounds.Num());
-	if (Wave.Total == 0)
+	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d (%s): %d light cops, one every %.3f s (cap %d alive); %d specials in %d arrivals (%s), one every %.2f s, max alive %d, telegraph %.2f s; %d round(s) open"),
+		Round, *Source, Wave.CrowdTotal, Wave.CrowdGap, GetCrowdCap(), Wave.Total, Wave.Arrivals, *DescribeWaveComposition(Wave.Queue), Wave.Gap, GetMaxAlive(),
+		GetSettings().SpawnTelegraphTime, ActiveRounds.Num());
+	if (Wave.GetTotalAll() == 0)
 	{
-		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d has no enemies (empty row or pool / budget too small)."), Round);
+		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d has no enemies (no crowd settings, or the pool / budget too small)."), Round);
 	}
 
 	SpawnDueEnemies();
@@ -475,8 +605,17 @@ void UGSWaveDirector::StopAll(bool bDespawnLeftovers)
 				}
 			}
 		}
-		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d stopped after %.1f s: %d/%d spawned, %d killed, %d leftovers removed, %d never spawned."),
-			Wave.Round, GetWorld()->GetTimeSeconds() - Wave.StartTime, Wave.Spawned, Wave.Total, Wave.Killed, Removed, Wave.Queue.Num() + Wave.Pending);
+		int32 CopsRemoved = 0;
+		if (bDespawnLeftovers)
+		{
+			if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
+			{
+				CopsRemoved = Crowd->RemoveCopsOfRound(Wave.Round);
+			}
+		}
+		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d stopped after %.1f s: %d/%d specials spawned, %d killed, %d leftovers removed, %d never spawned; light cops %d/%d placed, %d killed, %d removed, %d never placed."),
+			Wave.Round, GetWorld()->GetTimeSeconds() - Wave.StartTime, Wave.Spawned, Wave.Total, Wave.Killed, Removed, Wave.Queue.Num() + Wave.Pending,
+			Wave.CrowdSpawned, Wave.CrowdTotal, Wave.CrowdKilled, CopsRemoved, Wave.CrowdQueue.Num());
 		LastFinished = Wave;
 	}
 	if (Cancelled > 0)
@@ -484,6 +623,7 @@ void UGSWaveDirector::StopAll(bool bDespawnLeftovers)
 		UE_LOG(LogBanditBaller, Log, TEXT("[wave] %d telegraphs cancelled."), Cancelled);
 	}
 	ActiveRounds.Reset();
+	CrowdStreams.Reset();
 	PushCounts();
 	UpdateTickEnabled();
 }
@@ -527,7 +667,14 @@ int32 UGSWaveDirector::ForceClearOpenRounds(const TCHAR* Why)
 		Wave.Queue.Reset();
 		Wave.ArrivalSizes.Reset();
 		Wave.Pending = 0;
-		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d cleared by %s: %d leftovers removed, %d never spawned."), Wave.Round, Why, Removed, NeverSpawned);
+		// Its light cops: the living ones removed, the rest never placed (all counted as lost).
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this);
+		const int32 CopsRemoved = Crowd ? Crowd->RemoveCopsOfRound(Wave.Round) : 0;
+		const int32 CopsNeverPlaced = Wave.CrowdQueue.Num();
+		Wave.CrowdLost += Wave.GetCrowdAlive() + CopsNeverPlaced;
+		Wave.CrowdQueue.Reset();
+		UE_LOG(LogBanditBaller, Warning, TEXT("[wave] Round %d cleared by %s: %d leftovers removed, %d never spawned; %d light cops removed, %d never placed."),
+			Wave.Round, Why, Removed, NeverSpawned, CopsRemoved, CopsNeverPlaced);
 		CheckRound(Wave);
 	}
 	FlushEvents();
@@ -539,6 +686,11 @@ void UGSWaveDirector::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	SpawnDueEnemies();
 	ResolvePendingSpawns();
+	// The roll-over has a time limit too (RoundTimeLimit), so every open round is checked every frame.
+	for (FGSRoundWave& Wave : ActiveRounds)
+	{
+		CheckRound(Wave);
+	}
 	FlushEvents();
 }
 
@@ -573,7 +725,18 @@ void UGSWaveDirector::SpawnDueEnemies()
 		return;
 	}
 	const double Now = World->GetTimeSeconds();
-	// Older rounds first (they were added in order).
+	if (bSpawningPaused)
+	{
+		return; // the breather: nothing spawns
+	}
+	// The light cops: older rounds first, within the crowd cap (every round together).
+	UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this);
+	int32 CrowdRoom = Crowd ? GetCrowdCap() - Crowd->GetNumRoundCops() : 0;
+	for (FGSRoundWave& Wave : ActiveRounds)
+	{
+		SpawnDueCrowd(Wave, Now, CrowdRoom);
+	}
+	// The specials: older rounds first (they were added in order).
 	for (FGSRoundWave& Wave : ActiveRounds)
 	{
 		// A long frame can owe several spawns (each at its own due time); the guard stops a runaway.
@@ -616,6 +779,72 @@ void UGSWaveDirector::SpawnDueEnemies()
 	}
 	ResolvePendingSpawns();
 	UpdateTickEnabled();
+}
+
+void UGSWaveDirector::SpawnDueCrowd(FGSRoundWave& Wave, double Now, int32& InOutRoom)
+{
+	if (Wave.CrowdQueue.IsEmpty() || Now < Wave.CrowdNextAt)
+	{
+		return;
+	}
+	if (InOutRoom <= 0)
+	{
+		if (!Wave.bCrowdHeld && !bLoggedCrowdCap)
+		{
+			bLoggedCrowdCap = true;
+			UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d: crowd cap %d light cops alive reached; its cops wait for room."), Wave.Round, GetCrowdCap());
+		}
+		Wave.bCrowdHeld = true; // nothing banked
+		return;
+	}
+	APlayerController* Target = PickLivingPlayer();
+	UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this);
+	if (!Target || !Crowd)
+	{
+		return;
+	}
+	if (Wave.bCrowdHeld)
+	{
+		// Held back by the cap: one comes now, the next one gap later.
+		Wave.CrowdNextAt = Now;
+		Wave.bCrowdHeld = false;
+	}
+	// Every cop due by now (each one gap after the last), within the room and a per-frame guard.
+	constexpr int32 MaxCrowdPerFrame = 400;
+	const double Gap = FMath::Max<double>(Wave.CrowdGap, 0.0);
+	const int32 Owed = Gap > 0.0 ? 1 + FMath::FloorToInt32((Now - Wave.CrowdNextAt) / Gap) : Wave.CrowdQueue.Num();
+	const int32 Want = FMath::Min3(Owed, Wave.CrowdQueue.Num(), MaxCrowdPerFrame);
+	const int32 N = FMath::Min(Want, InOutRoom);
+	TArray<uint8> Batch;
+	Batch.Reserve(N);
+	for (int32 i = 0; i < N; ++i)
+	{
+		Batch.Add(Wave.CrowdQueue[Wave.CrowdQueue.Num() - 1 - i]);
+	}
+	FRandomStream& Stream = CrowdStreams.FindOrAdd(Wave.Round, UGSRunRandom::MakeRoundStream(this, 100000 + Wave.Round));
+	const int32 Placed = Crowd->SpawnRoundCops(Target, Wave.Round, Batch, Stream);
+	if (Placed <= 0)
+	{
+		return; // no free cell this frame: try again next frame
+	}
+	Wave.CrowdQueue.SetNum(Wave.CrowdQueue.Num() - Placed, EAllowShrinking::No);
+	Wave.CrowdSpawned += Placed;
+	InOutRoom -= Placed;
+	if (Placed < Want && N < Want)
+	{
+		Wave.bCrowdHeld = true; // the cap stopped it: the rest waits for room
+	}
+	Wave.CrowdNextAt += Gap * Placed;
+}
+
+void UGSWaveDirector::HandleCrowdKilled(const FVector& Location, AActor* Killer, int32 Round)
+{
+	if (FGSRoundWave* Wave = Round > 0 ? FindRoundWaveMutable(Round) : nullptr)
+	{
+		++Wave->CrowdKilled;
+		CheckRound(*Wave);
+		FlushEvents();
+	}
 }
 
 int32 UGSWaveDirector::GetAliveOfType(const UGSEnemyData* Data) const
@@ -855,8 +1084,8 @@ void UGSWaveDirector::FlushEvents()
 
 void UGSWaveDirector::LogRoundFinished(const FGSRoundWave& Wave) const
 {
-	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d cleared in %.1f s: %d killed, %d lost, peak alive %d | spawns: one every %.2f s, closest %.1f m, on-screen %d, fallback %d"),
-		Wave.Round, GetWorld()->GetTimeSeconds() - Wave.StartTime, Wave.Killed, Wave.Lost, Wave.PeakAlive, Wave.Gap,
+	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d cleared in %.1f s: %d light cops killed, %d lost; %d specials killed, %d lost, peak alive %d | specials' spawns: one every %.2f s, closest %.1f m, on-screen %d, fallback %d"),
+		Wave.Round, GetWorld()->GetTimeSeconds() - Wave.StartTime, Wave.CrowdKilled, Wave.CrowdLost, Wave.Killed, Wave.Lost, Wave.PeakAlive, Wave.Gap,
 		Wave.GetClosestSpawnDistance() / 100.f, Wave.OnScreenSpawns, Wave.FallbackSpawns);
 }
 
@@ -891,6 +1120,31 @@ void UGSWaveDirector::PushCounts() const
 	const UWorld* World = GetWorld();
 	if (AGSGameState* GameState = World ? World->GetGameState<AGSGameState>() : nullptr)
 	{
-		GameState->SetWaveCounts(GetTotal(), GetRemaining(), GetAlive());
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this);
+		GameState->SetWaveCounts(GetTotal(), GetRemaining(), GetAlive(), Crowd ? Crowd->GetNumCops() : 0);
 	}
+}
+
+int32 UGSWaveDirector::SpawnNextCrowdNow(int32 Count)
+{
+	const int32 Newest = GetNewestRound();
+	FGSRoundWave* Wave = Newest > 0 ? FindRoundWaveMutable(Newest) : nullptr;
+	UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this);
+	APlayerController* Target = PickLivingPlayer();
+	if (!Wave || !Crowd || !Target)
+	{
+		return 0;
+	}
+	const int32 N = FMath::Min3(Count, Wave->CrowdQueue.Num(), FMath::Max(0, GetCrowdCap() - Crowd->GetNumRoundCops()));
+	TArray<uint8> Batch;
+	for (int32 i = 0; i < N; ++i)
+	{
+		Batch.Add(Wave->CrowdQueue[Wave->CrowdQueue.Num() - 1 - i]);
+	}
+	FRandomStream& Stream = CrowdStreams.FindOrAdd(Wave->Round, UGSRunRandom::MakeRoundStream(this, 100000 + Wave->Round));
+	const int32 Placed = Crowd->SpawnRoundCops(Target, Wave->Round, Batch, Stream);
+	Wave->CrowdQueue.SetNum(Wave->CrowdQueue.Num() - Placed, EAllowShrinking::No);
+	Wave->CrowdSpawned += Placed;
+	PushCounts();
+	return Placed;
 }

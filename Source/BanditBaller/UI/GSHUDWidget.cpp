@@ -370,16 +370,17 @@ FText UGSHUDWidget::GetCountdownText() const
 bool UGSHUDWidget::IsEnemiesShowing() const
 {
 	const AGSGameState* GS = BoundGameState.Get();
-	return GS && GS->GetRoundPhase() == EGSRoundPhase::Combat;
+	// Prompt 61h: in the breather too, since a breather round's leftovers stay and chase.
+	return GS && (GS->GetRoundPhase() == EGSRoundPhase::Combat || GS->GetRoundPhase() == EGSRoundPhase::Breather);
 }
 
 FText UGSHUDWidget::GetEnemiesText() const
 {
-	// The newest round's enemies not yet killed, and every round's living enemies (leftovers of older rounds included).
+	// Prompt 61h: the light cops alive and the special enemies alive (every open round, leftovers included).
 	const AGSGameState* GS = BoundGameState.Get();
 	return IsEnemiesShowing()
-		? FText::Format(NSLOCTEXT("GSHUD", "EnemiesLeft", "{0} {0}|plural(one=enemy,other=enemies) left · {1} alive"), GS->GetWaveEnemiesRemaining(),
-			GS->GetWaveEnemiesAlive())
+		? FText::Format(NSLOCTEXT("GSHUD", "CopsAlive", "{0} {0}|plural(one=cop,other=cops) · {1} {1}|plural(one=special,other=specials)"),
+			GS->GetWaveCrowdAlive(), GS->GetWaveEnemiesAlive())
 		: FText::GetEmpty();
 }
 

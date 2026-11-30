@@ -15,6 +15,7 @@
 #include "GSAttributeSet.h"
 #include "GSCharacter.h"
 #include "GSComboComponent.h"
+#include "GSCrowdSettings.h"
 #include "GSCrowdSubsystem.h"
 #include "GSEnemyCharacter.h"
 #include "GSEnemyData.h"
@@ -986,13 +987,26 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Spawn <EnemyDataName> [Count=1] (locations from UGSSpawnLocationFinder). Types: %s"), *FString::Join(GetEnemyDataNames(), TEXT(", ")));
 			return;
 		}
+		const int32 Count = Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1;
+		// Prompt 61h: the short names of the crowd's types (BeatCop, Rusher) spawn light cops; the full enemy assets are
+		// still spawned by their asset name (gs.Spawn DA_Enemy_BeatCop).
+		const AGSGameMode* CrowdGameMode = PC->GetWorld()->GetAuthGameMode<AGSGameMode>();
+		const UGSCrowdSettings* CrowdSettings = CrowdGameMode ? CrowdGameMode->GetCrowdSettings() : nullptr;
+		const int32 CrowdType = CrowdSettings ? CrowdSettings->FindType(FName(*Args[0])) : INDEX_NONE;
+		if (CrowdType != INDEX_NONE)
+		{
+			if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC))
+			{
+				Crowd->SpawnCopsOfType(PC, CrowdType, Count);
+			}
+			return;
+		}
 		UGSEnemyData* Data = FindEnemyData(Args[0]);
 		if (!Data)
 		{
 			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Spawn: unknown enemy '%s'. Types: %s"), *Args[0], *FString::Join(GetEnemyDataNames(), TEXT(", ")));
 			return;
 		}
-		const int32 Count = Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1;
 		SpawnEnemiesAround(PC, Data, Count);
 	}
 	else if (Command == TEXT("God"))

@@ -108,12 +108,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Wave")
 	int32 GetWaveEnemiesRemaining() const { return WaveEnemiesRemaining; }
 
-	/** Wave enemies alive, every open round together. */
+	/** Special enemies (full AGSEnemyCharacters) alive, every open round together. */
 	UFUNCTION(BlueprintPure, Category = "Wave")
 	int32 GetWaveEnemiesAlive() const { return WaveEnemiesAlive; }
 
+	/** Prompt 61h: light cops alive (the crowd). TODO(co-op): not replicated (single-player first). */
+	UFUNCTION(BlueprintPure, Category = "Wave")
+	int32 GetWaveCrowdAlive() const { return WaveCrowdAlive; }
+
 	/** Server only. Broadcasts OnWaveCountsChanged when any count changed. */
-	void SetWaveCounts(int32 InTotal, int32 InRemaining, int32 InAlive);
+	void SetWaveCounts(int32 InTotal, int32 InRemaining, int32 InAlive, int32 InCrowdAlive = 0);
 
 	/**
 	 * The wave counts changed (server). TODO(co-op): the counts replicate without a RepNotify, so clients don't get
@@ -168,6 +172,9 @@ protected:
 
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Replicated, Category = "Wave")
 	int32 WaveEnemiesAlive = 0;
+
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Wave")
+	int32 WaveCrowdAlive = 0;
 
 	/** Multipliers applied to enemies spawning this round (GE_EnemyRoundScaling). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Replicated, Category = "Difficulty")

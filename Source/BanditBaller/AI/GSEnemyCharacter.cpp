@@ -145,6 +145,21 @@ void AGSEnemyCharacter::ApplyEnemyDataVisuals()
 	}
 	MeshComp->SetRelativeScale3D(EnemyData->MeshScale);
 
+	// The capsule follows a bigger (or smaller) body, and the body keeps standing on the capsule's bottom.
+	if (const AGSEnemyCharacter* Defaults = GetClass()->GetDefaultObject<AGSEnemyCharacter>())
+	{
+		const UCapsuleComponent* DefaultCapsule = Defaults->GetCapsuleComponent();
+		const USkeletalMeshComponent* DefaultMesh = Defaults->GetMesh();
+		const float Scale = FMath::Max(EnemyData->CapsuleScale, 0.1f);
+		if (DefaultCapsule && DefaultMesh && !FMath::IsNearlyEqual(Scale, 1.f))
+		{
+			GetCapsuleComponent()->SetCapsuleSize(DefaultCapsule->GetUnscaledCapsuleRadius() * Scale, DefaultCapsule->GetUnscaledCapsuleHalfHeight() * Scale);
+			FVector MeshLocation = DefaultMesh->GetRelativeLocation();
+			MeshLocation.Z = DefaultMesh->GetRelativeLocation().Z * Scale;
+			MeshComp->SetRelativeLocation(MeshLocation);
+		}
+	}
+
 	// One dynamic material per slot (the slot's own entry, else the fallback), so the wind-up glow (TelegraphAmount)
 	// reaches every part of the body.
 	BodyMaterials.Reset();

@@ -77,10 +77,12 @@ the camera is pulled back and up, with four presets to choose from and a tilt-sh
 preset 3 is the default camera (61e); Rushers are at most 30% of a generated wave (61c, run after 61e); the dash is earned
 through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000 light cops (one manager, flow field,
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
-kills through the kill path, drops in piles); **next is Prompt 61h** (the crowd in real rounds), then 61i and 62. After M2d's
+kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
+from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); **next is Prompt 61i** (3,000 in real
+combat), then 62. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Crowd combat" (Prompt 61g), not pushed. The build is clean and all 80 automation tests pass in about 303 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Crowd in rounds" (Prompt 61h), not pushed. The build is clean and all 81 automation tests pass in about 387 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -165,7 +167,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61c | Fix (run after 61e): `UGSEnemyData::MaxWaveShare` (0 = no limit), a per-type share of a generated wave by count, with the ranged cap (a pack cut to fit, none below PackMin); the Rusher 0.3; round 10 is 44–46 cops instead of 65–78; `[wave]` line shows the share; `Round.TypeShareCap` | a086201 |
 | M2d 61d | The dash is earned: `DA_DashSettings.MaxCharges` 1 → 0, Dash Charge's first pick gives the first charge (+1 / +2 / +3); with no charge the dash input does nothing (refused before the cooldown check) and the HUD dash icon is hidden; Dash Charge card "Unlocks the dash…" until owned (`DescriptionsByOwnedStacks`); no dash in the hub; `Upgrades.DashCharge` rewritten, a charge granted first in the tests that dash | c82ad00 |
 | M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, 5266a3d |
-| M2d 61g | Crowd combat: light cops have 30 health and an 85% hit capsule; one damage function (`DamageCop`, the same numbers as GE_Damage); guns, projectiles, the Tomahawk, area weapons, Powder Keg and every weapon's targeting reach them (`FGSTarget`, `GSTargets::`); kills through the shared kill path at a position (combo, cash and XP in piles, 2% health orbs, Leech per 10 crowd kills, Powder Keg); every Powder Keg chain stops after 3 links; piles (2 m, 300 of a kind, nothing lost); 60 crowd damage numbers, one per area attack; tip-over and dithered fade; `Crowd.Combat` | (this commit) |
+| M2d 61g | Crowd combat: light cops have 30 health and an 85% hit capsule; one damage function (`DamageCop`, the same numbers as GE_Damage); guns, projectiles, the Tomahawk, area weapons, Powder Keg and every weapon's targeting reach them (`FGSTarget`, `GSTargets::`); kills through the shared kill path at a position (combo, cash and XP in piles, 2% health orbs, Leech per 10 crowd kills, Powder Keg); every Powder Keg chain stops after 3 links; piles (2 m, 300 of a kind, nothing lost); 60 crowd damage numbers, one per area attack; tip-over and dithered fade; `Crowd.Combat` | 63ff9a8 |
+| M2d 61h | Crowd in rounds: every round's Beat Cops and Rushers are light cops (two crowd types, `CopsByRound` 50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, Rushers 20–30% from round 4, health and touch × the round's multipliers, 35–60 m off camera, left-behind cops moved, an attack loop near the player, the Rusher baked from Blender); specials bought with crowd ÷ 50 (Patrol Officer only, drawn at 110%, at most 60); roll-over at 10% left or 45 s, fast clear within 45 s, breather at 10% / 45 s; DT_Waves unused; HUD "cops · specials"; `Crowd.Rounds` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -4970,6 +4973,179 @@ only from `gs.Crowd.Test`; rounds, waves and today's enemies are unchanged.
   - A new run clears the crowd.
 - **Full suite:** 80 tests, all passing, in 303 s.
 
+### Prompt 61h — Crowd in rounds
+The light cops come from the rounds now. Every round's Beat Cops and Rushers are light cops (`UGSCrowdSubsystem`). The
+full enemies are the "specials" (today only the Patrol Officer). The round rules are made for thousands.
+
+- **Two crowd types** (`DA_CrowdSettings.Types`, `FGSCrowdCopType`; index 0 = Beat Cop, 1 = Rusher):
+  - Values in **Tuning values** (Crowd).
+  - The single-type fields of 61f / 61g moved into the types: `Health`, `CashPerKill`, `XPPerKill`, `DrawScale`,
+    `HitRadius`, `Mesh`, `Materials`, `DyingMaterials`, the loop frames. `SpeedFrom` / `FallbackSpeed` became per-type
+    `Speed` / `SpeedVariance`; `TouchDamage` and `KillTypeName` are per type.
+  - **The Rusher's look:** `Art/Blender/CrowdRusher.blend`, made by opening `LowPolyBody.blend` and saving it as a new
+    file (LowPolyBody.blend unchanged). It is the body with `SM_RusherVest` (on `spine_04`) and `SM_RusherHeadband` (on
+    `head`) merged, each vertex on one bone. Then `SK_CrowdRusher` → `SM_CrowdRusher`, baked into
+    `DA_CrowdRusher_VAT` with its three textures, and 9 `MI_CrowdRusher_*` (the `MI_Rusher_*` colours) with `_Dying`
+    copies. Drawn at 80%, 85% wide.
+  - **The second loop:** `MM_Attack_01` (a punch; the Beat Cop's baton swings with it), baked after the run loop in
+    both bakes (Beat Cop re-baked): frames 0–53 run, 54–84 attack. A cop within 1.5 m of the player and under 150 cm/s
+    plays it at rate 1; it goes back to the run loop past 1.95 m or over 250 cm/s. The custom data is written only when
+    the state changes.
+  - **Drawing:** one living and one dying instanced mesh per type. Each cop keeps its instance index, with a reverse
+    map per type, so a swap-remove keeps the arrays and the instances in step.
+- **A cop's round, health and touch:**
+  - Every light cop has a type and a round (0 for `gs.Spawn` / `gs.Crowd.Test` cops).
+  - Health = the type's health × `DA_DifficultyCurve` health at its round; touch = the type's touch × the damage
+    multiplier. A round-0 cop uses the newest round's.
+  - **Touch** is still one hit for the whole crowd every 0.5 s, using the nearest touching cop's damage.
+  - **A kill** (`AGSGameMode::HandleCrowdKill(Location, Killer, Round, Type)`): stats, cash and XP for the cop's own
+    round (round 0 → the newest), the type's pay, drops into that round's piles, `OnCrowdKilled` with the round (the
+    wave director counts it). Run stats count the kill as `BeatCop` or `Rusher` (was `LightCop`). Damage dealt counts
+    for the cop's round too (`HandleCrowdDamage(..., Round)`).
+  - **Piles at the cap** go to the nearest pile of the drop's own round; a round with no pile starts one (the cap can
+    be passed by one per open round).
+- **Rounds** (`UGSWaveDirector`; `FGSRoundWave` has a crowd part: `CrowdQueue` of types, total, spawned, killed, lost,
+  by type, gap and the next due time):
+  - **Every round is built from its round stream** (same seed, same round): the crowd count from `CopsByRound`; from
+    round 4 the Rusher share rolled 20–30% and the types shuffled; the specials bought from the pool with a budget of
+    crowd ÷ `CrowdPerBudgetPoint` 50 (`UGSWaveSettings::GetSpecialsBudget`); the specials' arrivals shuffled.
+    `BuildRoundWave(Round, Queue, &Crowd)` gives both.
+  - **DT_Waves is left unused** (in the project, unread). `BudgetBase`, `BudgetPerRound`, `BudgetCurve` and
+    `GetBudget` are removed.
+  - **The pool** (`DA_WaveSettings.EnemyPool`) is the Patrol Officer only. The full Beat Cop and Rusher are in no round;
+    `DA_Enemy_BeatCop` and `DA_Enemy_Rusher` are kept (`gs.Spawn DA_Enemy_BeatCop` spawns the full one).
+  - **The ranged cap counts the whole wave** (`PurchaseWave(..., OtherEnemies)`): the light cops are part of it, so
+    `MaxRangedShare` 0.4 limits nothing today (Next up, 62).
+  - **Arrival:** a round's light cops evenly over `RoundSpawnWindow` 20 s (several per frame when due, at most 400), oldest
+    round first; the specials as before, with their markers. `MaxAliveEnemies` 60 (was 100).
+  - **The crowd cap** is the newest round's crowd count, every round's light cops together. At the cap the stream waits
+    and nothing is banked (`bCrowdHeld`).
+  - **Placement** (`UGSCrowdSubsystem::SpawnRoundCops` / `FindRoundSpot`): walkable cells the flow field reaches,
+    35–60 m from the player, off camera for the first half of the 24 tries, from a stream of the run seed and the round
+    (the run stream is untouched). No markers.
+  - **Left behind:** every 0.5 s a cop more than 90 m from the player moves to a new spot by the same rule, keeping its
+    health and round (`GetRelocations`).
+  - **"Enemies left"** of a round = specials to come + telegraphing + alive, plus light cops to come + alive in that round.
+  - A skip (`ForceClearOpenRounds`) and `StopAll(despawn)` remove the round's light cops too.
+- **Round rules** (`AGSGameMode`, `DA_RoundSettings`):
+  - **Roll-over:** the next round starts when the newest has `RollOverShare` 10% or fewer of its enemies left, or
+    `RoundTimeLimit` 45 s after it started (`UGSRoundSettings::IsRollOverReady`). The director checks every open round
+    each tick, so the time limit fires on its own.
+  - **Removed:** `RollOverRemaining`, `CombatFallbackDuration` with the safety timer (`HandleSafetyTimerExpired`,
+    `GetSafetyTimeRemaining`), and the fast-clear fields (`FastClearBaseTime`, `FastClearTimePerEnemy`,
+    `GetFastClearTime`).
+  - **A round clears** when its own last enemy dies; its bonus is paid then. **Fast clear** = cleared within the 45 s
+    limit. The no-damage bonus, the vacuum, the save at each clear and the level-up pause are unchanged.
+  - **Breather** (after every 10th round): no roll-over. At 10% or 45 s the 10 s breather begins; leftovers stay and
+    chase, spawning pauses for every open round (`SetSpawningPaused`: telegraphs cancelled and their enemies queued
+    again, due times shifted on resume), then the next round starts.
+- **Specials:** `UGSEnemyData::CapsuleScale` (new, default 1) scales the capsule and the mesh's offset.
+  `DA_Enemy_PatrolOfficer`: `MeshScale` 1.1 and `CapsuleScale` 1.1.
+- **HUD and debug:**
+  - **HUD:** the round line reads "122 cops · 5 specials" (light cops alive, full enemies alive), in Combat and in the
+    breather.
+  - **GameState:** `WaveCrowdAlive` (not replicated, `TODO(co-op)`).
+  - **`gs.Debug.Round`** shows the same, each open round's enemies left (light cops and specials), the 10% / 45 s rule
+    and the breather rule.
+  - **`gs.Spawn BeatCop|Rusher [N]`** places light cops of that type (round 0); a full asset name spawns the full one.
+    `gs.Crowd.Test` and `gs.Crowd.Stats` work as before.
+- **Run start:** the crowd's grid is built 8 rows a frame from the start of the run (about 2 s of the countdown) instead
+  of in one 130 ms frame, which broke the timing tests. `BeginPIE` waits until it is built.
+- **Rounds 1–30** (`Crowd.Rounds`, seed 6301; health and touch at the round's multipliers; pistol 45 a shot):
+
+  | Round | Beat Cops | Rushers | Specials | Beat Cop health | Touch | Pistol shots |
+  |---|---|---|---|---|---|---|
+  | 1 | 50 | 0 | 0 | 30.0 | 12.0 | 1 |
+  | 2 | 100 | 0 | 1 | 33.0 | 12.5 | 1 |
+  | 3 | 150 | 0 | 1 | 36.0 | 12.9 | 1 |
+  | 4 | 142 | 58 | 2 | 39.0 | 13.3 | 1 |
+  | 5 | 178 | 72 | 2 | 42.0 | 13.8 | 1 |
+  | 6 | 236 | 64 | 3 | 45.6 | 14.3 | 2 |
+  | 7 | 277 | 73 | 3 | 49.2 | 14.8 | 2 |
+  | 8 | 311 | 89 | 4 | 52.8 | 15.2 | 2 |
+  | 9 | 359 | 91 | 4 | 56.4 | 15.7 | 2 |
+  | 10 | 359 | 141 | 5 | 60.0 | 16.2 | 2 |
+  | 11 | 446 | 154 | 6 | 64.5 | 16.7 | 2 |
+  | 12 | 544 | 156 | 7 | 69.0 | 17.3 | 2 |
+  | 13 | 593 | 207 | 8 | 73.5 | 17.8 | 2 |
+  | 14 | 659 | 241 | 9 | 78.0 | 18.4 | 2 |
+  | 15 | 758 | 242 | 10 | 82.5 | 18.9 | 2 |
+  | 16 | 818 | 282 | 11 | 87.0 | 19.4 | 2 |
+  | 17 | 886 | 314 | 12 | 91.5 | 20.0 | 3 |
+  | 18 | 940 | 360 | 13 | 96.0 | 20.5 | 3 |
+  | 19 | 1,015 | 385 | 14 | 100.5 | 21.1 | 3 |
+  | 20 | 1,071 | 429 | 15 | 105.0 | 21.6 | 3 |
+  | 21 | 1,206 | 444 | 16 | 109.5 | 22.2 | 3 |
+  | 22 | 1,355 | 445 | 18 | 114.0 | 22.8 | 3 |
+  | 23 | 1,411 | 539 | 19 | 118.5 | 23.4 | 3 |
+  | 24 | 1,510 | 590 | 21 | 123.0 | 24.0 | 3 |
+  | 25 | 1,599 | 651 | 22 | 127.5 | 24.6 | 3 |
+  | 26 | 1,842 | 558 | 24 | 132.0 | 25.2 | 3 |
+  | 27 | 1,851 | 699 | 25 | 136.5 | 25.8 | 4 |
+  | 28 | 1,992 | 708 | 27 | 141.0 | 26.4 | 4 |
+  | 29 | 2,079 | 771 | 28 | 145.5 | 27.0 | 4 |
+  | 30 | 2,154 | 846 | 30 | 150.0 | 27.6 | 4 |
+
+  A Rusher has half a Beat Cop's health (one pistol shot up to round 16), touch 5 × the same multiplier.
+- **Pace** (`Round.RollOverPace`, god mode, `gs.KillAll` once a game second from round 1's Combat): round 10 starts
+  after **162.7 s**, the breather at 180.7 s, round 20 after **353.8 s** (at most 127 light cops alive). Before 61h the
+  same play reached round 10 in 117 s. A round's light cops all arrive in 20 s (round 10: 30 s, held by the cap while
+  round 9's leftovers lived); every round's fast-clear limit is 45 s.
+- **Frame time, three weapons** (one quick reading each; PIE in the editor viewport, not immersive; frame cap lifted,
+  god mode, camera preset 3; Barbed Wire, Dynamite and Molotov at power 0, the pistol; `gs.Round.Set N`, then
+  `gs.Crowd.Stats 8` while the round's cops arrived and the weapons killed them):
+
+  | Round | Light cops alive (avg) | fps | Frame avg / p95 / worst | Game avg | Render avg | GPU avg | Crowd game thread |
+  |---|---|---|---|---|---|---|---|
+  | 10 | 293 | 176 | 5.68 / 8.29 / 16.4 ms | 4.40 | 5.65 | 4.63 | 0.13 ms |
+  | 20 | 949 | 160 | 6.25 / 8.85 / 27.5 ms | 5.52 | 5.89 | 5.04 | 0.31 ms |
+
+  Both far inside 60 fps. The weapons kill as fast as the cops arrive, so round 20 never had its full 1,500 at once; 61i
+  measures 3,000 in combat.
+
+- **PIE check** (town, `gs.God 1`, the pistol and Barbed Wire, auto-pick on, no `gs.KillAll`):
+  - Round 1: 50 light cops from 35–60 m. The Barbed Wire ring killed them as they reached the player; cleared in 32.2 s
+    (fast clear, $95 + $50, Barbed Wire 1,485 damage, pistol 15).
+  - Rounds 2–4 each rolled over about 30 s in, at 10% left. Each stayed open because its Patrol Officers keep 15–25 m
+    away, outside the ring, and only the pistol reaches them (with MCP's delay most shots missed; at `slomo 0.05` one
+    hit for 45 and a second shot killed one). By round 5 four rounds were open, with 5 specials alive.
+  - The screenshot in round 5: "122 cops · 5 specials", the crowd round the ring playing the attack loop, Rushers in
+    their lime vests mixed in, a 479 combo.
+- **Decided here, to confirm:**
+  - The second loop is `MM_Attack_01`, within 1.5 m.
+  - The Rusher's hit radius is 24 cm.
+  - The crowd cap is the newest round's crowd count.
+  - Round-0 cops (`gs.Spawn`, `gs.Crowd.Test`) count to the newest round's stats, not to any round's "enemies left".
+  - The breather pauses spawning for every open round; their queued enemies come after it.
+  - DT_Waves left unused; `RollOverRemaining`, `CombatFallbackDuration`, the fast-clear fields and the budget fields
+    removed.
+  - The Patrol Officer's 110% capsule is a new `CapsuleScale` field.
+  - At the pile cap a drop stays in its own round's piles.
+  - The grid is built over the countdown, and the HUD shows the counts in the breather too.
+- **Tests:** new `Crowd.Rounds` (see the test table). Changed (each only where a rule changed; nothing loosened):
+
+  | Test | Old claim | Why it is untrue now | New claim |
+  |---|---|---|---|
+  | `Round.WaveDirector` | round 1 is DT_Waves' Round1 | DT_Waves unused | round 1 is 50 light cops and no specials; the rest unchanged |
+  | `Round.WaveBudget` | the purchase spends 5 + 5 × round | the budget fields are gone | round 12's specials budget is 700 / 50 = 14 and is spent; the alive-cap checks unchanged |
+  | `Round.RangedCap` | generated waves are at most 40% ranged; DT_Waves rows not capped | the cap counts the whole wave; DT_Waves unused | the purchase rule still holds on the old pool and budgets; real rounds 1–30: crowd = `CopsByRound`, specials spend their budget, the whole wave ≤ 40% ranged; a ranged-only pool buys nothing past the share |
+  | `Round.RollOver` | the next round starts at 3 left; fast clear 8 s + 1.5 s per enemy | `RollOverRemaining` and the fast-clear fields are gone | round 15 → 16 at 10% left; the crowd arrives evenly; fast clear iff within 45 s; RollOverRemaining 0 / 100 became share 0 / 0.99 |
+  | `Round.Breather` | a full clear, then the breather; a 180 s safety guard | both rules replaced | the breather starts at 10% with the leftovers alive (by id) and chasing, spawning paused, the HUD showing the counts; the guard step became "the breather by the time limit" (round 20 on a 2 s copy) |
+  | `Round.RollOverPace` | a report to round 10 | rounds are 10× bigger | the report to round 20, with the breather; arrival vs the 45 s limit |
+  | `Round.AliveCap100` | 100 alive | the cap is 60 | 60 specials alive at most (rounds 31–33); name kept |
+  | `Round.BiggerWaves` | the 5 + 5 × round budget and DT_Waves sizes | both gone | `CrowdPerBudgetPoint` 50, `CopsByRound`, the budget spent, ≤ 40%, bigger than the old waves |
+  | `Round.TypeShareCap` | the settings pool; DT_Waves not limited; the director's wave | the pool has no Rusher, DT_Waves unused | the share rule on the old pool {Beat Cop, Rusher, Patrol Officer} at 5 + 5 × round; rounds 1–5 have no full Rusher and crowd = `CopsByRound`; the purchase from the round stream |
+  | `Round.ClearBonus` | fast-clear limit 8 s + 1.5 s per enemy | the limit is 45 s | round 2 misses fast clear by waiting past 45 s; light cop pay ($1 each) |
+  | `Enemies.Rusher` | in the pool; DT_Waves packs; `gs.Spawn Rusher` spawns the full one | not in the pool, DT_Waves unused, `gs.Spawn Rusher` places light ones | no full Rusher in rounds 1–30, light Rushers from round 4; the full one by its asset name; the pack and cap steps on a test pool with a copy of the Rusher (MaxAliveOfType set on the copy, no longer on the real asset) |
+  | `Crowd.Test`, `Crowd.Combat` | single-type settings fields; kills as `LightCop` | fields moved into the types; kills by type | the same checks on `Types[0]`; kills as `BeatCop` |
+  | `Map.StartRunPortal` | round 1's specials in the 12–25 m ring | round 1 has only light cops | light cops 35–60 m out, reachable, inside the boundary; no specials |
+  | `Run.SameSeedSameRun` | the same waves and spawn points | light cops are placed too | also the same light-cop order and placement |
+  | `UI.RoundHUD` | "N enemies left · N alive" | the line changed | "N cops · N specials" |
+
+  Also: `KillAllEnemiesAsPlayer` kills light cops too; `BeginPIE` waits for the crowd grid.
+- **Full suite:** 81 tests, all passing, in 387 s (was 303 s: `Round.RollOverPace` 36 s, `Round.WaveDirector` 20 s and
+  `Round.ClearBonus` 20 s now run bigger rounds).
+
 ---
 
 ## Console commands and CVars
@@ -4978,7 +5154,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 
 | Command / CVar | What it does |
 |---|---|
-| `gs.Spawn <Enemy> [Count=1]` | Spawn enemies around the player via the spawn finder (`BeatCop`, `PatrolOfficer` or a full `DA_Enemy_*` name). |
+| `gs.Spawn <Enemy> [Count=1]` | Spawn enemies around the player. Since Prompt 61h `BeatCop` and `Rusher` place light cops of that type 35–60 m out (round 0); `PatrolOfficer` or a full `DA_Enemy_*` name (`DA_Enemy_BeatCop`) spawns full enemies via the spawn finder. |
 | `gs.KillAll` | Kill every living enemy through GE_Damage, credited to the player (they drop cash and XP orbs; no XP until the orbs are collected). Since Prompt 61g also every light cop of the crowd test, as the player's kills. |
 | `gs.God [0\|1]` | Toggle/set damage immunity (one `State.Invulnerable` count). |
 | `gs.GiveWeapon <Weapon>` | Equip `Rifle` / `Pistol` / `PatrolCarbine` with a full mag (replaces the equipped one if both slots are full). |
@@ -5128,7 +5304,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (80, all passing, about 303 s)
+## Automation tests (81, all passing, about 387 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5219,6 +5395,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Camera.TiltShift` | Prompt 61b: `M_TiltShift` is a post-process material on the movement settings, its bands stop well clear of the crosshair; `gs.Camera.TiltShift` is 0 by default: strength 0, no pass, no blendables on the camera; 0.15: strength 0.15, the pass is on, the bottom band starts below the player's feet on screen; aiming fades it (between 0 and 0.15 after 0.1 s) and removes the pass once aimed; releasing brings it back; 0 again removes it. Game time ×2. |
 | `Crowd.Test` | Prompt 61f: DA_CrowdSettings on the GameMode (mesh, GE_Damage, touch 12 every 0.5 s, ring 20–60 m); `gs.Crowd.Test 200` gives 200 light cops and 200 instances and no AGSEnemyCharacter, every one on a walkable cell the flow field reaches, 20–60 m out, none inside geometry; the nearest gets within 3 m in under 20 s of game time; 8 s later none has been inside geometry in any frame, no pair is closer than 70 − 10 cm and at least 15 are within 5 m; god mode off for 2 s: at least one touch hit, each 12, at most 5, at least 0.5 s apart; god mode on for 2 s: no Health lost while touching; 7 cops placed behind the plaza building (the building on the straight line to the player) all go round it to within 3 m, never inside geometry, and keep their spacing; `gs.Crowd.Test 0` removes every cop and instance. Game time ×4, god mode on except the touch window. |
 | `Crowd.Combat` | Prompt 61g, on the ring road with frozen light cops placed by the test (settings copies where a value is changed): DA_CrowdSettings (health 30, $1 / 1 XP, 2% orbs, Leech per 10, 85%, piles 2 m / 300 / 300, 60 numbers, dying materials) and MaxChainLinks 3; the hit capsule is the drawn body's height (about 154 cm) and the instances are drawn at 0.85; TraceShot hits the nearest cop on its line and not the one behind, with one Pierce both in order, nothing over their heads, and a wall in between blocks it; a real zero-spread pistol shot kills the near cop (one round), the cop behind keeps 30, combo 1, round kills +1, 30 gun damage; $1 and 1 XP lie in piles and are gained only at the pickup; Barbed Wire at Damage 1.5 with crit chance 0 / 100% / 200%: the full enemy loses 7.5 / 15 / 22.5 a tick and the light cop exactly as much, both counted as Barbed Wire; Floating Gun, Razor Cards, Lucky Coin (bouncing cop to cop), Tomahawk (three cops on its line), Dynamite and Molotov (a full enemy and two cops in one attack) each hurt every cop placed, under their own source; one Powder Keg blast hits a full enemy and two cops for 30 each; 10 kills pay $1 × the combo multiplier at each kill (more than $10) and 10 XP, count 10 combo and 10 round kills as LightCop; 50 kills inside 2 m leave 1–5 piles of each kind holding $50 and 50 XP, a big pile drawn bigger; with the cap at 2 (1 cm merge) 2 piles of each kind still hold $50 and 50 XP; orb chance 0 / 1: 0 / 10 orbs for 10 kills; Leech 1: 9 crowd kills heal 0, the 10th 1, 20 kills 2, a full enemy 1; Powder Keg at exactly 100% on 10 cops 2.5 m apart: 3 blasts, 4 dead, the 5th alive; a cop touching the player is killed: one cop left at once, gone (no dying instance) within 1.5 s, no touch hit after its death; 100 single hits ask for 100 numbers and 60 are on screen, an area scope over 30 hits adds one; gs.KillAll kills the light cops as 3 player kills; gs.Crowd.Test 50 places 50 and spawns no AGSEnemyCharacter. Game time ×2. |
+| `Crowd.Rounds` | Prompt 61h: DA_CrowdSettings types (Beat Cop 30 / 12 / 85%, Rusher 15 / 5 / 780 cm/s / 80%, from round 4, share 0.2–0.3), `CopsByRound` 50 / 500 / 1,500 / 3,000 / 3,000 at rounds 1 / 10 / 20 / 30 / 35, 35–60 m, 90 m, `RollOverShare` 0.1, `RoundTimeLimit` 45, MaxAliveEnemies 60, CrowdPerBudgetPoint 50, a pool of the Patrol Officer only; rounds 1–30 over 10 seeds: no Rusher before round 4, then 20–30%, specials spend crowd ÷ 50, the same seed the same rounds (logs the rounds 1–30 table); round 1 has 50 light cops and no specials; placed 35–60 m out on reachable cells inside the boundary; health and touch follow the round's multipliers, Rushers faster; the touch hit uses the nearest cop's damage; `gs.Spawn BeatCop 5` places 5 light cops and no AGSEnemyCharacter, both full assets still exist and are in no round; the Patrol Officer drawn and its capsule at 110%; the light cops alive never pass the newest round's count with rounds overlapping, and the stream waits at it; a kill counts for its own round while a later one runs; a cop moved 100 m away comes back 35–60 m out with the same health and round; fast clear paid inside 45 s and not after it; round 10 goes to the breather by the time limit (short copy) with no roll-over. Game time ×4. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5244,54 +5421,57 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
 
   | Enemy | HP | Speed | Combat | SpawnCost | MinRound | Cash |
   |---|---|---|---|---|---|---|
-  | BeatCop | 60 | 520 (±15%) | 12 dmg melee, 0.55 s wind-up, range 170 | 1 | 1 | $10 |
-  | PatrolOfficer | 45 | 430 (±12%) | range 15–25 m, backs off < 8 m, 0.4 s aim (body glow only, no laser since Prompt 59b), 4-shot bursts | 2 | 2 | $15 |
-  | Rusher (Prompt 61) | 30 | 780 (±10%) | 5 dmg melee, 0.25 s wind-up (glow), 0.4 s recovery, range 170; packs of 4–6 | 0.5 each | 4 | $5, 5 XP |
+  | BeatCop (full; since Prompt 61h in no round, `gs.Spawn DA_Enemy_BeatCop`) | 60 | 520 (±15%) | 12 dmg melee, 0.55 s wind-up, range 170 | 1 | 1 | $10 |
+  | PatrolOfficer (drawn at 110% with a 110% capsule since Prompt 61h) | 45 | 430 (±12%) | range 15–25 m, backs off < 8 m, 0.4 s aim (body glow only, no laser since Prompt 59b), 4-shot bursts | 2 | 2 | $15 |
+  | Rusher (Prompt 61; full; since 61h in no round, `gs.Spawn DA_Enemy_Rusher`) | 30 | 780 (±10%) | 5 dmg melee, 0.25 s wind-up (glow), 0.4 s recovery, range 170; packs of 4–6 | 0.5 each | 4 | $5, 5 XP |
 
   XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
   0.3 (at most 30% of a generated wave), the others 0 (no limit). Corpses stay 5 s (at most 20 at
   once since Prompt 60).
-- **Crowd test** (DA_CrowdSettings, Prompt 61f; a test, not used by the game):
-  - grid cells 100 cm, cop radius 35 cm, obstacle band 30–170 cm above the ground;
+- **Crowd** (DA_CrowdSettings; the light cops, since Prompt 61h the Beat Cops and Rushers of every round):
+  - grid cells 100 cm, cop radius 35 cm, obstacle band 30–170 cm above the ground; since 61h built 8 rows a frame from
+    the start of the run (about 2 s of the round 1 countdown);
   - flow field rebuilt on a player cell change (at most every 0.1 s) and every 0.5 s;
-  - speed from `DA_Enemy_BeatCop` (520 cm/s ±15%), turning 3,000 cm/s² and 720°/s;
-  - cops kept 70 cm apart, 70 cm from the player, and stop inside 90 cm;
-  - spawn ring 20–60 m, at most 10,000 cops;
-  - touch damage 12 within 100 cm, at most every 0.5 s (GE_Damage);
-  - run loop frames 0–53, played at speed / 600; mesh turned −90°; shadows on;
-  - since Prompt 61g:
-    - 30 health, drawn at 85% with a 29 cm capsule as tall as the drawn body (154 cm);
-    - $1 and 1 XP a kill, a 2% health orb chance, and one Leech heal per 10 crowd kills;
-    - a dead cop tips over in 0.35 s and is gone at 1.0 s;
-    - piles merge within 2 m, at most 300 cash and 300 XP piles, drawn at the cube root of the value up to ×3;
-    - at most 60 crowd damage numbers.
-- **Rounds** (DA_RoundSettings, since Prompt 59): a 3 s PreRound before round 1 only; the next round starts when the
-  newest has `RollOverRemaining` 3 or fewer enemies left (after one of its own kills); each round's enemies arrive one
-  at a time over `RoundSpawnWindow` 20 s (gap kept within 0.25–2 s: 4 enemies 2 s apart, 13 enemies 1.54 s, 40+ 0.5 s);
-  after every `BreatherEveryRounds` 10th round a full clear, then a `BreatherDuration` 10 s breather; the 180 s
-  `CombatFallbackDuration` guards only the wait before a breather; the save at a clear waits up to `ClearSaveMaxWait`
-  3 s for its vacuum. GameOver (death) is untimed.
+  - turning 3,000 cm/s² and 720°/s; cops kept 70 cm apart, 70 cm from the player, and stop inside 90 cm;
+  - `gs.Crowd.Test` ring 20–60 m, at most 10,000 cops;
+  - one touch hit for the whole crowd at most every 0.5 s within 100 cm, the nearest touching cop's damage (GE_Damage);
+  - a dead cop tips over in 0.35 s and is gone at 1.0 s;
+  - piles merge within 2 m, at most 300 cash and 300 XP piles, drawn at the cube root of the value up to ×3; at the cap a
+    drop goes to the nearest pile of its own round (a round with none starts one);
+  - at most 60 crowd damage numbers; a 2% health orb chance, and one Leech heal per 10 crowd kills;
+  - **types** (Prompt 61h; `Types`, health and touch × the round's DA_DifficultyCurve multipliers at spawn):
+
+    | Type | Health | Speed | Touch | Pay | Drawn at | Hit radius | From round | Share of a round |
+    |---|---|---|---|---|---|---|---|---|
+    | Beat Cop | 30 | 520 ±15% | 12 | $1, 1 XP | 85% | 29 cm | 1 | the rest |
+    | Rusher | 15 | 780 ±10% | 5 | $1, 1 XP | 80%, 85% wide | 24 cm | 4 | 20–30% (round stream) |
+
+    Run loop frames 0–53 (played at speed / 600), attack loop 54–84 (play rate 1) within 1.5 m of the player and under
+    150 cm/s (back to the run loop past 1.95 m or 250 cm/s);
+  - **cops per round** (`CopsByRound`, straight lines between, flat after 30): 50 in round 1, 500 in 10, 1,500 in 20,
+    3,000 in 30; the same number caps the light cops alive (every round together);
+  - a round's cops arrive evenly over `RoundSpawnWindow` 20 s, 35–60 m out (`RoundSpawnRingMin/Max`) on cells the flow
+    field reaches, off camera first, no markers; a cop more than 90 m (`LeftBehindDistance`) from the player is moved to
+    a new spot by the same rule (checked every 0.5 s).
+- **Rounds** (DA_RoundSettings, since Prompt 61h): a 3 s PreRound before round 1 only; the next round starts when the
+  newest has `RollOverShare` 10% or fewer of its enemies left (light cops and specials) or `RoundTimeLimit` 45 s after it
+  started; after every `BreatherEveryRounds` 10th round no roll-over: at 10% or 45 s a `BreatherDuration` 10 s breather
+  (nothing spawns, leftovers keep chasing); the save at a clear waits up to `ClearSaveMaxWait` 3 s for its vacuum.
+  GameOver (death) is untimed. (Before 61h: 3 left, a full clear before the breather and a 180 s safety guard.)
 - **Run end:** run summary input lock 1 s, fade-in 0.4 s and fade-out 0.5 s (WBP_RunSummary class defaults); camera
   fade before the hub opens 0.5 s (`ReturnToHubFadeTime`, BP_GSGameMode).
 - **Spawn ring** (DA_SpawnSettings): 12–25 m, 2 m spacing, 20 attempts, prefer off-screen. The user chose to keep
   12 m.
 - **Town map** (L_Town_Graybox, Prompt 26b): 300 × 300 m, boundary 30000 × 30000 cm with a 75 m ceiling, NavMesh
   bounds Z −5 to 35 m, EnemySpawn fallback points 142 m out on the axes, landmarks 125 m out.
-- **Wave table** (DT_Waves; the per-row interval and batch were removed in Prompt 59, spacing is the round settings'):
-
-  | Round | Enemies | Spawn gap |
-  |---|---|---|
-  | 1 | 4 melee | 2.0 s |
-  | 2 | 5 melee + 1 ranged | 2.0 s |
-  | 3 | 6 + 2 | 2.0 s |
-  | 4 | 7 + 3 | 2.0 s |
-  | 5 | 9 + 4 | 1.54 s |
-- **Generated waves** (DA_WaveSettings): Budget = 5 + 5 × round since Prompt 60 (was 5 + 2.5 × round; BudgetCurve empty),
-  e.g. round 8 = 45, round 15 = 80, round 27 = 140 (about 100 cops). MaxRangedShare 0.4 (Prompt 58: at most 40% of a generated wave ranged, by count), MaxGeneratedEnemies 150,
-  one at a time like every round (the batch fields were removed in Prompt 59), MaxAliveEnemies 100 since Prompt 60 (was 30; every open round together),
-  MaxCorpses 20 (Prompt 60), telegraph 0.75 s (M_EnemyLaser). Pool: BeatCop, PatrolOfficer, Rusher (Prompt 61; bought
-  as a pack of 4–6, one arrival; at most 30% of the wave since Prompt 61c). Spawn gap = RoundSpawnWindow / arrivals since
-  Prompt 61. Wave sizes since 61c: round 6 30–32, round 10 44–46, round 20 86–91 (seeds 6101–6103).
+- **Wave table** (DT_Waves): unused since Prompt 61h (left in the project; nothing reads it).
+- **Specials** (full enemies, DA_WaveSettings, since Prompt 61h): bought every round with a budget of the round's light
+  cops ÷ `CrowdPerBudgetPoint` 50 (round 10: budget 10 = 5 Patrol Officers at 2 each; round 30: 60 = 30). Pool:
+  PatrolOfficer only.
+  MaxRangedShare 0.4 counts the whole wave, light cops included, so it limits nothing today. MaxGeneratedEnemies 150,
+  `MaxAliveEnemies` 60 (was 100), MaxCorpses 20, telegraph 0.75 s (M_EnemyLaser). They arrive one at a time over the
+  20 s window like the crowd. Specials per round (seed 6301): 0 in round 1, 1 in 2–3, 5 in round 10, 15 in 20, 30 in 30.
+  (Before 61h: a budget of 5 + 5 × round bought Beat Cops, Patrol Officers and Rusher packs; DT_Waves rounds 1–5.)
 - **Difficulty curve** (DA_DifficultyCurve, linear, extrapolates past 30):
 
   | Round | 1 | 5 | 10 | 20 | 30 |
@@ -5436,9 +5616,18 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
-- Crowd test (Prompt 61f; a test, not used by the game):
-  - Since Prompt 61g the light cops can be fought, but they still come only from `gs.Crowd.Test` (not from rounds or
-    waves; 61h). Standing cops keep jogging in place (one baked loop). They don't block the player.
+- Crowd (Prompts 61f–61h; since 61h every round's Beat Cops and Rushers):
+  - Light cops don't block the player. Near the player they play the attack loop (a punch; the Beat Cop's baton swings
+    with it), but the touch hit is still one crowd hit every 0.5 s, not timed to the swing.
+  - `MaxRangedShare` 0.4 counts the whole wave since 61h (light cops included), so it limits nothing; with up to 3,000
+    light cops the cap has to be measured over the specials alone before the ranged specials of Prompts 62–66 matter.
+  - Round 10's last light cops can arrive late (30 s instead of 20 s in `Round.RollOverPace`): the cap (500) holds them
+    back while round 9's leftovers are still alive.
+  - The breather pauses spawning; a breather round's light cops still queued arrive after it, together with the next
+    round's.
+  - The 61h pace with `gs.KillAll` once a second: round 10 after 163 s, round 20 after 354 s of game time (the breather
+    included); the same play reached round 10 in 117 s before 61h.
+  - DT_Waves is unused (kept in the project); the Beat Cop and Rusher full assets are in no round.
   - The death is a tip-over and a dithered fade of the instance (no death animation). The pose freezes on the loop's
     first frame, so a cop can jump to that pose as it starts to fall.
   - Dynamite's target search counts the neighbours of every enemy and light cop in range (20 m) every 0.1 s. With a big
@@ -5977,10 +6166,13 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     - Dynamite's neighbour count is the first suspect for frame cost with a big crowd.
     - Piles merge only within a round.
     - A crowd kill counts for the newest round today.
-61h. **The crowd in real rounds:** light Beat Cops and Rushers from the wave director, health that grows with the round,
-    the new round rules, more baked animations, and cops left behind.
-61i. **3,000 in real combat**, measured in parts.
-62. **Shield** (round 6).
+61h. ~~**The crowd in real rounds.**~~ Done (see Prompt 61h): every round's Beat Cops and Rushers are light cops
+    (50 in round 1 to 3,000 from round 30), specials bought with crowd ÷ 50, roll-over at 10% left or 45 s.
+61i. **3,000 in real combat**, measured in parts. Notes from 61h: Dynamite's neighbour count and the flow-field rebuild
+    are still the first suspects; the round 20 reading in 61h is the starting point.
+62. **Shield** (round 6). Note for 62–66 (from Prompt 61h): `MaxRangedShare` 0.4 now counts the whole wave, light cops
+    included, so it limits nothing. Before a ranged special (Grenadier, Sniper, Drone) joins the pool, decide whether the
+    cap should count the specials alone.
 63. **Heavy** (round 10).
 64. **Grenadier** (round 8).
 65. **Sniper** (round 12). Note (from Prompt 59b): the aim-laser code (`AGSEnemyCharacter::UpdateAimLaser`) points the

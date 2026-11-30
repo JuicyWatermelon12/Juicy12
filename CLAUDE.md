@@ -15,22 +15,29 @@ single-player is finished or nearly finished.
   player dies (GameOver). There is no RoundClear phase since Prompt 59. There are no market visits during a
   run. Enemies drop cash and XP as pickups: a **flat amount per enemy type, the same in every round**. Income grows
   because later rounds spawn more enemies and the player kills faster.
-  - **Roll-over rounds** (M2d, Prompt 59, built): play stays split into rounds but feels continuous. The next round's
-    enemies start arriving when only a few (3) of the current round are left, with no countdown; enemies arrive in a
-    steady stream, not a few batches; the round-clear bonus is a small pop-up while play goes on. Every 10 rounds
-    there is a 10-second breather (placeholders; a boss goes there later). Level-ups still pause for the card pick.
+  - **Roll-over rounds** (M2d, Prompts 59 and 61h): play stays split into rounds but feels continuous. The next round
+    starts when the newest has 10% or fewer of its enemies left or 45 s after it started (`DA_RoundSettings`
+    `RollOverShare` / `RoundTimeLimit`), with no countdown. A round's enemies arrive evenly over 20 s. A round clears when
+    its own last enemy dies; its bonus (fast clear = within the 45 s) is a small pop-up while play goes on. After every
+    10th round there is no roll-over: at 10% or 45 s a 10-second breather starts (nothing spawns, leftovers keep
+    chasing; a boss goes there later). Level-ups still pause for the card pick.
 - **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
-  Beat Cop (baton, melee), Patrol Officer (carbine) and Rusher (fast, weak, packs of 4–6; Prompt 61) are built; Shield,
-  Grenadier, Heavy, Sniper and Drone come in M2d (rules for each: **New enemy types** below). Ranged enemies fire visible, dodgeable projectiles (no hit-scan), and at most 40% of a generated wave
-  is ranged (and at most 30% Rushers, Prompt 61c). Up to 100 are alive at once, at 60 fps (Prompt 60). Code names: `BeatCop` / `PatrolOfficer`
-  (`DA_Enemy_BeatCop`, `gs.Spawn BeatCop`, …; renamed from MeleeBandit / RangedBandit in Prompt 57).
+  - **Light cops** (since Prompt 61h): every round's Beat Cops and Rushers are light cops of the crowd (see **Crowd**):
+    50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Rushers (from round 4) are 20–30% of a round.
+  - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 50; today only the
+    Patrol Officer (carbine; drawn at 110%). At most 60 alive. Shield, Grenadier, Heavy, Sniper and Drone come in M2d as
+    specials (rules for each: **New enemy types** below).
+  - The full Beat Cop and Rusher (`DA_Enemy_BeatCop`, `DA_Enemy_Rusher`) are in no round; `gs.Spawn BeatCop|Rusher`
+    places light cops, `gs.Spawn DA_Enemy_BeatCop` the full one.
+  - Ranged enemies fire visible, dodgeable projectiles (no hit-scan). `MaxRangedShare` 0.4 counts the whole wave, light
+    cops included, so it limits nothing today (decide before the ranged specials of 62–66).
+  - Code names: `BeatCop` / `PatrolOfficer` / `Rusher` (renamed from MeleeBandit / RangedBandit in Prompt 57).
 - **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.**
   - A full enemy character can't get there: 100 cost about 8.4 ms.
-  - The crowd test (Prompt 61f; see **Crowd** below) ran 3,000 light cops at 112–122 fps on this PC (p95 under 10 ms).
+  - The crowd (Prompt 61f; see **Crowd** below) ran 3,000 light cops at 112–122 fps on this PC (p95 under 10 ms).
     They are one manager with a flow field and instanced, VAT-animated meshes.
-  - Since Prompt 61g the light cops can be fought: every weapon hurts them, and kills pay into piles.
-  - They aren't in the game yet: they don't come from rounds or waves.
-  - Next: 61h (the crowd in real rounds), then 61i (3,000 in real combat, measured in parts), then 62.
+  - Since Prompt 61g they can be fought; since Prompt 61h they are the rounds' Beat Cops and Rushers.
+  - Next: 61i (3,000 in real combat, measured in parts), then 62.
 - **After death:** a run summary, then back to the hub to spend or gamble cash.
 - **Playthrough progression:** cash, owned items and the gear loadout, saved to a player profile and kept across
   runs and deaths. Everything the player owns is active or usable from the start of the next run; how depends on the
@@ -234,8 +241,9 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - It uses `SK_LowPolyBody` with its own colours (`SlotMaterials`) and its own props made in Blender (`MeshAttachments`),
   set in `UGSEnemyData` as the other cops do, and today's animations. It must be easy to tell from every other type at
   25 m from the default camera. (`MeshScale` can change its build; the Rusher is 85% wide.)
-- It is in the `DA_WaveSettings` pool and appears in generated waves from its MinRound. `gs.Spawn <Name>` spawns it.
-  Packs (`PackMin` / `PackMax`, one arrival in the spawn stream) are available to any type.
+- It is a special: in the `DA_WaveSettings` pool, bought from its MinRound with the round's specials budget (light cops
+  ÷ 50; Prompt 61h). `gs.Spawn <Name>` spawns it. Packs (`PackMin` / `PackMax`, one arrival in the spawn stream) are
+  available to any type. (The Rusher of Prompt 61 is now a light cop; its full asset is in no round.)
 - It is damaged, killed and paid for like any enemy: the rifle and pistol, all seven weapons, Powder Keg, crits, the
   combo, cash, the XP orb and the health orb chance work on it with no special cases beyond what its own prompt says.
 - It never hurts another enemy.
@@ -245,18 +253,31 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   for room, like the alive cap.
 - A per-type share of a generated wave (`MaxWaveShare` in `UGSEnemyData`, 0 = no limit; since Prompt 61c): the wave never
   has more than that share of the type by count. It works with the 40% ranged cap: a pick or pack that would go over isn't
-  bought and the budget goes to the other types; a pack is cut to fit, and below PackMin none is bought. DT_Waves rows
-  aren't limited. The Rusher has 0.3. A pack type should usually get one, since one pick buys a whole pack.
+  bought and the budget goes to the other types; a pack is cut to fit, and below PackMin none is bought. The ranged cap
+  and the shares count the whole wave, light cops included, since Prompt 61h. A pack type should usually get one, since
+  one pick buys a whole pack.
 - It keeps the Prompt 60 performance switches on (the `UGSEnemyData` defaults), and its one-shot effects use
   `GSEffects::SpawnOneShot`. Since Prompt 60 a living enemy is hit on its capsule, not its body mesh, so the capsule has
   to cover the body.
 - It gets a new test, `Enemies.<Name>`, and a row in the enemy table in `docs/PROGRESS.md` (Tuning values).
 
 ## Crowd
-Built as a **test** (Prompt 61f) and made fightable in Prompt 61g. Rounds and waves don't use it yet (61h). Details and
-results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**).
+Built as a test (Prompt 61f), made fightable in Prompt 61g, and since Prompt 61h the rounds' Beat Cops and Rushers.
+Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, **Prompt 61h**).
+- **Rounds (61h):**
+  - **Types** in `DA_CrowdSettings.Types` (0 = Beat Cop: 30 health, touch 12, 85%; 1 = Rusher: 15, touch 5, 780 cm/s,
+    80% and lean, from round 4, 20–30% of a round). Health and touch × the round's `DA_DifficultyCurve` multipliers.
+  - **Count:** `CopsByRound` (50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, flat after); the newest round's count
+    also caps the light cops alive.
+  - **Arrival:** evenly over 20 s, 35–60 m out on cells the flow field reaches, off camera first, no markers; a cop more
+    than 90 m away is moved to a new spot.
+  - **Its round:** every cop carries one (0 for `gs.Spawn` / `gs.Crowd.Test`); its kills, cash, XP, damage, piles and
+    "enemies left" are that round's. Run stats count kills as `BeatCop` / `Rusher`.
+  - **Looks:** one instanced mesh per type; a cop within 1.5 m of the player plays the attack loop (`MM_Attack_01`,
+    frames 54–84) instead of the run loop.
+  - The grid is built a few rows a frame from the start of the run; tests wait for it in `BeginPIE`.
 - **Combat (61g):**
-  - **A light cop:** 30 health in the crowd's arrays, drawn at 85% with a matching capsule, stable ids
+  - **A light cop:** health in the crowd's arrays, drawn at its type's scale with a matching capsule, stable ids
     (`GetCopIndex` / `GetCopId`).
   - **Damage:** one damage function, `DamageCop` (see the GE_Damage rule).
   - **Weapons:** they target and hit enemies and light cops alike through `Combat/GSTarget.h` (`FGSTarget`,
@@ -276,15 +297,15 @@ results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**).
     include light cops.
 - **What it is:** thousands of "light cops" in one manager, `UGSCrowdSubsystem` (`AI/Crowd/`).
   - No actor, AI or ASC per cop: plain arrays, a 1 m flow field toward the player, spatial-hash separation and touch
-    damage (12 every 0.5 s, GE_Damage).
-  - Drawn with one instanced static mesh that plays a baked run loop (AnimToTexture VAT: `SM_CrowdBeatCop`,
-    `M_CrowdVAT`).
+    damage (one hit every 0.5 s for the whole crowd, the nearest cop's damage, GE_Damage).
+  - Drawn with one instanced static mesh per type that plays baked loops (AnimToTexture VAT: `SM_CrowdBeatCop`,
+    `SM_CrowdRusher`, `M_CrowdVAT`).
   - Tuning is in `DA_CrowdSettings` on BP_GSGameMode.
   - 3,000 ran at 112–122 fps on this PC.
 - **Commands:** `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
   - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows` and
     `gs.Crowd.Draw`.
-- Tests `Crowd.Test` and `Crowd.Combat`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
+- Tests `Crowd.Test`, `Crowd.Combat` and `Crowd.Rounds`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
 - **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the body with the cap and baton merged, each vertex
   on one bone) → AnimToTexture.
   - `ConvertSkeletalMeshToStaticMesh` gives `SM_CrowdBeatCop`.
@@ -368,7 +389,7 @@ results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**).
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 5 minutes (303 s for 80 tests in Prompt 61g). Tests that use the
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6.5 minutes (387 s for 81 tests in Prompt 61h). Tests that use the
   real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with

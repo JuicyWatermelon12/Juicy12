@@ -36,7 +36,7 @@ class UGSRunSummaryWidget;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSOnEnemyKilledSignature, AActor*, Enemy, AActor*, Killer);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSOnPlayerDiedSignature, APawn*, Player, AActor*, Killer);
 /** Prompt 61g: a light cop of the crowd died (it has no actor: Location is its body centre). */
-DECLARE_MULTICAST_DELEGATE_TwoParams(FGSOnCrowdKilledNative, const FVector& /*Location*/, AActor* /*Killer*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FGSOnCrowdKilledNative, const FVector& /*Location*/, AActor* /*Killer*/, int32 /*Round: the cop's wave round, 0 = none*/);
 
 /** Everything one kill needs (HandleEnemyKilled for an actor, HandleCrowdKill for a light cop). */
 struct FGSKillInfo
@@ -48,6 +48,8 @@ struct FGSKillInfo
 	FVector Location = FVector::ZeroVector;
 	FName TypeName = NAME_None;
 	int32 Round = 0;
+	/** The wave round it belonged to (0 = none, e.g. gs.Spawn): the director counts the kill for it. */
+	int32 WaveRound = 0;
 	/** Cash and XP before the combo (0 = no drop). */
 	int32 CashValue = 0;
 	int32 XPValue = 0;
@@ -82,10 +84,10 @@ public:
 	 * combo) and XP into piles, the crowd health orb chance, Leech (every KillsPerLeechHeal-th crowd kill), Powder Keg,
 	 * run stats, OnCrowdKilled.
 	 */
-	void HandleCrowdKill(const FVector& Location, AActor* Killer);
+	void HandleCrowdKill(const FVector& Location, AActor* Killer, int32 Round = 0, int32 Type = 0);
 
 	/** Prompt 61g: a light cop lost Amount health to Instigator (UGSCrowdSubsystem::DamageCop): run stats by source. */
-	void HandleCrowdDamage(float Amount, EGSDamageSource Source, AActor* DamageInstigator);
+	void HandleCrowdDamage(float Amount, EGSDamageSource Source, AActor* DamageInstigator, int32 Round = 0);
 
 	/** Server-only: a light cop died (Prompt 61g). */
 	FGSOnCrowdKilledNative OnCrowdKilled;
@@ -118,12 +120,12 @@ public:
 	// --- Round loop (server; Prompt 59: roll-over rounds) ---
 	//
 	//   WaitingToStart -> PreRound (round 1's countdown) -> Combat
-	//   Combat: round N runs; when it is down to RollOverRemaining enemies (and one of its own has died), round N + 1
+	//   Combat: round N runs; when it has RollOverShare (10%) of its enemies left or RoundTimeLimit (45 s) has passed, round N + 1
 	//           starts at once (no countdown; N's leftovers stay and still belong to N). A round clears when its own last
 	//           enemy dies: its bonus is paid, the pickups fly in and the profile is saved (once that vacuum has landed).
-	//   After every BreatherEveryRounds-th round nothing rolls over: once every open round is cleared -> Breather
-	//   (BreatherDuration, nothing spawns) -> Combat with the next round. A safety guard (CombatFallbackDuration) removes
-	//   stuck leftovers if that wait drags on.
+	//   After every BreatherEveryRounds-th round nothing rolls over: at that point (the same rule) -> Breather
+	//   (BreatherDuration, nothing spawns; the leftovers stay and chase) -> Combat with the next round (Prompt 61h).
+	//
 	//   any phase -> GameOver (the player died; final): nothing more spawns, no bonus for a round that wasn't cleared.
 
 	virtual void StartPlay() override;
@@ -140,7 +142,7 @@ public:
 	/** Jump to round N (>= 1): every open round stops (leftovers removed, no bonus), then N's countdown (gs.Round.Set). */
 	void SetRound(int32 NewRound);
 
-	/** Debug / tuning (gs.Round.Pause): freeze the phase timers (countdown, breather, safety guard) and hold roll-over. */
+	/** Debug / tuning (gs.Round.Pause): freeze the phase timers (countdown, breather) and hold roll-over. */
 	void SetRoundTimerPaused(bool bPaused);
 	bool IsRoundTimerPaused() const { return bRoundTimerPaused; }
 
@@ -150,14 +152,11 @@ public:
 	/** Round timing, roll-over and breather settings (DA_RoundSettings, or the class defaults). */
 	const UGSRoundSettings& GetRoundSettings() const;
 
-	/** Tests: use Settings instead of DA_RoundSettings until cleared (nullptr), e.g. a copy with RollOverRemaining 0. */
+	/** Tests: use Settings instead of DA_RoundSettings until cleared (nullptr), e.g. a copy with a shorter RoundTimeLimit. */
 	void SetRoundSettingsOverride(const UGSRoundSettings* Settings) { RoundSettingsOverride = Settings; }
 
 	/** After Round the next round doesn't roll over but waits for a breather (every BreatherEveryRounds rounds). */
 	bool IsBreatherRound(int32 Round) const;
-
-	/** Seconds left on the safety guard before a breather (0 = not armed). */
-	float GetSafetyTimeRemaining() const;
 
 	/** Round-clear saves of the profile so far (tests). */
 	int32 GetRoundClearSaves() const { return RoundClearSaves; }
@@ -506,14 +505,11 @@ private:
 	void HandleRoundCleared(int32 Round);
 	/** PreRound / Breather timer expiry. */
 	void HandlePhaseTimerExpired();
-	/** The wait before a breather dragged on: the stuck leftovers are removed and the open rounds clear. */
-	void HandleSafetyTimerExpired();
 	/** Save the profile once the round-clear vacuum has landed (at most ClearSaveMaxWait). */
 	void ScheduleClearSave();
 	void CheckClearSave();
 
 	FTimerHandle PhaseTimer;
-	FTimerHandle SafetyTimer;
 	FTimerHandle ClearSaveTimer;
 	double ClearSaveStartTime = 0.0;
 	int32 RoundClearSaves = 0;

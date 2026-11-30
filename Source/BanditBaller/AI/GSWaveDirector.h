@@ -77,6 +77,7 @@ struct FGSRoundWave
 	/** Arrivals in the whole wave (a pack counts once); the spawn gap is the window / this. */
 	int32 Arrivals = 0;
 
+	/** Special enemies (full AGSEnemyCharacters) in the round. */
 	int32 Total = 0;
 	int32 Spawned = 0;
 	int32 Killed = 0;
@@ -105,11 +106,32 @@ struct FGSRoundWave
 	float MinSpawnDistance = TNumericLimits<float>::Max();
 	float MaxSpawnDistance = 0.f;
 
-	/** Not yet killed (alive + telegraphing + still to spawn). */
-	int32 GetRemaining() const { return FMath::Max(0, Total - Killed - Lost); }
+	// --- The crowd (Prompt 61h): light cops, placed by UGSCrowdSubsystem ---
+
+	/** Light cops still to arrive (type indices into DA_CrowdSettings Types, shuffled; taken from the back). */
+	TArray<uint8> CrowdQueue;
+	int32 CrowdTotal = 0;
+	int32 CrowdSpawned = 0;
+	int32 CrowdKilled = 0;
+	/** Removed without dying (skip, gs.Round.Set). */
+	int32 CrowdLost = 0;
+	/** Light cops per type in the round (Types order). */
+	TArray<int32> CrowdByType;
+	/** The crowd arrives evenly over the window: one cop every CrowdGap, the next due at CrowdNextAt. */
+	float CrowdGap = 0.f;
+	double CrowdNextAt = 0.0;
+	/** Held back by the crowd cap: when room appears one comes and the next is due one gap later (nothing banked). */
+	bool bCrowdHeld = false;
+
+	int32 GetCrowdAlive() const { return FMath::Max(0, CrowdSpawned - CrowdKilled - CrowdLost); }
+	/** Every enemy of the round: specials and light cops. */
+	int32 GetTotalAll() const { return Total + CrowdTotal; }
+	/** Not yet killed (alive + telegraphing + still to spawn), specials and light cops. */
+	int32 GetRemaining() const { return FMath::Max(0, Total - Killed - Lost) + FMath::Max(0, CrowdTotal - CrowdKilled - CrowdLost); }
+	/** Specials alive. */
 	int32 GetAlive() const { return Enemies.Num(); }
 	/** Every enemy has spawned and none is alive: the round is over. */
-	bool IsFinished() const { return Queue.IsEmpty() && Pending == 0 && Enemies.IsEmpty(); }
+	bool IsFinished() const { return Queue.IsEmpty() && Pending == 0 && Enemies.IsEmpty() && CrowdQueue.IsEmpty() && GetCrowdAlive() == 0; }
 	float GetClosestSpawnDistance() const { return MinSpawnDistance < TNumericLimits<float>::Max() ? MinSpawnDistance : 0.f; }
 };
 
@@ -118,19 +140,20 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FGSOnRoundWaveEvent, int32 /*Round*/);
 /**
  * Server-only component on AGSGameMode that runs the waves of the open rounds (Prompt 59: rounds overlap).
  *
- * Wave contents: the round's DT_Waves row ("RoundN"); for rounds past the last row, a wave bought from a budget
- * (UGSWaveSettings: Base + PerRound x round, or a curve) out of the enemy pool using each enemy's SpawnCost and
- * MinRound, with at most MaxRangedShare ranged. The purchase and the order use a stream made from the run seed and the
- * round (UGSRunRandom::MakeRoundStream), so the same seed gives the same waves however fast the player kills.
+ * Wave contents (Prompt 61h): a crowd of light cops (DA_CrowdSettings CopsByRound: Beat Cops, and Rushers from their
+ * MinRound at a rolled share) and special enemies bought from DA_WaveSettings EnemyPool with a budget of the crowd count /
+ * CrowdPerBudgetPoint (UGSEnemyData SpawnCost and MinRound, at most MaxRangedShare of the whole wave ranged). The counts,
+ * shares, order and purchase use a stream made from the run seed and the round (UGSRunRandom::MakeRoundStream), so the
+ * same seed gives the same rounds however fast the player kills. DT_Waves is no longer read (Prompt 61h).
  *
- * Spawning: each open round places its enemies one at a time, the next due one gap after the last (DA_RoundSettings:
- * RoundSpawnWindow / wave size, kept between MinSpawnGap and MaxSpawnGap), older rounds first, at
- * UGSSpawnLocationFinder points around a random living player. MaxAliveEnemies (alive + telegraphing, every round
- * together) holds spawns back; nothing is banked meanwhile: when room appears one enemy comes and the next is due one gap
- * later. Each point shows an AGSSpawnTelegraph for SpawnTelegraphTime first. Every enemy carries its round.
+ * Spawning: the light cops arrive evenly over DA_RoundSettings RoundSpawnWindow, many a frame (UGSCrowdSubsystem places
+ * them 35-60 m out, no markers); light cops alive (every round) are capped at the newest round's crowd count. The
+ * specials come one at a time, the next one gap after the last (RoundSpawnWindow / arrivals, kept between MinSpawnGap
+ * and MaxSpawnGap), at UGSSpawnLocationFinder points with a telegraph first, within MaxAliveEnemies. Older rounds first.
+ * At a cap nothing is banked: when room appears one comes and the next is due one gap later. Every enemy carries its round.
  *
- * Events: OnRollOverReady(Round) once, when a round is down to RollOverRemaining enemies (alive + to spawn) and at least
- * one of its own enemies has died; OnRoundCleared(Round) when its last enemy is gone. Both are broadcast after the
+ * Events: OnRollOverReady(Round) once, when a round has RollOverShare (10%) of its enemies or fewer left or RoundTimeLimit
+ * (45 s) has passed since it started; OnRoundCleared(Round) when its last enemy is gone. Both are broadcast after the
  * director's state is consistent, so a handler may start the next round. Mirrors the newest round's counts and every
  * round's alive enemies onto AGSGameState.
  */
@@ -166,7 +189,7 @@ public:
 	/** Highest open round (0 if none). */
 	int32 GetNewestRound() const;
 
-	/** Round is open, down to RollOverRemaining (alive + to spawn) and at least one of its enemies died. */
+	/** Round is open and has RollOverShare of its enemies or fewer left, or RoundTimeLimit has passed since it started. */
 	bool IsRollOverReady(int32 Round) const;
 
 	// --- The newest open round (or, with none open, the last one that finished) ---
@@ -182,7 +205,16 @@ public:
 	float GetFarthestSpawnDistance() const;
 
 	// --- Every open round together (what the alive cap counts) ---
+	/** Special enemies alive. */
 	int32 GetAlive() const;
+	/** Light cops of every open round alive (what the crowd cap counts). */
+	int32 GetCrowdAlive() const;
+	/** The crowd cap in effect: the newest round's crowd count. */
+	int32 GetCrowdCap() const;
+
+	/** The breather: nothing spawns while paused (queues kept); on resume what is due comes from then on. */
+	void SetSpawningPaused(bool bPaused);
+	bool IsSpawningPaused() const { return bSpawningPaused; }
 	/** Spawn points currently showing a telegraph. */
 	int32 GetPending() const { return PendingSpawns.Num(); }
 
@@ -203,6 +235,9 @@ public:
 	/** Telegraph the newest round's next enemy now instead of when it is due (same rules: alive cap, finder, run stream). */
 	void SpawnNextBatchNow();
 
+	/** Tests (seed replays): place the newest round's next Count light cops now (same rules: the crowd cap, its stream). */
+	int32 SpawnNextCrowdNow(int32 Count);
+
 	/** DT_Waves row "RoundN"; nullptr if there is none (the round is generated). */
 	const FGSWaveRow* FindWaveRow(int32 Round) const;
 
@@ -211,12 +246,18 @@ public:
 
 	const UGSWaveSettings& GetSettings() const;
 
+	/** Tests: use Settings instead of DA_WaveSettings until cleared (nullptr), e.g. a copy with another pool. */
+	void SetWaveSettingsOverride(const UGSWaveSettings* Settings) { WaveSettingsOverride = Settings; }
+
 	/**
 	 * What Round's wave is made of, in spawn order reversed (the queue is taken from the back), from the round stream:
 	 * the DT_Waves row or the bought wave, shuffled. Same seed and round, same wave. OutSource describes it for logs.
 	 */
 	void BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource = nullptr,
-		TArray<int32>* OutArrivalSizes = nullptr) const;
+		TArray<int32>* OutArrivalSizes = nullptr, TArray<uint8>* OutCrowd = nullptr) const;
+
+	/** The light cops of Round (type indices, shuffled; the queue is taken from the back), and how many per type. */
+	void BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray<uint8>& OutCrowd, TArray<int32>* OutByType = nullptr) const;
 
 	/**
 	 * Buy enemies for a generated wave: repeatedly pick (run stream) a random pool enemy that is unlocked
@@ -231,12 +272,15 @@ public:
 	 */
 	static void PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
 		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
-		TArray<int32>* OutArrivalSizes = nullptr);
+		TArray<int32>* OutArrivalSizes = nullptr, int32 OtherEnemies = 0);
 
-	/** The same purchase drawing from Stream (a round's own stream). */
+	/**
+	 * The same purchase drawing from Stream (a round's own stream). OtherEnemies (Prompt 61h): enemies of the wave that are
+	 * not bought (the light cops), counted in the shares' totals.
+	 */
 	static void PurchaseWaveFromStream(FRandomStream& Stream, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
 		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
-		TArray<int32>* OutArrivalSizes = nullptr);
+		TArray<int32>* OutArrivalSizes = nullptr, int32 OtherEnemies = 0);
 
 	/** Share of Enemies that is ranged (0..1; 0 for an empty list). */
 	static float GetRangedShare(const TArray<UGSEnemyData*>& Enemies);
@@ -271,14 +315,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Waves")
 	TObjectPtr<UGSWaveSettings> WaveSettings;
 
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSWaveSettings> WaveSettingsOverride;
+
 private:
 	const UGSRoundSettings& GetRoundSettings() const;
 	FGSRoundWave* FindRoundWaveMutable(int32 Round);
 	/** The newest open round, else the last finished one (for the "current wave" getters). */
 	const FGSRoundWave* GetReportedRound() const;
 
-	/** Place every enemy that is due (older rounds first), within the alive cap. */
+	/** Place every enemy that is due (older rounds first), within the alive caps. */
 	void SpawnDueEnemies();
+	/** Place Wave's light cops that are due, within the crowd cap. */
+	void SpawnDueCrowd(FGSRoundWave& Wave, double Now, int32& InOutRoom);
+	void HandleCrowdKilled(const FVector& Location, AActor* Killer, int32 Round);
+	APlayerController* PickLivingPlayer() const;
 	/**
 	 * Telegraph Wave's next arrival at a ring point: one enemy, or a pack placed around the point. At most Room of it
 	 * (the caps' room); the rest of a pack stays as the next arrival. DueTime is when it was due (for the even spacing).
@@ -321,4 +372,8 @@ private:
 	TArray<int32> QueuedClears;
 	bool bFlushing = false;
 	bool bLoggedCap = false;
+	bool bLoggedCrowdCap = false;
+	bool bSpawningPaused = false;
+	/** Light cop placement stream per round (from the run seed and the round). */
+	TMap<int32, FRandomStream> CrowdStreams;
 };

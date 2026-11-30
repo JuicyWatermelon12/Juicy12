@@ -127,28 +127,32 @@ void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 	HandleKill(Kill);
 }
 
-void AGSGameMode::HandleCrowdKill(const FVector& Location, AActor* Killer)
+void AGSGameMode::HandleCrowdKill(const FVector& Location, AActor* Killer, int32 Round, int32 Type)
 {
 	const UGSCrowdSettings* Crowd = GetCrowdSettings();
-	UE_LOG(LogBanditBaller, Verbose, TEXT("OnCrowdKilled: a light cop at %s killed by %s"), *Location.ToCompactString(), *GetNameSafe(Killer));
+	const FGSCrowdCopType* CopType = Crowd ? Crowd->GetType(Type) : nullptr;
+	UE_LOG(LogBanditBaller, Verbose, TEXT("OnCrowdKilled: a light %s of round %d at %s killed by %s"), CopType ? *CopType->Name.ToString() : TEXT("cop"),
+		Round, *Location.ToCompactString(), *GetNameSafe(Killer));
 	FGSKillInfo Kill;
 	Kill.Killer = Killer;
 	Kill.Location = Location;
-	Kill.TypeName = Crowd ? Crowd->KillTypeName : FName(TEXT("LightCop"));
-	Kill.Round = GetEnemyStatsRound(nullptr); // the newest round (the crowd test has no rounds of its own yet)
-	Kill.CashValue = Crowd ? Crowd->CashPerKill : 0;
-	Kill.XPValue = Crowd ? Crowd->XPPerKill : 0;
+	Kill.TypeName = CopType ? CopType->Name : FName(TEXT("BeatCop"));
+	const UGSRunStats* Stats = GetRunStats();
+	Kill.Round = Stats ? Stats->ResolveRound(Round) : 0; // its own round (no round: the newest)
+	Kill.WaveRound = Round;
+	Kill.CashValue = CopType ? CopType->CashPerKill : 0;
+	Kill.XPValue = CopType ? CopType->XPPerKill : 0;
 	Kill.bEnemy = true;
 	Kill.bCrowd = true;
 	HandleKill(Kill);
 }
 
-void AGSGameMode::HandleCrowdDamage(float Amount, EGSDamageSource Source, AActor* DamageInstigator)
+void AGSGameMode::HandleCrowdDamage(float Amount, EGSDamageSource Source, AActor* DamageInstigator, int32 Round)
 {
 	UGSRunStats* Stats = GetRunStats();
 	if (Stats && Amount > 0.f && IsPlayerActor(DamageInstigator))
 	{
-		Stats->AddDamageDealt(Amount, Source, GetEnemyStatsRound(nullptr)); // by source and by the newest round
+		Stats->AddDamageDealt(Amount, Source, Stats->ResolveRound(Round)); // by source and by the cop's own round
 	}
 }
 
@@ -246,7 +250,7 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 
 	if (Kill.bCrowd)
 	{
-		OnCrowdKilled.Broadcast(Kill.Location, Kill.Killer);
+		OnCrowdKilled.Broadcast(Kill.Location, Kill.Killer, Kill.WaveRound);
 	}
 	else
 	{
@@ -702,13 +706,12 @@ void AGSGameMode::PayRoundClearBonus(int32 RoundNumber)
 		return;
 	}
 
-	// The same amounts every round (flat economy): nothing here depends on the round number. Only the fast-clear time
-	// limit follows the wave size. Each round is judged on its own: its start to its clear, the damage taken while it
+	// The same amounts every round (flat economy): nothing here depends on the round number.  Each round is judged on its own: its start to its clear, the damage taken while it
 	// was open (a hit while two rounds overlap counts for both).
 	FGSRoundClearPayout Payout;
 	Payout.Round = RoundNumber;
 	Payout.ClearTime = Round->CombatStartTime >= 0.0 ? static_cast<float>(GS->GetServerWorldTimeSeconds() - Round->CombatStartTime) : 0.f;
-	Payout.FastClearTime = Settings->GetFastClearTime(Round->WaveEnemies);
+	Payout.FastClearTime = GetRoundSettings().RoundTimeLimit; // Prompt 61h: cleared within its time limit
 	Payout.bNoDamage = Round->DamageTaken <= 0.f;
 	Payout.bFastClear = Payout.ClearTime <= Payout.FastClearTime;
 	Payout.BaseBonus = Settings->BaseBonus;
@@ -834,10 +837,12 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 			}
 		}
 	}
-	// The crowd test's light cops don't outlive a run either (Prompt 61g).
+	// The light cops don't outlive a run (Prompt 61g); the crowd's grid is built now (Prompt 61h: not in the frame round 1
+	// starts, ~130 ms in the town).
 	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
 	{
 		Crowd->ClearCrowd();
+		Crowd->PrepareForRun(GetCrowdSettings());
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("Run started: seed %d (%s). Replay with -GSSeed=%d or gs.Run.Seed %d"), Seed, Source, Seed, Seed);
 }
@@ -1034,12 +1039,6 @@ float AGSGameMode::GetPhaseDuration(EGSRoundPhase Phase) const
 	}
 }
 
-float AGSGameMode::GetSafetyTimeRemaining() const
-{
-	return GetWorldTimerManager().IsTimerActive(SafetyTimer) || GetWorldTimerManager().IsTimerPaused(SafetyTimer)
-		? GetWorldTimerManager().GetTimerRemaining(SafetyTimer) : 0.f;
-}
-
 bool AGSGameMode::IsClearSavePending() const
 {
 	return GetWorldTimerManager().IsTimerActive(ClearSaveTimer);
@@ -1089,10 +1088,8 @@ void AGSGameMode::SetPhase(EGSRoundPhase NewPhase)
 			GetWorldTimerManager().PauseTimer(PhaseTimer);
 		}
 	}
-	if (NewPhase != EGSRoundPhase::Combat)
-	{
-		GetWorldTimerManager().ClearTimer(SafetyTimer);
-	}
+	// The breather: nothing spawns (the open rounds keep their queues; their leftovers stay and chase).
+	WaveDirector->SetSpawningPaused(NewPhase == EGSRoundPhase::Breather);
 
 	// GameOver (the player died) stops spawning and cancels telegraphs but leaves the living enemies where they are;
 	// their rounds close without a clear, so killing them afterwards pays nothing.
@@ -1136,10 +1133,10 @@ void AGSGameMode::StartRound(int32 Round)
 	const FGSRoundWave* Wave = WaveDirector->FindRoundWave(Round);
 	if (Stats)
 	{
-		Stats->RecordCombatStarted(Round, GS->GetServerWorldTimeSeconds(), Wave ? Wave->Total : 0); // the fast-clear clock
+		Stats->RecordCombatStarted(Round, GS->GetServerWorldTimeSeconds(), Wave ? Wave->GetTotalAll() : 0); // the fast-clear clock
 	}
-	UE_LOG(LogBanditBaller, Log, TEXT("Round %d starts at t=%.2fs (%d enemies; %d round(s) open)%s"), Round, GetWorld()->GetTimeSeconds(),
-		Wave ? Wave->Total : 0, WaveDirector->GetActiveRounds().Num(), IsBreatherRound(Round) ? TEXT(", a breather follows it") : TEXT(""));
+	UE_LOG(LogBanditBaller, Log, TEXT("Round %d starts at t=%.2fs (%d light cops, %d specials; %d round(s) open)%s"), Round, GetWorld()->GetTimeSeconds(),
+		Wave ? Wave->CrowdTotal : 0, Wave ? Wave->Total : 0, WaveDirector->GetActiveRounds().Num(), IsBreatherRound(Round) ? TEXT(", a breather follows it") : TEXT(""));
 }
 
 void AGSGameMode::TryRollOver()
@@ -1151,25 +1148,18 @@ void AGSGameMode::TryRollOver()
 	}
 	const int32 Newest = GS->GetRoundNumber();
 	const bool bNewestOpen = WaveDirector->FindRoundWave(Newest) != nullptr;
-	if (IsBreatherRound(Newest))
+	// Prompt 61h: the newest round is ready at RollOverShare left or RoundTimeLimit after its start. After a breather round
+	// nothing rolls over: the breather begins by the same rule (its leftovers stay and keep chasing).
+	if (!bNewestOpen || WaveDirector->IsRollOverReady(Newest))
 	{
-		// Nothing rolls over into the next round: wait until every open round is cleared, then the breather. The
-		// safety guard starts once the breather round is down to where it would have rolled over.
-		if (!WaveDirector->IsWaveActive())
+		if (IsBreatherRound(Newest))
 		{
 			SetPhase(EGSRoundPhase::Breather);
 		}
-		else if (bNewestOpen && WaveDirector->IsRollOverReady(Newest) && !GetWorldTimerManager().IsTimerActive(SafetyTimer)
-			&& !GetWorldTimerManager().IsTimerPaused(SafetyTimer))
+		else
 		{
-			GetWorldTimerManager().SetTimer(SafetyTimer, this, &AGSGameMode::HandleSafetyTimerExpired, GetRoundSettings().CombatFallbackDuration, false);
-			UE_LOG(LogBanditBaller, Log, TEXT("Round %d: no roll-over (a breather follows); safety guard %.0f s."), Newest, GetRoundSettings().CombatFallbackDuration);
+			StartRound(Newest + 1);
 		}
-		return;
-	}
-	if (!bNewestOpen || WaveDirector->IsRollOverReady(Newest))
-	{
-		StartRound(Newest + 1);
 	}
 }
 
@@ -1203,18 +1193,6 @@ void AGSGameMode::HandleRoundCleared(int32 Round)
 	}
 	ScheduleClearSave();
 	TryRollOver();
-}
-
-void AGSGameMode::HandleSafetyTimerExpired()
-{
-	const AGSGameState* GS = GetGameState<AGSGameState>();
-	if (!GS || GS->GetRoundPhase() != EGSRoundPhase::Combat)
-	{
-		return;
-	}
-	UE_LOG(LogBanditBaller, Warning, TEXT("Round %d: the safety guard (%.0f s) expired before the breather with %d enemies alive; the leftovers are removed."),
-		GS->GetRoundNumber(), GetRoundSettings().CombatFallbackDuration, WaveDirector->GetAlive());
-	WaveDirector->ForceClearOpenRounds(TEXT("the safety guard"));
 }
 
 void AGSGameMode::HandlePhaseTimerExpired()
@@ -1311,7 +1289,7 @@ void AGSGameMode::SetRound(int32 NewRound)
 	{
 		Stats->CloseOpenRounds();
 	}
-	GetWorldTimerManager().ClearTimer(SafetyTimer);
+	WaveDirector->SetSpawningPaused(false);
 	GS->SetRoundNumber(NewRound);
 	SetPhase(EGSRoundPhase::PreRound);
 }
@@ -1322,13 +1300,14 @@ FString AGSGameMode::DescribeRoundLoop() const
 	FString Open;
 	for (const FGSRoundWave& Wave : WaveDirector->GetActiveRounds())
 	{
-		Open += FString::Printf(TEXT("%s%d (%d left, %d alive%s)"), Open.IsEmpty() ? TEXT("") : TEXT(", "), Wave.Round, Wave.GetRemaining(), Wave.GetAlive(),
-			WaveDirector->IsRollOverReady(Wave.Round) ? TEXT(", ready") : TEXT(""));
+		Open += FString::Printf(TEXT("%s%d (%d of %d left: %d light cops, %d specials; %.0f s%s)"), Open.IsEmpty() ? TEXT("") : TEXT(", "), Wave.Round,
+			Wave.GetRemaining(), Wave.GetTotalAll(), FMath::Max(0, Wave.CrowdTotal - Wave.CrowdKilled - Wave.CrowdLost), FMath::Max(0, Wave.Total - Wave.Killed - Wave.Lost),
+			GetWorld()->GetTimeSeconds() - Wave.StartTime, WaveDirector->IsRollOverReady(Wave.Round) ? TEXT(", ready") : TEXT(""));
 	}
-	const float Safety = GetSafetyTimeRemaining();
-	return FString::Printf(TEXT("open rounds: %s | roll-over at %d | breather after every %d (%.0f s)%s%s"), Open.IsEmpty() ? TEXT("none") : *Open,
-		Settings.RollOverRemaining, Settings.BreatherEveryRounds, Settings.BreatherDuration,
-		Safety > 0.f ? *FString::Printf(TEXT(" | safety guard %.0f s"), Safety) : TEXT(""), bRoundTimerPaused ? TEXT(" | PAUSED (gs.Round.Pause)") : TEXT(""));
+	return FString::Printf(TEXT("open rounds: %s | light cops alive %d (cap %d), specials alive %d (cap %d) | roll-over at %.0f%% left or %.0f s | breather after every %d (%.0f s), by the same rule%s"),
+		Open.IsEmpty() ? TEXT("none") : *Open, WaveDirector->GetCrowdAlive(), WaveDirector->GetCrowdCap(), WaveDirector->GetAlive(), WaveDirector->GetMaxAlive(),
+		Settings.RollOverShare * 100.f, Settings.RoundTimeLimit, Settings.BreatherEveryRounds, Settings.BreatherDuration,
+		bRoundTimerPaused ? TEXT(" | PAUSED (gs.Round.Pause)") : TEXT(""));
 }
 
 // ---------------------------------------------------------------------------
@@ -1384,12 +1363,10 @@ void AGSGameMode::SetRoundTimerPaused(bool bPaused)
 	if (bPaused)
 	{
 		GetWorldTimerManager().PauseTimer(PhaseTimer);
-		GetWorldTimerManager().PauseTimer(SafetyTimer);
 	}
 	else
 	{
 		GetWorldTimerManager().UnPauseTimer(PhaseTimer);
-		GetWorldTimerManager().UnPauseTimer(SafetyTimer);
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("gs.Round.Pause: phase timers and roll-over %s"), bPaused ? TEXT("PAUSED") : TEXT("running"));
 	if (!bPaused)

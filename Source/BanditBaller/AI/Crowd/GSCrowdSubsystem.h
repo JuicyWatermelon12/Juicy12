@@ -56,8 +56,8 @@ struct FGSCrowdStatsWindow
 };
 
 /**
- * Prompt 61f crowd test: thousands of light cops in one manager (no actor, movement component, AI, ASC or skeletal mesh
- * per cop). Everything here is a test: today's enemies, rounds and weapons don't know about it.
+ * The crowd: thousands of light cops in one manager (no actor, movement component, AI, ASC or skeletal mesh per cop).
+ * Since Prompt 61h every Beat Cop and Rusher of a round is one of them (the wave director sends them, SpawnRoundCops).
  *
  * - Walkable grid (built once per map on first use): a cell is blocked if anything solid (WorldStatic / WorldDynamic, not
  *   pawns) is within AgentRadius of it between ObstacleCheckMin/MaxHeight, or it is outside the map boundary.
@@ -67,10 +67,12 @@ struct FGSCrowdStatsWindow
  * - Each frame (one loop each, single-threaded): a spatial hash on the same grid, steering (no velocity into a cop or the
  *   player in front, a stop near the player), separation (overlaps pushed apart), movement that never enters a blocked
  *   cell, ground height from the grid, facing from the velocity.
- * - Touch damage: a cop within TouchRange hurts the player with GE_Damage from the player's own ASC, at most once per
- *   TouchInterval for the whole crowd (god mode and the rest of the damage order apply as for any hit).
- * - Drawing: one UInstancedStaticMeshComponent on a transient actor; its material plays the baked run loop from per-instance
- *   custom data (TimeOffset, PlayRate, StartFrame, EndFrame: the AnimToTexture auto-play layout).
+ * - Touch damage: one hit from the whole crowd at most every TouchInterval, the nearest touching cop's damage, with
+ *   GE_Damage from the player's own ASC (god mode and the rest of the damage order apply as for any hit).
+ * - Every cop has a type (DA_CrowdSettings Types) and a round (0 = none: gs.Spawn, gs.Crowd.Test). Its health and touch
+ *   damage are its type's x its round's difficulty multipliers; its kills, cash, XP and damage count for its round.
+ * - Drawing: one UInstancedStaticMeshComponent per type; its material plays the baked loops (run, attack) from
+ *   per-instance custom data (TimeOffset, PlayRate, StartFrame, EndFrame: the AnimToTexture auto-play layout).
  *
  * TODO(co-op): single-player only (one target player, server world, nothing replicated).
  */
@@ -89,14 +91,48 @@ public:
 	virtual bool IsTickableWhenPaused() const override { return true; } // only to keep the stats window and the drawing alive; the simulation itself stops while paused
 	virtual TStatId GetStatId() const override;
 
-	/** gs.Crowd.Test: replace the crowd with Count new cops in the spawn ring around Player's pawn (0 removes them all). Returns how many were placed. */
+	/** gs.Crowd.Test: replace the round-less cops with Count new Beat Cops in the spawn ring around Player's pawn (0 removes them). Returns how many were placed. */
 	int32 SpawnCrowd(APlayerController* Player, int32 Count);
 
-	/** Tests: replace the crowd with cops at these points (points on blocked cells are skipped). Returns how many were placed. */
-	int32 SpawnCrowdAt(APlayerController* Player, const TArray<FVector>& Locations);
+	/** Tests: replace the round-less cops with cops of Type at these points (points on blocked cells are skipped). Returns how many were placed. */
+	int32 SpawnCrowdAt(APlayerController* Player, const TArray<FVector>& Locations, int32 Type = 0);
 
 	/** Remove every cop (and their instances). */
 	void ClearCrowd();
+
+	/** A new run: use Settings and build the walkable grid now if it isn't (so the first round doesn't pay for it). */
+	void PrepareForRun(const UGSCrowdSettings* InSettings);
+
+	// --- Rounds (Prompt 61h) ---
+
+	/**
+	 * The wave director: place cops of these types for Round on walkable cells the flow field reaches, RoundSpawnRingMin..Max
+	 * from the player (off camera where there are enough cells), with Stream. Returns how many were placed, from the front
+	 * of Types (the rest found no cell).
+	 */
+	int32 SpawnRoundCops(APlayerController* Player, int32 Round, TConstArrayView<uint8> Types, FRandomStream& Stream);
+
+	/** gs.Spawn BeatCop / Rusher: Count cops of Type around the player by the round spawn rule, in no round. */
+	int32 SpawnCopsOfType(APlayerController* Player, int32 Type, int32 Count);
+
+	/** Remove (no kill, no pay) every living cop of Round; Round < 0 = of every round (not the round-less ones). */
+	int32 RemoveCopsOfRound(int32 Round);
+
+	/** Living cops of a round (round 0 = the round-less ones). */
+	int32 GetAliveInRound(int32 Round) const { const int32* N = AliveByRound.Find(Round); return N ? *N : 0; }
+	/** Living cops of every round (the round-less ones not counted): the director's cap. */
+	int32 GetNumRoundCops() const { return NumRoundCops; }
+	int32 GetCopRound(int32 Id) const;
+	int32 GetCopType(int32 Id) const;
+	float GetCopTouchDamage(int32 Id) const;
+	/** Its own speed (its type's x its rolled variance). */
+	float GetCopSpeed(int32 Id) const;
+	/** 0 = running, 1 = the attack loop (within reach of the player). */
+	int32 GetCopAnimState(int32 Id) const;
+	/** Times a cop left behind was moved to a fresh spot. */
+	int32 GetRelocations() const { return Relocations; }
+	/** Tests: put a cop somewhere (it stays a living cop with its health and round). */
+	bool SetCopLocationForTest(int32 Id, const FVector& Location);
 
 	/** gs.Crowd.Stats Seconds: sample Seconds of real time, then log one line (and keep it for GetLastStatsWindow). 0 = log a snapshot now. */
 	void StartStatsWindow(float Seconds);
@@ -138,8 +174,11 @@ public:
 	float GetCopHealth(int32 Id) const;
 	int32 GetCopIndex(int32 Id) const { return IdToIndex.IsValidIndex(Id) ? IdToIndex[Id] : INDEX_NONE; }
 	int32 GetCopId(int32 Index) const { return Ids.IsValidIndex(Index) ? Ids[Index] : INDEX_NONE; }
-	float GetHitRadius() const;
-	float GetHitHalfHeight() const { return HitHalfHeight; }
+	/** The hit capsule of a type (default: the Beat Cop's). */
+	float GetHitRadius(int32 Type = 0) const;
+	float GetHitHalfHeight(int32 Type = 0) const;
+	/** A cop's own hit capsule half height (its type's). */
+	float GetCopHalfHeight(int32 Id) const;
 
 	/**
 	 * The nearest living cop whose capsule (inflated by Radius: 0 = a line) the segment Start -> End enters, skipping
@@ -166,42 +205,64 @@ public:
 	// --- Read access (tests, stats) ---
 	/** Living cops (a cop killed this frame is no longer counted). */
 	int32 GetNumCops() const { return Positions.Num() - NumDeadPending; }
+	/** Living cops of a type. */
+	int32 GetNumCopsOfType(int32 Type) const;
 	TConstArrayView<FVector> GetPositions() const { return Positions; }
+	/** Instances of every type (the living cops' drawing). */
 	int32 GetNumInstances() const;
-	bool IsGridBuilt() const { return GridW > 0; }
+	bool IsGridBuilt() const { return GridW > 0 && GridBuildRow >= GridH; }
 	bool IsWalkable(const FVector& Location) const;
 	int32 GetFlowRebuilds() const { return FlowRebuilds; }
 	/** Flow-field cost from Location's cell to the player's cell (10 per straight step), or -1 if unreachable / off the grid. */
 	int32 GetFlowCost(const FVector& Location) const;
 	int32 GetTouchHits() const { return TouchHits; }
 	double GetLastTouchHitTime() const { return LastTouchTime; }
+	float GetLastTouchDamage() const { return LastTouchDamage; }
 	const UGSCrowdSettings* GetSettings() const { return Settings; }
-	UInstancedStaticMeshComponent* GetInstances() const { return Instances; }
+	/** A type's living instances (default: the Beat Cop's). */
+	UInstancedStaticMeshComponent* GetInstances(int32 Type = 0) const;
 	int64 GetMemoryBytes() const;
 
 private:
+	/** Settings, grid and drawing ready (no flow field rebuild unless it is missing or stale). */
+	bool EnsureReady(APlayerController* Player);
+	/** EnsureReady plus a fresh flow field from the player's cell. */
 	bool Prepare(APlayerController* Player);
 	bool BuildGrid();
+	/** Prompt 61h: the grid in parts (PrepareForRun starts it; the tick builds a few rows a frame during the countdown). */
+	bool BeginGridBuild();
+	void BuildGridRows(int32 MaxRows);
 	void EnsureDrawActor();
 	void ResetCrowdArrays(int32 Reserve);
-	void AddCop(const FVector& Location, FRandomStream& Stream);
+	/** Health and touch for a cop of Type in Round (round 0 = the newest round's multipliers). */
+	void AddCop(const FVector& Location, FRandomStream& Stream, int32 Type, int32 Round);
+	/** A free walkable spot by the round spawn rule (false if none was found). */
+	bool FindRoundSpot(const FVector& Center, FRandomStream& Stream, FVector& OutLocation) const;
 	void RebuildInstances();
+	/** Remove the living cops whose Round matches (Round < 0: every round > 0; bRoundless: round 0 only). */
+	int32 RemoveCopsWhere(TFunctionRef<bool(int32 Index)> Pred);
+	void RelocateLeftBehind(const FVector& PlayerLocation, double Now);
 
 	void RebuildFlowField(int32 TargetCell);
 	void BuildSpatialHash();
 	void StepSimulation(float Dt, const FVector& PlayerLocation);
-	void UpdateInstances();
+	void UpdateInstances(const FVector& PlayerLocation);
 	void ApplyTouchDamage(double Now);
-	/** Dead cops leave the living arrays and instances (swap-removed) and start falling over. */
+	/** Dead cops leave the living arrays and instances (swap-removed) and start falling over (killed ones only). */
 	void CompactDead(double Now);
 	void UpdateDying(double Now);
 	void EnsureDyingActor();
 	void EnsureHash();
-	float CopsCenterZ(int32 Index) const { return Positions[Index].Z + HitHalfHeight; }
+	float CopHalfHeightAt(int32 Index) const;
+	float CopRadiusAt(int32 Index) const;
+	float CopsCenterZ(int32 Index) const { return Positions[Index].Z + CopHalfHeightAt(Index); }
 	/** Calls Fn(Index) for every living cop in the cells covering the flat box Min..Max (plus a cell). */
 	template <typename FuncType>
 	void ForEachCopInBox(const FVector2D& Min, const FVector2D& Max, FuncType&& Fn);
 	void KillCopAt(int32 Index, AActor* Killer);
+	/** One fewer living cop of Index's round (a kill or a removal). */
+	void CountCopGone(int32 Index);
+	void WriteInstanceAnim(int32 Index);
 	void UpdateRunCircle(float DeltaTime);
 	void SampleStatsFrame(double CrowdMs);
 	void FinishStatsWindow();
@@ -228,15 +289,30 @@ private:
 	UPROPERTY()
 	TObjectPtr<AActor> DrawActor;
 
+	/** One per type: the living cops' instances. */
 	UPROPERTY()
-	TObjectPtr<UInstancedStaticMeshComponent> Instances;
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> TypeInstances;
+
+	/** One per type: the dying cops' instances. */
+	UPROPERTY()
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> TypeDyingInstances;
 
 	TWeakObjectPtr<APlayerController> TargetPlayer;
+
+	// Per type: the hit capsule (from the mesh bounds x DrawScale) and which cop each living instance draws.
+	TArray<float> TypeHalfHeight;
+	TArray<float> TypeRadius;
+	TArray<TArray<int32>> InstanceCop;
 
 	// Grid (one per world, built on first use).
 	float Cell = 100.f;
 	FVector2D GridOrigin = FVector2D::ZeroVector;
 	int32 GridW = 0, GridH = 0;
+	int32 GridBuildRow = 0;          // rows done (GridH = complete)
+	double GridBuildMs = 0.0;
+	int32 GridWalkable = 0;
+	FBox GridBounds = FBox(ForceInit);
+	float GridGroundBase = 0.f;
 	TArray<uint8> Walkable;
 	TArray<float> GroundZ;
 	TArray<int32> FlowCost;          // INT32_MAX = unreachable
@@ -257,16 +333,28 @@ private:
 	TArray<float> Yaws;
 	TArray<float> AnimOffsets;
 	TArray<float> Healths;           // Prompt 61g
-	TArray<uint8> Dead;              // killed, not yet compacted (skipped by the simulation and queries)
+	TArray<uint8> Dead;              // 1 = killed, 2 = removed; not yet compacted (skipped by the simulation and queries)
 	TArray<int32> Ids;               // stable id per cop
 	TArray<int32> IdToIndex;         // id -> index (INDEX_NONE once removed)
+	TArray<uint8> CopTypes;          // Prompt 61h
+	TArray<int32> CopRounds;
+	TArray<float> TouchDamages;
+	TArray<uint8> AnimStates;        // 0 run, 1 attack
+	TArray<int32> CopInstance;       // index in its type's instances
+	TMap<int32, int32> AliveByRound;
+	int32 NumRoundCops = 0;
 	int32 NumDeadPending = 0;
 	int32 CopsKilled = 0;
-	float HitHalfHeight = 77.f;
 	bool bHashValid = false;
 	bool bFrozenForTest = false;
 	TArray<int32> QueryStamp;        // per cell, for deduplicating cells in line queries
 	uint32 QueryStampValue = 0;
+
+	// Left behind.
+	double LastLeftBehindCheck = -1000.0;
+	int32 Relocations = 0;
+	FRandomStream RelocateStream;
+	bool bRelocateStreamSeeded = false;
 
 	// Area hits (BeginAreaHit / EndAreaHit).
 	struct FAreaHit
@@ -285,14 +373,12 @@ private:
 		float AnimOffset = 0.f;
 		FVector2D FallDirection = FVector2D(1.f, 0.f);
 		double DeathTime = 0.0;
+		uint8 Type = 0;
 	};
 	TArray<FDyingCop> Dying;
 
 	UPROPERTY()
 	TObjectPtr<AActor> DyingActor;
-
-	UPROPERTY()
-	TObjectPtr<UInstancedStaticMeshComponent> DyingInstances;
 
 	TArray<FVector2D> Corrections;   // scratch: desired velocities
 	TArray<FVector2D> PushScratch;   // scratch: separation pushes
@@ -301,7 +387,10 @@ private:
 	// Touch damage.
 	double LastTouchTime = -1000.0;
 	int32 TouchHits = 0;
+	float LastTouchDamage = 0.f;
 	bool bAnyTouching = false;
+	float NearestTouchDistSq = 0.f;
+	float NearestTouchDamage = 0.f;
 
 	// Look switches (gs.Crowd.Shadows / gs.Crowd.Draw), applied when they change.
 	int32 AppliedShadows = -1;

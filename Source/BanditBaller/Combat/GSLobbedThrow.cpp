@@ -33,7 +33,7 @@ FGSLobAim AGSLobbedThrow::AimAtTarget(const UWorld* World, const FGSTarget& Targ
 	{
 		return FGSLobAim();
 	}
-	return AimAtPoint(World, Center, Crowd->GetHitHalfHeight(), Crowd->GetCopVelocity(Target.CrowdId), FlightTime, LeadFactor);
+	return AimAtPoint(World, Center, Crowd->GetCopHalfHeight(Target.CrowdId), Crowd->GetCopVelocity(Target.CrowdId), FlightTime, LeadFactor);
 }
 
 FGSLobAim AGSLobbedThrow::AimAtPoint(const UWorld* World, const FVector& BodyCenter, float HalfHeight, const FVector& Velocity, float FlightTime, float LeadFactor, const AActor* Ignore)
