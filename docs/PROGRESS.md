@@ -82,7 +82,7 @@ from round 30, with full enemies as specials and roll-over at 10% left or 45 s (
 combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); **next is Prompt 62**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Crowd in combat: results" (Prompt 61i), not pushed. The build is clean and all 82 automation tests pass in about 344 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Docs: lighter testing" (Prompt 61j), not pushed. The build is clean and all 82 automation tests pass in about 344 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -169,7 +169,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, 5266a3d |
 | M2d 61g | Crowd combat: light cops have 30 health and an 85% hit capsule; one damage function (`DamageCop`, the same numbers as GE_Damage); guns, projectiles, the Tomahawk, area weapons, Powder Keg and every weapon's targeting reach them (`FGSTarget`, `GSTargets::`); kills through the shared kill path at a position (combo, cash and XP in piles, 2% health orbs, Leech per 10 crowd kills, Powder Keg); every Powder Keg chain stops after 3 links; piles (2 m, 300 of a kind, nothing lost); 60 crowd damage numbers, one per area attack; tip-over and dithered fade; `Crowd.Combat` | 63ff9a8 |
 | M2d 61h | Crowd in rounds: every round's Beat Cops and Rushers are light cops (two crowd types, `CopsByRound` 50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, Rushers 20–30% from round 4, health and touch × the round's multipliers, 35–60 m off camera, left-behind cops moved, an attack loop near the player, the Rusher baked from Blender); specials bought with crowd ÷ 50 (Patrol Officer only, drawn at 110%, at most 60); roll-over at 10% left or 45 s, fast clear within 45 s, breather at 10% / 45 s; DT_Waves unused; HUD "cops · specials"; `Crowd.Rounds` | 16c3024 |
-| M2d 61i | 3,000 in real combat, measured in four parts: `gs.Crowd.Hold <N> [Round]` (holds N light cops alive, 30% Rushers, at a round's health; round 0), `gs.Debug.AutoFire`, `gs.Crowd.KeepLook`, per-weapon / kill-path / pickup times in `gs.Crowd.Stats` (`Core/GSFrameProfile`), every frame over 33 ms; 1,000 / 2,000 / 3,000 held with three area weapons at power 5 and a real round 30: p95 8.2–11.5 ms, no frame over 33 ms, no saving needed; `Crowd.Hold`; three round tests faster (suite 387 → 344 s) | 5bf4652, (this commit) |
+| M2d 61i | 3,000 in real combat, measured in four parts: `gs.Crowd.Hold <N> [Round]` (holds N light cops alive, 30% Rushers, at a round's health; round 0), `gs.Debug.AutoFire`, `gs.Crowd.KeepLook`, per-weapon / kill-path / pickup times in `gs.Crowd.Stats` (`Core/GSFrameProfile`), every frame over 33 ms; 1,000 / 2,000 / 3,000 held with three area weapons at power 5 and a real round 30: p95 8.2–11.5 ms, no frame over 33 ms, no saving needed; `Crowd.Hold`; three round tests faster (suite 387 → 344 s) | 5bf4652, 2a659b9 |
+| M2d 61j | Lighter testing (docs only): only the touched area's tests per prompt, the full suite only when a prompt asks (end of a block, checkpoints), one new test per prompt with at most five checks, untrue tests named in one line, reports and measurements only when asked | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5243,6 +5244,24 @@ bar** (p95 ≤ 16.7 ms, no frame over 33 ms), so no saving was tried.
   - Part 4 stands still (the heaviest game-thread case at 3,000).
 - **Full suite:** 82 tests, all passing, in 344.9 s.
 
+### Prompt 61j — Lighter testing
+Docs only; no code changed and no tests run. Testing was taking more time than the project needs, so from now on a
+prompt does less of it, to cut the time spent on testing by at least half. The rules in CLAUDE.md (**Testing is
+light**) replace "area tests while working, the full suite once per prompt" from **Workflow update — faster test runs**:
+- **Which tests:** only the touched area's tests (`Enemies`, `Crowd`, `Round`, `Upgrades`, `Camera`, `Map`, …), while
+  working and once before the commit. Not the full suite.
+- **The full suite** runs only when a prompt asks for it: at the end of each block of prompts and at checkpoints. A
+  failure there that an earlier prompt caused is fixed where that prompt made the test untrue, naming the prompt.
+- **New tests:** one per prompt, at most five checks, on the rules most likely to break unnoticed. A rule that is easy to
+  see in play needs no check.
+- **Existing tests:** change only what a change made untrue, named in one line of the entry (no table).
+- **Never weaken, skip or delete a test just to get a pass** (unchanged).
+- **PIE:** one short check per prompt (unchanged).
+- **Reports and measurements:** only what the prompt asks for; no frame-time readings, round or seed tables or test
+  speed passes unless asked.
+- CLAUDE.md also: the tooling note says the full suite runs only when a prompt asks; a new enemy type's
+  `Enemies.<Name>` test follows the five-check limit.
+
 ---
 
 ## Console commands and CVars
@@ -5408,7 +5427,8 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
-the area's tests; run the full suite once per prompt before the commit (see **Workflow update — faster test runs**).
+the area's tests, and run them once more before the commit; the full suite runs only when a prompt asks for it (since
+Prompt 61j; see **Prompt 61j — Lighter testing**).
 `UI.RoundHUD`, `Round.PhaseLoop`, `Round.ClearBonus`, `Map.TownLayout` and `Upgrades.DashCharge` run game time ×4 and
 `Upgrades.ExtraJump` ×3 (`SpeedUpWorld`). `Economy.HealthOrbs` also runs ×4. `Upgrades.FireRateAndMagnet` measures its shots at ×1 (throttling off) and
 runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLevels` run at ×4. `Weapons.HeldFire` runs at ×4, and ×16 for its slow-frame burst. `Upgrades.MoveSpeedSlideDash` measures at ×1 (throttling off) and `Upgrades.MoveSpeedCover` runs at ×3. `UI.RoundHUD` also shortens its HUD's banners. `Round.RollOver`, `Round.Breather` and `Round.ClearBonus` run at ×4 (Prompt 59); since Prompt 60 `Round.RollOver` and `Round.Breather` also use shorter round timers on a settings copy, `Enemies.DodgeableShots` runs at ×2. Since Prompt 61i `Round.RollOverPace` runs at ×20 (×10 before), `Round.WaveDirector` at ×4 with a 5 s spawn window, and `Round.ClearBonus` with a 5 s spawn window and a 12 s time limit on its settings copy (the asset's 45 s is checked first). `Crowd.Hold` runs at ×4. `Round.AliveCap100` and `Enemies.CorpseLimit` run at ×4. `Camera.Presets` runs at ×2, and ×3 for its turns and walks (since Prompt 61e; its blend checks are dt-aware); `Camera.ShotsHitCrosshair` at ×4 (since 61e) and `Camera.TiltShift` at ×2. `Upgrades.FloatingGun` waits for the camera and the gun to settle in each crosshair view (since 61e).

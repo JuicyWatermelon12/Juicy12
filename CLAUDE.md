@@ -225,14 +225,22 @@ docs/PROGRESS.md  progress log and reference
   work; Blender MCP (`blender`, see **Blender** below) for placeholder models; file edits for C++.
 - **Make one MCP call at a time**; wait for each result before the next (batch with `ProgrammaticToolset` instead).
 - **Build after every C++ change**; fix errors before moving on.
-- **Tests: area tests while working, the full suite once per prompt.** Add a test for new core rules.
-  - While working on a prompt, run only the tests for the area being changed: `RunTests` with their names, or a
-    narrower filter such as `StartsWith:BanditBaller.Round`.
-  - Run the full suite (`StartsWith:BanditBaller`) once per prompt, right before the commit.
-  - Docs-only prompts don't need a test run.
-- **PIE checks: short when a test covers the rule.** If an automation test covers the rule, do one short PIE
-  confirmation (start, look at it, a command or two, stop) instead of a scripted playthrough. Full playthroughs (for
-  example several rounds or loops with a report) are for checkpoint prompts only, like M2's Prompt 28.
+- **Testing is light** (since Prompt 61j; the goal is at least half the time spent on testing before it):
+  - **Which tests:** only the tests of the area the prompt touches (for example `Enemies`, `Crowd`, `Round`,
+    `Upgrades`, `Camera`, `Map`), while working and once before the commit, e.g.
+    `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Not the full suite.
+  - **The full suite** (`StartsWith:BanditBaller`) runs only when a prompt says so: the user asks for it at the end of
+    each block of prompts and at checkpoints. If a full run finds a test that an earlier prompt broke, fix what that
+    prompt made untrue and say which prompt it was.
+  - **New tests:** one new test per prompt, with at most five checks, on the rules most likely to break without anyone
+    noticing. Not one check per line of the prompt. A rule that is easy to see in play doesn't need a check.
+  - **Existing tests:** when a change makes a test in the touched area untrue, change only what is untrue, and name the
+    test and the reason in one line of the PROGRESS entry. No table.
+  - **Never weaken, skip or delete a test just to get a pass.**
+  - **PIE:** one short check per prompt (start, look at it, a command or two, stop). No scripted playthroughs.
+  - **Reports and measurements:** only what the prompt asks for. No frame-time readings, no tables of rounds or seeds
+    and no test speed passes unless the prompt asks.
+  - Docs-only prompts don't run tests.
 - **Commit after each working slice** (builds + works in editor). Never push without asking.
 
 ## New enemy types
@@ -261,7 +269,8 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - It keeps the Prompt 60 performance switches on (the `UGSEnemyData` defaults), and its one-shot effects use
   `GSEffects::SpawnOneShot`. Since Prompt 60 a living enemy is hit on its capsule, not its body mesh, so the capsule has
   to cover the body.
-- It gets a new test, `Enemies.<Name>`, and a row in the enemy table in `docs/PROGRESS.md` (Tuning values).
+- It gets a new test, `Enemies.<Name>` (at most five checks, see **Testing is light**), and a row in the enemy table in
+  `docs/PROGRESS.md` (Tuning values).
 
 ## Crowd
 Built as a test (Prompt 61f), made fightable in Prompt 61g, and since Prompt 61h the rounds' Beat Cops and Rushers.
@@ -396,7 +405,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
   - `ProgrammaticToolset` is only a sandbox for chaining MCP tool calls.
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
-  ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
+  ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (only when a prompt asks for it):
   `RunTestsByFilter("StartsWith:BanditBaller")`, about 6 minutes (344 s for 82 tests in Prompt 61i). Tests that use the
   real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
