@@ -37,7 +37,9 @@ single-player is finished or nearly finished.
   - The crowd (Prompt 61f; see **Crowd** below) ran 3,000 light cops at 112–122 fps on this PC (p95 under 10 ms).
     They are one manager with a flow field and instanced, VAT-animated meshes.
   - Since Prompt 61g they can be fought; since Prompt 61h they are the rounds' Beat Cops and Rushers.
-  - Next: 61i (3,000 in real combat, measured in parts), then 62.
+  - In real combat (Prompt 61i, three area weapons at power 5, the pistol firing) 1,000 / 2,000 / 3,000 held light cops
+    and a real round 30 stayed at p95 8.2–11.5 ms with no frame over 33 ms. The estimated limit on this PC is about
+    5,000 in combat (the game thread, standing in the crowd). Next: 62.
 - **After death:** a run summary, then back to the hub to spend or gamble cash.
 - **Playthrough progression:** cash, owned items and the gear loadout, saved to a player profile and kept across
   runs and deaths. Everything the player owns is active or usable from the start of the next run; how depends on the
@@ -308,7 +310,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
     turns it off. `gs.Crowd.Stats` also reports kills / hits a second, piles, damage numbers, effects, per-weapon and
     kill-path times (`Core/GSFrameProfile`, only while sampling), every frame over 33 ms and the cops alive every 5 s.
     `gs.Debug.AutoFire 1` presses fire every frame (the weapon fires at its own rate).
-  - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows` and
+  - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.KeepLook <Pitch>` (holds the
+    camera's pitch every frame, against the pistol's recoil; 0 = off), `gs.Crowd.Shadows` and
     `gs.Crowd.Draw`.
 - Tests `Crowd.Test`, `Crowd.Combat`, `Crowd.Rounds` and `Crowd.Hold`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
 - **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the body with the cap and baton merged, each vertex

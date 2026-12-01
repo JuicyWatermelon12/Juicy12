@@ -49,6 +49,12 @@ namespace GSCrowdLocal
 		TEXT("Crowd test (Prompt 61f): 0 hides the light cops' instances (they keep moving), to measure what drawing them costs."),
 		ECVF_Cheat);
 
+	TAutoConsoleVariable<float> CVarCrowdKeepLook(
+		TEXT("gs.Crowd.KeepLook"), 0.f,
+		TEXT("Measuring aid (Prompt 61i): non-zero = every frame, set the camera's pitch to this (e.g. -35; the yaw is left alone), so ")
+		TEXT("the view stays on the crowd while gs.Debug.AutoFire's recoil would tip it up. 0 = off."),
+		ECVF_Cheat);
+
 	/** Seed salt for the crowd's own spawn stream (derived from the run seed; the run stream itself isn't touched). */
 	constexpr int32 CrowdStreamSalt = 61061;
 
@@ -1577,6 +1583,14 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 	{
 		UpdateRunCircle(DeltaTime);
 		UpdateDying(World->GetTimeSeconds());
+		// Prompt 61i: hold the view on the crowd for measuring (recoil would otherwise tip it to the sky).
+		const float KeepLookPitch = GSCrowdLocal::CVarCrowdKeepLook.GetValueOnGameThread();
+		// Pitch only: around a standing player the crowd's centre is almost on the player, so turning to it every frame
+		// would spin the view (RunCircle and gs.Crowd.Look still set the yaw).
+		if (APlayerController* LookPlayer = KeepLookPitch != 0.f ? TargetPlayer.Get() : nullptr)
+		{
+			LookPlayer->SetControlRotation(FRotator(KeepLookPitch, LookPlayer->GetControlRotation().Yaw, 0.f));
+		}
 	}
 	if (bSampling)
 	{

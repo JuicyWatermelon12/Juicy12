@@ -78,11 +78,11 @@ preset 3 is the default camera (61e); Rushers are at most 30% of a generated wav
 through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000 light cops (one manager, flow field,
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
-from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); **next is Prompt 61i** (3,000 in real
-combat), then 62. After M2d's
+from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); **next is Prompt 62**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Crowd in rounds" (Prompt 61h), not pushed. The build is clean and all 81 automation tests pass in about 387 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Crowd in combat: results" (Prompt 61i), not pushed. The build is clean and all 82 automation tests pass in about 344 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -168,7 +168,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61d | The dash is earned: `DA_DashSettings.MaxCharges` 1 → 0, Dash Charge's first pick gives the first charge (+1 / +2 / +3); with no charge the dash input does nothing (refused before the cooldown check) and the HUD dash icon is hidden; Dash Charge card "Unlocks the dash…" until owned (`DescriptionsByOwnedStacks`); no dash in the hub; `Upgrades.DashCharge` rewritten, a charge granted first in the tests that dash | c82ad00 |
 | M2d 61f | Crowd test: light cops (`UGSCrowdSubsystem`, AI/Crowd): plain arrays in one manager, a 1 m flow field, spatial-hash separation, touch damage, one instanced static mesh with a baked run loop (AnimToTexture VAT, `SK_CrowdBeatCop` from Blender); `gs.Crowd.Test` / `gs.Crowd.Stats`; `Crowd.Test`; 500 / 2,000 / 3,000 cops measured (1,000 skipped at the user's request): 3,000 at 112–122 fps, p95 under 10 ms | d6a7cef, 5266a3d |
 | M2d 61g | Crowd combat: light cops have 30 health and an 85% hit capsule; one damage function (`DamageCop`, the same numbers as GE_Damage); guns, projectiles, the Tomahawk, area weapons, Powder Keg and every weapon's targeting reach them (`FGSTarget`, `GSTargets::`); kills through the shared kill path at a position (combo, cash and XP in piles, 2% health orbs, Leech per 10 crowd kills, Powder Keg); every Powder Keg chain stops after 3 links; piles (2 m, 300 of a kind, nothing lost); 60 crowd damage numbers, one per area attack; tip-over and dithered fade; `Crowd.Combat` | 63ff9a8 |
-| M2d 61h | Crowd in rounds: every round's Beat Cops and Rushers are light cops (two crowd types, `CopsByRound` 50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, Rushers 20–30% from round 4, health and touch × the round's multipliers, 35–60 m off camera, left-behind cops moved, an attack loop near the player, the Rusher baked from Blender); specials bought with crowd ÷ 50 (Patrol Officer only, drawn at 110%, at most 60); roll-over at 10% left or 45 s, fast clear within 45 s, breather at 10% / 45 s; DT_Waves unused; HUD "cops · specials"; `Crowd.Rounds` | (this commit) |
+| M2d 61h | Crowd in rounds: every round's Beat Cops and Rushers are light cops (two crowd types, `CopsByRound` 50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, Rushers 20–30% from round 4, health and touch × the round's multipliers, 35–60 m off camera, left-behind cops moved, an attack loop near the player, the Rusher baked from Blender); specials bought with crowd ÷ 50 (Patrol Officer only, drawn at 110%, at most 60); roll-over at 10% left or 45 s, fast clear within 45 s, breather at 10% / 45 s; DT_Waves unused; HUD "cops · specials"; `Crowd.Rounds` | 16c3024 |
+| M2d 61i | 3,000 in real combat, measured in four parts: `gs.Crowd.Hold <N> [Round]` (holds N light cops alive, 30% Rushers, at a round's health; round 0), `gs.Debug.AutoFire`, `gs.Crowd.KeepLook`, per-weapon / kill-path / pickup times in `gs.Crowd.Stats` (`Core/GSFrameProfile`), every frame over 33 ms; 1,000 / 2,000 / 3,000 held with three area weapons at power 5 and a real round 30: p95 8.2–11.5 ms, no frame over 33 ms, no saving needed; `Crowd.Hold`; three round tests faster (suite 387 → 344 s) | 5bf4652, (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5146,6 +5147,102 @@ full enemies are the "specials" (today only the Patrol Officer). The round rules
 - **Full suite:** 81 tests, all passing, in 387 s (was 303 s: `Round.RollOverPace` 36 s, `Round.WaveDirector` 20 s and
   `Round.ClearBonus` 20 s now run bigger rounds).
 
+### Prompt 61i — 3,000 in real combat
+Measured, in four parts with a stop after each. Nothing about how the game plays or looks changed. **Every part met the
+bar** (p95 ≤ 16.7 ms, no frame over 33 ms), so no saving was tried.
+- **`gs.Crowd.Hold <N> [Round=1]`** (`UGSCrowdSubsystem::SetHold`, commit "Crowd hold command"):
+  - keeps N light cops alive, 30% Rushers (`DA_CrowdSettings.HoldRusherShare`), at that round's health and touch;
+  - each one that dies is replaced by the round placement rule (35–60 m, off camera first; at most
+    `HoldMaxPlacementsPerFrame` 400 a frame);
+  - held cops are round 0, so they're in no round's enemies left;
+  - a lower count or a new round removes the extra or old held cops (no pay); 0 turns it off and removes them; a new run
+    and `gs.Crowd.Test` turn it off;
+  - its placement stream is derived from the run seed (the run stream is untouched).
+- **Measuring aids:**
+  - **`gs.Debug.AutoFire 1`** presses fire every frame (`AGSPlayerController::PlayerTick`); the weapon still fires at its
+    own rate.
+  - **`gs.Crowd.KeepLook <Pitch>`** holds the camera's pitch every frame (0 = off). The pistol's recoil otherwise tips the
+    view to the sky within a 20 s reading: the first three readings were thrown away for that.
+  - **`Core/GSFrameProfile`**: per-frame times for the rifle/pistol, each weapon, projectiles, Powder Keg, the kill path,
+    pickups and placement, each with the part spent in the crowd's queries. It is compiled in but does nothing unless
+    `gs.Crowd.Stats` is sampling.
+  - **`gs.Crowd.Stats`** also reports:
+    - kills and hits a second, specials alive, cash and XP piles, crowd damage numbers, Niagara effects alive;
+    - the profile buckets, the process memory, the cops alive every 5 s;
+    - every frame over 33 ms and the 10 slowest, each with game / render / GPU, the crowd step (flow rebuilt or not),
+      kills and placements, a garbage-collection flag and its buckets.
+- **Faster tests** (same checks): `Round.WaveDirector` 20.1 → 1.8 s (×4, a 5 s spawn window on its settings copy),
+  `Round.ClearBonus` 19.5 → 7.7 s (a 5 s spawn window and a 12 s time limit on its copy, after the asset's 45 s is checked),
+  `Round.RollOverPace` 35.9 → 18.4 s (×20, the engine's maximum, instead of ×10). Suite 386.6 s (81 tests) → 343.6 s (82).
+- **New test `Crowd.Hold`** (see the test table).
+- **Setup for every reading:**
+  - town, editor maximized on the main monitor, PIE in the F11 immersive viewport at 2560 × 1392, screen percentage 100;
+  - frame cap lifted (`SmoothedFrameRateRange` 1000, `t.MaxFPS 0`, `r.VSync 0`), throttling off, all set back afterwards;
+  - camera preset 3 at pitch −35 (`gs.Crowd.KeepLook -35`), god mode, cop shadows on, XPGain 0;
+  - Barbed Wire, Dynamite and Molotov at power 5 (6 Common picks each), Powder Keg at 30% (10 picks), the pistol on
+    `gs.Debug.AutoFire`;
+  - player on the ring road at (0, −83 m), the crowd given 15 s to reach the player;
+  - Parts 1–3 with the round paused in PreRound.
+- **Readings** (20 s each): **Busy** = round-1 health, running an 83 m circle on the ring road (`gs.Crowd.RunCircle 23 83`);
+  **Thick** = round-30 health, the same circle; **Standing** = round-1 health, standing still.
+
+  | Part | Reading | fps | Frame avg / p95 / worst (ms) | Game avg / p95 | Render avg | GPU avg | Alive; on screen | Kills / hits a s | Piles (cash, XP) | Crowd step | Pickups | Over 33 ms |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | 1 | Busy | 133.3 | 7.50 / 8.42 / 13.81 | 4.20 / 5.97 | 7.49 | 6.65 | 1,000; ~526 | 60.5 / 89.3 | 151 | 0.29 | 0.60 | 0 |
+  | 1 | Thick | 131.9 | 7.58 / 8.60 / 13.03 | 4.58 / 6.14 | 7.57 | 6.74 | 1,000; ~764 | 21.5 / 152.8 | 300 | 0.30 | 1.04 | 0 |
+  | 1 | Standing | 137.8 | 7.25 / 8.24 / 23.33 (GC) | 3.60 / 5.10 | 7.24 | 6.39 | 1,000; ~309 | 48.7 / 78.3 | 67 | 0.29 | 0.32 | 0 |
+  | 2 | Busy | 118.7 | 8.42 / 9.49 / 17.40 | 5.07 / 8.34 | 8.40 | 7.46 | 2,000; ~1,191 | 67.6 / 102.0 | 214 | 0.48 | 0.90 | 0 |
+  | 2 | Thick | 119.5 | 8.37 / 9.35 / 14.19 | 5.16 / 8.21 | 8.35 | 7.51 | 2,000; ~1,313 | 27.8 / 215.2 | 293 | 0.47 | 1.14 | 0 |
+  | 2 | Standing | 139.2 | 7.18 / 9.03 / 22.03 | 5.65 / 8.85 | 7.07 | 6.34 | 2,000; ~481 | 81.5 / 110.1 | 300 | 0.56 | 1.22 | 0 |
+  | 3 | Busy | 112.9 | 8.86 / 10.60 / 25.82 (GC) | 5.47 / 10.22 | 8.76 | 7.88 | 3,000; ~1,571 | 74.6 / 106.2 | 224 | 0.70 | 0.84 | 0 |
+  | 3 | Thick | 106.7 | 9.37 / 10.99 / 20.56 | 5.80 / 10.43 | 9.32 | 8.40 | 3,000; ~1,880 | 56.2 / 367.9 | 297 | 0.68 | 1.13 | 0 |
+  | 3 | Standing | 131.0 | 7.63 / 11.51 / 15.79 | 6.51 / 11.36 | 7.01 | 6.69 | 3,000; ~772 | 97.7 / 132.4 | 300 | 0.84 | 1.29 | 0 |
+  | 4 | Round 30 (60 s) | 141.0 | 7.09 / 8.55 / 26.72 (GC) | 5.08 / 8.00 | 7.01 | 6.17 | 1,528 avg (peak 2,454) + 21 specials | 34.8 / 214.8 | 54 / 41 | 0.44 | 0.20 | 0 |
+
+  - Crowd step, pickups: game-thread ms per frame. Crowd damage numbers alive: 10–17. Effects alive: 10–45.
+  - **The weapons' cost is tiny:** every weapon at most 0.023 ms a frame, of which the crowd queries are at most 0.007 ms;
+    the kill path at most 0.061 ms and Powder Keg at most 0.053 ms, even at 98 kills a second. The specials' bolts
+    (projectiles) 0.095 ms in Part 4.
+  - **The crowd step** grows with the count: 0.29 → 0.48 → 0.70 ms running, 0.29 → 0.56 → 0.84 ms standing; separation is
+    the biggest part (0.51 ms at 3,000 standing). The flow-field rebuild is 1.2–2.9 ms in the frame it happens, 7.5 times
+    a second running and 2 standing.
+  - **Memory:** the crowd 2.77 / 3.24 / 3.66 MB at 1,000 / 2,000 / 3,000; the editor process 4.6–4.7 GB throughout.
+  - **Before and after:** no saving was needed, so the "after" column equals the "before". Compared with 61f's crowd
+    alone (no combat, 3,000 running, shadows on: 8.72 ms avg, p95 9.80), 3,000 in combat cost about 0.1–0.6 ms more on
+    average and 0.8–1.7 ms at p95.
+  - **Frames over 33 ms: none in any reading.** The worst were 23–27 ms garbage-collection frames (one each in Parts 1, 3
+    and 4), then game-thread spikes of 13–24 ms of which the profiled parts (weapons, kill path, pickups, crowd step)
+    explain only 1–3 ms.
+  - **Part 4** (seed 6301, `gs.Round.Set 30`, the round unpaused, `gs.Crowd.Stats 60` from the frame Combat started):
+    3,000 light cops and 30 Patrol Officers. Alive every 5 s (light / specials): 1 / 0, 752 / 7, 1,432 / 14, 2,018 / 22,
+    2,454 / 28, 2,256 / 29, 1,944 / 28, 1,692 / 26, 1,567 / 26, 1,350 / 23, 1,187 / 21, 1,008 / 21, 1,665 / 28.
+    - Round 30 is a breather round: no roll-over; at 45 s a 10 s breather, then round 31 at 55 s.
+    - The weapons kill as fast as the cops arrive, so a real round 30 peaks at about 2,450 alive, not 3,000.
+    - A 3 s check in round 31 right after: 2,989 alive, p95 12.5 ms, worst 28.4 ms.
+- **Where the limit is on this PC** (extrapolated, not measured):
+  - Running, the render thread leads: frame p95 rises about 1.1 ms per 1,000 cops (8.4 → 9.5 → 10.6).
+  - Standing in a dense crowd, the game thread leads from 3,000: its p95 rises about 2.5 ms per 1,000 (8.85 at 2,000,
+    11.36 at 3,000), so it would reach 16.7 ms at roughly **5,000 light cops in combat**. That is half of 61f's estimate
+    for the crowd alone (10,000–11,000).
+  - Unexplained game-thread spikes and garbage collection are the first threat to the 33 ms line, not the average.
+- **What the 500 × 500 m city (250,000 cells, 2.8 times the town) will need:**
+  - **The flow field:** today a whole-grid rebuild is 1.2–2.9 ms, up to 7.5 times a second while running; on the city
+    grid that is about 3.5–8 ms per rebuild. It needs a bounded rebuild (only cells within about 100 m of the player,
+    ~31,000 cells; cops beyond it are moved by the left-behind rule anyway) or a rebuild spread over frames or on a
+    worker thread.
+  - **The grid build:** 130 ms in the town, about 360 ms in the city; built 8 rows a frame it takes 63 frames, still
+    inside round 1's 3 s countdown.
+  - **Memory:** the grid about 1.2 MB → 3.3 MB.
+  - Separation, moving and drawing grow with the cops, not the map, so they don't change.
+- **Screenshots:** `Saved/Screenshots/Prompt61i/Part1_Hold1000.png`, `Part2_Hold2000.png`, `Part3_Hold3000.png`,
+  `Part4_Round30_31.png` (round 31, 2,770 cops and 42 specials).
+- **Decided here, to confirm:**
+  - Held cops ignore the Rusher's MinRound (always 30% Rushers) and a new hold round replaces them.
+  - XPGain 0 during the readings, so no level-up pause interrupts one.
+  - The standing readings face the crowd once (`gs.Crowd.Look`); the running readings turn with `gs.Crowd.RunCircle`.
+  - Part 4 stands still (the heaviest game-thread case at 3,000).
+- **Full suite:** 82 tests, all passing, in 344.9 s.
+
 ---
 
 ## Console commands and CVars
@@ -5202,6 +5299,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Crowd.Shadows -1\|0\|1`, `gs.Crowd.Draw 0\|1` (cvars) | Crowd test: light cops' shadows (-1 = DA_CrowdSettings); 0 hides the instances while the crowd keeps moving (to measure the drawing cost). |
 | `gs.Crowd.Hold <N> [Round=1]` | Prompt 61i, measuring: keep N light cops alive, 30% Rushers (`HoldRusherShare`), at that round's health and touch; each one that dies is replaced by the round placement rule (35–60 m, off camera first; at most 400 a frame). Round-0 cops (in no round's enemies left). A lower count or a new round removes the extra / old held cops; 0 turns it off and removes them; a new run and `gs.Crowd.Test` turn it off. |
 | `gs.Debug.AutoFire 0\|1` (cvar) | Prompt 61i, measuring: press fire every frame (the weapon still fires at its own rate, with its reloads). |
+| `gs.Crowd.KeepLook <Pitch>` (cvar) | Prompt 61i, measuring: every frame set the camera's pitch to this (e.g. -35; the yaw is left alone), against `gs.Debug.AutoFire`'s recoil. 0 = off. |
 
 Launch arg: `-GSSeed=N` fixes the run seed.
 
@@ -5620,6 +5718,18 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
 - Crowd (Prompts 61f–61h; since 61h every round's Beat Cops and Rushers):
+  - Seen in Prompt 61i's readings:
+    - Health orbs a full-health player ignores never expire and have no cap, so in a long fight (or with god mode) they
+      pile up by the hundreds; with the ~600 cash and XP piles at their cap, pickups cost about 1–1.3 ms a frame.
+    - Game-thread spikes of 13–24 ms (none over 33 ms) that the profiled parts explain only 1–3 ms of; garbage collection
+      frames of 23–28 ms about once a minute.
+    - `gs.Crowd.Stats`'s "in view" count read ~50–80 in a real round after `gs.Run.Seed` while hundreds were on screen;
+      the hold readings looked right. Cause not found; the timings aren't affected.
+    - `gs.Debug.AutoFire` with the pistol tips the view up through recoil; use `gs.Crowd.KeepLook` when measuring.
+    - The editor keeps F11 immersive between PIE sessions, so pressing F11 in a script can turn it off; check with a
+      screenshot.
+    - A real round 30 peaks at about 2,450 light cops alive with three area weapons at power 5 (they kill as the cops
+      arrive), so 3,000 at once only happens with weaker weapons or overlapping rounds.
   - Light cops don't block the player. Near the player they play the attack loop (a punch; the Beat Cop's baton swings
     with it), but the touch hit is still one crowd hit every 0.5 s, not timed to the swing.
   - `MaxRangedShare` 0.4 counts the whole wave since 61h (light cops included), so it limits nothing; with up to 3,000
@@ -6171,8 +6281,12 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     - A crowd kill counts for the newest round today.
 61h. ~~**The crowd in real rounds.**~~ Done (see Prompt 61h): every round's Beat Cops and Rushers are light cops
     (50 in round 1 to 3,000 from round 30), specials bought with crowd ÷ 50, roll-over at 10% left or 45 s.
-61i. **3,000 in real combat**, measured in parts. Notes from 61h: Dynamite's neighbour count and the flow-field rebuild
-    are still the first suspects; the round 20 reading in 61h is the starting point.
+61i. ~~**3,000 in real combat**, measured in parts.~~ Done (see Prompt 61i): every part passed, no saving needed.
+    Suggestions from it (not scheduled):
+    - Before the city (67): bound the flow-field rebuild to the cells near the player, or spread it over frames.
+    - Pickups are the biggest named game-thread cost (about 1–1.3 ms with ~600 piles and the health orbs a full-health
+      player leaves): cheaper idle pickups would help most.
+    - The unexplained 13–24 ms game-thread spikes are the next thing to profile (Unreal Insights) if more cops are wanted.
 62. **Shield** (round 6). Note for 62–66 (from Prompt 61h): `MaxRangedShare` 0.4 now counts the whole wave, light cops
     included, so it limits nothing. Before a ranged special (Grenadier, Sniper, Drone) joins the pool, decide whether the
     cap should count the specials alone.
