@@ -24,9 +24,13 @@ single-player is finished or nearly finished.
 - **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
   - **Light cops** (since Prompt 61h): every round's Beat Cops and Rushers are light cops of the crowd (see **Crowd**):
     50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Rushers (from round 4) are 20–30% of a round.
-  - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 50; today only the
-    Patrol Officer (carbine; drawn at 110%). At most 60 alive. Shield, Grenadier, Heavy, Sniper and Drone come in M2d as
-    specials (rules for each: **New enemy types** below).
+  - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 50: the Patrol
+    Officer (carbine; drawn at 110%) and since Prompt 62 the Shield (round 6; drawn at 125%). At most 60 alive. Grenadier,
+    Heavy, Sniper and Drone come in M2d as specials (rules for each: **New enemy types** below).
+  - **The Shield's riot shield** (`UGSEnemyShieldComponent`, `UGSEnemyData` "Shield" fields): inside its front 120° it
+    stops the rifle and pistol, the Floating Gun, Razor Cards, the Lucky Coin and the Tomahawk (they damage the shield,
+    grey numbers); area damage, a shot with Pierce left (`Damage.PiercesTarget`) and hits from outside the arc reach the
+    body. At 0 it drops off and the enemy fights like `ShieldBrokenData` (the full Beat Cop; `GetCombatData`).
   - The full Beat Cop and Rusher (`DA_Enemy_BeatCop`, `DA_Enemy_Rusher`) are in no round; `gs.Spawn BeatCop|Rusher`
     places light cops, `gs.Spawn DA_Enemy_BeatCop` the full one.
   - Ranged enemies fire visible, dodgeable projectiles (no hit-scan). `MaxRangedShare` 0.4 counts the whole wave, light
@@ -244,7 +248,7 @@ docs/PROGRESS.md  progress log and reference
 - **Commit after each working slice** (builds + works in editor). Never push without asking.
 
 ## New enemy types
-The rules for every new enemy type in M2d (Prompts 61–66: Rusher built; Shield, Heavy, Grenadier, Sniper, Drone next).
+The rules for every new enemy type in M2d (Prompts 61–66: Rusher and Shield built; Heavy, Grenadier, Sniper, Drone next).
 Each type's own prompt adds what is special about it; details in `docs/PROGRESS.md` (Prompt 61).
 - It is a `UGSEnemyData` asset (`DA_Enemy_<Name>`) on `AGSEnemyCharacter`, with its display name, stats, MinRound,
   SpawnCost, cash and XP in data. Cash and XP are the same in every round.
@@ -452,7 +456,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - **Names:** meshes `SM_<Name>` / `SK_<Name>`, materials `MI_<Name>` (instances of `M_LowPoly`). A Blender material's
   name becomes the Unreal slot name (`Rubber`, `Top`, …).
 - **Folders:** Blender sources `Art/Blender/<Group>.blend` (`Props.blend`, `LowPolyBody.blend`, `CrowdBeatCop.blend`
-  for the crowd test's merged cop; one file per group);
+  for the crowd test's merged cop, `ShieldCop.blend` for the Shield's helmet and riot shield; one file per group);
   exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props,
   Enemies, Weapons or City, and `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.
 - **Units (important):**

@@ -12,6 +12,7 @@
 #include "GSAttributeSet.h"
 #include "GSEnemyAIController.h"
 #include "GSEnemyData.h"
+#include "GSEnemyShieldComponent.h"
 #include "GSEnemyHealthBarWidget.h"
 #include "GSGameMode.h"
 #include "GSHealthComponent.h"
@@ -46,6 +47,7 @@ AGSEnemyCharacter::AGSEnemyCharacter()
 
 	AttributeSet = CreateDefaultSubobject<UGSAttributeSet>(TEXT("AttributeSet"));
 	HealthComponent = CreateDefaultSubobject<UGSHealthComponent>(TEXT("HealthComponent"));
+	ShieldComponent = CreateDefaultSubobject<UGSEnemyShieldComponent>(TEXT("RiotShield"));
 
 	HealthBarComponent = CreateDefaultSubobject<UWidgetComponent>(TEXT("HealthBar"));
 	HealthBarComponent->SetupAttachment(RootComponent);
@@ -348,7 +350,8 @@ void AGSEnemyCharacter::InitializeStats()
 
 	// Per-spawn speed variance so groups spread out.
 	const float Variance = EnemyData->MoveSpeedVariance;
-	const float Speed = EnemyData->MoveSpeed * UGSRunRandom::FRandRange(this, 1.f - Variance, 1.f + Variance);
+	SpeedFactor = UGSRunRandom::FRandRange(this, 1.f - Variance, 1.f + Variance);
+	const float Speed = EnemyData->MoveSpeed * SpeedFactor;
 
 	UAbilitySystemComponent* ASC = AbilitySystemComponent;
 	ASC->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), EnemyData->MaxHealth);
@@ -367,6 +370,38 @@ void AGSEnemyCharacter::InitializeStats()
 	if (const AGSGameMode* GameMode = GetWorld()->GetAuthGameMode<AGSGameMode>())
 	{
 		GameMode->ApplyEnemyRoundScaling(*this);
+	}
+
+	// Prompt 62: a riot shield (the Shield), scaled for the round like the body; while it is up the enemy turns at the
+	// shield's rate instead of to its movement.
+	if (EnemyData->HasShield())
+	{
+		const float HealthScale = EnemyData->MaxHealth > 0.f ? ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()) / EnemyData->MaxHealth : 1.f;
+		ShieldComponent->InitShield(EnemyData, HealthScale);
+		GetCharacterMovement()->bOrientRotationToMovement = false;
+	}
+}
+
+const UGSEnemyData* AGSEnemyCharacter::GetCombatData() const
+{
+	if (EnemyData && EnemyData->ShieldBrokenData && ShieldComponent && ShieldComponent->IsBroken())
+	{
+		return EnemyData->ShieldBrokenData;
+	}
+	return EnemyData;
+}
+
+void AGSEnemyCharacter::HandleShieldBroken()
+{
+	// Fight like the broken-shield data (the full Beat Cop): its speed with this enemy's own rolled factor (no new roll),
+	// turning to its movement again.
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	const UGSEnemyData* Combat = GetCombatData();
+	if (Combat && Combat != EnemyData && AbilitySystemComponent)
+	{
+		const float Speed = Combat->MoveSpeed * SpeedFactor;
+		AbilitySystemComponent->SetNumericAttributeBase(UGSAttributeSet::GetMoveSpeedAttribute(), Speed);
+		GetCharacterMovement()->MaxWalkSpeed = Speed;
 	}
 }
 

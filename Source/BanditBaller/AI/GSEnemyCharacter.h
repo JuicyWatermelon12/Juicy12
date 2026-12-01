@@ -10,6 +10,7 @@
 class UAbilitySystemComponent;
 class UGSAttributeSet;
 class UGSEnemyData;
+class UGSEnemyShieldComponent;
 class UGSHealthComponent;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
@@ -77,6 +78,21 @@ public:
 
 	bool IsTelegraphing() const { return bTelegraphing; }
 
+	/** Prompt 62: the riot shield (the Shield type; idle on every other type). */
+	UGSEnemyShieldComponent* GetShieldComponent() const { return ShieldComponent; }
+
+	/**
+	 * Prompt 62: the data the enemy fights with: its own, or once its riot shield has broken the broken-shield data
+	 * (UGSEnemyData::ShieldBrokenData, the full Beat Cop). The melee attack and the attack range read it.
+	 */
+	const UGSEnemyData* GetCombatData() const;
+
+	/** Prompt 62: the riot shield broke: speed and turning become the broken-shield data's (the shield component calls it). */
+	void HandleShieldBroken();
+
+	/** The factor this enemy rolled on its type's speed (1 +- MoveSpeedVariance). */
+	float GetSpeedFactor() const { return SpeedFactor; }
+
 	/** The round whose wave this enemy belongs to (0 = not from a wave, e.g. gs.Spawn). Set by UGSWaveDirector. */
 	int32 GetWaveRound() const { return WaveRound; }
 	void SetWaveRound(int32 Round) { WaveRound = Round; }
@@ -109,6 +125,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Ranged")
 	TObjectPtr<UStaticMeshComponent> AimLaserComponent;
 
+	/** Prompt 62: the riot shield (active only when EnemyData->ShieldHealth > 0). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<UGSEnemyShieldComponent> ShieldComponent;
+
 private:
 	void UpdateAimLaser();
 	void ApplyEnemyDataVisuals();
@@ -137,4 +157,5 @@ private:
 	TArray<TObjectPtr<UStaticMeshComponent>> MeshAttachmentComponents;
 
 	int32 WaveRound = 0;
+	float SpeedFactor = 1.f;
 };

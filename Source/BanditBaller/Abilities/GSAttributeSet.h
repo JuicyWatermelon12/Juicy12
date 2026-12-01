@@ -297,6 +297,9 @@ public:
 	/** Server: who dealt the most recent damage (effect causer, else instigator). Used to report killers. */
 	AActor* GetLastDamageInstigator() const { return LastDamageInstigator.Get(); }
 
+	/** The attacking player's controller of a damage effect: the causer's (a pawn) first, then the instigator's. */
+	static class AGSPlayerController* FindAttackerController(const struct FGameplayEffectContextHandle& Context);
+
 protected:
 	TWeakObjectPtr<AActor> LastDamageInstigator;
 

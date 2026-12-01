@@ -253,6 +253,11 @@ bool AGSTomahawk::TryHit(AActor* Actor, const FVector& Where, TArray<TWeakObject
 	}
 	FHitResult Hit(Actor, nullptr, Where, FVector::UpVector);
 	Hit.ImpactPoint = Where;
+	// The way it is flying (out along its throw, back toward the player): a riot shield judges the hit by it (Prompt 62).
+	const AActor* ReturnTo = Params.ReturnTo.Get();
+	const FVector Travel = (bReturning ? (ReturnTo ? ReturnTo->GetActorLocation() - GetActorLocation() : -Params.Direction) : Params.Direction).GetSafeNormal();
+	Hit.TraceStart = Where - Travel * 100.f;
+	Hit.TraceEnd = Where;
 	Spec.Data->GetContext().AddHitResult(Hit);
 	SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
 	if (UGSTomahawkComponent* Thrower = Params.Owner.Get())

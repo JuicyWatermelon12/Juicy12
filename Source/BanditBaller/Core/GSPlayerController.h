@@ -45,6 +45,9 @@ public:
 	/** Prompt 61g: damage on a light cop (UGSCrowdSubsystem::DamageCop): its number (crowd pool) and, for a single hit, the hit marker. Local, not an RPC (TODO(co-op)). */
 	void NotifyCrowdDamage(const FVector& WorldLocation, float Damage, uint8 CritLevel, bool bKilled, bool bHitMarker);
 
+	/** Prompt 62: a riot shield stopped Damage from this player at WorldLocation: a grey number. Local, not an RPC (TODO(co-op)). */
+	void NotifyShieldHit(const FVector& WorldLocation, float Damage);
+
 	/** A health orb healed Healed at WorldLocation: green "+N" popup there (local HUD, not an RPC; TODO(co-op)). */
 	void NotifyHealthCollected(const FVector& WorldLocation, float Healed);
 

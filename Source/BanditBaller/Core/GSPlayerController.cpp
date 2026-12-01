@@ -154,6 +154,15 @@ void AGSPlayerController::NotifyCrowdDamage(const FVector& WorldLocation, float 
 	}
 }
 
+void AGSPlayerController::NotifyShieldHit(const FVector& WorldLocation, float Damage)
+{
+	// TODO(co-op): local HUD only (no RPC, single-player first).
+	if (UGSHUDWidget* HUD = GetGSHUD())
+	{
+		HUD->AddShieldDamageNumber(WorldLocation, Damage);
+	}
+}
+
 void AGSPlayerController::NotifyXPCollected(const FVector& WorldLocation)
 {
 	// TODO(co-op): local HUD only (no RPC, single-player first); a remote client's popup falls back to above its pawn.

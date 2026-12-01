@@ -35,7 +35,7 @@ namespace GSEnemyTasks
 
 	bool IsInAttackRange(const AGSEnemyCharacter& Enemy, const AActor& Target)
 	{
-		const UGSEnemyData* Data = Enemy.GetEnemyData();
+		const UGSEnemyData* Data = Enemy.GetCombatData(); // Prompt 62: the broken-shield data once a riot shield breaks
 		const float Range = Data ? Data->AttackRange : 150.f;
 		return FVector::DistSquared2D(Enemy.GetActorLocation(), Target.GetActorLocation()) <= FMath::Square(Range);
 	}
@@ -101,7 +101,7 @@ EStateTreeRunStatus FGSStateTreeTask_ChaseTarget::Tick(FStateTreeExecutionContex
 	{
 		Data.RepathTimer = RepathInterval;
 
-		const UGSEnemyData* EnemyData = Enemy->GetEnemyData();
+		const UGSEnemyData* EnemyData = Enemy->GetCombatData();
 		const float Acceptance = EnemyData ? EnemyData->AttackRange * 0.5f : 60.f;
 
 		const EPathFollowingRequestResult::Type Result = AIC->MoveToActor(Target, Acceptance, true, /*bUsePathfinding*/ true, /*bCanStrafe*/ false);

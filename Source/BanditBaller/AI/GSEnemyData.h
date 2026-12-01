@@ -11,8 +11,11 @@ class UAnimInstance;
 class UGSAbilitySet;
 class UGSWeaponData;
 class UMaterialInterface;
+class UNiagaraSystem;
 class USkeletalMesh;
+class USoundBase;
 class UStateTree;
+class UStaticMesh;
 class UUserWidget;
 
 /**
@@ -129,6 +132,58 @@ public:
 	/** How far in front of the enemy the sweep reaches. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee", meta = (ClampMin = "0", Units = "cm"))
 	float AttackSweepDistance = 130.f;
+
+	// --- Riot shield (Prompt 62: the Shield; UGSEnemyShieldComponent) ---
+
+	/**
+	 * The shield's health (x the round's health multiplier, like the body). 0 = no shield (every other type). While it is
+	 * up, the rifle and pistol, the Floating Gun, Razor Cards, the Lucky Coin and the Tomahawk that arrive inside the
+	 * front arc hit the shield instead of the body; area damage, Piercing Rounds and hits from outside the arc get through.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield", meta = (ClampMin = "0"))
+	float ShieldHealth = 0.f;
+
+	/** The arc the shield covers, centred on where the enemy faces (120 = 60 degrees each side). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield", meta = (ClampMin = "0", ClampMax = "360", Units = "Degrees"))
+	float ShieldArc = 120.f;
+
+	/** While the shield is up the enemy turns toward its target at most this fast (so the player can get round it). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield", meta = (ClampMin = "1", Units = "DegreesPerSecond"))
+	float ShieldTurnRate = 120.f;
+
+	/** Which of MeshAttachments is the shield (it drops off when the shield breaks). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<UStaticMesh> ShieldMesh;
+
+	/** Once the shield breaks the enemy fights like this type (its speed and its melee values): the full Beat Cop. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<UGSEnemyData> ShieldBrokenData;
+
+	/** A spark where a stopped hit lands on the shield (pooled one-shot, GSEffects). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<UNiagaraSystem> ShieldHitEffect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield", meta = (ClampMin = "0"))
+	float ShieldHitEffectScale = 0.15f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<USoundBase> ShieldHitSound;
+
+	/** Plays where the shield breaks. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<UNiagaraSystem> ShieldBreakEffect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield", meta = (ClampMin = "0"))
+	float ShieldBreakEffectScale = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield")
+	TObjectPtr<USoundBase> ShieldBreakSound;
+
+	/** The dropped shield lies on the ground this long, then it is removed. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shield", meta = (ClampMin = "0", Units = "s"))
+	float ShieldDropLifetime = 5.f;
+
+	bool HasShield() const { return ShieldHealth > 0.f; }
 
 	// --- Ranged attack (GA_EnemyFire) + ranged AI ---
 

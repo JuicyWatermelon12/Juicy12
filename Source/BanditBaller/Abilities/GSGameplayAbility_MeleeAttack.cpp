@@ -11,6 +11,7 @@
 #include "GSEnemyAIController.h"
 #include "GSEnemyCharacter.h"
 #include "GSEnemyData.h"
+#include "GSEnemyShieldComponent.h"
 #include "GSGameplayTags.h"
 #include "GSWeaponDebug.h"
 
@@ -26,15 +27,18 @@ void UGSGameplayAbility_MeleeAttack::ActivateAbility(const FGameplayAbilitySpecH
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	AGSEnemyCharacter* Enemy = ActorInfo ? Cast<AGSEnemyCharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
-	const UGSEnemyData* Data = Enemy ? Enemy->GetEnemyData() : nullptr;
+	const UGSEnemyData* Data = Enemy ? Enemy->GetCombatData() : nullptr; // Prompt 62: the broken-shield data once a riot shield breaks
 	if (!Data || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 
-	// Snap to face the target, then telegraph.
-	if (const AGSEnemyAIController* AIC = Cast<AGSEnemyAIController>(Enemy->GetController()))
+	// Snap to face the target, then telegraph. A raised riot shield doesn't snap: it turns at its own rate (Prompt 62), so
+	// a player who gets round it stays behind it.
+	const UGSEnemyShieldComponent* RiotShield = Enemy->GetShieldComponent();
+	const AGSEnemyAIController* AIC = (RiotShield && RiotShield->IsShieldUp()) ? nullptr : Cast<AGSEnemyAIController>(Enemy->GetController());
+	if (AIC)
 	{
 		if (const AActor* Target = AIC->GetTargetActor())
 		{
@@ -62,7 +66,7 @@ void UGSGameplayAbility_MeleeAttack::OnWindUpFinished()
 
 	PerformSweep();
 
-	const UGSEnemyData* Data = Enemy ? Enemy->GetEnemyData() : nullptr;
+	const UGSEnemyData* Data = Enemy ? Enemy->GetCombatData() : nullptr; // Prompt 62: the broken-shield data once a riot shield breaks
 	UAbilityTask_WaitDelay* Recovery = UAbilityTask_WaitDelay::WaitDelay(this, Data ? Data->AttackRecovery : 0.5f);
 	Recovery->OnFinish.AddDynamic(this, &UGSGameplayAbility_MeleeAttack::OnRecoveryFinished);
 	Recovery->ReadyForActivation();
@@ -71,7 +75,7 @@ void UGSGameplayAbility_MeleeAttack::OnWindUpFinished()
 void UGSGameplayAbility_MeleeAttack::PerformSweep()
 {
 	AGSEnemyCharacter* Enemy = Cast<AGSEnemyCharacter>(GetAvatarActorFromActorInfo());
-	const UGSEnemyData* Data = Enemy ? Enemy->GetEnemyData() : nullptr;
+	const UGSEnemyData* Data = Enemy ? Enemy->GetCombatData() : nullptr; // Prompt 62: the broken-shield data once a riot shield breaks
 	UAbilitySystemComponent* SourceASC = GetAbilitySystemComponentFromActorInfo();
 	UWorld* World = Enemy ? Enemy->GetWorld() : nullptr;
 	if (!Data || !SourceASC || !World)

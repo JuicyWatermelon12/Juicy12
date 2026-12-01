@@ -27,6 +27,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GSStartRunPortal.h"
 #include "GSEnemyData.h"
+#include "GSEnemyShieldComponent.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSGameState.h"
@@ -19252,4 +19253,200 @@ bool FGSCrowdHoldTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 62: the Shield. Four checks: a pistol shot from the front hits the shield, not the body; the same shot into its
+// back hits the body; a Dynamite blast in front of it hits the body; the shield breaks at 0 and the enemy then moves at
+// the full Beat Cop's speed.
+namespace GSShieldTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* ShieldData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Shield.DA_Enemy_Shield"));
+	}
+
+	/** A Shield standing still at Location, facing FaceTowards: no brain, no movement, no turning. */
+	AGSEnemyCharacter* SpawnStillShield(const FVector& Location, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), ShieldData(), Location, FaceTowards);
+		if (!Enemy)
+		{
+			return nullptr;
+		}
+		if (AAIController* AIC = Cast<AAIController>(Enemy->GetController()))
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Shield test"));
+			}
+			AIC->StopMovement();
+		}
+		Enemy->GetCharacterMovement()->DisableMovement();
+		Enemy->GetShieldComponent()->SetComponentTickEnabled(false); // it would turn toward the player
+		return Enemy;
+	}
+
+	float BodyHealth(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy ? Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+	}
+
+	float BodyMaxHealth(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy ? Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()) : -1.f;
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TWeakObjectPtr<AGSEnemyCharacter> Front, Back, Blast, Break;
+		float PistolDamage = 0.f;
+		int32 Frames = 0;
+		double AimStart = 0.0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesShieldTest, "BanditBaller.Enemies.Shield", GSTests::TestFlags)
+bool FGSEnemiesShieldTest::RunTest(const FString& Parameters)
+{
+	using namespace GSShieldTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = ShieldData();
+		if (!TestNotNull(TEXT("DA_Enemy_Shield exists"), Data) || !TestTrue(TEXT("...with a riot shield"), Data->HasShield()))
+		{
+			return;
+		}
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetGameMode()->SetRoundTimerPaused(true); // round 1's PreRound: health x1, no cops
+		// The player on the ring road, a zero-spread pistol.
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(FVector(0.f, -8300.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Pistol")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		S->PistolDamage = Exact->Damage;
+		// Four still Shields 7 m out, apart from each other: one facing the player, one facing away, two facing it.
+		S->Front = SpawnStillShield(S->P + FVector(700.f, 0.f, 0.f), S->P);
+		S->Back = SpawnStillShield(S->P + FVector(-700.f, 0.f, 0.f), S->P + FVector(-1400.f, 0.f, 0.f));
+		S->Blast = SpawnStillShield(S->P + FVector(0.f, 700.f, 0.f), S->P);
+		S->Break = SpawnStillShield(S->P + FVector(0.f, -700.f, 0.f), S->P);
+	});
+
+	auto ShootAt = [this, S](TFunction<AGSEnemyCharacter*()> Target, const TCHAR* What)
+	{
+		Step([S]() { S->Frames = 0; S->AimStart = GetPIEWorld()->GetTimeSeconds(); });
+		WaitUntil(this, *FString::Printf(TEXT("aim at %s"), What), [S, Target]()
+		{
+			if (AGSEnemyCharacter* Enemy = Target())
+			{
+				GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(Enemy->GetActorLocation() + FVector(0.f, 0.f, 30.f)));
+			}
+			// The camera settles on the boom, and the pistol just equipped is ready to fire.
+			return ++S->Frames >= 10 && GetPIEWorld()->GetTimeSeconds() - S->AimStart >= 0.6;
+		});
+		Step([]() { TapInput(GSGameplayTags::Ability_Fire); });
+		WaitUntil(this, *FString::Printf(TEXT("the shot at %s lands"), What), [Target]()
+		{
+			const AGSEnemyCharacter* Enemy = Target();
+			const UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+			return !Enemy || BodyHealth(Enemy) < BodyMaxHealth(Enemy) || (Shield && Shield->GetShieldHealth() < Shield->GetMaxShieldHealth());
+		}, 3.0);
+	};
+
+	// 1) A pistol shot from the front: the shield takes it, the body doesn't.
+	ShootAt([S]() { return S->Front.Get(); }, TEXT("the Shield facing the player"));
+	Step([this, S]()
+	{
+		const AGSEnemyCharacter* Enemy = S->Front.Get();
+		const UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+		if (TestNotNull(TEXT("the front Shield"), Shield))
+		{
+			TestEqual(TEXT("1) a pistol shot from the front takes the pistol's damage off the shield"), Shield->GetShieldHealth(), Shield->GetMaxShieldHealth() - S->PistolDamage, 0.01f);
+			TestEqual(TEXT("1) ...and none off the body"), BodyHealth(Enemy), BodyMaxHealth(Enemy), 0.01f);
+		}
+	});
+
+	// 2) The same shot into its back: the body takes it, the shield doesn't.
+	ShootAt([S]() { return S->Back.Get(); }, TEXT("the Shield facing away"));
+	Step([this, S]()
+	{
+		const AGSEnemyCharacter* Enemy = S->Back.Get();
+		const UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+		if (TestNotNull(TEXT("the back Shield"), Shield))
+		{
+			TestEqual(TEXT("2) a pistol shot into its back takes the pistol's damage off the body"), BodyHealth(Enemy), BodyMaxHealth(Enemy) - S->PistolDamage, 0.01f);
+			TestEqual(TEXT("2) ...and none off the shield"), Shield->GetShieldHealth(), Shield->GetMaxShieldHealth(), 0.01f);
+		}
+	});
+
+	// 3) A Dynamite blast in front of it (area damage): the body takes it.
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Enemy = S->Blast.Get();
+		UGSDynamiteComponent* Dynamite = GetPlayer()->GetDynamite();
+		if (!TestNotNull(TEXT("the blast Shield"), Enemy) || !TestNotNull(TEXT("the player's Dynamite"), Dynamite))
+		{
+			return;
+		}
+		const FVector TowardPlayer = (S->P - Enemy->GetActorLocation()).GetSafeNormal2D();
+		const float BlastDamage = 40.f;
+		Dynamite->Explode(Enemy->GetActorLocation() + TowardPlayer * 100.f, 250.f, BlastDamage);
+		const UGSEnemyShieldComponent* Shield = Enemy->GetShieldComponent();
+		TestEqual(TEXT("3) a Dynamite blast in front of it takes its damage off the body"), BodyHealth(Enemy), BodyMaxHealth(Enemy) - BlastDamage, 0.01f);
+		TestEqual(TEXT("3) ...and none off the shield"), Shield->GetShieldHealth(), Shield->GetMaxShieldHealth(), 0.01f);
+	});
+
+	// 4) Gun damage from the front down to 0: the shield breaks, and the enemy moves at the full Beat Cop's speed.
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Enemy = S->Break.Get();
+		UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+		const UGSDynamiteSettings* Settings = GetGameMode()->GetDynamiteSettings();
+		if (!TestNotNull(TEXT("the break Shield"), Shield) || !TestNotNull(TEXT("a damage effect"), Settings))
+		{
+			return;
+		}
+		FHitResult Hit(Enemy, nullptr, Enemy->GetActorLocation(), FVector::UpVector);
+		Hit.ImpactPoint = Enemy->GetActorLocation();
+		Hit.TraceStart = GetPlayer()->GetActorLocation();
+		Hit.TraceEnd = Enemy->GetActorLocation();
+		FGSTargetHit TargetHit;
+		TargetHit.SourceASC = GetPlayerASC();
+		TargetHit.DamageEffect = Settings->DamageEffect;
+		TargetHit.Amount = Shield->GetMaxShieldHealth();
+		TargetHit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+		TargetHit.HitResult = &Hit;
+		GSTargets::DamageTarget(GetPIEWorld(), FGSTarget::FromEnemy(Enemy), TargetHit);
+
+		const UGSEnemyData* BeatCop = LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_BeatCop.DA_Enemy_BeatCop"));
+		TestTrue(TEXT("4) the shield breaks at 0"), Shield->IsBroken() && !Shield->IsShieldUp() && Shield->GetShieldHealth() <= 0.f);
+		TestEqual(TEXT("4) ...the body took none of it"), BodyHealth(Enemy), BodyMaxHealth(Enemy), 0.01f);
+		if (TestNotNull(TEXT("DA_Enemy_BeatCop"), BeatCop))
+		{
+			TestEqual(TEXT("4) ...and it moves at the full Beat Cop's speed (its own rolled factor)"), Enemy->GetCharacterMovement()->MaxWalkSpeed,
+				BeatCop->MoveSpeed * Enemy->GetSpeedFactor(), 0.5f);
+		}
+	});
+
+	Step([S]()
+	{
+		for (const TWeakObjectPtr<AGSEnemyCharacter>& Enemy : { S->Front, S->Back, S->Blast, S->Break })
+		{
+			if (AGSEnemyCharacter* E = Enemy.Get())
+			{
+				E->Destroy();
+			}
+		}
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

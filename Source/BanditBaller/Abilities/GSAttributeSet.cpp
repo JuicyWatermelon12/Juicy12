@@ -3,6 +3,8 @@
 #include "GSAttributeSet.h"
 #include "GameFramework/PlayerState.h"
 #include "GameplayEffectExtension.h"
+#include "GSEnemyCharacter.h"
+#include "GSEnemyShieldComponent.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSPlayerController.h"
@@ -144,6 +146,13 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 			{
 				return; // blocked: no Health lost (no damage taken, combo and no-damage bonus unaffected)
 			}
+			// Prompt 62: an enemy's riot shield takes a single-target hit from the front instead of the body.
+			const AGSEnemyCharacter* Enemy = Cast<AGSEnemyCharacter>(GetOwningActor());
+			UGSEnemyShieldComponent* RiotShield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+			if (RiotShield && RiotShield->TryBlockHit(Data.EffectSpec, LocalDamage))
+			{
+				return; // the shield took it: no Health lost
+			}
 		}
 
 		if (LocalDamage > 0.f)
@@ -189,29 +198,33 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 	}
 }
 
+AGSPlayerController* UGSAttributeSet::FindAttackerController(const FGameplayEffectContextHandle& Context)
+{
+	// The effect causer (pawn) first, then the instigator (pawn or PlayerState).
+	if (const APawn* CauserPawn = Cast<APawn>(Context.GetEffectCauser()))
+	{
+		if (AGSPlayerController* PC = Cast<AGSPlayerController>(CauserPawn->GetController()))
+		{
+			return PC;
+		}
+	}
+	AActor* Instigator = Context.GetOriginalInstigator();
+	if (const APlayerState* InstigatorPS = Cast<APlayerState>(Instigator))
+	{
+		return Cast<AGSPlayerController>(InstigatorPS->GetPlayerController());
+	}
+	if (const APawn* InstigatorPawn = Cast<APawn>(Instigator))
+	{
+		return Cast<AGSPlayerController>(InstigatorPawn->GetController());
+	}
+	return nullptr;
+}
+
 void UGSAttributeSet::NotifyDamageDealt(const FGameplayEffectModCallbackData& Data, float DamageAmount, uint8 CritLevel, bool bKilled) const
 {
 	const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetEffectContext();
 	AActor* TargetAvatar = Data.Target.GetAvatarActor();
-
-	// Find the attacking player's controller: effect causer (pawn) first, then the instigator (pawn or PlayerState).
-	AGSPlayerController* AttackerPC = nullptr;
-	if (const APawn* CauserPawn = Cast<APawn>(Context.GetEffectCauser()))
-	{
-		AttackerPC = Cast<AGSPlayerController>(CauserPawn->GetController());
-	}
-	if (!AttackerPC)
-	{
-		AActor* Instigator = Context.GetOriginalInstigator();
-		if (const APlayerState* InstigatorPS = Cast<APlayerState>(Instigator))
-		{
-			AttackerPC = Cast<AGSPlayerController>(InstigatorPS->GetPlayerController());
-		}
-		else if (const APawn* InstigatorPawn = Cast<APawn>(Instigator))
-		{
-			AttackerPC = Cast<AGSPlayerController>(InstigatorPawn->GetController());
-		}
-	}
+	AGSPlayerController* AttackerPC = FindAttackerController(Context);
 
 	// No feedback for self-damage (e.g. gs.Damage.Self).
 	if (!AttackerPC || !TargetAvatar || AttackerPC->GetPawn() == TargetAvatar)

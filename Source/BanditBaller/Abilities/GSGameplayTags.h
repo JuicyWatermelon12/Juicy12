@@ -45,6 +45,8 @@ namespace GSGameplayTags
 	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Source_LuckyCoin);
 	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Source_Molotov);
 	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_Source_Tomahawk);
+	/** Prompt 62: a player shot that still has Pierce left at this target (it passes through a riot shield). */
+	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Damage_PiercesTarget);
 	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Duration);
 	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_Cooldown);
 	BANDITBALLER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Data_HealthMultiplier);

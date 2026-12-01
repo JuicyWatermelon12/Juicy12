@@ -448,6 +448,11 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 			{
 				SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, AppliedDamage[Index]);
 				SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_Gun); // run stats by source
+				if (Index < Pierce)
+				{
+					// Prompt 62: the shot still has Pierce left here, so it passes through a riot shield into the body.
+					SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_PiercesTarget);
+				}
 				if (Crit.bCritical)
 				{
 					SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel()); // 1 crit, 2 triple

@@ -1369,6 +1369,16 @@ void UGSHUDWidget::AddDamageNumber(const FVector& WorldLocation, float Damage, u
 	LastDamageNumberCritLevel = CritLevel;
 }
 
+void UGSHUDWidget::AddShieldDamageNumber(const FVector& WorldLocation, float Damage)
+{
+	FDamageNumber& Entry = AllocateFloatingNumber();
+	Entry.WorldLocation = WorldLocation;
+	Entry.Damage = Damage;
+	Entry.Lifetime = DamageNumberLifetime;
+	Entry.bShield = true;
+	++ShieldDamageNumbersAdded;
+}
+
 void UGSHUDWidget::AddCrowdDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel, int32 Limit)
 {
 	// Prompt 61g: the crowd has its own pool, so a crowd never pushes out the numbers on full enemies. Round robin: at the
@@ -1683,6 +1693,11 @@ void UGSHUDWidget::PaintDamageNumbers(const FGeometry& Geometry, FSlateWindowEle
 			Text = FString::Printf(TEXT("+%d"), Entry.Heal);
 			FontSize = HealthPopupFontSize;
 			Color = HealthPopupColor;
+		}
+		else if (Entry.bShield)
+		{
+			Text = FString::Printf(TEXT("%.0f"), Entry.Damage);
+			Color = ShieldHitColor;
 		}
 		else if (Entry.CritLevel >= 2)
 		{

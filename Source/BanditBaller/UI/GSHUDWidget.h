@@ -70,6 +70,10 @@ public:
 	 */
 	void AddDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel);
 
+	/** Prompt 62: damage a riot shield stopped (the Shield): a grey number, normal size. */
+	void AddShieldDamageNumber(const FVector& WorldLocation, float Damage);
+	int32 GetShieldDamageNumbersAdded() const { return ShieldDamageNumbersAdded; }
+
 	/** Prompt 61g: a damage number on a light cop (own pool of Limit, DA_CrowdSettings MaxDamageNumbers; the oldest goes first). */
 	void AddCrowdDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel, int32 Limit);
 	int32 GetActiveCrowdDamageNumbers() const;
@@ -379,6 +383,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Damage Numbers")
 	FLinearColor CritColor = FLinearColor(1.f, 0.8f, 0.1f);
 
+	/** Prompt 62: damage a riot shield stopped. */
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Damage Numbers")
+	FLinearColor ShieldHitColor = FLinearColor(0.55f, 0.58f, 0.62f);
+
 	/** Pool size (shared with cash popups); the oldest number is recycled when full. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Damage Numbers", meta = (ClampMin = "1"))
 	int32 MaxDamageNumbers = 24;
@@ -568,6 +576,8 @@ private:
 		bool bCash = false;
 		bool bXP = false;
 		bool bHeal = false;
+		/** Prompt 62: damage a riot shield stopped (grey). */
+		bool bShield = false;
 		bool bActive = false;
 	};
 
@@ -718,6 +728,7 @@ private:
 	int32 DamageNumbersAdded = 0;
 	int32 CriticalDamageNumbersAdded = 0;
 	int32 TripleDamageNumbersAdded = 0;
+	int32 ShieldDamageNumbersAdded = 0;
 	uint8 LastDamageNumberCritLevel = 0;
 	float LastDamageNumber = 0.f;
 	bool bLastDamageNumberCritical = false;

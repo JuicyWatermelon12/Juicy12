@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); **next is Prompt 62**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); **next is Prompt 63**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Docs: lighter testing" (Prompt 61j), not pushed. The build is clean and all 82 automation tests pass in about 344 s. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Shield" (Prompt 62), not pushed. The build is clean; the Enemies tests pass (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -170,7 +170,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61g | Crowd combat: light cops have 30 health and an 85% hit capsule; one damage function (`DamageCop`, the same numbers as GE_Damage); guns, projectiles, the Tomahawk, area weapons, Powder Keg and every weapon's targeting reach them (`FGSTarget`, `GSTargets::`); kills through the shared kill path at a position (combo, cash and XP in piles, 2% health orbs, Leech per 10 crowd kills, Powder Keg); every Powder Keg chain stops after 3 links; piles (2 m, 300 of a kind, nothing lost); 60 crowd damage numbers, one per area attack; tip-over and dithered fade; `Crowd.Combat` | 63ff9a8 |
 | M2d 61h | Crowd in rounds: every round's Beat Cops and Rushers are light cops (two crowd types, `CopsByRound` 50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, Rushers 20–30% from round 4, health and touch × the round's multipliers, 35–60 m off camera, left-behind cops moved, an attack loop near the player, the Rusher baked from Blender); specials bought with crowd ÷ 50 (Patrol Officer only, drawn at 110%, at most 60); roll-over at 10% left or 45 s, fast clear within 45 s, breather at 10% / 45 s; DT_Waves unused; HUD "cops · specials"; `Crowd.Rounds` | 16c3024 |
 | M2d 61i | 3,000 in real combat, measured in four parts: `gs.Crowd.Hold <N> [Round]` (holds N light cops alive, 30% Rushers, at a round's health; round 0), `gs.Debug.AutoFire`, `gs.Crowd.KeepLook`, per-weapon / kill-path / pickup times in `gs.Crowd.Stats` (`Core/GSFrameProfile`), every frame over 33 ms; 1,000 / 2,000 / 3,000 held with three area weapons at power 5 and a real round 30: p95 8.2–11.5 ms, no frame over 33 ms, no saving needed; `Crowd.Hold`; three round tests faster (suite 387 → 344 s) | 5bf4652, 2a659b9 |
-| M2d 61j | Lighter testing (docs only): only the touched area's tests per prompt, the full suite only when a prompt asks (end of a block, checkpoints), one new test per prompt with at most five checks, untrue tests named in one line, reports and measurements only when asked | (this commit) |
+| M2d 61j | Lighter testing (docs only): only the touched area's tests per prompt, the full suite only when a prompt asks (end of a block, checkpoints), one new test per prompt with at most five checks, untrue tests named in one line, reports and measurements only when asked | 4675190 |
+| M2d 62 | Shield (round 6, a special): body 60, riot shield 150 that stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120° (area damage, Pierce and hits from outside get through), turns at 120°/s, a 15-damage bash; at 0 the shield drops off and it fights like the full Beat Cop; helmet and shield from Blender (`ShieldCop.blend`), drawn at 125%; `UGSEnemyShieldComponent`, `Damage.PiercesTarget`, grey shield numbers; `Enemies.Shield` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5262,6 +5263,60 @@ light**) replace "area tests while working, the full suite once per prompt" from
 - CLAUDE.md also: the tooling note says the full suite runs only when a prompt asks; a new enemy type's
   `Enemies.<Name>` test follows the five-check limit.
 
+### Prompt 62 — Shield
+The second new enemy type, a special: a slow cop behind a riot shield (CLAUDE.md "New enemy types").
+- **`DA_Enemy_Shield`** (a copy of `DA_Enemy_BeatCop`: `ST_BeatCop`, `DA_EnemyAbilities_BeatCop`, the same body and
+  animations):
+  - body 60 health, speed 312 (0.6 × the full Beat Cop's 520) ±10%;
+  - a bash while the shield is up: 15 damage, 0.6 s wind-up (the body glows), 0.8 s recovery;
+  - MinRound 6, SpawnCost 2, $20 and 20 XP;
+  - drawn at 125% with a 125% capsule (`MeshScale` / `CapsuleScale`, like the Patrol Officer's 110%);
+  - in the `DA_WaveSettings` specials pool next to the Patrol Officer, so the cap of 60 full enemies applies.
+    `gs.Spawn Shield`.
+- **The shield** (`AI/GSEnemyShieldComponent.*`, on every `AGSEnemyCharacter`, active only when `UGSEnemyData::ShieldHealth`
+  > 0; new "Shield" fields on `UGSEnemyData`):
+  - Shield health 150 × the round's health multiplier (like the body).
+  - It covers `ShieldArc` 120° of the front, judged by the direction the hit flies (its trace: a shot, a projectile's
+    sweep, the Tomahawk's leg; else from the attacker to the enemy).
+  - **Stopped** inside the arc: the rifle and pistol, the Floating Gun, Razor Cards, the Lucky Coin and the Tomahawk (a
+    rule in code, by `Damage.Source.*`). A stopped hit takes its damage off the shield, not the body, in the damage
+    path (`UGSAttributeSet`), plays a small spark and click, and shows a grey number (`UGSHUDWidget::AddShieldDamageNumber`,
+    `ShieldHitColor`, through the local `AGSPlayerController::NotifyShieldHit`, `TODO(co-op)`).
+  - **Through to the body:** hits from outside the arc; area damage (Dynamite, the Molotov, Barbed Wire, Powder Keg); and
+    a shot with Pierce left: GA_Fire tags a target hit that still has Pierce left with the new `Damage.PiercesTarget`,
+    and it uses one Pierce as for any enemy.
+  - **Turning:** while the shield is up the movement doesn't turn the enemy; the component turns it toward its target
+    at `ShieldTurnRate` 120°/s, and its bash doesn't snap round to the player.
+  - **Breaking at 0:** an explosion and a sound, the shield drops off (detached, falls with physics against the world
+    only, removed after `ShieldDropLifetime` 5 s), and from then on the enemy fights like `ShieldBrokenData` =
+    `DA_Enemy_BeatCop`: its speed (× this enemy's own rolled factor) and its melee values
+    (`AGSEnemyCharacter::GetCombatData`, read by `GA_MeleeAttack` and the StateTree's attack range).
+- **Look** (Blender, `Art/Blender/ShieldCop.blend`, made by opening `LowPolyBody.blend` and saving it as a new file, so
+  `LowPolyBody.blend` is untouched; exports in `Art/Export/Enemies/`):
+  - `SM_RiotHelmet` (126 triangles) on `head`: a dark navy shell with a smoked visor;
+  - `SM_RiotShield` (212 triangles, 56 × 108 cm, a simple collision hull for the drop) on `spine_03` in front of the
+    body: grey-blue face, dark rim, a white band;
+  - darker riot gear on the body: `MI_Shield_Top` / `_Trousers` / `_Gloves` / `_Shoes`, and `MI_RiotHelmet_*`,
+    `MI_RiotShield_*`.
+- **The Tomahawk's** hit result now carries its leg's direction (TraceStart / TraceEnd), so the shield can judge it.
+- **Test** `Enemies.Shield` (four checks, see the test table). The first run fired the pistol half a second after it was
+  equipped and the shot didn't land; the aim now waits at least 0.6 s of game time (timing only).
+- **Enemies tests:** all five pass (`CopLooks`, `CorpseLimit`, `DodgeableShots`, `Rusher`, `Shield`). Full suite not run
+  (light testing).
+- **PIE check** (town, round paused, `gs.Spawn Shield 2`): two dark, helmeted cops with tall shields walked up and bashed;
+  four pistol shots into one's front showed grey "45"s and broke its shield (the body stayed at 60), the shield fell flat
+  on the ground, and both fought on without shields.
+- **Decided here, to confirm:**
+  - The shield's health scales with the round like the body.
+  - A stopped hit isn't damage dealt in run stats, doesn't count for the combo and shows no hit marker; a crit still
+    multiplies it.
+  - The Tomahawk keeps flying and the Lucky Coin keeps bouncing after a stopped hit (the hit is spent on the shield).
+  - After the break the speed keeps this enemy's rolled factor (no new random draw).
+  - While the shield is up it doesn't snap to face the player when it bashes; it turns at 120°/s.
+  - The dropped shield falls with physics and is gone after 5 s.
+  - The Shield carries no baton (it bashes with the shield); after the break it hits with the Beat Cop's values.
+  - The new art lives in a new `ShieldCop.blend`, because `LowPolyBody.blend` has your uncommitted changes.
+
 ---
 
 ## Console commands and CVars
@@ -5423,7 +5478,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
 
-## Automation tests (82, all passing, about 344 s)
+## Automation tests (83; the last full run, Prompt 61i, passed all 82 then in 344.9 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5517,6 +5572,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Crowd.Combat` | Prompt 61g, on the ring road with frozen light cops placed by the test (settings copies where a value is changed): DA_CrowdSettings (health 30, $1 / 1 XP, 2% orbs, Leech per 10, 85%, piles 2 m / 300 / 300, 60 numbers, dying materials) and MaxChainLinks 3; the hit capsule is the drawn body's height (about 154 cm) and the instances are drawn at 0.85; TraceShot hits the nearest cop on its line and not the one behind, with one Pierce both in order, nothing over their heads, and a wall in between blocks it; a real zero-spread pistol shot kills the near cop (one round), the cop behind keeps 30, combo 1, round kills +1, 30 gun damage; $1 and 1 XP lie in piles and are gained only at the pickup; Barbed Wire at Damage 1.5 with crit chance 0 / 100% / 200%: the full enemy loses 7.5 / 15 / 22.5 a tick and the light cop exactly as much, both counted as Barbed Wire; Floating Gun, Razor Cards, Lucky Coin (bouncing cop to cop), Tomahawk (three cops on its line), Dynamite and Molotov (a full enemy and two cops in one attack) each hurt every cop placed, under their own source; one Powder Keg blast hits a full enemy and two cops for 30 each; 10 kills pay $1 × the combo multiplier at each kill (more than $10) and 10 XP, count 10 combo and 10 round kills as LightCop; 50 kills inside 2 m leave 1–5 piles of each kind holding $50 and 50 XP, a big pile drawn bigger; with the cap at 2 (1 cm merge) 2 piles of each kind still hold $50 and 50 XP; orb chance 0 / 1: 0 / 10 orbs for 10 kills; Leech 1: 9 crowd kills heal 0, the 10th 1, 20 kills 2, a full enemy 1; Powder Keg at exactly 100% on 10 cops 2.5 m apart: 3 blasts, 4 dead, the 5th alive; a cop touching the player is killed: one cop left at once, gone (no dying instance) within 1.5 s, no touch hit after its death; 100 single hits ask for 100 numbers and 60 are on screen, an area scope over 30 hits adds one; gs.KillAll kills the light cops as 3 player kills; gs.Crowd.Test 50 places 50 and spawns no AGSEnemyCharacter. Game time ×2. |
 | `Crowd.Rounds` | Prompt 61h: DA_CrowdSettings types (Beat Cop 30 / 12 / 85%, Rusher 15 / 5 / 780 cm/s / 80%, from round 4, share 0.2–0.3), `CopsByRound` 50 / 500 / 1,500 / 3,000 / 3,000 at rounds 1 / 10 / 20 / 30 / 35, 35–60 m, 90 m, `RollOverShare` 0.1, `RoundTimeLimit` 45, MaxAliveEnemies 60, CrowdPerBudgetPoint 50, a pool of the Patrol Officer only; rounds 1–30 over 10 seeds: no Rusher before round 4, then 20–30%, specials spend crowd ÷ 50, the same seed the same rounds (logs the rounds 1–30 table); round 1 has 50 light cops and no specials; placed 35–60 m out on reachable cells inside the boundary; health and touch follow the round's multipliers, Rushers faster; the touch hit uses the nearest cop's damage; `gs.Spawn BeatCop 5` places 5 light cops and no AGSEnemyCharacter, both full assets still exist and are in no round; the Patrol Officer drawn and its capsule at 110%; the light cops alive never pass the newest round's count with rounds overlapping, and the stream waits at it; a kill counts for its own round while a later one runs; a cop moved 100 m away comes back 35–60 m out with the same health and round; fast clear paid inside 45 s and not after it; round 10 goes to the breather by the time limit (short copy) with no roll-over. Game time ×4. |
 | `Crowd.Hold` | Prompt 61i, round timer paused in PreRound, god mode: `gs.Crowd.Hold 300` gives 300 light cops, 89–91 Rushers, all round 0 (no round's cops), at round 1's health and touch, 35–60 m out on reachable cells; 100 killed as the player → back at 300 within 2 s of game time, the new ones 35–60 m out; `Hold 100` → 100 (removed, not killed); `Hold 300 30` replaces them at round 30's health and touch; once round 1 runs, its enemies left doesn't include the held cops; `Hold 0` → none, and none for 1 s; a new run → not holding, none for 1 s. Game time ×4. |
+| `Enemies.Shield` | Prompt 62, four still Shields on the ring road (no brain, no turning), round 1, a zero-spread pistol: 1) a pistol shot from the front takes its damage off the shield and none off the body; 2) the same shot into a Shield's back takes it off the body and none off the shield; 3) a Dynamite blast 1 m in front of one takes its damage off the body, none off the shield; 4) gun damage from the front equal to the shield's health breaks it (none off the body) and its MaxWalkSpeed becomes the full Beat Cop's speed x its own rolled factor. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5545,6 +5601,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   | BeatCop (full; since Prompt 61h in no round, `gs.Spawn DA_Enemy_BeatCop`) | 60 | 520 (±15%) | 12 dmg melee, 0.55 s wind-up, range 170 | 1 | 1 | $10 |
   | PatrolOfficer (drawn at 110% with a 110% capsule since Prompt 61h) | 45 | 430 (±12%) | range 15–25 m, backs off < 8 m, 0.4 s aim (body glow only, no laser since Prompt 59b), 4-shot bursts | 2 | 2 | $15 |
   | Rusher (Prompt 61; full; since 61h in no round, `gs.Spawn DA_Enemy_Rusher`) | 30 | 780 (±10%) | 5 dmg melee, 0.25 s wind-up (glow), 0.4 s recovery, range 170; packs of 4–6 | 0.5 each | 4 | $5, 5 XP |
+  | Shield (Prompt 62; drawn at 125% with a 125% capsule) | 60, shield 150 (both x the round's health multiplier) | 312 (±10%; the full Beat Cop's 520 x its own factor once the shield breaks) | 15 dmg bash, 0.6 s wind-up (glow), 0.8 s recovery, range 170; the shield stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120°, turns 120°/s; after the break the Beat Cop's melee | 2 | 6 | $20, 20 XP |
 
   XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
   0.3 (at most 30% of a generated wave), the others 0 (no limit). Corpses stay 5 s (at most 20 at
@@ -5737,6 +5794,15 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Shield (Prompt 62):
+  - **`Round.RangedCap` is now untrue** in one place: it checks "the pool is the Patrol Officer alone", and the pool now
+    has the Shield too. Under the light testing rules it is fixed at the next full run (Prompt 62 made it untrue). Other
+    pool checks still hold (both specials cost 2).
+  - From round 6 about half the specials are Shields (the purchase picks unlocked types at equal odds).
+  - The placeholder spark, explosion and click sounds are engine / editor content; the sounds may not cook.
+  - With `ABP_Unarmed` the arms swing through the shield a little; there is no holding animation yet.
+  - Blender's add-on reports protocol 16 against the MCP server's 17 (code still runs); update it with
+    `uvx mcp-for-blender install-addon` from a normal PowerShell when convenient.
 - Crowd (Prompts 61f–61h; since 61h every round's Beat Cops and Rushers):
   - Seen in Prompt 61i's readings:
     - Health orbs a full-health player ignores never expire and have no cap, so in a long fight (or with god mode) they
@@ -6307,7 +6373,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     - Pickups are the biggest named game-thread cost (about 1–1.3 ms with ~600 piles and the health orbs a full-health
       player leaves): cheaper idle pickups would help most.
     - The unexplained 13–24 ms game-thread spikes are the next thing to profile (Unreal Insights) if more cops are wanted.
-62. **Shield** (round 6). Note for 62–66 (from Prompt 61h): `MaxRangedShare` 0.4 now counts the whole wave, light cops
+62. ~~**Shield** (round 6).~~ Done (see Prompt 62). Note for 63–66 (from Prompt 61h): `MaxRangedShare` 0.4 now counts the whole wave, light cops
     included, so it limits nothing. Before a ranged special (Grenadier, Sniper, Drone) joins the pool, decide whether the
     cap should count the specials alone.
 63. **Heavy** (round 10).
