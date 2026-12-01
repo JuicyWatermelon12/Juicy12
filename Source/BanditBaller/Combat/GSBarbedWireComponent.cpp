@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSBarbedWireComponent.h"
+#include "GSFrameProfile.h"
 #include "GSTarget.h"
 #include "GSEffects.h"
 #include "AbilitySystemComponent.h"
@@ -125,6 +126,7 @@ bool UGSBarbedWireComponent::IsRingShown() const
 void UGSBarbedWireComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::BarbedWire); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;

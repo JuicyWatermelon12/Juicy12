@@ -303,9 +303,14 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
   - Tuning is in `DA_CrowdSettings` on BP_GSGameMode.
   - 3,000 ran at 112–122 fps on this PC.
 - **Commands:** `gs.Crowd.Test <N>` (0 removes them all) and `gs.Crowd.Stats [Seconds]`.
+  - `gs.Crowd.Hold <N> [Round]` (Prompt 61i, measuring): keeps N light cops alive (30% Rushers) at that round's health and
+    touch, refilled 35-60 m out; round-0 cops (in no round's enemies left). 0 turns it off and removes them; a new run
+    turns it off. `gs.Crowd.Stats` also reports kills / hits a second, piles, damage numbers, effects, per-weapon and
+    kill-path times (`Core/GSFrameProfile`, only while sampling), every frame over 33 ms and the cops alive every 5 s.
+    `gs.Debug.AutoFire 1` presses fire every frame (the weapon fires at its own rate).
   - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.Shadows` and
     `gs.Crowd.Draw`.
-- Tests `Crowd.Test`, `Crowd.Combat` and `Crowd.Rounds`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
+- Tests `Crowd.Test`, `Crowd.Combat`, `Crowd.Rounds` and `Crowd.Hold`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
 - **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the body with the cap and baton merged, each vertex
   on one bone) → AnimToTexture.
   - `ConvertSkeletalMeshToStaticMesh` gives `SM_CrowdBeatCop`.
@@ -389,7 +394,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (once per prompt, before the commit):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6.5 minutes (387 s for 81 tests in Prompt 61h). Tests that use the
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6 minutes (344 s for 82 tests in Prompt 61i). Tests that use the
   real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with

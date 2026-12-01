@@ -1230,6 +1230,17 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 		{
 			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Crowd: no crowd subsystem in this world."));
 		}
+		else if (Command == TEXT("CrowdHold"))
+		{
+			if (Args.Num() < 1)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Crowd.Hold <Count> [Round=1] (0 turns it off)"));
+			}
+			else
+			{
+				Crowd->SetHold(PC, FCString::Atoi(*Args[0]), Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1);
+			}
+		}
 		else if (Command == TEXT("CrowdTest"))
 		{
 			if (Args.Num() < 1)

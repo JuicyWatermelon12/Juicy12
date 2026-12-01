@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSDynamiteComponent.h"
+#include "GSFrameProfile.h"
 #include "GSEffects.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -167,6 +168,7 @@ FGSTarget UGSDynamiteComponent::FindAnyTarget() const
 void UGSDynamiteComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Dynamite); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -308,6 +310,7 @@ void UGSDynamiteComponent::ThrowAt(const FGSTarget& AtTarget, float Lateness)
 
 int32 UGSDynamiteComponent::ExplodeAt(const FVector& Center, float Radius, float Damage, const FGSTarget& Target)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Dynamite); // Prompt 61i: gs.Crowd.Stats
 	AGSCharacter* Character = GetCharacter();
 	UAbilitySystemComponent* SourceASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
 	const UGSDynamiteSettings* Settings = GetSettings();

@@ -28,7 +28,14 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/App.h"
+#include "NiagaraComponent.h"
 #include "RenderTimer.h"
+#include "UObject/UObjectIterator.h"
+#include "GSFrameProfile.h"
+#include "GSCashPickup.h"
+#include "GSCashPickupSubsystem.h"
+#include "GSHUDWidget.h"
+#include "GSWaveDirector.h"
 
 namespace GSCrowdLocal
 {
@@ -160,6 +167,29 @@ FString FGSCrowdStatsWindow::ToString() const
 		AliveAvg, InViewAvg, TotalAvg, FlowAvg, FlowMax, FlowRebuildsPerSecond, SeparationAvg, MoveAvg, InstancesAvg, MemoryBytes / (1024.0 * 1024.0));
 }
 
+FString FGSCrowdStatsWindow::DescribeCombat() const
+{
+	FString Out = FString::Printf(TEXT("  combat: %.1f kills/s, %.1f hits/s | specials %.1f | piles: cash %.0f, XP %.0f | crowd damage numbers %.1f | effects alive %.0f | process memory %.0f MB"),
+		KillsPerSecond, HitsPerSecond, SpecialsAvg, CashPilesAvg, XPPilesAvg, NumbersAvg, EffectsAvg, ProcessMemoryBytes / (1024.0 * 1024.0));
+	FString Buckets;
+	for (int32 i = 0; i < BucketMs.Num(); ++i)
+	{
+		if (BucketMs[i] > 0.0005 || (BucketQueryMs.IsValidIndex(i) && BucketQueryMs[i] > 0.0005))
+		{
+			Buckets += FString::Printf(TEXT("%s%s %.3f (crowd queries %.3f)"), Buckets.IsEmpty() ? TEXT("") : TEXT(", "),
+				GSFrameProfile::GetBucketName(static_cast<GSFrameProfile::EBucket>(i)), BucketMs[i], BucketQueryMs.IsValidIndex(i) ? BucketQueryMs[i] : 0.0);
+		}
+	}
+	Out += FString::Printf(TEXT("\n  ms per frame (inclusive): %s%s"), Buckets.IsEmpty() ? TEXT("none") : *Buckets,
+		QueryOtherMs > 0.0005 ? *FString::Printf(TEXT(", queries outside a weapon %.3f"), QueryOtherMs) : TEXT(""));
+	if (!Timeline.IsEmpty())
+	{
+		Out += TEXT("\n  alive every 5 s (light cops / specials): ") + Timeline;
+	}
+	Out += FString::Printf(TEXT("\n  frames over 33 ms: %d%s"), FramesOver33, *SlowFrames);
+	return Out;
+}
+
 UGSCrowdSubsystem* UGSCrowdSubsystem::Get(const UObject* WorldContextObject)
 {
 	UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
@@ -173,6 +203,15 @@ bool UGSCrowdSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) c
 
 void UGSCrowdSubsystem::Deinitialize()
 {
+	if (PostGCHandle.IsValid())
+	{
+		FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGCHandle);
+		PostGCHandle.Reset();
+	}
+	if (bSampling)
+	{
+		GSFrameProfile::SetEnabled(false);
+	}
 	ClearCrowd();
 	Super::Deinitialize();
 }
@@ -184,7 +223,7 @@ TStatId UGSCrowdSubsystem::GetStatId() const
 
 bool UGSCrowdSubsystem::IsTickable() const
 {
-	return Positions.Num() > 0 || Dying.Num() > 0 || bSampling || CirclePlayer.IsValid() || (GridW > 0 && GridBuildRow < GridH);
+	return Positions.Num() > 0 || Dying.Num() > 0 || bSampling || CirclePlayer.IsValid() || HoldCount > 0 || (GridW > 0 && GridBuildRow < GridH);
 }
 
 // ---------------------------------------------------------------------------
@@ -510,11 +549,12 @@ void UGSCrowdSubsystem::ResetCrowdArrays(int32 Reserve)
 	}
 	AliveByRound.Reset();
 	NumRoundCops = 0;
+	HoldRushers = 0;
 	NumDeadPending = 0;
 	bHashValid = false;
 }
 
-void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream, int32 TypeIndex, int32 Round)
+void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream, int32 TypeIndex, int32 Round, int32 ScaleRoundOverride)
 {
 	const FGSCrowdCopType* Type = Settings->GetType(TypeIndex);
 	if (!Type)
@@ -527,7 +567,7 @@ void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream, i
 	float DamageMultiplier = 1.f;
 	if (const AGSGameMode* GameMode = GetWorld()->GetAuthGameMode<AGSGameMode>())
 	{
-		int32 ScaleRound = Round;
+		int32 ScaleRound = ScaleRoundOverride > 0 ? ScaleRoundOverride : Round;
 		if (ScaleRound <= 0)
 		{
 			const AGSGameState* GS = GetWorld()->GetGameState<AGSGameState>();
@@ -556,6 +596,7 @@ void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream, i
 	AnimStates.Add(0);
 	CopInstance.Add(INDEX_NONE);
 	AliveByRound.FindOrAdd(Round) += 1;
+	HoldRushers += (Round == 0 && TypeIndex == 1) ? 1 : 0;
 	NumRoundCops += Round > 0 ? 1 : 0;
 	bHashValid = false;
 
@@ -648,6 +689,7 @@ int32 UGSCrowdSubsystem::SpawnRoundCops(APlayerController* Player, int32 Round, 
 	{
 		return 0;
 	}
+	GSFrameProfile::FScope Scope(GSFrameProfile::EBucket::Placement);
 	const FVector Center = Player->GetPawn()->GetActorLocation();
 	int32 Placed = 0;
 	for (const uint8 Type : TypesToSpawn)
@@ -660,6 +702,7 @@ int32 UGSCrowdSubsystem::SpawnRoundCops(APlayerController* Player, int32 Round, 
 		AddCop(Spot, Stream, Type, Round);
 		++Placed;
 	}
+	PlacedThisFrame += Placed;
 	return Placed;
 }
 
@@ -676,6 +719,111 @@ int32 UGSCrowdSubsystem::SpawnCopsOfType(APlayerController* Player, int32 Type, 
 	UE_LOG(LogBanditBaller, Log, TEXT("[crowd] %d light %s placed %.0f-%.0f m around the player (no round)."), Placed,
 		*Settings->Types[Type].Name.ToString(), Settings->RoundSpawnRingMin / 100.f, Settings->RoundSpawnRingMax / 100.f);
 	return Placed;
+}
+
+void UGSCrowdSubsystem::SetHold(APlayerController* Player, int32 Count, int32 Round)
+{
+	Count = FMath::Max(Count, 0);
+	Round = FMath::Max(Round, 1);
+	UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (Count == 0)
+	{
+		HoldCount = 0;
+		const int32 Removed = RemoveCopsWhere([this](int32 i) { return CopRounds[i] == 0; });
+		CompactDead(Now);
+		UE_LOG(LogBanditBaller, Log, TEXT("[crowd] gs.Crowd.Hold 0: off, %d held light cops removed."), Removed);
+		return;
+	}
+	if (!Prepare(Player))
+	{
+		return;
+	}
+	Count = FMath::Min(Count, Settings->MaxCops);
+	int32 Removed = 0;
+	if (HoldCount > 0 && Round != HoldRound)
+	{
+		// Another round: every held cop is replaced, so the whole crowd has that round's health and touch.
+		Removed = RemoveCopsWhere([this](int32 i) { return CopRounds[i] == 0; });
+	}
+	else
+	{
+		// Fewer: remove the extra ones, keeping the mix (no pay).
+		int32 Extra = GetAliveInRound(0) - Count;
+		for (int32 i = Positions.Num() - 1; i >= 0 && Extra > 0; --i)
+		{
+			if (Dead[i] || CopRounds[i] != 0)
+			{
+				continue;
+			}
+			const int32 Held = GetAliveInRound(0);
+			const bool bTooManyRushers = HoldRushers > Settings->HoldRusherShare * (Held - 1);
+			if ((CopTypes[i] == 1) == bTooManyRushers)
+			{
+				Dead[i] = 2;
+				CountCopGone(i);
+				++NumDeadPending;
+				++Removed;
+				--Extra;
+			}
+		}
+		for (int32 i = Positions.Num() - 1; i >= 0 && Extra > 0; --i)
+		{
+			if (!Dead[i] && CopRounds[i] == 0)
+			{
+				Dead[i] = 2;
+				CountCopGone(i);
+				++NumDeadPending;
+				++Removed;
+				--Extra;
+			}
+		}
+		bHashValid = false;
+	}
+	CompactDead(Now);
+	if (HoldCount == 0)
+	{
+		HoldStream = UGSRunRandom::MakeRoundStream(this, CrowdStreamSalt + 6109);
+		HoldPlaced = 0;
+	}
+	HoldCount = Count;
+	HoldRound = Round;
+	HoldPlayer = Player;
+	UpdateHold();
+	UE_LOG(LogBanditBaller, Log, TEXT("[crowd] gs.Crowd.Hold %d %d: holding %d light cops (%.0f%% Rushers) at round %d's health and touch, %.0f-%.0f m out; %d removed, %d alive now."),
+		Count, Round, Count, Settings->HoldRusherShare * 100.f, Round, Settings->RoundSpawnRingMin / 100.f, Settings->RoundSpawnRingMax / 100.f,
+		Removed, GetAliveInRound(0));
+}
+
+void UGSCrowdSubsystem::UpdateHold()
+{
+	APlayerController* Player = HoldPlayer.Get();
+	if (HoldCount <= 0 || !Player || !Player->GetPawn() || !Settings || !IsGridBuilt() || FlowCost.Num() != Walkable.Num())
+	{
+		return;
+	}
+	const int32 Deficit = HoldCount - GetAliveInRound(0);
+	if (Deficit <= 0)
+	{
+		return;
+	}
+	GSFrameProfile::FScope Scope(GSFrameProfile::EBucket::Placement);
+	const FVector Center = Player->GetPawn()->GetActorLocation();
+	const int32 Budget = FMath::Min(Deficit, Settings->HoldMaxPlacementsPerFrame);
+	const bool bHasRusher = Settings->GetType(1) != nullptr;
+	for (int32 n = 0; n < Budget; ++n)
+	{
+		FVector Spot;
+		if (!FindRoundSpot(Center, HoldStream, Spot))
+		{
+			break;
+		}
+		const int32 Held = GetAliveInRound(0);
+		const int32 Type = (bHasRusher && HoldRushers < Settings->HoldRusherShare * (Held + 1)) ? 1 : 0;
+		AddCop(Spot, HoldStream, Type, 0, HoldRound);
+		++HoldPlaced;
+		++PlacedThisFrame;
+	}
 }
 
 int32 UGSCrowdSubsystem::RemoveCopsWhere(TFunctionRef<bool(int32 Index)> Pred)
@@ -708,10 +856,12 @@ void UGSCrowdSubsystem::CountCopGone(int32 Index)
 		*N = FMath::Max(*N - 1, 0);
 	}
 	NumRoundCops -= Round > 0 ? 1 : 0;
+	HoldRushers -= (Round == 0 && CopTypes[Index] == 1) ? 1 : 0;
 }
 
 int32 UGSCrowdSubsystem::SpawnCrowd(APlayerController* Player, int32 Count)
 {
+	HoldCount = 0; // gs.Crowd.Test replaces the round-less cops: the hold (Prompt 61i) is off
 	if (Count <= 0)
 	{
 		const int32 Removed = RemoveCopsWhere([this](int32 i) { return CopRounds[i] == 0; });
@@ -786,6 +936,7 @@ int32 UGSCrowdSubsystem::SpawnCrowdAt(APlayerController* Player, const TArray<FV
 
 void UGSCrowdSubsystem::ClearCrowd()
 {
+	HoldCount = 0; // a new run turns gs.Crowd.Hold off
 	ResetCrowdArrays(0);
 	InstanceTransforms.Reset();
 	for (UInstancedStaticMeshComponent* ISM : TypeInstances)
@@ -1347,6 +1498,10 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 	ApplyLookSettings();
 	CompactDead(World->GetTimeSeconds()); // cops killed since the last tick leave the living arrays and start falling
 
+	if (!World->IsPaused() && HoldCount > 0)
+	{
+		UpdateHold(); // gs.Crowd.Hold: replace the cops that died (Prompt 61i)
+	}
 	double CrowdMs = 0.0;
 	APlayerController* PC = TargetPlayer.Get();
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
@@ -1583,6 +1738,7 @@ void UGSCrowdSubsystem::ForEachCopInBox(const FVector2D& Min, const FVector2D& M
 
 bool UGSCrowdSubsystem::TraceCops(const FVector& Start, const FVector& End, float Radius, const TArray<int32>* Ignore, FGSCrowdQueryHit& OutHit)
 {
+	GSFrameProfile::FQueryScope QueryScope; // Prompt 61i: crowd query time per weapon (gs.Crowd.Stats)
 	if (!IsGridBuilt() || GetNumCops() == 0)
 	{
 		return false;
@@ -1672,6 +1828,7 @@ bool UGSCrowdSubsystem::TraceCops(const FVector& Start, const FVector& End, floa
 
 void UGSCrowdSubsystem::GatherInSphere(const FVector& Center, float Radius, TArray<int32>& OutIds)
 {
+	GSFrameProfile::FQueryScope QueryScope; // Prompt 61i: crowd query time per weapon (gs.Crowd.Stats)
 	const FVector2D C2(Center.X, Center.Y);
 	const float RadiusSq = Radius * Radius;
 	ForEachCopInBox(C2 - FVector2D(Radius), C2 + FVector2D(Radius), [&](int32 j)
@@ -1685,6 +1842,7 @@ void UGSCrowdSubsystem::GatherInSphere(const FVector& Center, float Radius, TArr
 
 void UGSCrowdSubsystem::GatherInCylinder(const FVector& Center, float Radius, float MaxHeightDifference, TArray<int32>& OutIds)
 {
+	GSFrameProfile::FQueryScope QueryScope; // Prompt 61i: crowd query time per weapon (gs.Crowd.Stats)
 	const FVector2D C2(Center.X, Center.Y);
 	const float RadiusSq = Radius * Radius;
 	ForEachCopInBox(C2 - FVector2D(Radius), C2 + FVector2D(Radius), [&](int32 j)
@@ -1699,6 +1857,7 @@ void UGSCrowdSubsystem::GatherInCylinder(const FVector& Center, float Radius, fl
 
 void UGSCrowdSubsystem::GatherInRange(const FVector& From, float Range, TArray<TPair<float, int32>>& Out)
 {
+	GSFrameProfile::FQueryScope QueryScope; // Prompt 61i: crowd query time per weapon (gs.Crowd.Stats)
 	const FVector2D F2(From.X, From.Y);
 	const float RangeSq = Range * Range;
 	ForEachCopInBox(F2 - FVector2D(Range), F2 + FVector2D(Range), [&](int32 j)
@@ -1746,6 +1905,7 @@ float UGSCrowdSubsystem::DamageCop(int32 Id, const FGSCrowdHit& Hit)
 	const float Applied = Before - Healths[Index]; // health actually removed (no overkill), as for a full enemy
 	const bool bKilled = Healths[Index] <= 0.f;
 	const FVector Center(Positions[Index].X, Positions[Index].Y, CopsCenterZ(Index));
+	++CrowdHits;
 
 	UWorld* World = GetWorld();
 	if (AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr)
@@ -1808,6 +1968,7 @@ void UGSCrowdSubsystem::KillCopAt(int32 Index, AActor* Killer)
 	UWorld* World = GetWorld();
 	if (AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr)
 	{
+		GSFrameProfile::FScope Scope(GSFrameProfile::EBucket::KillPath);
 		GameMode->HandleCrowdKill(Center, Killer, CopRounds[Index], CopTypes[Index]);
 	}
 }
@@ -2160,6 +2321,24 @@ void UGSCrowdSubsystem::StartStatsWindow(float Seconds)
 	SampleRebuildsAtStart = FlowRebuilds;
 	SampleFrame.Reset(); SampleGame.Reset(); SampleRender.Reset(); SampleGPU.Reset();
 	SumFlow = MaxFlow = SumSeparation = SumMove = SumInstances = SumTotal = SumAlive = SumInView = 0.0;
+	// Prompt 61i: the combat numbers.
+	SampleKillsAtStart = CopsKilled;
+	SampleHitsAtStart = CrowdHits;
+	KillsAtLastFrame = CopsKilled;
+	SumSpecials = SumCashPiles = SumXPPiles = SumNumbers = SumEffects = SumQueryOther = 0.0;
+	LastEffects = 0;
+	SumBucket.Init(0.0, static_cast<int32>(GSFrameProfile::EBucket::Count));
+	SumBucketQuery.Init(0.0, static_cast<int32>(GSFrameProfile::EBucket::Count));
+	NextTimelineAt = 0.0;
+	TimelineText.Reset();
+	SlowFrames.Reset();
+	bGCSinceLastFrame = false;
+	if (!PostGCHandle.IsValid())
+	{
+		PostGCHandle = FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &UGSCrowdSubsystem::HandlePostGarbageCollect);
+	}
+	GSFrameProfile::SetEnabled(true);
+	PlacedThisFrame = 0;
 	UE_LOG(LogBanditBaller, Log, TEXT("[crowd] gs.Crowd.Stats: sampling %.1f s..."), Seconds);
 }
 
@@ -2204,6 +2383,101 @@ void UGSCrowdSubsystem::SampleStatsFrame(double CrowdMs)
 		LastInView = CountInView();
 	}
 	SumInView += LastInView;
+
+	// Prompt 61i: what else is alive, and where the game thread went this frame.
+	UWorld* World = GetWorld();
+	const AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSWaveDirector* Director = GameMode ? GameMode->GetWaveDirector() : nullptr;
+	const int32 Specials = Director ? Director->GetAlive() : 0;
+	SumSpecials += Specials;
+	if (const UGSCashPickupSubsystem* Pickups = World ? World->GetSubsystem<UGSCashPickupSubsystem>() : nullptr)
+	{
+		SumCashPiles += Pickups->GetNumActiveOfKind(EGSPickupKind::Cash);
+		SumXPPiles += Pickups->GetNumActiveOfKind(EGSPickupKind::XP);
+	}
+	const AGSPlayerController* GSPC = Cast<AGSPlayerController>(TargetPlayer.Get());
+	if (const UGSHUDWidget* HUD = GSPC ? GSPC->GetGSHUD() : nullptr)
+	{
+		SumNumbers += HUD->GetActiveCrowdDamageNumbers();
+	}
+	if ((InViewCounter % 10) == 1)
+	{
+		int32 Effects = 0;
+		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World && It->IsActive())
+			{
+				++Effects;
+			}
+		}
+		LastEffects = Effects;
+	}
+	SumEffects += LastEffects;
+
+	const GSFrameProfile::FFrame Profile = GSFrameProfile::TakeFrame();
+	FString FrameBuckets;
+	for (int32 b = 0; b < static_cast<int32>(GSFrameProfile::EBucket::Count); ++b)
+	{
+		const double Ms = ToMs(Profile.Total[b]);
+		const double QueryMs = ToMs(Profile.Query[b]);
+		SumBucket[b] += Ms;
+		SumBucketQuery[b] += QueryMs;
+		if (Ms >= 0.5)
+		{
+			FrameBuckets += FString::Printf(TEXT("%s%s %.1f (q %.1f)"), FrameBuckets.IsEmpty() ? TEXT("") : TEXT(", "),
+				GSFrameProfile::GetBucketName(static_cast<GSFrameProfile::EBucket>(b)), Ms, QueryMs);
+		}
+	}
+	SumQueryOther += ToMs(Profile.QueryOther);
+
+	const double Elapsed = FPlatformTime::Seconds() - SampleStart;
+	if (Elapsed >= NextTimelineAt)
+	{
+		TimelineText += FString::Printf(TEXT("%s%.0f s %d / %d"), TimelineText.IsEmpty() ? TEXT("") : TEXT(", "), Elapsed, GetNumCops(), Specials);
+		NextTimelineAt += 5.0;
+	}
+
+	// The slow frames: every one over 33 ms, and the slowest others (at most 10 kept besides those).
+	const double FrameMs = SampleFrame.Last();
+	FSlowFrame Slow;
+	Slow.At = Elapsed;
+	Slow.Frame = FrameMs;
+	Slow.Game = SampleGame.Last();
+	Slow.Render = SampleRender.Last();
+	Slow.GPU = SampleGPU.Last();
+	Slow.Crowd = CrowdMs;
+	Slow.Flow = LastFlowMs;
+	Slow.bFlowRebuilt = bFlowRebuiltThisFrame;
+	Slow.bGC = bGCSinceLastFrame;
+	Slow.Kills = CopsKilled - KillsAtLastFrame;
+	Slow.Placed = PlacedThisFrame;
+	Slow.Alive = GetNumCops();
+	Slow.Buckets = FrameBuckets;
+	int32 Others = 0;
+	int32 Fastest = INDEX_NONE;
+	for (int32 i = 0; i < SlowFrames.Num(); ++i)
+	{
+		if (SlowFrames[i].Frame <= 33.0)
+		{
+			++Others;
+			if (Fastest == INDEX_NONE || SlowFrames[i].Frame < SlowFrames[Fastest].Frame)
+			{
+				Fastest = i;
+			}
+		}
+	}
+	if (FrameMs > 33.0 || Others < 10)
+	{
+		SlowFrames.Add(Slow);
+	}
+	else if (Fastest != INDEX_NONE && FrameMs > SlowFrames[Fastest].Frame)
+	{
+		SlowFrames[Fastest] = Slow;
+	}
+	KillsAtLastFrame = CopsKilled;
+	PlacedThisFrame = 0;
+	bGCSinceLastFrame = false;
+
 	if (FPlatformTime::Seconds() >= SampleEnd)
 	{
 		FinishStatsWindow();
@@ -2240,8 +2514,38 @@ void UGSCrowdSubsystem::FinishStatsWindow()
 	W.AliveAvg = SumAlive / N;
 	W.InViewAvg = SumInView / N;
 	W.MemoryBytes = GetMemoryBytes();
-	UE_LOG(LogBanditBaller, Log, TEXT("[crowd] gs.Crowd.Stats: %s | shadows %s, drawn %s"), *W.ToString(),
-		AppliedShadows > 0 ? TEXT("on") : TEXT("off"), AppliedDraw != 0 ? TEXT("yes") : TEXT("no"));
+
+	// Prompt 61i: the combat numbers.
+	GSFrameProfile::SetEnabled(false);
+	const double Secs = FMath::Max(W.Seconds, 0.001);
+	W.KillsPerSecond = (CopsKilled - SampleKillsAtStart) / Secs;
+	W.HitsPerSecond = (CrowdHits - SampleHitsAtStart) / Secs;
+	W.SpecialsAvg = SumSpecials / N;
+	W.CashPilesAvg = SumCashPiles / N;
+	W.XPPilesAvg = SumXPPiles / N;
+	W.NumbersAvg = SumNumbers / N;
+	W.EffectsAvg = SumEffects / N;
+	W.BucketMs.SetNum(SumBucket.Num());
+	W.BucketQueryMs.SetNum(SumBucketQuery.Num());
+	for (int32 b = 0; b < SumBucket.Num(); ++b)
+	{
+		W.BucketMs[b] = SumBucket[b] / N;
+		W.BucketQueryMs[b] = SumBucketQuery[b] / N;
+	}
+	W.QueryOtherMs = SumQueryOther / N;
+	W.ProcessMemoryBytes = static_cast<int64>(FPlatformMemory::GetStats().UsedPhysical);
+	W.Timeline = TimelineText;
+	SlowFrames.Sort([](const FSlowFrame& A, const FSlowFrame& B) { return A.Frame > B.Frame; });
+	for (const FSlowFrame& Slow : SlowFrames)
+	{
+		W.FramesOver33 += Slow.Frame > 33.0 ? 1 : 0;
+		W.SlowFrames += FString::Printf(TEXT("\n    %s%.1f ms at %.1f s: game %.1f, render %.1f, GPU %.1f | crowd step %.1f (flow %.1f%s) | %d kills, %d placed, %d alive%s%s%s"),
+			Slow.Frame > 33.0 ? TEXT("OVER 33: ") : TEXT(""), Slow.Frame, Slow.At, Slow.Game, Slow.Render, Slow.GPU, Slow.Crowd, Slow.Flow,
+			Slow.bFlowRebuilt ? TEXT(", rebuilt") : TEXT(""), Slow.Kills, Slow.Placed, Slow.Alive, Slow.bGC ? TEXT(" | garbage collection") : TEXT(""),
+			Slow.Buckets.IsEmpty() ? TEXT("") : TEXT(" | "), *Slow.Buckets);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[crowd] gs.Crowd.Stats: %s | shadows %s, drawn %s\n%s"), *W.ToString(),
+		AppliedShadows > 0 ? TEXT("on") : TEXT("off"), AppliedDraw != 0 ? TEXT("yes") : TEXT("no"), *W.DescribeCombat());
 }
 
 // ---------------------------------------------------------------------------

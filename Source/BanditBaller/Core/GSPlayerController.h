@@ -101,6 +101,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	/** Prompt 61i: gs.Debug.AutoFire (measuring aid) presses fire every frame. */
+	virtual void PlayerTick(float DeltaTime) override;
 
 	/** HUD widget added to the local player's screen (WBP_HUD). */
 	UPROPERTY(EditDefaultsOnly, Category = "UI")

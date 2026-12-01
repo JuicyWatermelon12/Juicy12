@@ -1650,7 +1650,11 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 		*Expected = Crowd.Num() + Specials.Num();
 
 		// Prompt 59: round 1 alone (no roll-over until it is fully cleared), so its wave can be checked by itself.
-		OverrideRoundSettings(/*RollOverShare*/ 0.f);
+		// Prompt 61i: faster (game time x4, its light cops over 5 s instead of 20 on this copy of the round settings); the
+		// checks are about which round clears and starts, not about the spawn window.
+		SpeedUpWorld(4.f);
+		UGSRoundSettings* Fast = OverrideRoundSettings(/*RollOverShare*/ 0.f);
+		Fast->RoundSpawnWindow = 5.f;
 		GameMode->RestartRunWithSeed(5);   // round 1, PreRound
 		GameMode->AdvancePhase();          // -> Combat: wave starts
 		TestTrue(TEXT("Combat started a wave"), Director->IsWaveActive());
@@ -1715,6 +1719,7 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 			Round2Telegraphs += Pending.Round == 2 ? 1 : 0;
 		}
 		TestEqual(TEXT("No telegraph of round 2 left"), Round2Telegraphs, 0);
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;
@@ -6096,8 +6101,11 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		SpeedUpWorld(4.f);
 		SetFloatProperty(HUD, TEXT("RoundBannerDuration"), 0.3f);
 		SetFloatProperty(HUD, TEXT("RoundClearPopupDuration"), 1.0f);
-		// One round at a time here (the next starts at the full clear or at the 45 s limit); overlapping rounds: Round.RollOver.
-		OverrideRoundSettings(/*RollOverShare*/ 0.f, GameMode->GetRoundSettings().RoundTimeLimit);
+		// One round at a time here (the next starts at the full clear or at the time limit); overlapping rounds: Round.RollOver.
+		// Prompt 61i: faster on this copy of the round settings: the light cops over 5 s and a 12 s limit instead of 45 s (the
+		// asset's 45 s is checked above); the fast-clear and time-limit checks read the copy.
+		UGSRoundSettings* Fast = OverrideRoundSettings(/*RollOverShare*/ 0.f, /*RoundTimeLimit*/ 12.f);
+		Fast->RoundSpawnWindow = 5.f;
 		GameMode->RestartRunWithSeed(2301);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
@@ -6163,7 +6171,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Profile += cash collected + bonus"), GetPlayerCash() - S->CashBefore, Round.CashCollected + Payout.GetTotal());
 		TestEqual(TEXT("Run stats CashEarned += cash collected + bonus"), GetCashEarnedStat() - S->EarnedBefore, Round.CashCollected + Payout.GetTotal());
 
-		// Round 2: damage taken, and not cleared within its 45 s -> base bonus only (and round 3 starts at the limit).
+		// Round 2: damage taken, and not cleared within its time limit -> base bonus only (and round 3 starts at the limit).
 		AGSGameMode* GameMode = GetGameMode();
 		const FGSRoundStats& Round2 = GetRoundStatsOf(2);
 		TestTrue(TEXT("Round 2 stats start from zero"), Round2.Round == 2 && Round2.Kills == 0 && Round2.CashCollected == 0
@@ -6176,7 +6184,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A cleared round takes no more damage"), GetRoundStatsOf(1).DamageTaken, 0.f, 0.01f);
 		S->CashBefore = GetPlayerCash();
 	});
-	// Prompt 61h: nothing of round 2 is killed until its 45 s are up; round 3 starts at that limit.
+	// Prompt 61h: nothing of round 2 is killed until its time limit is up; round 3 starts at that limit.
 	WaitUntil(this, TEXT("round 3 starts at round 2's time limit"), []() { return GetGameState()->GetRoundNumber() == 3; }, 40.0);
 	Step([this]()
 	{
@@ -6184,7 +6192,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		const FGSRoundWave* Round2 = Director->FindRoundWave(2);
 		const FGSRoundWave* Round3 = Director->FindRoundWave(3);
 		TestTrue(TEXT("Round 2 still open (not cleared)"), Round2 != nullptr && !GetRoundStatsOf(2).bCleared);
-		TestTrue(TEXT("Round 3 started 45 s after round 2 (its time limit)"), Round2 && Round3
+		TestTrue(TEXT("Round 3 started at round 2's time limit"), Round2 && Round3
 			&& Round3->StartTime - Round2->StartTime >= GetGameMode()->GetRoundSettings().RoundTimeLimit - 0.1);
 	});
 	WaitUntil(this, TEXT("round 2 killed -> cleared (round 3 untouched)"), []()
@@ -6198,7 +6206,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		const UGSRoundClearSettings* Settings = GameMode->GetRoundClearSettings();
 		const FGSRoundClearPayout& Payout = GetLastPayout();
 		TestEqual(TEXT("Payout for round 2"), Payout.Round, 2);
-		TestTrue(TEXT("Round 2 cleared after its 45 s"), Payout.ClearTime > Payout.FastClearTime);
+		TestTrue(TEXT("Round 2 cleared after its time limit"), Payout.ClearTime > Payout.FastClearTime);
 		TestEqual(TEXT("Same base bonus in round 2"), Payout.BaseBonus, Settings->BaseBonus);
 		TestTrue(TEXT("Damage taken: no no-damage bonus"), !Payout.bNoDamage && Payout.NoDamageBonus == 0);
 		TestTrue(TEXT("Over the time limit: no fast-clear bonus"), !Payout.bFastClear && Payout.FastClearBonus == 0);
@@ -15165,9 +15173,9 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		// A report on the real pacing, so the real timers stay; it runs at x10 instead of x4 (Prompt 60). What it measures
-		// is game time, and its one check (less empty time than the old 7.75 s) has seconds to spare.
-		SpeedUpWorld(10.f);
+		// A report on the real pacing, so the real timers stay; it runs at x20 (the engine's most; x4 before Prompt 60, x10
+		// before 61i). What it measures is game time, and its one check (less empty time than the old 7.75 s) has seconds to spare.
+		SpeedUpWorld(20.f);
 		GameMode->RestartRunWithSeed(5903);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
@@ -18993,6 +19001,250 @@ bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Round 10's leftovers all still alive after the breather (%d of %d)"), StillAlive, S->LeftoverIds.Num()),
 			StillAlive == S->LeftoverIds.Num() && S->LeftoverIds.Num() == S->LeftoversAtBreather);
 		GetGameMode()->GetWaveDirector()->StopAll(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// gs.Crowd.Hold (Prompt 61i): keep a count of light cops alive for measuring
+// ---------------------------------------------------------------------------
+
+namespace GSCrowdHoldTests
+{
+	using namespace GSTests;
+
+	struct FState
+	{
+		int32 KilledBefore = 0;
+		int32 PlacedBefore = 0;
+		int32 MaxIdBefore = INDEX_NONE;
+		double KilledAt = 0.0;
+		double RefilledAt = -1.0;
+		float ClosestNew = TNumericLimits<float>::Max();
+		float FarthestNew = 0.f;
+		int32 NewChecked = 0;
+		double OffAt = 0.0;
+		bool bCameBack = false;
+	};
+
+	/** Every held (round-0) cop has its type's health and touch at Round's multipliers. */
+	void CheckHeldStats(FAutomationTestBase* Test, int32 Round, const TCHAR* What)
+	{
+		const AGSGameMode* GameMode = GetGameMode();
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GameMode->GetCrowdSettings();
+		const float HealthX = GameMode->GetEnemyHealthMultiplier(Round);
+		const float DamageX = GameMode->GetEnemyDamageMultiplier(Round);
+		int32 Wrong = 0;
+		const TArray<int32> Held = GSCrowdRoundsTests::CopsOf(0);
+		for (const int32 Id : Held)
+		{
+			const FGSCrowdCopType* Type = Settings->GetType(Crowd->GetCopType(Id));
+			if (!Type || !FMath::IsNearlyEqual(Crowd->GetCopHealth(Id), Type->Health * HealthX, 0.01f)
+				|| !FMath::IsNearlyEqual(Crowd->GetCopTouchDamage(Id), Type->TouchDamage * DamageX, 0.01f))
+			{
+				++Wrong;
+			}
+		}
+		Test->TestEqual(FString::Printf(TEXT("%s: every held cop has round %d's health (x%.2f) and touch (x%.2f)"), What, Round, HealthX, DamageX), Wrong, 0);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdHoldTest, "BanditBaller.Crowd.Hold", GSTests::TestFlags)
+bool FGSCrowdHoldTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdHoldTests;
+	using GSCrowdRoundsTests::CopsOf;
+	using GSCrowdRoundsTests::PlayerFeet;
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+
+	// gs.Crowd.Hold 300: 300 light cops, 30% Rushers, in no round, at round 1's health, 35-60 m out.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const UGSCrowdSettings* Settings = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_CrowdSettings"), Settings) || !TestNotNull(TEXT("Crowd"), Crowd))
+		{
+			return;
+		}
+		TestEqual(TEXT("DA_CrowdSettings: held cops are 30% Rushers"), Settings->HoldRusherShare, 0.3f, 0.0001f);
+		SpeedUpWorld(4.f);
+		GameMode->RestartRunWithSeed(6191);
+		GameMode->SetRoundTimerPaused(true); // PreRound: no round sends cops
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("300") });
+		TestTrue(TEXT("gs.Crowd.Hold 300: holding"), Crowd->IsHolding());
+		TestEqual(TEXT("Holding 300"), Crowd->GetHoldCount(), 300);
+		TestEqual(TEXT("At round 1 by default"), Crowd->GetHoldRound(), 1);
+		TestEqual(TEXT("300 light cops alive at once"), Crowd->GetNumCops(), 300);
+		TestEqual(TEXT("All in no round (round 0)"), Crowd->GetAliveInRound(0), 300);
+		TestEqual(TEXT("None counts for a round"), Crowd->GetNumRoundCops(), 0);
+		const int32 Rushers = CopsOf(0, 1).Num();
+		TestTrue(FString::Printf(TEXT("About 30%% Rushers (%d of 300)"), Rushers), Rushers >= 89 && Rushers <= 91);
+		TestEqual(TEXT("The rest Beat Cops"), CopsOf(0, 0).Num(), 300 - Rushers);
+		CheckHeldStats(this, 1, TEXT("Hold 300"));
+
+		// Placed by the round rule: 35-60 m out, on cells the flow field reaches.
+		const FVector Feet = PlayerFeet();
+		float Closest = TNumericLimits<float>::Max(), Farthest = 0.f;
+		int32 Unreachable = 0;
+		for (const int32 Id : CopsOf(0))
+		{
+			FVector Center;
+			Crowd->GetCopCenter(Id, Center);
+			const float Dist = FVector::Dist2D(Center, Feet);
+			Closest = FMath::Min(Closest, Dist);
+			Farthest = FMath::Max(Farthest, Dist);
+			Unreachable += Crowd->GetFlowCost(Center) < 0 ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("Placed 35-60 m out (%.0f-%.0f cm)"), Closest, Farthest),
+			Closest >= Settings->RoundSpawnRingMin - 100.f && Farthest <= Settings->RoundSpawnRingMax + 100.f);
+		TestEqual(TEXT("All on cells the flow field reaches"), Unreachable, 0);
+	});
+
+	// Kill 100: the hold places new ones by the same rule, back at 300 within 2 s of game time.
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		S->KilledBefore = Crowd->GetCopsKilled();
+		S->PlacedBefore = Crowd->GetHoldPlaced();
+		for (const int32 Id : CopsOf(0))
+		{
+			S->MaxIdBefore = FMath::Max(S->MaxIdBefore, Id);
+		}
+		const TArray<int32> Held = CopsOf(0);
+		for (int32 i = 0; i < 100 && i < Held.Num(); ++i)
+		{
+			Crowd->KillCop(Held[i], GetPlayer());
+		}
+		S->KilledAt = GetPIEWorld()->GetTimeSeconds();
+		TestEqual(TEXT("100 held cops killed (as the player)"), Crowd->GetCopsKilled() - S->KilledBefore, 100);
+		TestEqual(TEXT("200 left right after the kills"), Crowd->GetAliveInRound(0), 200);
+	});
+	WaitUntil(this, TEXT("the hold back at 300"), [S]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		if (Crowd->GetAliveInRound(0) < 300)
+		{
+			return false;
+		}
+		S->RefilledAt = GetPIEWorld()->GetTimeSeconds();
+		// The new ones, the frame they were placed.
+		const FVector Feet = GSCrowdRoundsTests::PlayerFeet();
+		for (const int32 Id : GSCrowdRoundsTests::CopsOf(0))
+		{
+			if (Id > S->MaxIdBefore)
+			{
+				FVector Center;
+				Crowd->GetCopCenter(Id, Center);
+				const float Dist = FVector::Dist2D(Center, Feet);
+				S->ClosestNew = FMath::Min(S->ClosestNew, Dist);
+				S->FarthestNew = FMath::Max(S->FarthestNew, Dist);
+				++S->NewChecked;
+			}
+		}
+		return true;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GetGameMode()->GetCrowdSettings();
+		TestTrue(FString::Printf(TEXT("Back at 300 within 2 s of game time (%.2f s)"), S->RefilledAt - S->KilledAt), S->RefilledAt - S->KilledAt <= 2.0);
+		TestEqual(TEXT("100 new ones placed"), Crowd->GetHoldPlaced() - S->PlacedBefore, 100);
+		TestEqual(TEXT("100 new ones seen"), S->NewChecked, 100);
+		TestTrue(FString::Printf(TEXT("The new ones placed 35-60 m out (%.0f-%.0f cm)"), S->ClosestNew, S->FarthestNew),
+			S->ClosestNew >= Settings->RoundSpawnRingMin - 100.f && S->FarthestNew <= Settings->RoundSpawnRingMax + 100.f);
+		const int32 Rushers = CopsOf(0, 1).Num();
+		TestTrue(FString::Printf(TEXT("Still about 30%% Rushers (%d of 300)"), Rushers), Rushers >= 88 && Rushers <= 92);
+		TestEqual(TEXT("Still none in a round"), Crowd->GetNumRoundCops(), 0);
+	});
+
+	// A lower count removes the extra ones; another round replaces them all at that round's health.
+	Step([this]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const int32 KilledBefore = Crowd->GetCopsKilled();
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("100") });
+		TestEqual(TEXT("gs.Crowd.Hold 100: 100 alive"), Crowd->GetAliveInRound(0), 100);
+		TestEqual(TEXT("The extra ones removed, not killed"), Crowd->GetCopsKilled(), KilledBefore);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("300"), TEXT("30") });
+		TestEqual(TEXT("gs.Crowd.Hold 300 30: at round 30"), Crowd->GetHoldRound(), 30);
+		TestEqual(TEXT("gs.Crowd.Hold 300 30: 300 alive"), Crowd->GetAliveInRound(0), 300);
+		CheckHeldStats(this, 30, TEXT("Hold 300 30"));
+		const int32 Rushers = CopsOf(0, 1).Num();
+		TestTrue(FString::Printf(TEXT("About 30%% Rushers at round 30 (%d of 300)"), Rushers), Rushers >= 89 && Rushers <= 91);
+
+		// Round 1 starts: its enemies left are its own, the held cops count for no round.
+		GetGameMode()->AdvancePhase(); // PreRound -> Combat
+	});
+	WaitUntil(this, TEXT("round 1's first light cops"), []()
+	{
+		const FGSRoundWave* Wave = GetGameMode()->GetWaveDirector()->FindRoundWave(1);
+		return Wave && Wave->CrowdSpawned >= 5;
+	}, 10.0);
+	Step([this]()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const FGSRoundWave* Wave = GetGameMode()->GetWaveDirector()->FindRoundWave(1);
+		if (!TestNotNull(TEXT("Round 1 open"), Wave))
+		{
+			return;
+		}
+		TestEqual(TEXT("Round 1's enemies left = its own wave (nothing killed): the held cops aren't in it"), Wave->GetRemaining(), Wave->GetTotalAll());
+		TestEqual(TEXT("Round 1's living cops are its own"), Crowd->GetAliveInRound(1), Wave->CrowdSpawned - Wave->CrowdKilled - Wave->CrowdLost);
+		TestEqual(TEXT("The hold still 300, beside round 1's"), Crowd->GetAliveInRound(0), 300);
+		TestEqual(TEXT("The GameState's enemies left is round 1's"), GetGameState()->GetWaveEnemiesRemaining(), Wave->GetRemaining());
+	});
+
+	// gs.Crowd.Hold 0: off and the held cops gone; none come back.
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("0") });
+		TestFalse(TEXT("gs.Crowd.Hold 0: not holding"), Crowd->IsHolding());
+		TestEqual(TEXT("gs.Crowd.Hold 0: the held cops removed"), Crowd->GetAliveInRound(0), 0);
+		TestTrue(TEXT("Round 1's cops stay"), Crowd->GetAliveInRound(1) > 0);
+		S->OffAt = GetPIEWorld()->GetTimeSeconds();
+		S->bCameBack = false;
+	});
+	WaitUntil(this, TEXT("1 s with the hold off"), [S]()
+	{
+		S->bCameBack |= UGSCrowdSubsystem::Get(GetPIEWorld())->GetAliveInRound(0) > 0;
+		return GetPIEWorld()->GetTimeSeconds() - S->OffAt >= 1.0;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("None placed after gs.Crowd.Hold 0"), S->bCameBack);
+
+		// A new run turns it off.
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("300") });
+		TestEqual(TEXT("Holding 300 again"), Crowd->GetAliveInRound(0), 300);
+		GetGameMode()->RestartRunWithSeed(6192);
+		GetGameMode()->SetRoundTimerPaused(true);
+		TestFalse(TEXT("A new run: not holding"), Crowd->IsHolding());
+		TestEqual(TEXT("A new run: no light cops"), Crowd->GetNumCops(), 0);
+		S->OffAt = GetPIEWorld()->GetTimeSeconds();
+		S->bCameBack = false;
+	});
+	WaitUntil(this, TEXT("1 s into the new run"), [S]()
+	{
+		S->bCameBack |= UGSCrowdSubsystem::Get(GetPIEWorld())->GetAliveInRound(0) > 0;
+		return GetPIEWorld()->GetTimeSeconds() - S->OffAt >= 1.0;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("None placed in the new run"), S->bCameBack);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		RestoreWorldSpeed();
 	});

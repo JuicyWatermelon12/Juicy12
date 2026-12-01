@@ -25,6 +25,7 @@
 //   gs.Profile.AddCash <N> / Reset / Save / Print       permanent cash (UGSProfileSubsystem; local, not forwarded)
 //   gs.Crowd.Test <N> / gs.Crowd.Stats [Seconds]        crowd test: light cops (UGSCrowdSubsystem, Prompt 61f);
 //   gs.Crowd.RunCircle <S> [R] / gs.Crowd.Look          measuring aids; cvars gs.Crowd.Shadows, gs.Crowd.Draw
+//   gs.Crowd.Hold <N> [Round]                           keep N light cops alive (Prompt 61i, measuring); cvar gs.Debug.AutoFire
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -101,6 +102,12 @@ namespace GSCheats
 		TEXT("gs.Crowd.Test"),
 		TEXT("Crowd test: replace the light-cop crowd with <Count> cops on walkable ground 20-60 m around the player (0 removes them all). Usage: gs.Crowd.Test 500"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdTest"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs CrowdHoldCommand(
+		TEXT("gs.Crowd.Hold"),
+		TEXT("Measuring (Prompt 61i): keep <Count> light cops alive around the player (30% Rushers), at the health and touch damage of <Round> (default 1). Every cop that dies is replaced 35-60 m out. They are in no round. 0 turns it off and removes them; a new run turns it off. Usage: gs.Crowd.Hold 1000 30"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdHold"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs CrowdStatsCommand(

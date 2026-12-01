@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSGameplayAbility_Fire.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
@@ -309,6 +310,7 @@ bool UGSGameplayAbility_Fire::bLastShotAlongCrosshair = false;
 
 void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInfo, const UGSWeaponData& WeaponData)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Gun); // Prompt 61i: gs.Crowd.Stats
 	AGSCharacter* Character = GetGSCharacter(ActorInfo);
 	UGSWeaponComponent* Weapons = GetWeaponComponent(ActorInfo);
 	AGSWeapon* Weapon = Weapons ? Weapons->GetCurrentWeapon() : nullptr;

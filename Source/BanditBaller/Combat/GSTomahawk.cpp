@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSTomahawk.h"
+#include "GSFrameProfile.h"
 #include "GSCrowdSubsystem.h"
 #include "GSTarget.h"
 #include "GSEffects.h"
@@ -62,6 +63,7 @@ void AGSTomahawk::DeactivateThrown()
 void AGSTomahawk::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Tomahawk); // Prompt 61i: gs.Crowd.Stats
 	if (!bActive)
 	{
 		return;

@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSProjectile.h"
+#include "GSFrameProfile.h"
 #include "GSEffects.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -74,6 +75,7 @@ void AGSProjectile::Deactivate()
 void AGSProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Projectiles); // Prompt 61i: gs.Crowd.Stats
 	if (!bActive)
 	{
 		return;

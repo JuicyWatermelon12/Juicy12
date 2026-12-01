@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSRazorCardsComponent.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "Components/CapsuleComponent.h"
@@ -129,6 +130,7 @@ FGSTarget UGSRazorCardsComponent::FindAnyTarget() const
 void UGSRazorCardsComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::RazorCards); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;

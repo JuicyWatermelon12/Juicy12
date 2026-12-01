@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSFloatingGun.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "Camera/PlayerCameraManager.h"
@@ -75,6 +76,7 @@ FVector AGSFloatingGun::GetMuzzleLocation() const
 void AGSFloatingGun::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::FloatingGun); // Prompt 61i: gs.Crowd.Stats
 	if (!OwnerCharacter.IsValid() || !Settings)
 	{
 		return;

@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSFirePatch.h"
+#include "GSFrameProfile.h"
 #include "GSTarget.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -56,6 +57,7 @@ bool AGSFirePatch::IsInside(const AGSEnemyCharacter* Enemy) const
 void AGSFirePatch::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Molotov); // Prompt 61i: gs.Crowd.Stats
 	if (!bActive)
 	{
 		return;

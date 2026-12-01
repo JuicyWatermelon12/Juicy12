@@ -208,6 +208,25 @@ void AGSPlayerController::ServerExecDebugCommand_Implementation(const FString& C
 #endif
 }
 
+namespace GSPlayerControllerLocal
+{
+	TAutoConsoleVariable<int32> CVarAutoFire(
+		TEXT("gs.Debug.AutoFire"), 0,
+		TEXT("Measuring aid (Prompt 61i): 1 = press and release fire every frame (as GSFire). The weapon fires at its own rate, with its reloads, at whatever the crosshair is on."),
+		ECVF_Cheat);
+}
+
+void AGSPlayerController::PlayerTick(float DeltaTime)
+{
+	Super::PlayerTick(DeltaTime);
+#if !UE_BUILD_SHIPPING
+	if (GSPlayerControllerLocal::CVarAutoFire.GetValueOnGameThread() != 0 && IsLocalController())
+	{
+		GSFire();
+	}
+#endif
+}
+
 void AGSPlayerController::GSFire()
 {
 #if !UE_BUILD_SHIPPING

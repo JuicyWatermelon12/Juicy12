@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSGameMode.h"
+#include "GSFrameProfile.h"
 #include "GSEffects.h"
 #include "BanditBaller.h"
 #include "GSCharacter.h"
@@ -111,6 +112,7 @@ const UGSCombatSettings* AGSGameMode::GetCombatSettings() const
 
 void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::KillPath); // Prompt 61i: gs.Crowd.Stats
 	UE_LOG(LogBanditBaller, Log, TEXT("OnEnemyKilled: %s killed by %s"), *GetNameSafe(Enemy), *GetNameSafe(Killer));
 
 	const AGSEnemyCharacter* EnemyCharacter = Cast<AGSEnemyCharacter>(Enemy);
@@ -293,6 +295,7 @@ bool AGSGameMode::RollPowderKegDoubleSize(const AGSPlayerState* Player)
 
 void AGSGameMode::TriggerPowderKeg(const FVector& Location, const AGSPlayerState* Player)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::PowderKeg); // Prompt 61i: gs.Crowd.Stats
 	// Prompt 61g: a chain stops after MaxChainLinks blasts. A kill made by blast link N would set off link N + 1; past the
 	// limit there is no roll at all (the run stream is untouched).
 	const UGSCombatSettings* Settings = GetCombatSettings() ? GetCombatSettings() : GetDefault<UGSCombatSettings>();
@@ -337,6 +340,7 @@ int32 AGSGameMode::GetPendingPowderKegs() const
 
 int32 AGSGameMode::ExplodePowderKeg(const FVector& Location, const AGSPlayerState* Player, int32 Link)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::PowderKeg); // Prompt 61i: gs.Crowd.Stats
 	UAbilitySystemComponent* SourceASC = Player ? Player->GetAbilitySystemComponent() : nullptr;
 	const float Stacks = SourceASC ? SourceASC->GetNumericAttribute(UGSAttributeSet::GetPowderKegAttribute()) : 0.f;
 	if (Stacks <= 0)

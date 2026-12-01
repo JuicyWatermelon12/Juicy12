@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSMolotovComponent.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "Components/CapsuleComponent.h"
@@ -146,6 +147,7 @@ TArray<AGSFirePatch*> UGSMolotovComponent::GetActivePatches() const
 void UGSMolotovComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Molotov); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -291,6 +293,7 @@ AGSFirePatch* UGSMolotovComponent::IgnitePatch(const FVector& FloorPoint)
 
 AGSFirePatch* UGSMolotovComponent::IgnitePatchAt(const FVector& FloorPoint, float Radius, float Damage, const FGSTarget& Target)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Molotov); // Prompt 61i: gs.Crowd.Stats
 	const UGSMolotovSettings* Settings = GetSettings();
 	UGSThrownSubsystem* Thrown = GetWorld() ? GetWorld()->GetSubsystem<UGSThrownSubsystem>() : nullptr;
 	const AGSCharacter* Character = GetCharacter();

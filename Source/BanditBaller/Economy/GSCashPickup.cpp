@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSCashPickup.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -199,6 +200,7 @@ void AGSCashPickup::AddPileValue(int32 Amount, float MaxScale)
 void AGSCashPickup::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Pickups); // Prompt 61i: gs.Crowd.Stats
 	if (!bActive)
 	{
 		return;

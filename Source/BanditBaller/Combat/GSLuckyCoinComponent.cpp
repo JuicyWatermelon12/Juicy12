@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSLuckyCoinComponent.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "EngineUtils.h"
@@ -165,6 +166,7 @@ FGSTarget UGSLuckyCoinComponent::FindAnyBounceTarget(const FVector& From, const 
 void UGSLuckyCoinComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::LuckyCoin); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;

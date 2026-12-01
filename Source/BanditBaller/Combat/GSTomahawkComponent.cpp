@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSTomahawkComponent.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "EngineUtils.h"
@@ -170,6 +171,7 @@ TArray<AGSTomahawk*> UGSTomahawkComponent::GetActiveTomahawks() const
 void UGSTomahawkComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Tomahawk); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;

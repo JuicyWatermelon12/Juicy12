@@ -154,6 +154,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (ClampMin = "0.05", Units = "s"))
 	float LeftBehindCheckInterval = 0.5f;
 
+	// --- gs.Crowd.Hold (Prompt 61i, measuring) ---
+
+	/** Share of Rushers among the cops gs.Crowd.Hold keeps alive (the rest are Beat Cops). */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold", meta = (ClampMin = "0", ClampMax = "1"))
+	float HoldRusherShare = 0.3f;
+
+	/** At most this many held cops placed in one frame (a refill after many kills spreads over a few frames). */
+	UPROPERTY(EditDefaultsOnly, Category = "Hold", meta = (ClampMin = "1"))
+	int32 HoldMaxPlacementsPerFrame = 400;
+
 	// --- Grid and flow field ---
 
 	/** Flow-field / walkable grid cell size. The town (300 x 300 m) at 1 m is 90,000 cells. */

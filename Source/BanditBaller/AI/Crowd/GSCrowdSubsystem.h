@@ -52,7 +52,23 @@ struct FGSCrowdStatsWindow
 	double FlowRebuildsPerSecond = 0.0;
 	double AliveAvg = 0.0, InViewAvg = 0.0;
 	int64 MemoryBytes = 0;
+
+	// Prompt 61i: combat.
+	double KillsPerSecond = 0.0, HitsPerSecond = 0.0;
+	double SpecialsAvg = 0.0, CashPilesAvg = 0.0, XPPilesAvg = 0.0, NumbersAvg = 0.0, EffectsAvg = 0.0;
+	/** Per-bucket ms per frame (GSFrameProfile): the bucket's whole time and the crowd queries inside it. */
+	TArray<double> BucketMs, BucketQueryMs;
+	double QueryOtherMs = 0.0;
+	int64 ProcessMemoryBytes = 0;
+	/** Light cops and specials alive every 5 s of the window. */
+	FString Timeline;
+	/** Every frame over 33 ms, and the slowest frames, one line each. */
+	int32 FramesOver33 = 0;
+	FString SlowFrames;
+
 	FString ToString() const;
+	/** The Prompt 61i lines (combat, buckets, timeline, slow frames). */
+	FString DescribeCombat() const;
 };
 
 /**
@@ -133,6 +149,22 @@ public:
 	int32 GetRelocations() const { return Relocations; }
 	/** Tests: put a cop somewhere (it stays a living cop with its health and round). */
 	bool SetCopLocationForTest(int32 Id, const FVector& Location);
+
+	// --- gs.Crowd.Hold (Prompt 61i, measuring) ---
+
+	/**
+	 * Keep Count light cops alive around Player (HoldRusherShare Rushers, the rest Beat Cops), at the health and touch damage
+	 * of Round. Every cop that dies is replaced by the round spawn rule. Held cops are round 0 (in no round's enemies left).
+	 * A lower count removes the extra ones, another round replaces them all, 0 turns it off and removes them.
+	 */
+	void SetHold(APlayerController* Player, int32 Count, int32 Round = 1);
+	bool IsHolding() const { return HoldCount > 0; }
+	int32 GetHoldCount() const { return HoldCount; }
+	int32 GetHoldRound() const { return HoldRound; }
+	/** Held cops placed since the hold started (refills included). */
+	int32 GetHoldPlaced() const { return HoldPlaced; }
+	/** Hits light cops have taken (DamageCop calls that removed health). */
+	int32 GetCrowdHits() const { return CrowdHits; }
 
 	/** gs.Crowd.Stats Seconds: sample Seconds of real time, then log one line (and keep it for GetLastStatsWindow). 0 = log a snapshot now. */
 	void StartStatsWindow(float Seconds);
@@ -234,8 +266,10 @@ private:
 	void BuildGridRows(int32 MaxRows);
 	void EnsureDrawActor();
 	void ResetCrowdArrays(int32 Reserve);
-	/** Health and touch for a cop of Type in Round (round 0 = the newest round's multipliers). */
-	void AddCop(const FVector& Location, FRandomStream& Stream, int32 Type, int32 Round);
+	/** Health and touch for a cop of Type in Round (round 0 = the newest round's multipliers, or ScaleRound's if > 0). */
+	void AddCop(const FVector& Location, FRandomStream& Stream, int32 Type, int32 Round, int32 ScaleRound = 0);
+	/** gs.Crowd.Hold: top the round-less cops up to HoldCount (a frame's worth at most). */
+	void UpdateHold();
 	/** A free walkable spot by the round spawn rule (false if none was found). */
 	bool FindRoundSpot(const FVector& Center, FRandomStream& Stream, FVector& OutLocation) const;
 	void RebuildInstances();
@@ -417,4 +451,35 @@ private:
 	int32 InViewCounter = 0;
 	int32 LastInView = 0;
 	FGSCrowdStatsWindow LastWindow;
+
+	// gs.Crowd.Hold (Prompt 61i).
+	int32 HoldCount = 0;
+	int32 HoldRound = 1;
+	int32 HoldPlaced = 0;
+	int32 HoldRushers = 0;           // living held Rushers (kept by AddCop / CountCopGone for round-0 cops)
+	int32 PlacedThisFrame = 0;
+	TWeakObjectPtr<APlayerController> HoldPlayer;
+	FRandomStream HoldStream;
+	int32 CrowdHits = 0;
+
+	// Prompt 61i: the combat part of a stats window.
+	int32 SampleKillsAtStart = 0, SampleHitsAtStart = 0;
+	int32 KillsAtLastFrame = 0;
+	double SumSpecials = 0.0, SumCashPiles = 0.0, SumXPPiles = 0.0, SumNumbers = 0.0, SumEffects = 0.0;
+	int32 LastEffects = 0;
+	TArray<double> SumBucket, SumBucketQuery;
+	double SumQueryOther = 0.0;
+	double NextTimelineAt = 0.0;
+	FString TimelineText;
+	struct FSlowFrame
+	{
+		double At = 0.0, Frame = 0.0, Game = 0.0, Render = 0.0, GPU = 0.0, Crowd = 0.0, Flow = 0.0;
+		bool bFlowRebuilt = false, bGC = false;
+		int32 Kills = 0, Placed = 0, Alive = 0;
+		FString Buckets;
+	};
+	TArray<FSlowFrame> SlowFrames;   // the frames over 33 ms and the slowest others (kept small)
+	bool bGCSinceLastFrame = false;
+	FDelegateHandle PostGCHandle;
+	void HandlePostGarbageCollect() { bGCSinceLastFrame = true; }
 };
