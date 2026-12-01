@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63); **next is Prompt 64**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); **next is Prompt 64**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Heavy" (Prompt 63), not pushed. The build is clean; the Enemies tests pass (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Fix: a type at its limit doesn't hold up the specials" (Prompt 63b), not pushed. The build is clean; the Enemies tests pass (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -172,7 +172,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61i | 3,000 in real combat, measured in four parts: `gs.Crowd.Hold <N> [Round]` (holds N light cops alive, 30% Rushers, at a round's health; round 0), `gs.Debug.AutoFire`, `gs.Crowd.KeepLook`, per-weapon / kill-path / pickup times in `gs.Crowd.Stats` (`Core/GSFrameProfile`), every frame over 33 ms; 1,000 / 2,000 / 3,000 held with three area weapons at power 5 and a real round 30: p95 8.2–11.5 ms, no frame over 33 ms, no saving needed; `Crowd.Hold`; three round tests faster (suite 387 → 344 s) | 5bf4652, 2a659b9 |
 | M2d 61j | Lighter testing (docs only): only the touched area's tests per prompt, the full suite only when a prompt asks (end of a block, checkpoints), one new test per prompt with at most five checks, untrue tests named in one line, reports and measurements only when asked | 4675190 |
 | M2d 62 | Shield (round 6, a special): body 60, riot shield 150 that stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120° (area damage, Pierce and hits from outside get through), turns at 120°/s, a 15-damage bash; at 0 the shield drops off and it fights like the full Beat Cop; helmet and shield from Blender (`ShieldCop.blend`), drawn at 125%; `UGSEnemyShieldComponent`, `Damage.PiercesTarget`, grey shield numbers; `Enemies.Shield` | 96403cf |
-| M2d 63 | Heavy (round 10, a special): 480 health, half the Beat Cop's speed, a ground slam (a 3 m circle 2 m in front, 1.0 s wind-up, 30 to a player inside it, 1.2 s recovery), at most 3 alive, $40 / 40 XP, always a health orb; drawn at 160%; armour from Blender (`HeavyCop.blend`); the shared ground marker `AGSGroundMarker`; spawn height uses `CapsuleScale`; `Enemies.Heavy` | (this commit) |
+| M2d 63 | Heavy (round 10, a special): 480 health, half the Beat Cop's speed, a ground slam (a 3 m circle 2 m in front, 1.0 s wind-up, 30 to a player inside it, 1.2 s recovery), at most 3 alive, $40 / 40 XP, always a health orb; drawn at 160%; armour from Blender (`HeavyCop.blend`); the shared ground marker `AGSGroundMarker`; spawn height uses `CapsuleScale`; `Enemies.Heavy` | 6cddf02 |
+| M2d 63b | Fix: a type at its `MaxAliveOfType` limit no longer holds up the round's other specials (the nearest arrival whose type has room comes first, `BringForwardArrivalWithRoom`); `Enemies.Heavy` check 1b | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5381,6 +5382,30 @@ The third new enemy type, a special: a big, slow, armoured cop whose attack is a
   - The armour lives in a new `HeavyCop.blend`; the marker meshes in `Props.blend`.
   - Gloves and shoes reuse `MI_Shield_Gloves` / `MI_Shield_Shoes`.
 
+### Prompt 63b — Fix: a type at its limit doesn't hold up the specials
+A small fix after Prompt 63. Before it, a round's specials queue stopped whenever its next arrival's type was at its
+`MaxAliveOfType`: from round 10, with 3 Heavies alive and a Heavy next in line, none of that round's Patrol Officers or
+Shields arrived.
+- **`UGSWaveDirector::BringForwardArrivalWithRoom`** (called before each special is placed, in `SpawnDueEnemies` and
+  `SpawnNextBatchNow`): when the next arrival's type is at its limit and the alive cap has room, it walks the queue's
+  arrivals from the front of the line and moves the nearest one whose type has room to the front. A pack moves as one
+  block. Every other arrival keeps its order, so the waiting ones come as soon as their type has room. If no type in the
+  queue has room, nothing moves and the queue waits as before (the "limit reached; its spawns wait" line).
+- Log: one line per round, `[wave] Round 10: Heavy at its limit 3 alive; 1 x PatrolOfficer from further back comes
+  first.` (Verbose after that).
+- **Unchanged:** the alive cap (60) still holds every special back; the purchase and the round stream (the same seed
+  buys the same specials; only the order they arrive in can differ once a limit is reached); the spawn pace; the crowd.
+- Test hook `AddToQueueBackForTest(Round, Data)`: one enemy at the far end of a round's line (the round's counts follow).
+- CLAUDE.md "New enemy types": the `MaxAliveOfType` line says only that type's spawns wait.
+- **Test:** one check added to `Enemies.Heavy` (1b): with 3 Heavies alive and Heavies still queued, a Patrol Officer put
+  at the back of the same round's line arrives while the 3 Heavies are alive and the Heavies stay queued. Enemies tests:
+  all six pass. `Round.RangedCap` and `Crowd.Rounds` stay untrue (Prompts 62 and 63) until the full run in Prompt 66.
+- **PIE check** (town, god mode, `gs.Round.Set 30`: 22 specials, 4 Heavy, 13 Patrol Officers, 5 Shields): after the
+  window 21 were alive, every Patrol Officer and Shield among them; only the 4th Heavy waited, at its limit.
+- **Decided here, to confirm:**
+  - "Nearest" is the closest arrival in line; it moves to the front and everyone else keeps their order.
+  - A pack is moved whole; if its type has room for only part of it, the rest follows by the usual cut-short rule.
+
 ---
 
 ## Console commands and CVars
@@ -5637,7 +5662,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Crowd.Rounds` | Prompt 61h: DA_CrowdSettings types (Beat Cop 30 / 12 / 85%, Rusher 15 / 5 / 780 cm/s / 80%, from round 4, share 0.2–0.3), `CopsByRound` 50 / 500 / 1,500 / 3,000 / 3,000 at rounds 1 / 10 / 20 / 30 / 35, 35–60 m, 90 m, `RollOverShare` 0.1, `RoundTimeLimit` 45, MaxAliveEnemies 60, CrowdPerBudgetPoint 50, a pool of the Patrol Officer only; rounds 1–30 over 10 seeds: no Rusher before round 4, then 20–30%, specials spend crowd ÷ 50, the same seed the same rounds (logs the rounds 1–30 table); round 1 has 50 light cops and no specials; placed 35–60 m out on reachable cells inside the boundary; health and touch follow the round's multipliers, Rushers faster; the touch hit uses the nearest cop's damage; `gs.Spawn BeatCop 5` places 5 light cops and no AGSEnemyCharacter, both full assets still exist and are in no round; the Patrol Officer drawn and its capsule at 110%; the light cops alive never pass the newest round's count with rounds overlapping, and the stream waits at it; a kill counts for its own round while a later one runs; a cop moved 100 m away comes back 35–60 m out with the same health and round; fast clear paid inside 45 s and not after it; round 10 goes to the breather by the time limit (short copy) with no roll-over. Game time ×4. |
 | `Crowd.Hold` | Prompt 61i, round timer paused in PreRound, god mode: `gs.Crowd.Hold 300` gives 300 light cops, 89–91 Rushers, all round 0 (no round's cops), at round 1's health and touch, 35–60 m out on reachable cells; 100 killed as the player → back at 300 within 2 s of game time, the new ones 35–60 m out; `Hold 100` → 100 (removed, not killed); `Hold 300 30` replaces them at round 30's health and touch; once round 1 runs, its enemies left doesn't include the held cops; `Hold 0` → none, and none for 1 s; a new run → not holding, none for 1 s. Game time ×4. |
 | `Enemies.Shield` | Prompt 62, four still Shields on the ring road (no brain, no turning), round 1, a zero-spread pistol: 1) a pistol shot from the front takes its damage off the shield and none off the body; 2) the same shot into a Shield's back takes it off the body and none off the shield; 3) a Dynamite blast 1 m in front of one takes its damage off the body, none off the shield; 4) gun damage from the front equal to the shield's health breaks it (none off the body) and its MaxWalkSpeed becomes the full Beat Cop's speed x its own rolled factor. |
-| `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
+| `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5870,7 +5895,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - The Heavy has no slam animation: the wind-up is the body glow and the circle, and the landing has no effect or
     sound of its own (only the damage).
   - From round 10 the purchase picks the three types at equal odds, so about a third of the picks are Heavies; more than
-    3 wait in the queue for room like any capped type.
+    3 wait for room while the round's other specials come past them (since Prompt 63b).
 - Shield (Prompt 62):
   - **`Round.RangedCap` is now untrue** in one place: it checks "the pool is the Patrol Officer alone", and the pool now
     has the Shield too. Under the light testing rules it is fixed at the next full run (Prompt 62 made it untrue). Other
@@ -6454,6 +6479,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     included, so it limits nothing. Before a ranged special (Grenadier, Sniper, Drone) joins the pool, decide whether the
     cap should count the specials alone.
 63. ~~**Heavy** (round 10).~~ Done (see Prompt 63).
+63b. ~~**Fix: a type at its limit doesn't hold up the specials.**~~ Done (see Prompt 63b).
 64. **Grenadier** (round 8).
 65. **Sniper** (round 12). Note (from Prompt 59b): the aim-laser code (`AGSEnemyCharacter::UpdateAimLaser`) points the
     beam straight along the enemy's facing, from the muzzle; the Sniper's laser has to point at the player (and follow

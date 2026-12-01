@@ -19500,7 +19500,26 @@ namespace GSHeavyTests
 		TWeakObjectPtr<AGSEnemyCharacter> Slammer;
 		float HealthBefore = 0.f;
 		int32 OrbsBefore = 0;
+		// Prompt 63b: a Patrol Officer behind the queued Heavies.
+		int32 HeaviesQueuedBehind = 0;
+		int32 HeaviesWhenOfficerCame = 0;
+		bool bHeavyKilledBefore = false;
 	};
+
+	UGSEnemyData* PatrolOfficerData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_PatrolOfficer.DA_Enemy_PatrolOfficer"));
+	}
+
+	int32 CountQueued(const UGSEnemyData* Data)
+	{
+		int32 Count = 0;
+		for (const TObjectPtr<UGSEnemyData>& Queued : GetGameMode()->GetWaveDirector()->GetSpawnQueue())
+		{
+			Count += Queued == Data ? 1 : 0;
+		}
+		return Count;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesHeavyTest, "BanditBaller.Enemies.Heavy", GSTests::TestFlags)
@@ -19533,6 +19552,31 @@ bool FGSEnemiesHeavyTest::RunTest(const FString& Parameters)
 		GetGameMode()->SetRoundTimerPaused(false);
 		GetGameMode()->SetRound(10);
 		GetGameMode()->AdvancePhase(); // Combat
+	});
+	// Prompt 63b: with 3 Heavies alive and Heavies next in line, a Patrol Officer at the back of the same round's line
+	// still arrives.
+	WaitUntil(this, TEXT("3 Heavies alive or arriving"), []()
+	{
+		return GetGameMode()->GetWaveDirector()->GetAliveOfType(HeavyData()) >= 3;
+	}, 15.0);
+	Step([this, S]()
+	{
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		S->HeaviesQueuedBehind = CountQueued(HeavyData());
+		TestTrue(TEXT("1b) Heavies are still queued at the limit"), S->HeaviesQueuedBehind > 0);
+		TestTrue(TEXT("1b) a Patrol Officer is put at the back of round 10's line"), Director->AddToQueueBackForTest(10, PatrolOfficerData()));
+	});
+	WaitUntil(this, TEXT("the Patrol Officer arrives past the waiting Heavies"), [S]()
+	{
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		S->bHeavyKilledBefore |= Director->GetAliveOfType(HeavyData()) < 3;
+		S->HeaviesWhenOfficerCame = Director->GetAliveOfType(HeavyData());
+		return Director->GetAliveOfType(PatrolOfficerData()) >= 1;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestTrue(TEXT("1b) the Patrol Officer arrived while 3 Heavies were alive and none had died"),
+			!S->bHeavyKilledBefore && S->HeaviesWhenOfficerCame == 3 && CountQueued(HeavyData()) == S->HeaviesQueuedBehind);
 	});
 	WaitUntil(this, TEXT("round 10's Heavies under the limit of 3"), [S]()
 	{

@@ -235,6 +235,9 @@ public:
 	/** Telegraph the newest round's next enemy now instead of when it is due (same rules: alive cap, finder, run stream). */
 	void SpawnNextBatchNow();
 
+	/** Tests (Prompt 63b): put one Data at the far end of Round's specials line (one arrival; the round's counts follow). */
+	bool AddToQueueBackForTest(int32 Round, UGSEnemyData* Data);
+
 	/** Tests (seed replays): place the newest round's next Count light cops now (same rules: the crowd cap, its stream). */
 	int32 SpawnNextCrowdNow(int32 Count);
 
@@ -339,6 +342,16 @@ private:
 
 	/** Room for Wave's next arrival: the alive cap's, and its type's MaxAliveOfType. */
 	int32 GetRoomForNext(const FGSRoundWave& Wave, bool* bOutTypeLimited = nullptr) const;
+
+	/**
+	 * Prompt 63b: when Wave's next arrival is at its type's MaxAliveOfType (and the alive cap has room), move the nearest
+	 * arrival further back whose type has room to the front of the line (a pack as one block); the others keep their
+	 * order. Returns true if one was moved. Nothing moves when no type in the queue has room.
+	 */
+	bool BringForwardArrivalWithRoom(FGSRoundWave& Wave);
+
+	/** Rounds that logged a moved arrival (one Log line per round, Verbose after). */
+	TSet<int32> RoundsLoggedBroughtForward;
 	void ResolvePendingSpawns();
 	/** Check Wave for roll-over and clear (events queued, sent by FlushEvents). */
 	void CheckRound(FGSRoundWave& Wave);

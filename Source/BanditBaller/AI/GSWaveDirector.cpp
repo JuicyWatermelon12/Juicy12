@@ -704,6 +704,7 @@ void UGSWaveDirector::SpawnNextBatchNow()
 	const int32 Newest = GetNewestRound();
 	if (FGSRoundWave* Wave = Newest > 0 ? FindRoundWaveMutable(Newest) : nullptr)
 	{
+		BringForwardArrivalWithRoom(*Wave);
 		const int32 Room = Wave->Queue.IsEmpty() ? 0 : GetRoomForNext(*Wave);
 		if (Room > 0)
 		{
@@ -742,6 +743,8 @@ void UGSWaveDirector::SpawnDueEnemies()
 		// A long frame can owe several spawns (each at its own due time); the guard stops a runaway.
 		for (int32 Guard = 0; Guard < 64 && !Wave.Queue.IsEmpty() && Now >= Wave.NextSpawnAt; ++Guard)
 		{
+			// A type at its limit doesn't hold up the round's other specials (Prompt 63b).
+			BringForwardArrivalWithRoom(Wave);
 			bool bTypeLimited = false;
 			const int32 Room = GetRoomForNext(Wave, &bTypeLimited);
 			if (Room <= 0)
@@ -885,6 +888,79 @@ int32 UGSWaveDirector::GetRoomForNext(const FGSRoundWave& Wave, bool* bOutTypeLi
 		}
 	}
 	return FMath::Max(0, Room);
+}
+
+bool UGSWaveDirector::BringForwardArrivalWithRoom(FGSRoundWave& Wave)
+{
+	if (Wave.Queue.IsEmpty() || GetMaxAlive() - (GetAlive() + GetPending()) <= 0)
+	{
+		return false; // the alive cap holds every special back
+	}
+	if (Wave.ArrivalSizes.IsEmpty())
+	{
+		Wave.ArrivalSizes.Init(1, Wave.Queue.Num()); // a queue filled without arrivals: one enemy each
+	}
+	auto HasTypeRoom = [this](const UGSEnemyData* Data)
+	{
+		return !Data || Data->MaxAliveOfType <= 0 || GetAliveOfType(Data) < Data->MaxAliveOfType;
+	};
+	const UGSEnemyData* Next = Wave.Queue.Last();
+	if (HasTypeRoom(Next))
+	{
+		return false;
+	}
+	// Walk the arrivals from the back (the nearest in line first); each covers a block of the queue's entries.
+	int32 End = Wave.Queue.Num();
+	for (int32 Arrival = Wave.ArrivalSizes.Num() - 1; Arrival >= 0; --Arrival)
+	{
+		const int32 Size = FMath::Clamp(Wave.ArrivalSizes[Arrival], 1, End);
+		const int32 Start = End - Size;
+		const UGSEnemyData* Data = Wave.Queue[Start];
+		if (Data != Next && HasTypeRoom(Data))
+		{
+			// Move the block (and its size) to the back; the others keep their order.
+			TArray<TObjectPtr<UGSEnemyData>> Block;
+			Block.Append(&Wave.Queue[Start], Size);
+			Wave.Queue.RemoveAt(Start, Size, EAllowShrinking::No);
+			Wave.Queue.Append(Block);
+			Wave.ArrivalSizes.RemoveAt(Arrival, 1, EAllowShrinking::No);
+			Wave.ArrivalSizes.Add(Size);
+			const bool bFirst = !RoundsLoggedBroughtForward.Contains(Wave.Round);
+			RoundsLoggedBroughtForward.Add(Wave.Round);
+			if (bFirst)
+			{
+				UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d: %s at its limit %d alive; %d x %s from further back comes first."),
+					Wave.Round, *WaveEnemyShortName(Next), Next->MaxAliveOfType, Size, *WaveEnemyShortName(Data));
+			}
+			else
+			{
+				UE_LOG(LogBanditBaller, Verbose, TEXT("[wave] Round %d: %s at its limit; %d x %s from further back comes first."),
+					Wave.Round, *WaveEnemyShortName(Next), Size, *WaveEnemyShortName(Data));
+			}
+			return true;
+		}
+		End = Start;
+	}
+	return false;
+}
+
+bool UGSWaveDirector::AddToQueueBackForTest(int32 Round, UGSEnemyData* Data)
+{
+	FGSRoundWave* Wave = FindRoundWaveMutable(Round);
+	if (!Wave || !Data)
+	{
+		return false;
+	}
+	if (Wave->ArrivalSizes.IsEmpty() && !Wave->Queue.IsEmpty())
+	{
+		Wave->ArrivalSizes.Init(1, Wave->Queue.Num());
+	}
+	Wave->Queue.Insert(Data, 0);
+	Wave->ArrivalSizes.Insert(1, 0);
+	++Wave->Total;
+	++Wave->Arrivals;
+	UpdateTickEnabled();
+	return true;
 }
 
 int32 UGSWaveDirector::SpawnOne(FGSRoundWave& Wave, double DueTime, int32 Room, bool& bOutWholeArrival)

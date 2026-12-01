@@ -268,8 +268,9 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - It never hurts another enemy.
 - Its attacks on the player go through the usual order: dash invulnerability, a Floating Shield, Health, Second Wind.
 - Every attack has a warning the player can react to (a glow, a ground marker or a sound).
-- A per-type limit on how many can be alive at once (`MaxAliveOfType` in `UGSEnemyData`, 0 = no limit); the wave waits
-  for room, like the alive cap.
+- A per-type limit on how many can be alive at once (`MaxAliveOfType` in `UGSEnemyData`, 0 = no limit). Only that type's
+  spawns wait for room; the round's other specials come past it (since Prompt 63b). The alive cap still holds every
+  special back.
 - A per-type share of a generated wave (`MaxWaveShare` in `UGSEnemyData`, 0 = no limit; since Prompt 61c): the wave never
   has more than that share of the type by count. It works with the 40% ranged cap: a pick or pack that would go over isn't
   bought and the budget goes to the other types; a pack is cut to fit, and below PackMin none is bought. The ranged cap
