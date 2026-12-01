@@ -126,6 +126,7 @@ void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 	Kill.CashValue = EnemyData ? EnemyData->CashValue : 0;
 	Kill.XPValue = EnemyData ? EnemyData->XPValue : 0;
 	Kill.bEnemy = EnemyCharacter != nullptr;
+	Kill.GuaranteedHealthOrbs = EnemyData ? EnemyData->GuaranteedHealthOrbs : 0;
 	HandleKill(Kill);
 }
 
@@ -243,6 +244,17 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 		{
 			const UGSCrowdSettings* Crowd = GetCrowdSettings();
 			RollHealthOrbDrop(Kill.Location, Kill.bCrowd ? (Crowd ? FMath::Clamp(Crowd->HealthOrbDropChance, 0.f, 1.f) : 0.f) : GetHealthOrbDropChance());
+		}
+	}
+	// Prompt 63: some types always drop health orbs (the Heavy: one), on top of the roll, whoever killed them.
+	for (int32 Orb = 0; Pickups && CashSettings && Orb < Kill.GuaranteedHealthOrbs; ++Orb)
+	{
+		if (Pickups->SpawnHealthDrop(CashSettings, Kill.Location))
+		{
+			if (UGSRunStats* OrbStats = GetRunStats())
+			{
+				OrbStats->RecordHealthOrbDropped(Pickups->GetDropRound());
+			}
 		}
 	}
 	if (Pickups)

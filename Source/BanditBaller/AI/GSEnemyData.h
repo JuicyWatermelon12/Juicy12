@@ -133,6 +133,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee", meta = (ClampMin = "0", Units = "cm"))
 	float AttackSweepDistance = 130.f;
 
+	/**
+	 * Prompt 63 (the Heavy): a ground slam instead of the forward sweep. > 0 = the slam's radius: when the wind-up starts a
+	 * ground marker (AGSGroundMarker) appears SlamForwardOffset in front toward the target and stays put; when it ends
+	 * every player inside takes AttackDamage. 0 = the normal sweep (every other type).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee", meta = (ClampMin = "0", Units = "cm"))
+	float SlamRadius = 0.f;
+
+	/** How far in front of the enemy (toward its target) the slam's circle is centred. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee", meta = (ClampMin = "0", Units = "cm"))
+	float SlamForwardOffset = 200.f;
+
+	/** A player counts as inside the circle within this height of its centre (up or down). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Melee", meta = (ClampMin = "0", Units = "cm"))
+	float SlamMaxHeightDifference = 200.f;
+
+	bool HasGroundSlam() const { return SlamRadius > 0.f; }
+
 	// --- Riot shield (Prompt 62: the Shield; UGSEnemyShieldComponent) ---
 
 	/**
@@ -306,6 +324,10 @@ public:
 	/** XP granted to the killing player right away (x their XPGain attribute). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reward", meta = (ClampMin = "0"))
 	int32 XPValue = 10;
+
+	/** Prompt 63: health orbs dropped on every death, on top of the usual health orb chance (the Heavy: 1). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reward", meta = (ClampMin = "0"))
+	int32 GuaranteedHealthOrbs = 0;
 
 	/** Seconds the ragdoll stays before the actor is destroyed (DA_WaveSettings MaxCorpses can remove it sooner). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reward", meta = (ClampMin = "0", Units = "s"))

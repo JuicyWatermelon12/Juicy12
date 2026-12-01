@@ -57,6 +57,8 @@ struct FGSKillInfo
 	bool bEnemy = false;
 	/** A light cop: drops go into piles, Leech counts every KillsPerLeechHeal-th kill, its own health orb chance. */
 	bool bCrowd = false;
+	/** Prompt 63: health orbs dropped whoever killed it, on top of the usual roll (UGSEnemyData::GuaranteedHealthOrbs; the Heavy 1). */
+	int32 GuaranteedHealthOrbs = 0;
 };
 
 /**

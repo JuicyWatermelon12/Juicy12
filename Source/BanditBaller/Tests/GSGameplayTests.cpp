@@ -19449,4 +19449,184 @@ bool FGSEnemiesShieldTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 63: the Heavy. Three checks: never more than 3 alive (from a wave); the ground slam takes 30 from a player inside
+// its circle and nothing from one who left it; a Heavy always drops a health orb.
+namespace GSHeavyTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* HeavyData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Heavy.DA_Enemy_Heavy"));
+	}
+
+	/** A Heavy standing still on the ground at Feet, facing FaceTowards (no brain, no movement). */
+	AGSEnemyCharacter* SpawnStillHeavy(const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), HeavyData(), Feet, FaceTowards);
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Heavy test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	bool IsAttacking(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy && Enemy->GetAbilitySystemComponent()->HasMatchingGameplayTag(GSGameplayTags::State_Attacking);
+	}
+
+	float PlayerHealth()
+	{
+		return GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
+		int32 Most = 0;
+		bool bCapBroken = false;
+		TWeakObjectPtr<AGSEnemyCharacter> Slammer;
+		float HealthBefore = 0.f;
+		int32 OrbsBefore = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesHeavyTest, "BanditBaller.Enemies.Heavy", GSTests::TestFlags)
+bool FGSEnemiesHeavyTest::RunTest(const FString& Parameters)
+{
+	using namespace GSHeavyTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) Never more than 3 alive: a wave of only Heavies (a test pool and a bigger specials budget on a settings copy).
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = HeavyData();
+		if (!TestNotNull(TEXT("DA_Enemy_Heavy exists"), Data))
+		{
+			return;
+		}
+		TestEqual(TEXT("DA_Enemy_Heavy: at most 3 alive"), Data->MaxAliveOfType, 3);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		SpeedUpWorld(4.f);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { Data };
+		Pool->CrowdPerBudgetPoint = 10.f; // round 10: 500 light cops -> a budget of 50, eight Heavies
+		Director->SetWaveSettingsOverride(Pool);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(10);
+		GetGameMode()->AdvancePhase(); // Combat
+	});
+	WaitUntil(this, TEXT("round 10's Heavies under the limit of 3"), [S]()
+	{
+		UGSEnemyData* Data = HeavyData();
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		const int32 Heavies = Director->GetAliveOfType(Data);
+		S->Most = FMath::Max(S->Most, Heavies);
+		S->bCapBroken |= Heavies > 3;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Data && Health && !Health->IsDead())
+			{
+				S->Seen.Add(*It);
+				// Kill one only once three have come, so the fourth has to wait for room.
+				if (S->Seen.Num() >= 3 && S->Most >= 3)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+		}
+		return S->Seen.Num() >= 4;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("1) never more than 3 Heavies alive or arriving"), S->bCapBroken);
+		TestEqual(TEXT("1) ...the limit was reached"), S->Most, 3);
+		TestEqual(TEXT("1) ...and a fourth came once there was room"), S->Seen.Num(), 4);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		Director->StopAll(true);
+		Director->SetWaveSettingsOverride(nullptr);
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetRound(1); // round 1's countdown, held: round 1's multipliers
+
+		// 2) The slam: the player 3 m in front of a still Heavy, god mode off, lots of health, no shields.
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		GSEnemyShotTests::SetPlayerHealth(1000.f);
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(FVector(0.f, -8300.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		S->Slammer = SpawnStillHeavy(S->P + FVector(300.f, 0.f, 0.f), S->P);
+	});
+	Step([this, S]()
+	{
+		S->HealthBefore = PlayerHealth();
+		AGSEnemyCharacter* Heavy = S->Slammer.Get();
+		TestTrue(TEXT("the slam starts"), Heavy && Heavy->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Melee)));
+	});
+	WaitUntil(this, TEXT("the first slam lands"), [S]() { return PlayerHealth() < S->HealthBefore || !IsAttacking(S->Slammer.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("2) a player inside the circle when the slam lands takes 30"), S->HealthBefore - PlayerHealth(), 30.f, 0.01f);
+	});
+	WaitUntil(this, TEXT("the slam's recovery ends"), [S]() { return !IsAttacking(S->Slammer.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		S->HealthBefore = PlayerHealth();
+		AGSEnemyCharacter* Heavy = S->Slammer.Get();
+		TestTrue(TEXT("the second slam starts"), Heavy && Heavy->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Melee)));
+		// The player steps out of the circle during the wind-up (5 m further back; the circle stays where it was put).
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(S->P + FVector(-500.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	});
+	WaitUntil(this, TEXT("the second slam ends"), [S]() { return !IsAttacking(S->Slammer.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("2) a player who left the circle takes nothing"), PlayerHealth(), S->HealthBefore, 0.01f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		// 3) The health orb: with the drop chance at 0, a dead Heavy still drops exactly one.
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		S->OrbsBefore = GetCashSubsystem()->GetNumHealthOrbsDropped();
+		if (AGSEnemyCharacter* Heavy = S->Slammer.Get())
+		{
+			ApplyDamage(Heavy->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+		}
+	});
+	WaitUntil(this, TEXT("the Heavy dies"), [S]()
+	{
+		const AGSEnemyCharacter* Heavy = S->Slammer.Get();
+		return !Heavy || (Heavy->GetHealthComponent() && Heavy->GetHealthComponent()->IsDead());
+	}, 3.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3) a dead Heavy always drops one health orb"), GetCashSubsystem()->GetNumHealthOrbsDropped() - S->OrbsBefore, 1);
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

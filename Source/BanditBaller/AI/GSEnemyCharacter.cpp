@@ -229,7 +229,8 @@ AGSEnemyCharacter* AGSEnemyCharacter::SpawnEnemy(UWorld* World, UGSEnemyData* In
 	{
 		return nullptr;
 	}
-	const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	// Standing on the ground with its own capsule (a bigger type, CapsuleScale, would otherwise start in the ground; Prompt 63).
+	const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * FMath::Max(InEnemyData->CapsuleScale, 0.1f);
 	const FVector Location = NavLocation + FVector(0.f, 0.f, HalfHeight + 2.f);
 	const FTransform Transform((FaceTowards - Location).GetSafeNormal2D().Rotation(), Location);
 

@@ -31,6 +31,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
+public:
+	/** Prompt 63 (tests): the current ground slam's centre and marker (a slam enemy, UGSEnemyData::SlamRadius > 0). */
+	FVector GetSlamCenter() const { return SlamCenter; }
+	class AGSGroundMarker* GetSlamMarker() const { return SlamMarker.Get(); }
+
 private:
 	UFUNCTION()
 	void OnWindUpFinished();
@@ -39,4 +44,13 @@ private:
 	void OnRecoveryFinished();
 
 	void PerformSweep();
+
+	/** Prompt 63: the ground slam (the Heavy): place the circle on the ground in front, toward the target. */
+	void StartSlam(class AGSEnemyCharacter& Enemy, const class UGSEnemyData& Data, const AActor* Target);
+
+	/** Prompt 63: the slam lands: every player inside the circle takes the hit (players only). */
+	void PerformSlam();
+
+	FVector SlamCenter = FVector::ZeroVector;
+	TWeakObjectPtr<class AGSGroundMarker> SlamMarker;
 };
