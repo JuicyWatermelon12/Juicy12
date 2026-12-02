@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); **next is Prompt 65**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); **next is Prompt 65**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Special enemies: twice as many, half ranged" (Prompt 64b), not pushed. The build is clean; the Round, Crowd.Rounds and Enemies tests pass (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "A round clears with its crowd" (Prompt 64c), not pushed. The build is clean; the Round and Crowd.Rounds tests pass (the Enemies tests in 64b) (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -175,7 +175,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 63 | Heavy (round 10, a special): 480 health, half the Beat Cop's speed, a ground slam (a 3 m circle 2 m in front, 1.0 s wind-up, 30 to a player inside it, 1.2 s recovery), at most 3 alive, $40 / 40 XP, always a health orb; drawn at 160%; armour from Blender (`HeavyCop.blend`); the shared ground marker `AGSGroundMarker`; spawn height uses `CapsuleScale`; `Enemies.Heavy` | 6cddf02 |
 | M2d 63b | Fix: a type at its `MaxAliveOfType` limit no longer holds up the round's other specials (the nearest arrival whose type has room comes first, `BringForwardArrivalWithRoom`); `Enemies.Heavy` check 1b | c548525 |
 | M2d 64 | Grenadier (round 8, a special): 45 health, keeps 12–20 m (ranged AI, no clear line needed), every 4 s within 22 m a grenade lobbed over cover at the player's spot, a 3 m circle that fills for 1.5 s, 25 to a player inside with no cover between (players only); drawn at 115%; chest rig of grenades and the thrown grenade from Blender (`GrenadierCop.blend`); `GA_GrenadeThrow`, `bRangedNeedsLineOfSight`, `FGSLobLaunch::LieTime`; `Enemies.Grenadier` | 72c80db |
-| M2d 64b | Special enemies: twice as many (`CrowdPerBudgetPoint` 25), at most half ranged (`MaxRangedShare` 0.5 counted against the specials only, while a non-ranged type is unlocked), `MaxWaveShare` against the specials, a round buys at most `MaxAliveOfType` of a type, the Grenadier at most 4; `Round.RangedCap` and `Crowd.Rounds` true again | (this commit) |
+| M2d 64b | Special enemies: twice as many (`CrowdPerBudgetPoint` 25), at most half ranged (`MaxRangedShare` 0.5 counted against the specials only, while a non-ranged type is unlocked), `MaxWaveShare` against the specials, a round buys at most `MaxAliveOfType` of a type, the Grenadier at most 4; `Round.RangedCap` and `Crowd.Rounds` true again | ca65125 |
+| M2d 64c | A round clears with its crowd: cleared (bonus, pop-up, vacuum, save) when its last light cop is dead, its specials stay, fight and still arrive, a late kill pays into its own round; roll-over and breather count the crowd only; "enemies left" = light cops; `Round.CrowdClear` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5518,6 +5519,48 @@ Data and the wave purchase only; no enemy's stats or behaviour changed.
     Shields, so late rounds are about half Shields (round 30: 25 of 54).
   - `CrowdPerBudgetPoint` and `MaxRangedShare` changed in the class defaults as well as the asset (the asset uses them).
 
+### Prompt 64c — A round clears with its crowd
+Special enemies hang back (Patrol Officers at 15–25 m, Grenadiers at 12–20 m) or wait behind an alive limit, and since
+64b there are twice as many, so they held back each round's bonus and pickups. A round now goes by its light cops.
+- **The clear** (`UGSWaveDirector`, `FGSRoundWave::IsClearReached`): a round with a crowd clears when all of its light
+  cops have arrived and none is alive; its specials don't count. `OnRoundCleared` fires once (`FGSRoundWave::bCleared`),
+  and the GameMode does what a clear always did: the bonus (no damage between its start and its clear; fast clear inside
+  `RoundTimeLimit`), the pop-up, the vacuum and the save. A round with no crowd (tests) clears with its last enemy, as
+  before.
+- **Its specials stay:** the cleared round stays among the open rounds while its specials are alive, telegraphing or
+  still in line, so they keep arriving (outside a breather), fighting and counting toward the alive caps. It leaves once
+  they are gone too (`QueuedRetires`; log "Round N's last special is gone"). A special killed after its round cleared
+  pays as usual, and its kill, cash and XP count for its own round in the run stats (their record was already keyed by
+  the enemy's round); its drops stay on the ground until the next clear's vacuum.
+- **Roll-over and the breather count the crowd only:** `IsRollOverReady` uses `FGSRoundWave::GetRuleTotal` (its light
+  cops) and `GetRemaining` (light cops not yet killed): the next round at 10% of the crowd left or 45 s; the breather by
+  the same rule. The breather already held every round's spawns, cleared rounds' included, so no special arrives in it.
+- **"Enemies left"** (`GetRemaining`, the GameState's `WaveEnemiesRemaining`, `gs.Debug.Round`) is a round's light cops.
+  `gs.Debug.Round` shows "N of M light cops left, K specials left … cleared". The HUD's "cops · specials" (alive) is
+  unchanged. `GetTotal` / `WaveEnemiesTotal` still count every enemy of the round.
+- `ForceClearOpenRounds` (`gs.Round.Skip`) returns the rounds it newly clears; a round already cleared just leaves.
+- The `[wave] Round N cleared` line adds "K still to beat" (its specials left).
+- **Unchanged:** death, the level-up pause, the same-seed rule, the bonus amounts.
+- **Test** `Round.CrowdClear` (four checks, see the test table). Round tests and `Crowd.Rounds`: all 14 pass. Changed,
+  because the roll-over and the clear now count the crowd only:
+  - `Round.AliveCap100`: its "one kill rolls the newest round over" kills a light cop of the round (a special kill no
+    longer moves the roll-over).
+  - `Round.RollOver`: the 10% point is 10% of round 15's light cops (was all its enemies); each round's specials are
+    killed before its last light cop, so their drops are in its clear's vacuum and save for the kills / cash / save checks
+    (a special killed after the clear drops where it falls).
+- **PIE check** (town, god mode, no `gs.KillAll`: Barbed Wire at 6 Legendary picks killed the crowd, auto-pick on): rounds
+  1–3 cleared on their own in 29.2 / 30.5 / 31.5 s, each paying $50 (fast clear). Rounds 2 and 3 cleared with "2 still to
+  beat" and "3 still to beat": their Patrol Officers stood 21 m out, outside the ring, and kept shooting; round 4 started
+  with 3 rounds open (2 and 3 kept open for their Patrol Officers).
+- **Decided here, to confirm:**
+  - A cleared round stays "open" in the director (not in the run stats) until its last special is gone: its specials
+    still arrive, are capped and are counted alive; the run-stats record closes at the clear, so later damage taken
+    doesn't count against it.
+  - The clear of a round with all its light cops dead but specials still telegraphing or in line happens at once; they
+    arrive afterwards.
+  - `WaveEnemiesTotal` stays every enemy of the round; only "enemies left" became the light cops.
+  - The fast-clear clock still starts at the round's start and stops at the crowd's clear.
+
 ---
 
 ## Console commands and CVars
@@ -5761,7 +5804,8 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Round.Breather` | Prompt 59: a breather after every 10 rounds, 10 s; rounds 10 and 20 are breather rounds, 9 and 11 aren't. Round 9 rolls into 10, 10 never into 11; once rounds 9 and 10 are cleared → Breather, still round 10, BreatherDuration left, HUD "BREATHER" and "Round 11 in …", no enemy count. During it: nothing spawns or telegraphs, no stats row, clear or bonus, no cash once the vacuum has landed; it lasts BreatherDuration (game time); then round 11 in Combat with exactly one new record and rounds cleared unchanged. The safety guard (2 s on a settings copy): round 20 ready after a kill → guard running, no roll-over; it clears the leftovers → Breather. Game time ×4; since Prompt 60 a settings copy (5 s spawn window, 2.5 s breather) after the asset's 10 s is checked. |
 | `Round.RollOverPace` | Prompt 59, a report: `gs.KillAll` once a game second from round 1's Combat until round 10 starts (logs the time); the empty time between rounds 1–6 (a round's clear to the next round's first enemy on the field), each less than the old 7.75 s; rounds 1–20: arrival time of the last enemy next to the fast-clear limit, flagging any shorter limit (logged). Game time ×10 (×4 before Prompt 60). |
 | `Economy.HealthOrbsAllSources` | For each kind of player kill (own kill, Floating Gun, Razor Cards, Barbed Wire, a Powder Keg blast kill) in a fresh run: at drop chance 1 every kill drops an orb, at 0 none, and the damage is recorded under that source in run stats. Chance 0.3 in bulk: 60 own kills and a crowd killed by one Barbed Wire tick (5 Legendary picks) drop at about the same rate (23 of 60 and 16 of 50 in the run). Game time ×4. |
-| `Round.AliveCap100` | Prompt 60: `DA_WaveSettings` MaxAliveEnemies 100 and the cap in effect is 100. From round 21 on a settings copy (any kill rolls over; enemies arrive fast), one kill in each new round opens the next until three rounds are open, then nothing dies: alive + telegraphing never above 100 in any frame, three rounds open at once, exactly 100 alive (GameState too) for 2 s of game time, and the open rounds still have enemies waiting (logged: 250 in three rounds, 148 waiting). Game time ×4. |
+| `Round.CrowdClear` | Prompt 64c, game time ×4, rounds on a settings copy (enemies over 2 s, 10% roll-over, no time limit, 3 s breather), XPGain 0: 1) round 2 with everything arrived and only its 100 light cops killed: it clears and pays its bonus while its Patrol Officers are alive and it stays open for them; 2) one of them killed afterwards (combo off) adds one kill and its $15 to round 2's record; 3) round 4's light cops killed down to 10%: round 5 starts at exactly 20 of 200 left with all of round 4's specials alive; 4) round 10's light cops killed down to 10% with one more Patrol Officer in its line: the breather starts with a round-10 special alive, and nothing arrives during it (no special or light cop, no round 11). |
+| `Round.AliveCap100` | Prompt 60: `DA_WaveSettings` MaxAliveEnemies 100 and the cap in effect is 100. From round 21 on a settings copy (any kill rolls over; enemies arrive fast), one kill in each new round (a light cop since Prompt 64c) opens the next until three rounds are open, then nothing dies: alive + telegraphing never above 100 in any frame, three rounds open at once, exactly 100 alive (GameState too) for 2 s of game time, and the open rounds still have enemies waiting (logged: 250 in three rounds, 148 waiting). Game time ×4. |
 | `Round.BiggerWaves` | Prompt 60: `DA_WaveSettings` BudgetBase 5, BudgetPerRound 5, no curve, MaxAliveEnemies 100; DT_Waves rounds 1–5 still 4 / 6 / 8 / 10 / 13. Rounds 6–30 for 5 seeds: budget 5 + 5 × round, spent (nothing a Beat Cop could still buy left, or the size cap), at most 40% ranged, and bigger than the old budget's wave from the same round stream. Logs rounds 6–30 before / after: enemies, budget, ranged share and the most one round brings alive (capped). |
 | `Enemies.CorpseLimit` | Prompt 60: `DA_WaveSettings` MaxCorpses 20. 30 still cops; while alive: no body-mesh collision, its bones skip the physics update, no pose off screen, animation rate optimization on, no capsule overlap events, the capsule blocks Visibility. Killed one a frame: the first corpse simulates with collision again and its pelvis body starts within 1 m of where the cop stood; never more than 20 corpses, 20 at the end, the limit removed 10, and those are exactly the 10 oldest; the rest go after CorpseLifetime. Game time ×4. |
 | `Enemies.Rusher` | Prompt 61: `DA_Enemy_Rusher` stats (30 HP, 780 ±10%, MinRound 4, $5, 5 XP, 0.5 budget, packs 4–6, hit 5 / 0.25 s / 0.4 s, not ranged), the Beat Cop's StateTree, ability set, mesh and animations, a lean body, its own top, the vest and headband and no cap, the Prompt 60 switches, in the pool. Generated waves: no Rushers in rounds 1–3; rounds 4–30 for 10 seeds: Rushers only in packs of 4–6, all of one type, all three sizes seen, a pack in most waves. DT_Waves: one Rusher pack in rounds 4 and 5, none in 1–3. Logs enemies by type for rounds 1–10, three seeds. `gs.Spawn Rusher 3`: three, speed within ±10%, 30 HP, the lean body, two props, the Beat Cop's capsule, no body-mesh collision. A still Rusher's hit: the wind-up glows, 5 damage after 0.25–0.4 s; dash i-frames take nothing; a Floating Shield blocks it; Second Wind saves a killing hit; its kill pays $5 and 5 XP. Round 4's pack telegraphs together: 4 at the same moment, at most 4 m apart. Round 5's pack of 6 under an alive cap of 3: the cap holds, the pack is cut short, all 6 come. MaxAliveOfType 3 (this test only): never more than 3, the 4th comes when there is room. Report: a pack of 5 on a player who stands still for 10 s. Game time ×4 from the pack steps. |
@@ -5837,9 +5881,10 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
     field reaches, off camera first, no markers; a cop more than 90 m (`LeftBehindDistance`) from the player is moved to
     a new spot by the same rule (checked every 0.5 s).
 - **Rounds** (DA_RoundSettings, since Prompt 61h): a 3 s PreRound before round 1 only; the next round starts when the
-  newest has `RollOverShare` 10% or fewer of its enemies left (light cops and specials) or `RoundTimeLimit` 45 s after it
-  started; after every `BreatherEveryRounds` 10th round no roll-over: at 10% or 45 s a `BreatherDuration` 10 s breather
-  (nothing spawns, leftovers keep chasing); the save at a clear waits up to `ClearSaveMaxWait` 3 s for its vacuum.
+  newest has `RollOverShare` 10% or fewer of its light cops left (since Prompt 64c; specials no longer count) or
+  `RoundTimeLimit` 45 s after it started; a round clears when its last light cop is dead (since 64c); after every
+  `BreatherEveryRounds` 10th round no roll-over: at 10% or 45 s a `BreatherDuration` 10 s breather (nothing spawns,
+  leftovers keep chasing); the save at a clear waits up to `ClearSaveMaxWait` 3 s for its vacuum.
   GameOver (death) is untimed. (Before 61h: 3 left, a full clear before the breather and a 180 s safety guard.)
 - **Run end:** run summary input lock 1 s, fade-in 0.4 s and fade-out 0.5 s (WBP_RunSummary class defaults); camera
   fade before the hub opens 0.5 s (`ReturnToHubFadeTime`, BP_GSGameMode).
@@ -6596,6 +6641,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 63b. ~~**Fix: a type at its limit doesn't hold up the specials.**~~ Done (see Prompt 63b).
 64. ~~**Grenadier** (round 8).~~ Done (see Prompt 64).
 64b. ~~**Special enemies: twice as many, half ranged.**~~ Done (see Prompt 64b).
+64c. ~~**A round clears with its crowd.**~~ Done (see Prompt 64c).
 65. **Sniper** (round 12). Note (from Prompt 59b): the aim-laser code (`AGSEnemyCharacter::UpdateAimLaser`) points the
     beam straight along the enemy's facing, from the muzzle; the Sniper's laser has to point at the player (and follow
     them, then lock), not along the facing.

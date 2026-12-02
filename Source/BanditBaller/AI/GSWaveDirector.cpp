@@ -529,7 +529,8 @@ bool UGSWaveDirector::IsRollOverReady(int32 Round) const
 	{
 		return false;
 	}
-	return GetRoundSettings().IsRollOverReady(Wave->GetTotalAll(), Wave->GetRemaining(), GetWorld()->GetTimeSeconds() - Wave->StartTime);
+	// Prompt 64c: the crowd alone (a round with no crowd: its specials).
+	return GetRoundSettings().IsRollOverReady(Wave->GetRuleTotal(), Wave->GetRemaining(), GetWorld()->GetTimeSeconds() - Wave->StartTime);
 }
 
 void UGSWaveDirector::StartRoundWave(int32 Round)
@@ -594,6 +595,7 @@ void UGSWaveDirector::StopAll(bool bDespawnLeftovers)
 	PendingSpawns.Reset();
 	QueuedRollOvers.Reset();
 	QueuedClears.Reset();
+	QueuedRetires.Reset();
 
 	for (FGSRoundWave& Wave : ActiveRounds)
 	{
@@ -652,9 +654,10 @@ int32 UGSWaveDirector::ForceClearOpenRounds(const TCHAR* Why)
 	}
 	PendingSpawns.Reset();
 
-	const int32 Count = ActiveRounds.Num();
+	int32 Count = 0;
 	for (FGSRoundWave& Wave : ActiveRounds)
 	{
+		Count += Wave.bCleared ? 0 : 1; // a round already cleared (Prompt 64c) just leaves
 		int32 Removed = 0;
 		const TArray<TWeakObjectPtr<AGSEnemyCharacter>> Leftovers = Wave.Enemies;
 		Wave.Enemies.Reset();
@@ -1123,9 +1126,16 @@ void UGSWaveDirector::CheckRound(FGSRoundWave& Wave)
 		Wave.bRollOverSent = true;
 		QueuedRollOvers.AddUnique(Wave.Round);
 	}
-	if (Wave.IsFinished())
+	// Prompt 64c: the round clears with its crowd (its specials may still be alive or to come: it stays open for them),
+	// and leaves the open rounds once everything is gone.
+	if (!Wave.bCleared && Wave.IsClearReached())
 	{
+		Wave.bCleared = true;
 		QueuedClears.AddUnique(Wave.Round);
+	}
+	if (Wave.bCleared && Wave.IsFinished())
+	{
+		QueuedRetires.AddUnique(Wave.Round);
 	}
 }
 
@@ -1136,18 +1146,31 @@ void UGSWaveDirector::FlushEvents()
 		return; // a handler started a round mid-flush: the outer flush sends the rest
 	}
 	bFlushing = true;
-	for (int32 Pass = 0; Pass < 16 && (QueuedClears.Num() > 0 || QueuedRollOvers.Num() > 0); ++Pass)
+	for (int32 Pass = 0; Pass < 16 && (QueuedClears.Num() > 0 || QueuedRollOvers.Num() > 0 || QueuedRetires.Num() > 0); ++Pass)
 	{
 		// Finished rounds leave first, so handlers see a consistent director (and may start the next round).
 		const TArray<int32> Clears = MoveTemp(QueuedClears);
 		const TArray<int32> RollOvers = MoveTemp(QueuedRollOvers);
+		const TArray<int32> Retires = MoveTemp(QueuedRetires);
 		QueuedClears.Reset();
 		QueuedRollOvers.Reset();
+		QueuedRetires.Reset();
 		for (const int32 Round : Clears)
 		{
 			if (const FGSRoundWave* Wave = FindRoundWave(Round))
 			{
 				LogRoundFinished(*Wave);
+			}
+		}
+		for (const int32 Round : Retires)
+		{
+			if (const FGSRoundWave* Wave = FindRoundWave(Round))
+			{
+				if (!Clears.Contains(Round))
+				{
+					UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d's last special is gone (%.1f s after its start): %d killed, %d lost."), Round,
+						GetWorld()->GetTimeSeconds() - Wave->StartTime, Wave->Killed, Wave->Lost);
+				}
 				LastFinished = *Wave;
 				ActiveRounds.RemoveAll([Round](const FGSRoundWave& W) { return W.Round == Round; });
 			}
@@ -1169,9 +1192,9 @@ void UGSWaveDirector::FlushEvents()
 
 void UGSWaveDirector::LogRoundFinished(const FGSRoundWave& Wave) const
 {
-	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d cleared in %.1f s: %d light cops killed, %d lost; %d specials killed, %d lost, peak alive %d | specials' spawns: one every %.2f s, closest %.1f m, on-screen %d, fallback %d"),
-		Wave.Round, GetWorld()->GetTimeSeconds() - Wave.StartTime, Wave.CrowdKilled, Wave.CrowdLost, Wave.Killed, Wave.Lost, Wave.PeakAlive, Wave.Gap,
-		Wave.GetClosestSpawnDistance() / 100.f, Wave.OnScreenSpawns, Wave.FallbackSpawns);
+	UE_LOG(LogBanditBaller, Log, TEXT("[wave] Round %d cleared in %.1f s: %d light cops killed, %d lost; %d specials killed, %d lost, %d still to beat, peak alive %d | specials' spawns: one every %.2f s, closest %.1f m, on-screen %d, fallback %d"),
+		Wave.Round, GetWorld()->GetTimeSeconds() - Wave.StartTime, Wave.CrowdKilled, Wave.CrowdLost, Wave.Killed, Wave.Lost, Wave.GetSpecialsRemaining(),
+		Wave.PeakAlive, Wave.Gap, Wave.GetClosestSpawnDistance() / 100.f, Wave.OnScreenSpawns, Wave.FallbackSpawns);
 }
 
 void UGSWaveDirector::HandleEnemyKilled(AActor* Enemy, AActor* Killer)

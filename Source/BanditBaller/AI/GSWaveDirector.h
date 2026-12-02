@@ -99,6 +99,12 @@ struct FGSRoundWave
 	/** OnRollOverReady was sent for it. */
 	bool bRollOverSent = false;
 
+	/**
+	 * Prompt 64c: OnRoundCleared was sent for it: its crowd is gone (or, in a round with no crowd, every enemy). It stays
+	 * open while its specials are alive or still to arrive, and leaves once they are gone too.
+	 */
+	bool bCleared = false;
+
 	// Spawn-point bookkeeping for the round's log line and tests.
 	int32 OnScreenSpawns = 0;
 	int32 FallbackSpawns = 0;
@@ -126,12 +132,24 @@ struct FGSRoundWave
 	int32 GetCrowdAlive() const { return FMath::Max(0, CrowdSpawned - CrowdKilled - CrowdLost); }
 	/** Every enemy of the round: specials and light cops. */
 	int32 GetTotalAll() const { return Total + CrowdTotal; }
-	/** Not yet killed (alive + telegraphing + still to spawn), specials and light cops. */
-	int32 GetRemaining() const { return FMath::Max(0, Total - Killed - Lost) + FMath::Max(0, CrowdTotal - CrowdKilled - CrowdLost); }
+	bool HasCrowd() const { return CrowdTotal > 0; }
+	/** Light cops not yet killed (alive + still to arrive). */
+	int32 GetCrowdRemaining() const { return FMath::Max(0, CrowdTotal - CrowdKilled - CrowdLost); }
+	/** Specials not yet killed (alive + telegraphing + still to spawn). */
+	int32 GetSpecialsRemaining() const { return FMath::Max(0, Total - Killed - Lost); }
+	/**
+	 * Prompt 64c: what the round's clear and roll-over count: its light cops (the specials no longer count), or its
+	 * specials in a round with no crowd (tests).
+	 */
+	int32 GetRuleTotal() const { return HasCrowd() ? CrowdTotal : Total; }
+	/** The round's "enemies left": not yet killed of GetRuleTotal. */
+	int32 GetRemaining() const { return HasCrowd() ? GetCrowdRemaining() : GetSpecialsRemaining(); }
 	/** Specials alive. */
 	int32 GetAlive() const { return Enemies.Num(); }
-	/** Every enemy has spawned and none is alive: the round is over. */
+	/** Every enemy has spawned and none is alive: the round is over and leaves the open rounds. */
 	bool IsFinished() const { return Queue.IsEmpty() && Pending == 0 && Enemies.IsEmpty() && CrowdQueue.IsEmpty() && GetCrowdAlive() == 0; }
+	/** Prompt 64c: the round clears: all of its light cops have arrived and none is alive (no crowd: IsFinished). */
+	bool IsClearReached() const { return HasCrowd() ? CrowdQueue.IsEmpty() && GetCrowdAlive() == 0 : IsFinished(); }
 	float GetClosestSpawnDistance() const { return MinSpawnDistance < TNumericLimits<float>::Max() ? MinSpawnDistance : 0.f; }
 };
 
@@ -153,10 +171,11 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FGSOnRoundWaveEvent, int32 /*Round*/);
  * and MaxSpawnGap), at UGSSpawnLocationFinder points with a telegraph first, within MaxAliveEnemies. Older rounds first.
  * At a cap nothing is banked: when room appears one comes and the next is due one gap later. Every enemy carries its round.
  *
- * Events: OnRollOverReady(Round) once, when a round has RollOverShare (10%) of its enemies or fewer left or RoundTimeLimit
- * (45 s) has passed since it started; OnRoundCleared(Round) when its last enemy is gone. Both are broadcast after the
- * director's state is consistent, so a handler may start the next round. Mirrors the newest round's counts and every
- * round's alive enemies onto AGSGameState.
+ * Events: OnRollOverReady(Round) once, when a round has RollOverShare (10%) of its light cops or fewer left or
+ * RoundTimeLimit (45 s) has passed since it started; OnRoundCleared(Round) once, when its last light cop is gone (Prompt
+ * 64c: its specials no longer count; a round with no crowd: its last enemy). A cleared round stays open while its specials
+ * are alive or still to arrive. Both are broadcast after the director's state is consistent, so a handler may start the
+ * next round. Mirrors the newest round's counts and every round's alive enemies onto AGSGameState.
  */
 UCLASS(ClassGroup = (BanditBaller), meta = (BlueprintSpawnableComponent))
 class BANDITBALLER_API UGSWaveDirector : public UActorComponent
@@ -179,7 +198,7 @@ public:
 
 	/**
 	 * Remove what is left of every open round (unspawned, telegraphing and living enemies, counted as lost) so each one
-	 * clears now (OnRoundCleared). gs.Round.Skip and the safety guard before a breather. Returns the rounds cleared.
+	 * clears now (OnRoundCleared; a round already cleared just leaves). gs.Round.Skip. Returns the rounds newly cleared.
 	 */
 	int32 ForceClearOpenRounds(const TCHAR* Why);
 
@@ -190,7 +209,7 @@ public:
 	/** Highest open round (0 if none). */
 	int32 GetNewestRound() const;
 
-	/** Round is open and has RollOverShare of its enemies or fewer left, or RoundTimeLimit has passed since it started. */
+	/** Round is open and has RollOverShare of its light cops or fewer left (GetRuleTotal), or RoundTimeLimit has passed since it started. */
 	bool IsRollOverReady(int32 Round) const;
 
 	// --- The newest open round (or, with none open, the last one that finished) ---
@@ -304,7 +323,7 @@ public:
 	/** A round is down to its roll-over point (see IsRollOverReady). */
 	FGSOnRoundWaveEvent OnRollOverReady;
 
-	/** A round's last enemy is gone (killed, or removed by ForceClearOpenRounds). */
+	/** A round's last light cop is gone (killed, or removed by ForceClearOpenRounds); a round with no crowd: its last enemy. */
 	FGSOnRoundWaveEvent OnRoundCleared;
 
 protected:
@@ -383,6 +402,8 @@ private:
 
 	TArray<int32> QueuedRollOvers;
 	TArray<int32> QueuedClears;
+	/** Prompt 64c: cleared rounds whose specials are all gone too: they leave the open rounds. */
+	TArray<int32> QueuedRetires;
 	bool bFlushing = false;
 	bool bLoggedCap = false;
 	bool bLoggedCrowdCap = false;

@@ -14825,7 +14825,8 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 			S->Gap15 = Wave15->Gap;
 			S->CrowdGap15 = Wave15->CrowdGap;
 			S->CrowdTotal15 = Wave15->CrowdTotal;
-			S->Limit15 = FMath::FloorToInt32(GameMode->GetRoundSettings().RollOverShare * Wave15->GetTotalAll() + KINDA_SMALL_NUMBER);
+			// Prompt 64c: 10% of its light cops (the specials no longer count).
+			S->Limit15 = FMath::FloorToInt32(GameMode->GetRoundSettings().RollOverShare * Wave15->GetRuleTotal() + KINDA_SMALL_NUMBER);
 			// A frame at 4x is up to ~0.1 s of game time: a few cops of slack around the even schedule.
 			S->CrowdStepTolerance = FMath::CeilToInt32(0.15f / FMath::Max(Wave15->CrowdGap, 0.001f)) + 1;
 			TestEqual(TEXT("Round 15's specials' gap = clamp(window / arrivals)"), Wave15->Gap, GameMode->GetRoundSettings().GetSpawnGap(Wave15->Arrivals), 0.001f);
@@ -14882,7 +14883,7 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 	{
 		TestFalse(TEXT("Round 16 didn't start before round 15 was down to 10%"), S->bEarly);
 		TestFalse(TEXT("Round 16 started as soon as round 15 was down to 10%"), S->bLate);
-		TestEqual(TEXT("Round 15 had 10% of its enemies left at the roll-over"), S->RemainingAtRollOver, S->Limit15);
+		TestEqual(TEXT("Round 15 had 10% of its light cops left at the roll-over"), S->RemainingAtRollOver, S->Limit15);
 		TestTrue(TEXT("Still Combat: no countdown"), IsPhase(EGSRoundPhase::Combat));
 		TestTrue(TEXT("Round 15 still open"), GetGameMode()->GetWaveDirector()->FindRoundWave(15) != nullptr);
 		TestTrue(TEXT("Round 16 open"), GetGameMode()->GetWaveDirector()->FindRoundWave(16) != nullptr);
@@ -14925,10 +14926,27 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 				S->CrowdAllPlacedAt = Elapsed;
 			}
 		}
-		for (int32 Pass = 0; Pass < 2; ++Pass)
+		// Prompt 64c: a round clears with its crowd, so each round's specials die first and its last light cop only once
+		// they are all gone: their drops are in its clear's vacuum and save, as before.
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		for (const int32 Round : { 15, 16 })
 		{
-			KillSomeOfRound(15, 60);
-			KillSomeOfRound(16, 60);
+			for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+			{
+				const UGSHealthComponent* Health = It->GetHealthComponent();
+				if (Health && !Health->IsDead() && It->GetWaveRound() == Round)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				const FGSRoundWave* Wave = Director->FindRoundWave(Round);
+				const bool bSpecialsGone = Wave && Wave->Queue.IsEmpty() && Wave->Pending == 0 && Wave->GetAlive() == 0;
+				const int32 Keep = bSpecialsGone ? 0 : 1;
+				const int32 Left = Wave ? Wave->GetRemaining() : 0;
+				KillSomeOfRound(Round, FMath::Clamp(Left - Keep, 0, 60));
+			}
 		}
 		const UGSRunStats* Stats = GetGameState()->GetRunStats();
 		return Stats->FindRound(15) && Stats->FindRound(15)->bCleared && Stats->FindRound(16) && Stats->FindRound(16)->bCleared;
@@ -15394,9 +15412,23 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 
 namespace GSHundredTests
 {
-	/** Kill one living enemy of Round as the player; false if it has none alive. */
+	/**
+	 * Kill one living enemy of Round as the player; false if it has none alive. Prompt 64c: a light cop when it has one
+	 * (the roll-over counts the crowd only), else a special.
+	 */
 	bool KillOneOfRound(int32 Round)
 	{
+		if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
+			{
+				const int32 Id = Crowd->GetCopId(i);
+				if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round && Crowd->KillCop(Id, GetPlayer()))
+				{
+					return true;
+				}
+			}
+		}
 		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
 		{
 			const UGSHealthComponent* Health = It->GetHealthComponent();
@@ -19973,6 +20005,223 @@ bool FGSEnemiesGrenadierTest::RunTest(const FString& Parameters)
 		GetCrowd()->ClearCrowd();
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 64c: a round clears with its crowd. Four checks: a round whose crowd is dead clears and pays its bonus while one of
+// its Patrol Officers is alive; that Patrol Officer, killed afterwards, pays and counts for its own round; the next round
+// starts at 10% of the crowd left with all the round's specials alive; the breather after round 10 starts with a special
+// alive and nothing arrives during it.
+namespace GSCrowdClearTests
+{
+	using namespace GSTests;
+
+	/** Kill (as the player) up to Max living light cops of Round; returns how many died. */
+	int32 KillCrowdOfRound(int32 Round, int32 Max)
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!Crowd)
+		{
+			return 0;
+		}
+		TArray<int32> Ids;
+		for (int32 i = 0; i < Crowd->GetPositions().Num() && Ids.Num() < Max; ++i)
+		{
+			const int32 Id = Crowd->GetCopId(i);
+			if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round)
+			{
+				Ids.Add(Id);
+			}
+		}
+		int32 Killed = 0;
+		for (const int32 Id : Ids)
+		{
+			Killed += Crowd->KillCop(Id, GetPlayer()) ? 1 : 0;
+		}
+		return Killed;
+	}
+
+	const FGSRoundWave* Wave(int32 Round)
+	{
+		return GetGameMode()->GetWaveDirector()->FindRoundWave(Round);
+	}
+
+	/** All of Round's light cops placed and all of its specials alive (none still to come). */
+	bool AllArrived(int32 Round)
+	{
+		const FGSRoundWave* W = Wave(Round);
+		return W && W->CrowdQueue.IsEmpty() && W->Queue.IsEmpty() && W->Pending == 0 && W->GetAlive() == W->Total && W->Total > 0;
+	}
+
+	const FGSRoundStats* Record(int32 Round)
+	{
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		return Stats ? Stats->FindRound(Round) : nullptr;
+	}
+
+	/** Start Round in Combat on this test's fast settings copy (its enemies over 2 s, RollOverShare 10%, no time limit). */
+	void StartFastRound(int32 Round)
+	{
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.1f);
+		Fast->RoundSpawnWindow = 2.f;
+		Fast->MaxSpawnGap = 0.2f;
+		Fast->BreatherDuration = 3.f;
+		GetGameMode()->SetRound(Round);
+		GetGameMode()->AdvancePhase(); // Combat
+	}
+
+	struct FState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Officer;
+		int32 KillsBefore = 0;
+		int32 CashBefore = 0;
+		int32 RemainingAtRollOver = -1;
+		int32 SpecialsAliveAtRollOver = -1;
+		int32 SpecialsTotal = 0;
+		bool bRolledOver = false;
+		int32 SpawnedAtBreather = 0;
+		int32 CrowdSpawnedAtBreather = 0;
+		bool bArrivedInBreather = false;
+		bool bSpecialAliveAtBreather = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundCrowdClearTest, "BanditBaller.Round.CrowdClear", GSTests::TestFlags)
+bool FGSRoundCrowdClearTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdClearTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) Round 2 (100 light cops, two Patrol Officers): kill its crowd only, once everything has arrived.
+	Step([]()
+	{
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause
+		GetGameMode()->RestartRunWithSeed(6440);
+		StartFastRound(2);
+	});
+	WaitUntil(this, TEXT("round 2's crowd and specials all arrived"), []() { return AllArrived(2); }, 15.0);
+	Step([this]()
+	{
+		KillCrowdOfRound(2, 100000);
+	});
+	WaitUntil(this, TEXT("round 2 clears"), []() { return Record(2) && Record(2)->bCleared; }, 5.0);
+	WaitUntil(this, TEXT("the clear's pickups landed"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 10.0);
+	Step([this, S]()
+	{
+		const FGSRoundStats* R2 = Record(2);
+		const FGSRoundWave* W2 = Wave(2);
+		TestTrue(TEXT("1) round 2 clears with its crowd dead and pays its bonus"), R2 && R2->bCleared && R2->Payout.Round == 2 && R2->Payout.GetTotal() > 0);
+		TestTrue(TEXT("1) ...while its Patrol Officers are still alive (it stays open for them)"), W2 && W2->bCleared && W2->GetAlive() > 0);
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			if (It->GetWaveRound() == 2 && It->GetHealthComponent() && !It->GetHealthComponent()->IsDead())
+			{
+				S->Officer = *It;
+				break;
+			}
+		}
+		// 2) Kill it now (no combo, so it pays its flat cash) and collect its drop.
+		if (UGSComboComponent* Combo = GetPC()->GetPlayerState<AGSPlayerState>()->GetComboComponent())
+		{
+			Combo->EndCombo(EGSComboEndReason::Reset);
+		}
+		S->KillsBefore = R2 ? R2->Kills : 0;
+		S->CashBefore = R2 ? R2->CashCollected : 0;
+		if (AGSEnemyCharacter* Officer = S->Officer.Get())
+		{
+			ApplyDamage(Officer->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+		}
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("its drop collected"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 10.0);
+	Step([this, S]()
+	{
+		const FGSRoundStats* R2 = Record(2);
+		const UGSEnemyData* Officer = UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"));
+		TestTrue(TEXT("2) the Patrol Officer killed after its round cleared counts for round 2 and pays its cash there"),
+			R2 && Officer && R2->Kills == S->KillsBefore + 1 && R2->CashCollected == S->CashBefore + Officer->CashValue);
+
+		// 3) Round 4 (200 light cops, four Patrol Officers): its crowd down to 10% with every special alive.
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		StartFastRound(4);
+	});
+	WaitUntil(this, TEXT("round 4's crowd and specials all arrived"), []() { return AllArrived(4); }, 15.0);
+	WaitUntil(this, TEXT("round 5 starts as round 4's crowd goes"), [S]()
+	{
+		const FGSRoundWave* W4 = Wave(4);
+		if (GetGameMode()->GetWaveDirector()->GetNewestRound() >= 5)
+		{
+			S->bRolledOver = true;
+			return true;
+		}
+		if (!W4)
+		{
+			return false;
+		}
+		S->RemainingAtRollOver = W4->GetRemaining() - 1;
+		S->SpecialsAliveAtRollOver = W4->GetAlive();
+		S->SpecialsTotal = W4->Total;
+		KillCrowdOfRound(4, W4->GetRemaining() > 35 ? 10 : 1); // one at a time near the 10% point
+		return false;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const FGSRoundWave* W4 = Wave(4);
+		const int32 Crowd = W4 ? W4->CrowdTotal : 200;
+		TestTrue(*FString::Printf(TEXT("3) round 5 starts at 10%% of round 4's crowd left (%d of %d) with all its %d specials alive (%d)"), S->RemainingAtRollOver, Crowd,
+			S->SpecialsTotal, S->SpecialsAliveAtRollOver),
+			S->bRolledOver && S->RemainingAtRollOver == FMath::FloorToInt32(Crowd * 0.1f) && S->SpecialsAliveAtRollOver == S->SpecialsTotal && S->SpecialsTotal > 0);
+
+		// 4) Round 10 (a breather round): its crowd down to 10% with a special alive and one more still in line.
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		StartFastRound(10);
+	});
+	WaitUntil(this, TEXT("round 10's crowd and specials all arrived"), []() { return AllArrived(10); }, 15.0);
+	Step([this]()
+	{
+		TestTrue(TEXT("a Patrol Officer is put in round 10's line"),
+			GetGameMode()->GetWaveDirector()->AddToQueueBackForTest(10, UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"))));
+	});
+	WaitUntil(this, TEXT("the breather starts as round 10's crowd goes"), [S]()
+	{
+		if (GetGameState()->GetRoundPhase() == EGSRoundPhase::Breather)
+		{
+			const FGSRoundWave* W10 = Wave(10);
+			S->bSpecialAliveAtBreather = W10 && W10->GetAlive() > 0;
+			S->SpawnedAtBreather = W10 ? W10->Spawned + W10->Pending : -1;
+			S->CrowdSpawnedAtBreather = W10 ? W10->CrowdSpawned : -1;
+			return true;
+		}
+		const FGSRoundWave* W10 = Wave(10);
+		KillCrowdOfRound(10, W10 && W10->GetRemaining() > 60 ? 20 : 1);
+		return false;
+	}, 10.0);
+	WaitUntil(this, TEXT("the breather ends"), [S]()
+	{
+		const bool bBreather = GetGameState()->GetRoundPhase() == EGSRoundPhase::Breather;
+		if (bBreather)
+		{
+			const FGSRoundWave* W10 = Wave(10);
+			S->bArrivedInBreather |= !W10 || W10->Spawned + W10->Pending != S->SpawnedAtBreather || W10->CrowdSpawned != S->CrowdSpawnedAtBreather
+				|| Wave(11) != nullptr;
+		}
+		return !bBreather;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestTrue(TEXT("4) the breather after round 10 starts with one of its specials alive"), S->bSpecialAliveAtBreather);
+		TestFalse(TEXT("4) ...and nothing arrives during it (one more Patrol Officer was still in line)"), S->bArrivedInBreather);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
 		RestoreWorldSpeed();
 	});
 	EndPIE();

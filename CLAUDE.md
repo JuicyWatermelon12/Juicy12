@@ -15,11 +15,14 @@ single-player is finished or nearly finished.
   player dies (GameOver). There is no RoundClear phase since Prompt 59. There are no market visits during a
   run. Enemies drop cash and XP as pickups: a **flat amount per enemy type, the same in every round**. Income grows
   because later rounds spawn more enemies and the player kills faster.
-  - **Roll-over rounds** (M2d, Prompts 59 and 61h): play stays split into rounds but feels continuous. The next round
-    starts when the newest has 10% or fewer of its enemies left or 45 s after it started (`DA_RoundSettings`
+  - **Roll-over rounds** (M2d, Prompts 59, 61h and 64c): play stays split into rounds but feels continuous. The next
+    round starts when the newest has 10% or fewer of its light cops left or 45 s after it started (`DA_RoundSettings`
     `RollOverShare` / `RoundTimeLimit`), with no countdown. A round's enemies arrive evenly over 20 s. A round clears when
-    its own last enemy dies; its bonus (fast clear = within the 45 s) is a small pop-up while play goes on. After every
-    10th round there is no roll-over: at 10% or 45 s a 10-second breather starts (nothing spawns, leftovers keep
+    its last light cop is dead (all arrived, none alive; since Prompt 64c its special enemies don't count, and a round
+    with no crowd clears with its last enemy): its bonus (fast clear = within the 45 s) is a small pop-up while play goes
+    on, its pickups fly in and the profile saves. Its specials stay and fight, ones still in line still arrive, and one
+    killed later pays and counts for its own round (its drops come in at the next clear). After every 10th round there is
+    no roll-over: at 10% or 45 s a 10-second breather starts (nothing spawns, leftover light cops and specials keep
     chasing; a boss goes there later). Level-ups still pause for the card pick.
 - **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
   - **Light cops** (since Prompt 61h): every round's Beat Cops and Rushers are light cops of the crowd (see **Crowd**):
