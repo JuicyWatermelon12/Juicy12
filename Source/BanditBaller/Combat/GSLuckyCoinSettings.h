@@ -61,6 +61,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flipping", meta = (ClampMin = "0", Units = "s"))
 	float TargetRefreshInterval = 0.1f;
 
+	/** Prompt 66f: may it pick a flying enemy (the Drone) as its target or a bounce. On: the coin homes on its centre. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Targeting")
+	bool bCanTargetFlyingEnemies = true;
+
 	/** The damage effect (GE_Damage: SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flipping")
 	TSubclassOf<UGameplayEffect> DamageEffect;

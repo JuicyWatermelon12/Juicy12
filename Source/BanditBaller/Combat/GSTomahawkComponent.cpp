@@ -124,6 +124,10 @@ TArray<FGSTarget> UGSTomahawkComponent::FindAnyTargets(int32 MaxCount) const
 	// would otherwise mean a line check per cop).
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), GetThrowOrigin(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f: it flies level at 1.4 m, under a Drone 3 m up
+	}
 	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(Candidate.Value))

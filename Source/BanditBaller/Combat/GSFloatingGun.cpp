@@ -249,6 +249,10 @@ FGSTarget AGSFloatingGun::FindAnyTargetAvoiding(const FGSTarget& Avoid) const
 	// Enemies and light cops (Prompt 61g), nearest first.
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f (on for the Floating Gun: it reaches a Drone)
+	}
 	// The nearest it can see that the other gun isn't shooting at; only that one if there is no other.
 	FGSTarget Fallback;
 	for (const TPair<float, FGSTarget>& Candidate : Candidates)

@@ -82,7 +82,7 @@ from round 30, with full enemies as specials and roll-over at 10% left or 45 s (
 combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); **next is Prompt 66b**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Drone" (Prompt 66), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Fix: Molotov and Tomahawk don't aim at Drones" (Prompt 66f), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -178,7 +178,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 64b | Special enemies: twice as many (`CrowdPerBudgetPoint` 25), at most half ranged (`MaxRangedShare` 0.5 counted against the specials only, while a non-ranged type is unlocked), `MaxWaveShare` against the specials, a round buys at most `MaxAliveOfType` of a type, the Grenadier at most 4; `Round.RangedCap` and `Crowd.Rounds` true again | ca65125 |
 | M2d 64c | A round clears with its crowd: cleared (bonus, pop-up, vacuum, save) when its last light cop is dead, its specials stay, fight and still arrive, a late kill pays into its own round; roll-over and breather count the crowd only; "enemies left" = light cops; `Round.CrowdClear` | 3c47d14 |
 | M2d 65 | Sniper (round 12, a special): 40 health, at most 2 alive, spawns and stays 30–45 m out with a clear line, backs off inside 15 m, moves after 3 s with no line; a red laser follows the player 1.5 s, locks bright and flashing for 0.4 s, then one visible 200 m/s shot along the locked line (40, 80 m, passes enemies and light cops), 3 s between shots; the aim laser now runs muzzle → player (Follow / Locked); per-type spawn ring (`SpawnRingMin/Max`); `GA_SniperShot`, `ST_Sniper`; rifle, tracer and boonie from Blender (`SniperCop.blend`); `Enemies.Sniper` | 6dddf95 |
-| M2d 66 | Drone (round 14, a special, the first flying enemy): 20 health, at most 4 alive, a flying movement mode on `AGSEnemyCharacter` (no NavMesh), 3 m over the ground, 10–15 m from the player and drifting round, over low cover and round tall buildings; a 0.7 s beep with its red light flashing, then 3 dodgeable shots 0.2 s apart (5 each), then 2.5 s; shot down it explodes (20 to every enemy and light cop within 2.5 m, the player's kills); `ST_Drone` (`GS Drone Fly`), `DA_DroneGun`, quadcopter from Blender (`Drone.blend`); `Damage.Source.DroneBlast`; `Enemies.Drone`; full suite 88 of 88 (`UI.RoundHUD`, `Round.BiggerWaves` fixed) | (this commit) |
+| M2d 66 | Drone (round 14, a special, the first flying enemy): 20 health, at most 4 alive, a flying movement mode on `AGSEnemyCharacter` (no NavMesh), 3 m over the ground, 10–15 m from the player and drifting round, over low cover and round tall buildings; a 0.7 s beep with its red light flashing, then 3 dodgeable shots 0.2 s apart (5 each), then 2.5 s; shot down it explodes (20 to every enemy and light cop within 2.5 m, the player's kills); `ST_Drone` (`GS Drone Fly`), `DA_DroneGun`, quadcopter from Blender (`Drone.blend`); `Damage.Source.DroneBlast`; `Enemies.Drone`; full suite 88 of 88 (`UI.RoundHUD`, `Round.BiggerWaves` fixed) | a8f184b |
+| M2d 66f | Fix: the Molotov and the Tomahawk don't aim at Drones (`bCanTargetFlyingEnemies` on every targeting weapon's settings, off for those two; they pick among the enemies that don't fly and don't throw with only flyers in range); `Enemies.Drone` check 5 | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5742,6 +5743,31 @@ beeps and shoots (CLAUDE.md "New enemy types").
   - Health 20 scales with the round like every enemy (52 at round 14).
   - The new art lives in a new `Drone.blend` (`LowPolyBody.blend` has your uncommitted changes).
 
+### Prompt 66f — Fix: Molotov and Tomahawk don't aim at Drones
+A small fix after Prompt 66 (it runs before 66e). Both weapons picked the nearest enemy, often a Drone, which neither can
+reach (the Molotov's patch reaches 2 m up, the Tomahawk flies level at 1.4 m, a Drone hovers at 3 m), so the throw was wasted.
+- **`bCanTargetFlyingEnemies`** (new, "Targeting", default on) on the settings of every weapon that picks a target:
+  `UGSMolotovSettings`, `UGSTomahawkSettings`, `UGSDynamiteSettings`, `UGSFloatingGunSettings`, `UGSLuckyCoinSettings`,
+  `UGSRazorCardsSettings`. **Off on `DA_MolotovSettings` and `DA_TomahawkSettings`**; on for the other four (they reach a
+  Drone). Barbed Wire picks no target and has none.
+- **With it off** the weapon's candidates (`GSTargets::GatherNearest`) lose the flying full enemies (`GSTargets::RemoveFlying`,
+  `GSTargets::IsFlying`: `UGSEnemyData::bFlying`; light cops never fly), then it picks by its usual rule among the rest, full
+  enemies and light cops alike. With only flying enemies in range it finds no target, so it doesn't throw (nothing banked,
+  as with nothing in range) and throws as soon as something else comes into range. Each component honours the setting in all
+  its target picks (Dynamite's "anything in range" and target, the Lucky Coin's target and bounces, the Floating Gun's,
+  Razor Cards' and the Tomahawk's targets, the Molotov's).
+- **Unchanged:** damage, timing, ranges, and what a throw hits on its way (a Tomahawk still hits anything on its line).
+- **Test changed:** `Enemies.Drone` gets a fifth check (asked for by the prompt): a still Drone 5 m away and a still Beat
+  Cop on the ground 9 m away: the Molotov and the Tomahawk both throw at the Beat Cop; once it is gone, with only the Drone
+  in range, neither throws in 6 s of game time (longer than both intervals) and neither finds a target. The Enemies tests,
+  `Upgrades.Molotov` and `Upgrades.Tomahawk` pass (their settings copies inherit the off; they have no Drones).
+- **PIE check** (town, god mode, Damage 0.01, `gs.Spawn DA_Enemy_Drone 4`, `gs.Spawn DA_Enemy_BeatCop 3`, Molotov and
+  Tomahawk granted): every bottle in 15 s went at a Beat Cop, the Beat Cops took the fire and the tomahawks, and all four Drones
+  kept 20 / 20 health.
+- **Decided here, to confirm:**
+  - The setting is on all six targeting weapons (on for four), so each weapon's data says whether it may target a flyer.
+  - The Lucky Coin's bounces follow the same setting as its first target.
+
 ---
 
 ## Console commands and CVars
@@ -6003,7 +6029,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
 | `Enemies.Grenadier` | Prompt 64, the player on the ring road (round 1, god mode off, 1000 health), a still Grenadier 15 m away throwing by hand (`ThrowGrenade`): 1) the circle (3 m) shows every frame from the throw to the blast, the blast comes 1.5 s after the throw (±0.1) and the circle goes with it; 2) a player inside takes exactly 25, a player moved 6 m away during the fuse takes none; 3) a wall between the grenade (2.2 m away) and the player blocks it (no damage, one player counted behind cover); 4) a frozen light cop and a still Beat Cop inside the circle lose no health, nor the player 6 m away. Real time (no dilation), about 7 s. |
 | `Enemies.Sniper` | Prompt 65, the player on the ring road: 1) a Sniper from `gs.Spawn` (its own 30–45 m ring) with its AI, the player still in god mode, 12 s of game time at ×2: every frame 30–45 m away (30.5 m in the run, 3 shots); 2) a still Sniper 36 m along the ring road, aimed by hand, the player swaying ±1.5 m: the laser ends on the player's chest every frame of the follow (0.0 cm off) and moves with them, then locks and holds still (0.00 cm drift) for 0.4 s (±0.05) until the shot; 3) the player who stepped 3 m sideways at the lock takes none, a player who stays put takes exactly 40 (a fresh Sniper); 4) round 12 with a pool of only Snipers and two more put in its line: never more than 2 alive or arriving, the limit reached, a third once one has died. About 12 s. |
-| `Enemies.Drone` | Prompt 66, the player on the ring road: 1) a Drone from `gs.Spawn` with its AI round a player standing still (god mode), 14 s of game time at ×2: every burst came after a beep (beeps = telegraphs, at least 2 bursts, no shot without a beep before it and none past the burst of 3), each beep (the flashing light) lasted 0.7 s and each burst's first shot came 0.7 s after it began (±0.08 s; measured 0.001); 2) a still Drone 3 m over the road shot down by the player: it explodes once, a Beat Cop 1.5 m away takes 20 (60 → 40) and one 3.8 m away none, two light cops within 2.5 m take 20 (30 → 10) and one 4.2 m away none, the player 1.8 m away none (god mode off); 3) round 14 with a pool of only Drones and two more put in its line, game time ×4: never more than 4 alive or arriving, the limit reached, a fifth once one has died; 4) a new run (`RestartRunWithSeed`) leaves no Drone and none explodes on the way out. About 8 s. |
+| `Enemies.Drone` | Prompt 66, the player on the ring road: 1) a Drone from `gs.Spawn` with its AI round a player standing still (god mode), 14 s of game time at ×2: every burst came after a beep (beeps = telegraphs, at least 2 bursts, no shot without a beep before it and none past the burst of 3), each beep (the flashing light) lasted 0.7 s and each burst's first shot came 0.7 s after it began (±0.08 s; measured 0.001); 2) a still Drone 3 m over the road shot down by the player: it explodes once, a Beat Cop 1.5 m away takes 20 (60 → 40) and one 3.8 m away none, two light cops within 2.5 m take 20 (30 → 10) and one 4.2 m away none, the player 1.8 m away none (god mode off); 3) round 14 with a pool of only Drones and two more put in its line, game time ×4: never more than 4 alive or arriving, the limit reached, a fifth once one has died; 4) a new run (`RestartRunWithSeed`) leaves no Drone and none explodes on the way out; 5) (Prompt 66f) `DA_MolotovSettings` and `DA_TomahawkSettings` may not target flying enemies; with a still Drone 5 m away and a still Beat Cop on the ground 9 m away both weapons throw at the Beat Cop (the Tomahawk at nothing else), and with only the Drone left neither throws in 6 s of game time nor finds a target. About 10 s. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -6232,8 +6258,9 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
 - Drone (Prompt 66):
-  - The Molotov and the Tomahawk can't reach a drone (3 m up) but still pick drones as targets when they're the nearest, so
-    those throws are wasted; Barbed Wire never reaches one (it holds 10–15 m away, and the ring reaches 2 m up). Not changed.
+  - The Molotov and the Tomahawk can't reach a drone (3 m up); since Prompt 66f they no longer aim at one. A tomahawk thrown
+    at a cop still flies under a drone on its line. Barbed Wire never reaches one (it holds 10–15 m away, and the ring reaches
+    2 m up).
   - Its steering only looks 4 m ahead and straight down: it can scrape along a wall it slides past, and with a tall landmark
     between it and its spot it goes round by trying ±40° to ±120°, not by a path. In the town that was enough in the test
     and the PIE check; the city (67) may need more.
@@ -6848,6 +6875,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 64c. ~~**A round clears with its crowd.**~~ Done (see Prompt 64c).
 65. ~~**Sniper** (round 12).~~ Done (see Prompt 65).
 66. ~~**Drone** (round 14).~~ Done (see Prompt 66). All eight enemy types are built.
+66f. ~~**Fix: the Molotov and the Tomahawk don't aim at Drones.**~~ Done (see Prompt 66f; run before 66e).
 66b. **A run starts with the pistol only.** **Next.**
 66c. **Balance report.**
 66d. **Damage rebalance.**

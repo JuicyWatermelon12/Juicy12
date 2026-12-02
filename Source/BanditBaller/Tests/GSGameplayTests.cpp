@@ -20512,9 +20512,10 @@ bool FGSEnemiesSniperTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Prompt 66: the Drone. Four checks: it beeps (its light flashing) for 0.7 s before each burst and never fires without it;
+// Prompt 66: the Drone. Five checks: it beeps (its light flashing) for 0.7 s before each burst and never fires without it;
 // shot down, it damages a full enemy and light cops within 2.5 m and not the player; never more than 4 alive; a new run
-// removes it.
+// removes it; (Prompt 66f) the Molotov and the Tomahawk throw at an enemy on the ground, not a nearer Drone, and with only
+// a Drone in range don't throw.
 namespace GSDroneTests
 {
 	using namespace GSTests;
@@ -20589,6 +20590,9 @@ namespace GSDroneTests
 		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
 		int32 Most = 0;
 		bool bCapBroken = false;
+		// 5) the Molotov and the Tomahawk
+		int32 MolotovThrows = 0;
+		int32 TomahawkThrows = 0;
 	};
 
 	void PutPlayerAt(const FVector& Feet)
@@ -20791,6 +20795,45 @@ bool FGSEnemiesDroneTest::RunTest(const FString& Parameters)
 		GetGameMode()->GetWaveDirector()->StopAll(true);
 		RemoveAllEnemies(GetPIEWorld());
 		GetCrowd()->ClearCrowd();
+
+		// 5) Prompt 66f: the Molotov and the Tomahawk don't aim at a Drone. A still Drone 5 m away (3 m up) and a still Beat
+		// Cop on the ground 9 m away; both weapons granted.
+		GetGameMode()->SetRoundTimerPaused(true);
+		PutPlayerAt(S->P);
+		TestFalse(TEXT("DA_MolotovSettings may not target flying enemies"), GetGameMode()->GetMolotovSettings()->bCanTargetFlyingEnemies);
+		TestFalse(TEXT("DA_TomahawkSettings may not target flying enemies"), GetGameMode()->GetTomahawkSettings()->bCanTargetFlyingEnemies);
+		S->Drone = SpawnStill(DroneData(), S->P + FVector(500.f, 0.f, 0.f), S->P);
+		S->Near = SpawnStill(UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop")), S->P + FVector(900.f, 0.f, 0.f), S->P);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Molotov"), 1, EGSUpgradeRarity::Common);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Tomahawk"), 1, EGSUpgradeRarity::Common);
+	});
+	WaitUntil(this, TEXT("the Molotov and the Tomahawk throw"), []()
+	{
+		return GetMolotov()->GetThrows() > 0 && GetTomahawk()->GetThrows() > 0;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const TArray<FGSTarget>& Tomahawks = GetTomahawk()->GetLastAnyTargets();
+		TestTrue(TEXT("5) with a Drone nearer, the Molotov threw at the Beat Cop on the ground"),
+			S->Near.IsValid() && GetMolotov()->GetLastTarget() == S->Near.Get());
+		TestTrue(TEXT("5) ...and so did the Tomahawk (and at nothing else)"),
+			S->Near.IsValid() && Tomahawks.Num() > 0 && Tomahawks.Num() == Tomahawks.FilterByPredicate([S](const FGSTarget& T) { return T.GetEnemy() == S->Near.Get(); }).Num());
+		// Only the Drone left in range: neither throws.
+		if (AGSEnemyCharacter* Ground = S->Near.Get())
+		{
+			Ground->Destroy();
+		}
+		S->MolotovThrows = GetMolotov()->GetThrows();
+		S->TomahawkThrows = GetTomahawk()->GetThrows();
+	});
+	WaitWorldSeconds(this, 6.0); // longer than both weapons' intervals (5 s and 3 s)
+	Step([this, S]()
+	{
+		TestTrue(FString::Printf(TEXT("5) with only the Drone in range neither throws (Molotov %d -> %d, Tomahawk %d -> %d)"), S->MolotovThrows,
+			GetMolotov()->GetThrows(), S->TomahawkThrows, GetTomahawk()->GetThrows()),
+			S->Drone.IsValid() && GetMolotov()->GetThrows() == S->MolotovThrows && GetTomahawk()->GetThrows() == S->TomahawkThrows
+			&& !GetMolotov()->FindAnyTarget().IsSet() && GetTomahawk()->FindAnyTargets(1).Num() == 0);
+		RemoveAllEnemies(GetPIEWorld());
 		RestoreWorldSpeed();
 	});
 	EndPIE();

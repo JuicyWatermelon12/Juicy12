@@ -124,6 +124,10 @@ bool UGSDynamiteComponent::HasAnyInRange() const
 	}
 	TArray<TPair<float, FGSTarget>> InRange;
 	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, InRange);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(InRange); // Prompt 66f (on for Dynamite: its blast reaches a Drone)
+	}
 	return InRange.Num() > 0;
 }
 
@@ -151,6 +155,10 @@ FGSTarget UGSDynamiteComponent::FindAnyTarget() const
 	// The one with the most neighbours; the nearest on a tie (candidates come nearest first).
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates);
+	}
 	FGSTarget Best;
 	int32 BestCount = -1;
 	for (const TPair<float, FGSTarget>& Candidate : Candidates)

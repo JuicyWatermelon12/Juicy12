@@ -115,6 +115,17 @@ void GSTargets::GatherNearest(UWorld* World, const FVector& From, float Range, T
 	Out.Sort([](const TPair<float, FGSTarget>& A, const TPair<float, FGSTarget>& B) { return A.Key < B.Key; });
 }
 
+bool GSTargets::IsFlying(const FGSTarget& Target)
+{
+	const AGSEnemyCharacter* Enemy = Target.IsCrowd() ? nullptr : Target.GetEnemy();
+	return Enemy && Enemy->IsFlying();
+}
+
+void GSTargets::RemoveFlying(TArray<TPair<float, FGSTarget>>& Candidates)
+{
+	Candidates.RemoveAll([](const TPair<float, FGSTarget>& Candidate) { return IsFlying(Candidate.Value); });
+}
+
 void GSTargets::GatherInSphere(UWorld* World, const FVector& Center, float Radius, TArray<FGSTarget>& Out)
 {
 	if (!World)

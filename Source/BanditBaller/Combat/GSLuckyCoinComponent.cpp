@@ -132,6 +132,10 @@ FGSTarget UGSLuckyCoinComponent::FindAnyTarget() const
 	const FVector From = GetThrowOrigin();
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), From, Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f (on for the Lucky Coin: it reaches a Drone)
+	}
 	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(From, Candidate.Value))
@@ -151,6 +155,10 @@ FGSTarget UGSLuckyCoinComponent::FindAnyBounceTarget(const FVector& From, const 
 	}
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), From, Settings->BounceRange, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates);
+	}
 	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		const bool bExcluded = Candidate.Value.IsCrowd() ? ExcludeCops.Contains(Candidate.Value.CrowdId)

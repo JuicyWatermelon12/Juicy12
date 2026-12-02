@@ -68,6 +68,12 @@ namespace GSTargets
 	/** Every living enemy and light cop within Range (3D, centres) of From, nearest first, as (distance squared, target). */
 	BANDITBALLER_API void GatherNearest(UWorld* World, const FVector& From, float Range, TArray<TPair<float, FGSTarget>>& Out);
 
+	/** Prompt 66f: a flying full enemy (the Drone, UGSEnemyData::bFlying). Light cops never fly. */
+	BANDITBALLER_API bool IsFlying(const FGSTarget& Target);
+
+	/** Prompt 66f: drop the flying enemies from a candidate list (a weapon that can't reach them: the Molotov, the Tomahawk). */
+	BANDITBALLER_API void RemoveFlying(TArray<TPair<float, FGSTarget>>& Candidates);
+
 	/** Every living enemy and light cop whose centre is within Radius (3D) of Center. */
 	BANDITBALLER_API void GatherInSphere(UWorld* World, const FVector& Center, float Radius, TArray<FGSTarget>& Out);
 

@@ -39,6 +39,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shooting", meta = (ClampMin = "0", Units = "s"))
 	float TargetRefreshInterval = 0.1f;
 
+	/** Prompt 66f: may it pick a flying enemy (the Drone) as its target. On: it aims at the Drone's centre. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Targeting")
+	bool bCanTargetFlyingEnemies = true;
+
 	/** Aim where a moving target will be when the projectile arrives (one step of lead). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Shooting")
 	bool bLeadTargets = true;

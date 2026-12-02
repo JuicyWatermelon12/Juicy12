@@ -45,6 +45,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throwing", meta = (ClampMin = "0", Units = "s"))
 	float TargetRefreshInterval = 0.1f;
 
+	/** Prompt 66f: may it pick a flying enemy (the Drone) as its target. On: its blast reaches a Drone 3 m up. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Targeting")
+	bool bCanTargetFlyingEnemies = true;
+
 	/**
 	 * Each point of weapon power (the DynamitePower attribute) adds this much damage and blast radius (0.1 = +10% of the
 	 * base per point, added up, not compounded; fractions count). The card's "+10%" / "+5%" come from DA_Upgrade_Dynamite's

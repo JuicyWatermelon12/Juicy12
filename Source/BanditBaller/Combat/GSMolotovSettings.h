@@ -37,6 +37,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throwing", meta = (ClampMin = "0", Units = "s"))
 	float TargetRefreshInterval = 0.1f;
 
+	/**
+	 * Prompt 66f: may it pick a flying enemy (UGSEnemyData::bFlying, the Drone) as its target. Off on DA_MolotovSettings:
+	 * the patch reaches 2 m up and a Drone hovers 3 m up. Off = it picks among the enemies that don't fly (full enemies
+	 * and light cops alike), and with only flying ones in range it doesn't throw.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Targeting")
+	bool bCanTargetFlyingEnemies = true;
+
 	/** Seconds from the throw to the landing (and the fire). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throwing", meta = (ClampMin = "0.05", Units = "s"))
 	float FlightTime = 0.6f;

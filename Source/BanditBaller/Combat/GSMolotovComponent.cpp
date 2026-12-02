@@ -124,6 +124,10 @@ FGSTarget UGSMolotovComponent::FindAnyTarget() const
 	// The nearest living enemy or light cop (Prompt 61g) in range; no clear line needed (it is lobbed).
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f: its patch can't reach a Drone 3 m up
+	}
 	return Candidates.Num() > 0 ? Candidates[0].Value : FGSTarget();
 }
 

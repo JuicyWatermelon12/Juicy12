@@ -117,6 +117,10 @@ FGSTarget UGSRazorCardsComponent::FindAnyTarget() const
 	// Enemies and light cops (Prompt 61g), nearest first; the first with a clear line.
 	TArray<TPair<float, FGSTarget>> Candidates;
 	GSTargets::GatherNearest(GetWorld(), GetThrowOrigin(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f (on for Razor Cards: they reach a Drone)
+	}
 	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(Candidate.Value))
