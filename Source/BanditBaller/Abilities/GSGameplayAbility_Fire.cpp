@@ -465,6 +465,7 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 
 	// 4) Cosmetics (placeholders; null assets are skipped): an impact at every target hit and at the wall that stopped
 	//    the shot. The shot's line (debug draw; a tracer later) runs to the last thing hit.
+	Character->NotifyShotFired(); // Prompt 66g: the fire kick (TODO(co-op): local only)
 	if (WeaponData.MuzzleEffect)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, WeaponData.MuzzleEffect, Muzzle, ShotDirection.Rotation());

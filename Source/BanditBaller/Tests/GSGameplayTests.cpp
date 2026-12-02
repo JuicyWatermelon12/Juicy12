@@ -90,6 +90,8 @@
 #include "GSCriticalHit.h"
 #include "GSGameplayAbility_Fire.h"
 #include "GSWeapon.h"
+#include "GSWeaponAnimInstance.h"
+#include "GSWeaponAnimSet.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -13696,8 +13698,11 @@ namespace GSArtTests
 			Mesh->GetSkeleton() ? Mesh->GetSkeleton()->GetPathName() : FString(), FString(MannequinSkeletonPath));
 		Test->TestEqual(*FString::Printf(TEXT("%s: ragdoll physics asset PA_Mannequin"), Where),
 			Mesh->GetPhysicsAsset() ? Mesh->GetPhysicsAsset()->GetPathName() : FString(), FString(MannequinPhysicsPath));
-		Test->TestEqual(*FString::Printf(TEXT("%s: driven by the same animation blueprint (ABP_Unarmed)"), Where),
-			MeshComp->GetAnimClass() ? MeshComp->GetAnimClass()->GetPathName() : FString(), FString(UnarmedAnimPath));
+		// Since Prompt 66g the active pistol drives the mesh (UGSWeaponAnimInstance); ABP_Unarmed stays the default class
+		// (guns without an anim set, the rifle).
+		Test->TestEqual(*FString::Printf(TEXT("%s: the default animation blueprint is still ABP_Unarmed"), Where),
+			Player->GetDefaultAnimClass() ? Player->GetDefaultAnimClass()->GetPathName() : FString(), FString(UnarmedAnimPath));
+		Test->TestTrue(*FString::Printf(TEXT("%s: with the pistol active the pistol animations run"), Where), Player->IsUsingWeaponAnimation());
 		Test->TestNotNull(*FString::Printf(TEXT("%s: the animation instance runs"), Where), MeshComp->GetAnimInstance());
 		Test->TestEqual(*FString::Printf(TEXT("%s: six colour slots"), Where), MeshComp->GetNumMaterials(), 6);
 		for (const FName Bone : { FName("hand_r"), FName("head"), FName("spine_04"), FName("foot_l") })
@@ -20925,6 +20930,212 @@ bool FGSWeaponsPistolStartTest::RunTest(const FString& Parameters)
 	{
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		TestTrue(TEXT("4) the next new run starts with the pistol only again"), HasPistolOnly());
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 66g: the player holds, aims, fires and reloads the pistol with the mannequin pistol animations
+// (UGSWeaponAnimInstance driven by DA_Pistol's AnimSet, DA_PistolAnims).
+// ---------------------------------------------------------------------------
+
+namespace GSPistolAnimTests
+{
+	UGSWeaponAnimInstance* GetWeaponAnim()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		return Player && Player->GetMesh() ? Cast<UGSWeaponAnimInstance>(Player->GetMesh()->GetAnimInstance()) : nullptr;
+	}
+
+	const UGSWeaponAnimSet* PistolAnimSet()
+	{
+		const UGSWeaponData* Pistol = UGSDebugLibrary::FindWeaponData(TEXT("Pistol"));
+		return Pistol ? Pistol->AnimSet.Get() : nullptr;
+	}
+
+	/** The mesh runs the weapon anim class with the pistol's set. */
+	bool RunsPistolAnims()
+	{
+		const UGSWeaponAnimInstance* Anim = GetWeaponAnim();
+		return Anim && PistolAnimSet() && Anim->GetAnimSet() == PistolAnimSet() && GetPlayer()->IsUsingWeaponAnimation();
+	}
+
+	/** The barrel's direction (the gun's +X on the animated hand). */
+	FVector GetMuzzleDirection()
+	{
+		const AGSWeapon* Weapon = GetPlayer()->GetWeaponComponent()->GetCurrentWeapon();
+		return Weapon ? Weapon->GetActorForwardVector() : FVector::ZeroVector;
+	}
+
+	FVector GetMuzzleLocation()
+	{
+		const AGSWeapon* Weapon = GetPlayer()->GetWeaponComponent()->GetCurrentWeapon();
+		return Weapon ? Weapon->GetMuzzleLocation() : FVector::ZeroVector;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSArtPlayerPistolAnimsTest, "BanditBaller.Art.PlayerPistolAnims", GSTests::TestFlags)
+bool FGSArtPlayerPistolAnimsTest::RunTest(const FString& Parameters)
+{
+	using namespace GSPistolAnimTests;
+	struct FState
+	{
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		double StartTime = 0.0;
+		float HealthBefore = 0.f;
+		int32 KicksBefore = 0;
+		TMap<int32, float> MuzzlePitch;
+		TMap<int32, float> MuzzleZ;
+		int32 ReloadsBefore = 0;
+		bool bReloadAnimSeen = false;
+		float ReloadAnimDuration = 0.f;
+		float ReloadProgressAtEnd = 0.f;
+		double ReloadStart = 0.0;
+		double ReloadTook = 0.0;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) The hub: the pistol animation setup.
+	BeginPIE(this, HubMap);
+	Step([this]()
+	{
+		TestTrue(TEXT("DA_Pistol has an anim set (DA_PistolAnims)"), PistolAnimSet() != nullptr);
+		TestTrue(TEXT("1) hub: with the pistol active the player runs the pistol animation setup"), RunsPistolAnims());
+	});
+	EndPIE();
+	WaitUntil(this, TEXT("PIE to end"), []() { return GetPIEWorld() == nullptr; }, 15.0);
+
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		ResetCameraCVars();
+		SpeedUpWorld(2.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		TestTrue(TEXT("1) run: with the pistol active the player runs the pistol animation setup"), RunsPistolAnims());
+		// The rifle (no anim set) keeps today's animations; back on the pistol they come back.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("GiveWeapon"), { TEXT("Rifle") });
+		USkeletalMeshComponent* Mesh = GetPlayer()->GetMesh();
+		TestTrue(TEXT("1) the rifle keeps the default animations (ABP_Unarmed)"),
+			!RunsPistolAnims() && Mesh->GetAnimClass() == GetPlayer()->GetDefaultAnimClass() && Mesh->GetAnimClass() != nullptr);
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		TestTrue(TEXT("1) swapping back to the pistol runs the pistol setup again"), RunsPistolAnims());
+		TestTrue(TEXT("A clear lane on the ring road"), PlaceCameraTestPlayer(S->PlayerLocation, S->Dir));
+	});
+
+	// 2) The camera's pitch moves the muzzle (from the hip: the aim offset).
+	for (const int32 Pitch : { -35, 0, 35 })
+	{
+		Step([S, Pitch]() { GetPC()->SetControlRotation(FRotator(Pitch, S->Dir.Rotation().Yaw, 0.f)); });
+		WaitWorldSeconds(this, 0.5);
+		Step([this, S, Pitch]()
+		{
+			const FVector Dir = GetMuzzleDirection();
+			S->MuzzlePitch.Add(Pitch, FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Dir.Z, -1.f, 1.f))));
+			S->MuzzleZ.Add(Pitch, GetMuzzleLocation().Z - GetPlayer()->GetActorLocation().Z);
+			AddInfo(FString::Printf(TEXT("[pistol] camera pitch %+d: aim offset input %+.2f, muzzle points %+.1f deg, %.0f cm above the capsule centre"),
+				Pitch, GetWeaponAnim() ? GetWeaponAnim()->GetAimInput() : 0.f, S->MuzzlePitch[Pitch], S->MuzzleZ[Pitch]));
+		});
+	}
+	Step([this, S]()
+	{
+		const float Down = S->MuzzlePitch.FindRef(-35), Level = S->MuzzlePitch.FindRef(0), Up = S->MuzzlePitch.FindRef(35);
+		TestTrue(FString::Printf(TEXT("2) pitching the camera up and down moves the muzzle with it (%.0f / %.0f / %.0f deg, %.0f / %.0f cm up)"),
+			Down, Level, Up, S->MuzzleZ.FindRef(-35), S->MuzzleZ.FindRef(35)),
+			Up > Level + 15.f && Level > Down + 15.f && S->MuzzleZ.FindRef(35) > S->MuzzleZ.FindRef(-35));
+
+		// A zero-spread copy of the pistol (same anim set), so "where the crosshair is" is one exact line.
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Pistol")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		TestTrue(TEXT("The zero-spread pistol copy runs the pistol setup"), RunsPistolAnims());
+	});
+
+	// 3) A shot plays the fire kick and lands on what the crosshair is on, at 10 m and 30 m.
+	for (const float Distance : { 1000.f, 3000.f })
+	{
+		Step([S, Distance]()
+		{
+			GetPlayer()->TeleportTo(S->PlayerLocation, S->Dir.Rotation());
+			S->Cop = SpawnToughCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) + S->Dir * Distance);
+			S->StartTime = GetPIEWorld()->GetTimeSeconds();
+		});
+		WaitUntil(this, TEXT("the view to settle on the cop"), [S]()
+		{
+			if (S->Cop.IsValid())
+			{
+				GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(S->Cop->GetActorLocation() + FVector(0.f, 0.f, 30.f)));
+			}
+			return GetPIEWorld()->GetTimeSeconds() - S->StartTime >= 1.0;
+		});
+		Step([this, S]()
+		{
+			if (!TestTrue(TEXT("A cop ahead"), S->Cop.IsValid()) || !GetWeaponAnim())
+			{
+				return;
+			}
+			S->HealthBefore = GetActorHealth(S->Cop.Get());
+			S->KicksBefore = GetWeaponAnim()->GetFireKicksStarted();
+			TapInput(GSGameplayTags::Ability_Fire);
+		});
+		WaitFrames(this, 2); // the animation picks the shot up on its next update
+		Step([this, S, Distance]()
+		{
+			const UGSWeaponAnimInstance* Anim = GetWeaponAnim();
+			if (!S->Cop.IsValid() || !Anim)
+			{
+				return;
+			}
+			const float Dealt = S->HealthBefore - GetActorHealth(S->Cop.Get());
+			TestTrue(FString::Printf(TEXT("3) %.0f m: the shot plays the fire animation (one kick, playing)"), Distance / 100.f),
+				Anim->GetFireKicksStarted() == S->KicksBefore + 1 && Anim->IsFireKickPlaying());
+			TestEqual(FString::Printf(TEXT("3) %.0f m: the shot lands on the cop the crosshair is on (45)"), Distance / 100.f), Dealt, 45.f, 0.01f);
+			AddInfo(FString::Printf(TEXT("[pistol] %.0f m: the chest turned %.1f deg to the crosshair"), Distance / 100.f, Anim->GetLastCorrectionDegrees()));
+			S->Cop->Destroy();
+		});
+		WaitWorldSeconds(this, 0.3); // past the 0.2 s refire
+	}
+
+	// 4) A reload plays the reload animation and still takes the pistol's 1.2 s.
+	Step([this, S]()
+	{
+		S->ReloadsBefore = GetWeaponAnim() ? GetWeaponAnim()->GetReloadsStarted() : 0;
+		TestTrue(TEXT("Shots fired, so the magazine isn't full"), !GetPlayer()->GetWeaponComponent()->IsCurrentMagazineFull());
+		TapInput(GSGameplayTags::Ability_Reload);
+		S->ReloadStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the reload to end"), [S]()
+	{
+		if (const UGSWeaponAnimInstance* Anim = GetWeaponAnim())
+		{
+			if (Anim->IsReloadPlaying())
+			{
+				S->bReloadAnimSeen = true;
+				S->ReloadAnimDuration = Anim->GetReloadDuration();
+				S->ReloadProgressAtEnd = Anim->GetReloadProgress();
+			}
+		}
+		if (!IsPlayerReloading())
+		{
+			S->ReloadTook = GetPIEWorld()->GetTimeSeconds() - S->ReloadStart;
+			return true;
+		}
+		return false;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSWeaponAnimInstance* Anim = GetWeaponAnim();
+		const float Expected = UGSDebugLibrary::FindWeaponData(TEXT("Pistol"))->ReloadTime;
+		TestTrue(FString::Printf(TEXT("4) the reload plays the reload animation (fitted to %.2f s, %.0f%% through when the reload ended)"), S->ReloadAnimDuration, S->ReloadProgressAtEnd * 100.f),
+			Anim && Anim->GetReloadsStarted() == S->ReloadsBefore + 1 && S->bReloadAnimSeen
+			&& FMath::IsNearlyEqual(S->ReloadAnimDuration, Expected, 0.001f) && S->ReloadProgressAtEnd > 0.95f);
+		TestEqual(TEXT("4) the reload still takes 1.2 s"), static_cast<float>(S->ReloadTook), Expected, 0.06f);
+		TestTrue(TEXT("The magazine is full again"), GetPlayer()->GetWeaponComponent()->IsCurrentMagazineFull());
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;

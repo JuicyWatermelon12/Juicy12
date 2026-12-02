@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); **next is Prompt 66b**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); **next is Prompt 66c**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Start with the pistol" (Prompt 66b), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Pistol animations" (Prompt 66g), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -180,7 +180,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 65 | Sniper (round 12, a special): 40 health, at most 2 alive, spawns and stays 30–45 m out with a clear line, backs off inside 15 m, moves after 3 s with no line; a red laser follows the player 1.5 s, locks bright and flashing for 0.4 s, then one visible 200 m/s shot along the locked line (40, 80 m, passes enemies and light cops), 3 s between shots; the aim laser now runs muzzle → player (Follow / Locked); per-type spawn ring (`SpawnRingMin/Max`); `GA_SniperShot`, `ST_Sniper`; rifle, tracer and boonie from Blender (`SniperCop.blend`); `Enemies.Sniper` | 6dddf95 |
 | M2d 66 | Drone (round 14, a special, the first flying enemy): 20 health, at most 4 alive, a flying movement mode on `AGSEnemyCharacter` (no NavMesh), 3 m over the ground, 10–15 m from the player and drifting round, over low cover and round tall buildings; a 0.7 s beep with its red light flashing, then 3 dodgeable shots 0.2 s apart (5 each), then 2.5 s; shot down it explodes (20 to every enemy and light cop within 2.5 m, the player's kills); `ST_Drone` (`GS Drone Fly`), `DA_DroneGun`, quadcopter from Blender (`Drone.blend`); `Damage.Source.DroneBlast`; `Enemies.Drone`; full suite 88 of 88 (`UI.RoundHUD`, `Round.BiggerWaves` fixed) | a8f184b |
 | M2d 66f | Fix: the Molotov and the Tomahawk don't aim at Drones (`bCanTargetFlyingEnemies` on every targeting weapon's settings, off for those two; they pick among the enemies that don't fly and don't throw with only flyers in range); `Enemies.Drone` check 5 | 1656a30 |
-| M2d 66b | Start with the pistol: `StartingWeapons` on `BP_GSCharacter` = the pistol only (slot 2 empty), the hub too; `gs.GiveWeapon Rifle` fills slot 2; a placeholder pistol from Blender (`SM_Pistol`, 160 triangles) seated in the right hand, muzzle at the barrel's end; `Weapons.PistolStart`; five tests give the rifle first | (this commit) |
+| M2d 66b | Start with the pistol: `StartingWeapons` on `BP_GSCharacter` = the pistol only (slot 2 empty), the hub too; `gs.GiveWeapon Rifle` fills slot 2; a placeholder pistol from Blender (`SM_Pistol`, 160 triangles) seated in the right hand, muzzle at the barrel's end; `Weapons.PistolStart`; five tests give the rifle first | 41d76e7 |
+| M2d 66g | Pistol animations: `UGSWeaponAnimInstance` (C++, evaluates the pose in code, no anim graph) plays `DA_PistolAnims` (`UGSWeaponAnimSet`, on `DA_Pistol.AnimSet`) while the pistol is active, in a run and the hub: idle, walk and jog in eight directions, jump / fall / land, the steady aim pose while aiming or firing, a fire kick per shot, the reload fitted to its 1.2 s, the pitch aim offset and a small chest turn to the crosshair; the pistol re-seated for the pose; the rifle keeps `ABP_Unarmed`; `Art.PlayerPistolAnims` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5809,6 +5810,73 @@ model. Runs after 66f. Better guns will come from the Black Market (M3) with a l
     fingers; the rifle keeps its cube and its transform.
   - The model lives in `Props.blend` with the carbine and the other props.
 
+### Prompt 66g — Pistol animations
+The player holds, aims, fires and reloads the pistol with the engine mannequin's pistol animations, in a run and in the
+hub. Player only; nothing about how shooting works changed (where shots go, damage, spread, recoil, timing).
+- **How it's built: a C++ anim instance, no anim graph.** Editor Python can't add anim-graph nodes, so there is no
+  animation blueprint. `Core/GSWeaponAnimInstance.*` (`UGSWeaponAnimInstance`, with its own `FGSWeaponAnimInstanceProxy`)
+  evaluates the pose in code: the proxy's `Evaluate` samples the sequences and the aim offset directly (the same path
+  `UAnimSingleNodeInstance` uses). The game thread works out the times and weights each frame (`FGSWeaponAnimFrame`).
+  No step needed the editor by hand.
+- **Data:** `Core/GSWeaponAnimSet.h` (`UGSWeaponAnimSet`) → `Weapons/DA_PistolAnims` (the animations and every number
+  below), set as `DA_Pistol.AnimSet` (new `UGSWeaponData::AnimSet`). A gun without one keeps the character's default anim
+  class.
+- **The switch** (`AGSCharacter::RefreshWeaponAnimation`, on `UGSWeaponComponent::OnWeaponStateChanged` and at
+  BeginPlay): the active gun's set → the mesh runs `WeaponAnimClass` (`UGSWeaponAnimInstance`) with it; no set → the mesh's
+  Blueprint class (`ABP_Unarmed`, kept as `DefaultAnimClass`). Not after death.
+- **The layers, bottom to top:**
+  1. Legs and body: `MF_Pistol_Idle_ADS` standing; the walk and jog sets in eight directions on one shared phase (the two
+     clips either side of the moving direction blended, walk 300 / jog 600 cm/s, played at speed / set speed between 0.6x
+     and 1.6x; idle → moving over 150 cm/s, 0.15 s blend).
+  2. Air: `MM_Pistol_Jump_Start` after a jump (or an air jump), then `MM_Pistol_Jump_Fall_Loop` (walking off a ledge
+     goes straight to the fall), 0.12 s blends; on landing `MM_Pistol_Jump_RecoveryAdditive` fading out over its 0.7 s.
+  3. Upper body (`spine_01` and `ik_hand_root` and everything under them): the steady aim pose (`MF_Pistol_Idle_ADS`)
+     while aiming, while firing and 0.6 s after a shot (raise 0.1 s, lower 0.25 s).
+  4. Reload: `MM_Pistol_Reload` (2.0 s) stretched to the reload's length (ReloadTime / ReloadSpeed: 1.2 s, so ×1.67),
+     blending in over 0.1 s and out over the last 0.15 s, so it is done when the reload is; a reload cut short blends out.
+  5. Fire: `MM_Pistol_Fire` (a mesh-space additive kick, 0.67 s) on the upper body per shot. Each shot restarts it and the
+     kick it cuts short fades out over 0.06 s; nothing is queued, so at 300 shots a minute (one every 0.2 s) and at any
+     Fire Rate the kicks stay with the shots (`GA_Fire` calls `AGSCharacter::NotifyShotFired`).
+  6. Aim offset: `AO_Pistol` (pitch only, mesh space) with input = camera pitch / 90°. Measured from the hip: camera
+     −35° / 0° / +35° → the muzzle points −40.4° / +0.4° / +34.6°.
+  7. While raised: the chest turns the rest of the way so the muzzle points at what the crosshair is on (a trace along the
+     view, at least 3 m out), half on `spine_03` and half on `spine_05`, at most 25°, heading too only once the body faces
+     the camera. Measured when firing at a cop: 0.6° at 10 m, 2.1° at 30 m.
+  - The root is held still (the clips' root motion is ignored; CharacterMovement moves the capsule).
+- **The slide, the dash, death:** the slide and the dash play the pistol jog at its 1.6x cap (as `ABP_Unarmed` played its
+  run), with the upper-body layers on top, so firing while sliding raises the gun. Death ragdolls as before
+  (`bBlendPhysics` takes the whole body from the animation's pose; the pistol stays on the hand).
+- **The pistol in the hand:** `DA_Pistol.MeshTransform` re-seated for the aim pose (`MF_Pistol_Idle_ADS` frame 0): the
+  barrel level along the character's forward, the top of the grip in the right palm under the index knuckle, so the left
+  hand, which the animation wraps round the right, is at the grip. `MuzzleOffset` (16.5, 0, 3.9) unchanged (the barrel's
+  end). No IK: the hands are where the animation puts them.
+- **The rifle** (`gs.GiveWeapon Rifle`) has no anim set, so it keeps today's look: `ABP_Unarmed`, the rifle cube in the
+  hanging right hand. Swapping back to the pistol brings the pistol animations back.
+- **Crosshair** (PIE, preset 3): from the hip and while aiming, on both shoulders, the masked head and the raised gun stay
+  below and beside the crosshair. While aiming from behind, the gun is in front of the face, so the head hides it.
+  `Camera.ShotsHitCrosshair` (every preset, hip and aiming, 10 m and 30 m) still passes: shots still leave the muzzle
+  toward the crosshair's aim point.
+- **Hooks:** `AGSCharacter::NotifyShotFired` / `NotifyReloadStarted(Duration)` (counters read by the animation; local,
+  `TODO(co-op)`), `IsUsingWeaponAnimation`, `GetDefaultAnimClass`; `GA_Reload` passes its duration.
+- **Test** `Art.PlayerPistolAnims` (four checks, see the test table). Changed: `Art.PlayerMesh` expected `ABP_Unarmed` as the
+  player's anim class; now the pistol runs the pistol setup and `ABP_Unarmed` is the default class.
+- **Tests run:** Art (2), Camera (3), Weapons (3): all pass. Full suite not run (Prompt 66e).
+- **PIE check** (town, god mode, round held): walk, run, jump (the jump start, legs tucked), slide, dash, aim, a full
+  magazine fired with `gs.Debug.AutoFire` (11 of 12 rounds by the time it was switched off; the gun raised and kicking,
+  the view climbing with the recoil), a reload from the side; the hold in the hub. Screenshots
+  in `Saved/Screenshots/Prompt66g/`: `Hip_Preset3.png` and `Aim_Preset3.png` (with the HUD), `Aim_LeftShoulder_Preset3.png`,
+  `Side_AimPose_Preset0.png`, `Reload_Preset0.png`.
+- **Unused:** `MM_Pistol_Fire_Montage` (the kick is sampled directly, no montage or slot), `MM_Pistol_Equip`,
+  `MM_Pistol_DryFire`.
+- **Decided here, to confirm:**
+  - A C++ anim instance instead of an animation blueprint (above); the animations and tuning live in `DA_PistolAnims`.
+  - The steady aim pose also shows while firing from the hip and for 0.6 s after a shot, not only while aiming; between
+    shots and fights the pistol jog holds the gun low in front ("low ready").
+  - The chest correction (at most 25°) on top of the aim offset, while raised.
+  - The slide and the dash play the jog (there are no slide or dash animations).
+  - The reload animation blends out before the reload ends, so it never runs past it.
+  - Root motion in the clips is ignored.
+
 ---
 
 ## Console commands and CVars
@@ -5971,7 +6039,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (88; the last full run, Prompt 66, passed all 88 in about 380 s)
+## Automation tests (89; the last full run, Prompt 66, passed all 88 then in about 380 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5988,6 +6056,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `GAS.DeathAddsStateDead` | Death adds `State.Dead`. |
 | `Weapons.FireConsumesAmmoReloadRefills` | GA_Fire uses ammo, GA_Reload refills. |
 | `Weapons.PistolStart` | Prompt 66b: 1) a new run has the pistol in slot 1 (equipped) and nothing in slot 2 (the HUD shows its 12 / 12); 2) the swap input does nothing with one gun; 3) `gs.GiveWeapon Rifle` fills slot 2 (and equips it) and the swap input then changes guns both ways; 4) the next new run (`gs.Market.Teleport` to the hub, which also has the pistol only, then `gs.Market.Return`) starts with the pistol only again. About 1 s. Since 66b, `Weapons.HeldFire`, `Upgrades.FireRateAndMagnet`, `Upgrades.BiggerMagsAndLeech`, `Upgrades.LoadedDice` and `Upgrades.FloatingGunLevels` give the rifle first. |
+| `Art.PlayerPistolAnims` | Prompt 66g: 1) with the pistol active the player runs the pistol animation setup (`UGSWeaponAnimInstance` with `DA_PistolAnims`), in the hub and in a run; the rifle gets `ABP_Unarmed` back and swapping to the pistol brings the pistol setup back; 2) from the hip, camera pitch −35° / 0° / +35° moves the muzzle down and up with it (at least 15° between each, and higher); 3) with a zero-spread pistol copy, a shot at a still cop 10 m and 30 m ahead plays one fire kick and lands on the cop (45); 4) a reload plays the reload animation, fitted to 1.2 s and over 95% through when the reload ends, and the reload still takes 1.2 s (±0.06). Game time ×2. About 4 s. |
 | `Weapons.HeldFire` | Rifle 600 RPM (0.100 s). Every frame of every burst: shots = 1 + floor(elapsed / interval). Held 6 shots: reload refused while firing; release: no further shot, State.Firing ends in the first frame at or after the next shot's due time, and a reload starts in that frame. A whole magazine held: 30 shots on schedule, the auto-reload starts when the 31st would have been due, held fire resumes after it. Fire Rate x10 granted mid-burst: the next shots follow 0.0556 s from the last shot's scheduled time. Game time ×16 (frames longer than the interval): catch-up fires several shots in one frame, still on schedule. Game paused mid-burst: no shot, no game time, the burst resumes on schedule. Safe zone mid-burst: ends at the next due time, no reload, held fire doesn't restart until it's gone, then resumes. Pistol (semi-auto): one shot per press however long it's held, a second press inside the interval does nothing, the next press after it fires. Death mid-burst: firing ends at once, no shot, no reload. |
 | `Abilities.DashInvulnerabilityBlocksDamage` | Dash i-frames block damage (since Prompt 61d after one Dash Charge pick, as the run starts without the dash). |
 | `Map.Hub` | PIE in L_Hub_Graybox: AGSHubGameMode (no AGSGameMode), area MarketDistrict, round 0 / WaitingToStart; Casino, 4 stalls, MarketArrival, MarketExitPortalSpot; player starts at MarketArrival; no NavMesh; AGSMapBoundary contains the player and the Casino; gs.Spawn refused, no enemies; State.SafeZone (GE_SafeZone) on the player, GE_Damage blocked, the fire input fires nothing (no State.Firing, ammo unchanged); HUD in the safe area hides every combat element and shows the cash (= profile); still no round half a second later; since Prompt 61d no dash in the hub (0 charges, the dash input does nothing, the dash icon hidden). |
@@ -6046,7 +6115,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Checkpoint.WeaponLimitAllThree` | Real pool (since Prompt 49): three real weapons owned, 60 offers and their rerolls never offer an unowned real weapon, the owned ones still offered. Then all three M2c weapons owned, plus a fourth test weapon in a pool copy: HUD slots in pick order (Barbed Wire, Razor Cards, Floating Gun), no weapon in the upgrade row; slots full: `CanOfferWeapon` refuses the fourth; 60 offers and their rerolls never offer it, and owned weapons are still offered (31 times in the run); still three weapons; with MaxWeapons 4 the fourth is offered; the auto-pick policy (owned weapon with full slots, new weapon with a free slot, reroll when all Common, first without rerolls, else the rarest). |
 | `Checkpoint.SevenWeapons` | Real DA_UpgradePool (Prompt 53): 21 upgrades, each once and in its category (7 Stat Boosts, 7 Abilities with Second Wind the only Legendary ability, 7 Weapons), every DA_Upgrade_* asset in the pool, MaxWeapons 3, three HUD slots; the roll for each of the 35 sets of three owned weapons (200 offers each, half of them first offers with the weapon card): the other four never rolled, each owned one still rolled; 8 real runs of 40 offers, taking weapon cards and keeping the rerolls for when the slots are full: never more than three weapons, every run fills its slots, no unowned weapon in the 293 offers and 24 rerolls after that; 48 new runs: every first offer and its 3 rerolls has a weapon card, and all seven weapons come up as first-offer weapons. |
 | `Upgrades.PowderKegChainEnds` | Exactly 100% (one stack on a settings copy with ChancePerStack 1; 34 stacks until Prompt 61g), 8 frozen 10 HP cops in a line 2.5 m apart. One kill starts a chain that stops after 3 links (Prompt 61g; it ran down the whole line before): the first cop and the next three die, the 5th lives, exactly 3 blasts, nothing pending. The player (no god mode, 6 m from the first) is never hurt. Run stats record the Powder Keg damage. Game time ×4. |
-| `Art.PlayerMesh` | Prompt 56, in the town and then the hub: the player's mesh is `SK_LowPolyBody` on the same skeleton as before (`SK_Mannequin`), with `PA_Mannequin` and `ABP_Unarmed` running; six colour slots; bones `hand_r`, `head`, `spine_04`, `foot_l`; in the animated pose the head is 140–175 cm above the foot and `root` has scale 1 in the reference pose (the FBX unit-scale trap); two worn props (`SM_SkiMask` on `head`, `SM_LootBag` on `spine_04`), attached to the body, no collision, visible, the mask at the head and the bag more than 10 cm behind the chest. |
+| `Art.PlayerMesh` | Prompt 56, in the town and then the hub: the player's mesh is `SK_LowPolyBody` on the same skeleton as before (`SK_Mannequin`), with `PA_Mannequin`, `ABP_Unarmed` as the default anim class and (since Prompt 66g) the pistol animations running with the pistol active; six colour slots; bones `hand_r`, `head`, `spine_04`, `foot_l`; in the animated pose the head is 140–175 cm above the foot and `root` has scale 1 in the reference pose (the FBX unit-scale trap); two worn props (`SM_SkiMask` on `head`, `SM_LootBag` on `spine_04`), attached to the body, no collision, visible, the mask at the head and the bag more than 10 cm behind the chest. |
 | `Enemies.CopLooks` | Prompt 57: a still Beat Cop and Patrol Officer 6 m in front of the player. Each has its display name ("Beat Cop", "Patrol Officer"), wears `SK_LowPolyBody` with `ABP_Unarmed`, and has a dynamic material on each of the 6 slots made from that slot's `SlotMaterials` entry, with `TelegraphAmount` 0 at rest. Props: the cap on `head` (above the head) for both, the baton on `hand_r` for the Beat Cop; each attached to the body, no collision, visible, near its bone. Gun: none for the Beat Cop, `SM_PatrolCarbine` in the weapon's socket for the Patrol Officer, with the muzzle near it. Neither wears the robber's top or trousers, and the two tops differ. The Beat Cop's melee wind-up and the Patrol Officer's aim set `TelegraphAmount` 1 on every slot, and the glow goes back to 0 when they end. Since Prompt 59b: `DA_Enemy_PatrolOfficer` has no AimLaserMaterial; no laser shows at rest or in any frame of its aim and its burst (which fires its 4 bolts), and its body glows during the aim. |
 | `Enemies.DodgeableShots` | Prompt 58, 45 m up over the town centre (no cover in the way unless placed), the player held still (flying) and Patrol Officers with their brains stopped: `DA_PatrolCarbine` 2,800 cm/s with a bolt mesh, material and impact effect; damage 7, burst 4 and the 0.4 s aim unchanged; the Patrol Officer `bRanged`, the Beat Cop not. With a spreadless copy of the Patrol Officer at 15, 20 and 25 m: no damage on the frame the shot is fired, the shot is one visible bolt at 2,800 cm/s, the first hit lands (distance − 80 cm) / 2,800 s later (±0.08 s; logs each flight time and how far a walking player moves meanwhile), and all 4 shots hit for 28. With the real carbine (spread) at 20 m and the player moved sideways at 900 cm/s every frame: 4 shots fired, none hit, no Health lost. A wall at 10 m stops all 4 (hit world), none reach the player. A Beat Cop at 10 m on the line: all 4 fly through it and hit the player, the cop untouched. `State.Invulnerable` (the dash's i-frames) with 2 shields: no Health lost and no shield used. 2 shields: two shots blocked, one shield each, the other two take 14. Second Wind at 5 Health: the player survives at 30% with it used up (the later shots hit the invulnerability). Paused with a shot in flight: it doesn't move or hit for 0.3 s real time, then lands after the unpause. A new run with a shot in flight: no enemy shot left. Game time ×2 (×1 before Prompt 60). |
 | `Round.RangedCap` | Prompt 58, rewritten in Prompt 64b: `DA_WaveSettings` MaxRangedShare 0.5 and CrowdPerBudgetPoint 25, the Grenadier's MaxAliveOfType 4; the purchase rule on the old pool (Beat Cop, Patrol Officer; 5 + 5 × round), rounds 6–30 for 10 seeds: never above the share, the budget spent, ranged still bought in over 200; a ranged-only pool spends its whole budget; the real rounds 6–30 for 10 seeds (Patrol Officer, Shield, Heavy, Grenadier): at most half of the specials ranged, never more of a type than its alive limit, budget = light cops ÷ 25 and spent (nothing left a free non-ranged type could buy), ranged specials in over 200; rounds 1–35 under MaxGeneratedEnemies; the same seed gives the same round 20; round 7's real specials (queued + telegraphing) at most half ranged; logs the specials by type for rounds 5 / 10 / 20 / 30 (seed 5801). |
@@ -6300,6 +6369,16 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Pistol animations (Prompt 66g):
+  - No hand IK: the left hand is where the animation puts it, round the right fist; the gun was seated for the aim pose,
+    so in the jog and reload poses the grip and the hands can drift a little apart (the one-bone body parts leave gaps
+    too).
+  - While aiming from behind, the head hides the gun (it is held in front of the face).
+  - The aim offset is pitch only; the heading comes from the body turning to the camera (aiming or firing). Turning on
+    the spot slides the feet (no turn-in-place animation), as before.
+  - The slide and the dash play the jog; there is no landing sound, holster, equip or dry-fire animation.
+  - The fire kick and the reload are driven by local counters (`TODO(co-op)`: other machines wouldn't see them).
+  - The rifle still has no animations of its own (`ABP_Unarmed`, the cube in the hanging hand).
 - Drone (Prompt 66):
   - The Molotov and the Tomahawk can't reach a drone (3 m up); since Prompt 66f they no longer aim at one. A tomahawk thrown
     at a cop still flies under a drone on its line. Barbed Wire never reaches one (it holds 10–15 m away, and the ring reaches
@@ -6921,6 +7000,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 66f. ~~**Fix: the Molotov and the Tomahawk don't aim at Drones.**~~ Done (see Prompt 66f; run before 66e).
 66b. ~~**A run starts with the pistol only.**~~ Done (see Prompt 66b; run after 66f). Prompt 66e (it runs the full suite) is
     named in 66b; not planned here yet.
+66g. ~~**Pistol animations.**~~ Done (see Prompt 66g; run after 66b).
 66c. **Balance report.**
 66d. **Damage rebalance.**
 67. **The city map:** a 500 × 500 m city graybox with a 100 m ceiling replaces the town (NavMesh, boundary, spawns,

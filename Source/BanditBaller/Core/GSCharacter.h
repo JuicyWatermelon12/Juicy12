@@ -28,6 +28,8 @@ class UGSSlideSettings;
 class UGSWeaponComponent;
 class UInputAction;
 class UGSProgressionComponent;
+class UGSWeaponAnimInstance;
+class UAnimInstance;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraSystem;
@@ -137,6 +139,25 @@ public:
 	/** True while the pawn turns to face the camera (aiming or firing). */
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	bool IsFacingCamera() const { return bFacingCamera; }
+
+	// --- Weapon animations (Prompt 66g; cosmetic, local) ---
+
+	/** GA_Fire: one shot fired (the fire kick). */
+	void NotifyShotFired() { ++ShotsFiredCount; }
+	/** GA_Reload: a reload of Duration seconds started (the reload animation is fitted to it). */
+	void NotifyReloadStarted(float Duration) { ++ReloadsStartedCount; LastReloadDuration = Duration; }
+	int32 GetShotsFiredCount() const { return ShotsFiredCount; }
+	int32 GetReloadsStartedCount() const { return ReloadsStartedCount; }
+	float GetLastReloadDuration() const { return LastReloadDuration; }
+
+	/**
+	 * The active gun's anim set (UGSWeaponData::AnimSet) drives the mesh through WeaponAnimClass; a gun without one (the
+	 * rifle) gets the mesh's default anim class back (ABP_Unarmed). Called when the guns change; not after death.
+	 */
+	void RefreshWeaponAnimation();
+	/** True while the mesh runs WeaponAnimClass for the active gun. */
+	bool IsUsingWeaponAnimation() const;
+	TSubclassOf<UAnimInstance> GetDefaultAnimClass() const { return DefaultAnimClass; }
 
 	// --- Movement abilities (driven by GA_Slide / GA_Dash; runs on owner and server) ---
 
@@ -271,6 +292,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
 	TArray<FGSMeshAttachment> MeshAttachments;
 
+	/** Prompt 66g: the anim class that plays a gun's UGSWeaponAnimSet (UGSWeaponAnimInstance). */
+	UPROPERTY(EditDefaultsOnly, Category = "Appearance")
+	TSubclassOf<UGSWeaponAnimInstance> WeaponAnimClass;
+
 private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> MeshAttachmentComponents;
@@ -300,6 +325,18 @@ private:
 
 	UFUNCTION()
 	void OnDeathStarted(AActor* DeadActor, AActor* Killer);
+
+	// --- Weapon animations (Prompt 66g) ---
+	UFUNCTION()
+	void HandleWeaponStateChanged();
+
+	int32 ShotsFiredCount = 0;
+	int32 ReloadsStartedCount = 0;
+	float LastReloadDuration = 0.f;
+
+	/** The mesh's anim class from the Blueprint (ABP_Unarmed), used for guns without an anim set. */
+	UPROPERTY(Transient)
+	TSubclassOf<UAnimInstance> DefaultAnimClass;
 
 	// --- Movement / camera ---
 	void ApplyMovementSettings();

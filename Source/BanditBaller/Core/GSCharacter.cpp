@@ -26,6 +26,8 @@
 #include "GSTomahawkComponent.h"
 #include "GSHealthComponent.h"
 #include "GSWeaponComponent.h"
+#include "GSWeaponAnimInstance.h"
+#include "GSWeaponData.h"
 #include "GSProgressionComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -85,6 +87,7 @@ AGSCharacter::AGSCharacter()
 	LuckyCoin = CreateDefaultSubobject<UGSLuckyCoinComponent>(TEXT("LuckyCoin"));
 	Molotov = CreateDefaultSubobject<UGSMolotovComponent>(TEXT("Molotov"));
 	Tomahawk = CreateDefaultSubobject<UGSTomahawkComponent>(TEXT("Tomahawk"));
+	WeaponAnimClass = UGSWeaponAnimInstance::StaticClass();
 
 	// Slides use crouch for the low capsule.
 	GetCharacterMovement()->GetNavAgentPropertiesRef().bCanCrouch = true;
@@ -122,6 +125,49 @@ void AGSCharacter::BeginPlay()
 
 	HealthComponent->OnHealthChanged.AddDynamic(this, &AGSCharacter::OnHealthChanged);
 	HealthComponent->OnDeathStarted.AddDynamic(this, &AGSCharacter::OnDeathStarted);
+
+	// Prompt 66g: the active gun picks the animation. The weapon component equipped its starting guns in its own
+	// BeginPlay (before this), so look once now, then on every change.
+	DefaultAnimClass = GetMesh() ? GetMesh()->GetAnimClass() : nullptr;
+	WeaponComponent->OnWeaponStateChanged.AddDynamic(this, &AGSCharacter::HandleWeaponStateChanged);
+	RefreshWeaponAnimation();
+}
+
+void AGSCharacter::HandleWeaponStateChanged()
+{
+	RefreshWeaponAnimation();
+}
+
+void AGSCharacter::RefreshWeaponAnimation()
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MeshComp || !WeaponComponent || (HealthComponent && HealthComponent->IsDead()))
+	{
+		return; // a ragdoll keeps whatever it had
+	}
+	const UGSWeaponData* Data = WeaponComponent->GetCurrentWeaponData();
+	const UGSWeaponAnimSet* Set = Data ? Data->AnimSet.Get() : nullptr;
+	if (Set && WeaponAnimClass)
+	{
+		if (MeshComp->GetAnimClass() != WeaponAnimClass)
+		{
+			MeshComp->SetAnimInstanceClass(WeaponAnimClass);
+		}
+		if (UGSWeaponAnimInstance* Anim = Cast<UGSWeaponAnimInstance>(MeshComp->GetAnimInstance()))
+		{
+			Anim->SetWeapon(Set, Data);
+		}
+	}
+	else if (DefaultAnimClass && MeshComp->GetAnimClass() != DefaultAnimClass)
+	{
+		MeshComp->SetAnimInstanceClass(DefaultAnimClass);
+	}
+}
+
+bool AGSCharacter::IsUsingWeaponAnimation() const
+{
+	const UGSWeaponAnimInstance* Anim = GetMesh() ? Cast<UGSWeaponAnimInstance>(GetMesh()->GetAnimInstance()) : nullptr;
+	return Anim && Anim->GetAnimSet() != nullptr;
 }
 
 void AGSCharacter::OnHealthChanged(UGSHealthComponent* InHealthComponent, float OldHealth, float NewHealth, AActor* DamageInstigator)

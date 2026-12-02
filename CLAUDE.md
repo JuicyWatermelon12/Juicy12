@@ -87,6 +87,9 @@ single-player is finished or nearly finished.
   Jump. Since Prompt 66b a run (and the hub) starts with the pistol only: slot 1 the pistol, slot 2 empty
   (`StartingWeapons` on `BP_GSCharacter`'s weapon component; the M3 loadout of up to two guns will fill it). The rifle stays
   as `DA_Rifle`; `gs.GiveWeapon Rifle` puts it in slot 2. With one gun the swap input does nothing.
+  Since Prompt 66g the player holds, aims, fires and reloads the pistol with the mannequin pistol animations
+  (`UGSWeaponAnimInstance`, a C++ anim instance with no anim graph, playing `DA_PistolAnims` from `DA_Pistol.AnimSet`); a
+  gun without an anim set (the rifle) keeps `ABP_Unarmed`.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - Each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
@@ -134,7 +137,8 @@ Source/BanditBaller/
               character, settings data classes, run random/stats, progression (XP/levels/rewards, upgrades),
               kill combo, floating shields (state on the PlayerState, visuals on the character), second wind,
               debug library + cheat commands, profile subsystem + save (permanent cash),
-              map boundary (AGSMapBoundary) + collision channels, worn props (FGSMeshAttachment)
+              map boundary (AGSMapBoundary) + collision channels, worn props (FGSMeshAttachment),
+              the player's gun animations (UGSWeaponAnimInstance + UGSWeaponAnimSet; Prompt 66g)
   Abilities/  GAS: ASC, AttributeSet, tags, abilities, effects, ability sets
   Combat/     weapons, health/death component, target dummy, hit camera shake, critical hits, projectile + pool
               (optional homing, ignore list, finish callback), floating gun (gun actor + character component +
@@ -230,7 +234,9 @@ docs/PROGRESS.md  progress log and reference
     That includes the player (the robber) and every enemy: very basic low poly that gives the idea of the theme and
     the final look, with props such as a cap, a baton, a carbine and a shield. Older engine-shape placeholders are
     remade in Blender in Prompt 68.
-  - No new animations yet: the models use the skeleton and the animations the game has today.
+  - No new animations yet: the models use the skeleton and the animations the game has today. The engine's mannequin sets
+    on that skeleton (Pistol, Rifle) can be played: a gun's `UGSWeaponAnimSet` (Prompt 66g) is the pattern. Animation
+    blueprints can't be built by tool (no anim-graph editing from Python), so weapon animation is evaluated in C++.
 - **Combat only in the run map.** Enemies spawn, path and fight only in `L_Town_Graybox` (NavMesh covers the town
   only; the city map replaces it in Prompt 67). The Market District hub map is safe: no spawns, no NavMesh, no round loop, and players there have
   `State.SafeZone` (GE_SafeZone: no firing, no damage). Shop and casino actors live only in the hub.

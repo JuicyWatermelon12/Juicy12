@@ -6,6 +6,7 @@
 #include "Engine/DataAsset.h"
 #include "GSWeaponData.generated.h"
 
+class UGSWeaponAnimSet;
 class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
@@ -54,6 +55,13 @@ public:
 	/** Muzzle position in weapon-mesh space, used when the mesh has no "Muzzle" socket. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
 	FVector MuzzleOffset = FVector(50.f, 0.f, 0.f);
+
+	/**
+	 * Prompt 66g: how the player holds, aims, fires and reloads this gun (the player's mesh runs UGSWeaponAnimInstance
+	 * with it while this is the active gun). Empty = the character's default animations (ABP_Unarmed). Player only.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Display")
+	TObjectPtr<UGSWeaponAnimSet> AnimSet;
 
 	// --- Firing ---
 
