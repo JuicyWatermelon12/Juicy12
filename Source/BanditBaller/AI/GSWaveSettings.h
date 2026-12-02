@@ -33,18 +33,22 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget")
 	TArray<TObjectPtr<UGSEnemyData>> EnemyPool;
 
-	/** Prompt 61h: a round's specials get one budget point per this many light cops (a Patrol Officer costs 2: about 1 per 100). */
+	/**
+	 * A round's specials get one budget point per this many light cops (Prompt 61h: 50; Prompt 64b: 25, twice the specials;
+	 * a Patrol Officer costs 2: about 1 per 50 light cops).
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "1"))
-	float CrowdPerBudgetPoint = 50.f;
+	float CrowdPerBudgetPoint = 25.f;
 
 	/**
-	 * At most this share of a wave is ranged (UGSEnemyData::bRanged, all ranged types together), by count. Since Prompt 61h
-	 * the share is of the whole wave, the light cops included, so with today's specials it limits nothing.
+	 * At most this share of a round's special enemies is ranged (UGSEnemyData::bRanged, all ranged types together), by
+	 * count (Prompt 64b: 0.5, measured against the specials only; before, the whole wave with its light cops). It holds while
+	 * a non-ranged type is unlocked; a ranged pick that would go over isn't bought and the budget goes to the other types.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "0", ClampMax = "1"))
-	float MaxRangedShare = 0.4f;
+	float MaxRangedShare = 0.5f;
 
-	/** Safety cap on how many special enemies one round may contain. */
+	/** Safety cap on how many special enemies one round may contain (the budget buys at most 60 up to round 35). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "1"))
 	int32 MaxGeneratedEnemies = 150;
 

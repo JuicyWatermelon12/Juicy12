@@ -1649,7 +1649,7 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 		TArray<uint8> Crowd;
 		Director->BuildRoundWave(1, Specials, nullptr, nullptr, &Crowd);
 		TestEqual(TEXT("Round 1's crowd is CopsByRound(1) = 50 light cops"), Crowd.Num(), 50);
-		TestEqual(TEXT("Round 1 has no specials (budget 50 / 50 = 1)"), Specials.Num(), 0);
+		TestEqual(TEXT("Round 1 has no specials (none is unlocked before round 2)"), Specials.Num(), 0);
 		*Expected = Crowd.Num() + Specials.Num();
 
 		// Prompt 59: round 1 alone (no roll-over until it is fully cleared), so its wave can be checked by itself.
@@ -1758,18 +1758,19 @@ bool FGSWaveBudgetTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		// Prompt 61h: the specials of a round are bought with its crowd count / CrowdPerBudgetPoint (round 12: 700 / 50 = 14).
+		// Prompt 61h: the specials of a round are bought with its crowd count / CrowdPerBudgetPoint (Prompt 64b: 25, so
+		// round 12: 700 / 25 = 28).
 		const UGSCrowdSettings* CrowdSettings = GameMode->GetCrowdSettings();
 		if (!TestNotNull(TEXT("DA_CrowdSettings"), CrowdSettings))
 		{
 			return;
 		}
-		TestEqual(TEXT("A specials budget point per 50 light cops"), Settings.CrowdPerBudgetPoint, 50.f);
+		TestEqual(TEXT("A specials budget point per 25 light cops"), Settings.CrowdPerBudgetPoint, 25.f);
 
 		// Purchase respects the budget, unlocks and the seed.
 		const int32 Round = 12;
 		const float Budget = Settings.GetSpecialsBudget(CrowdSettings->GetCopsForRound(Round));
-		TestEqual(TEXT("Round 12's specials budget is 700 / 50"), Budget, 14.f, 0.001f);
+		TestEqual(TEXT("Round 12's specials budget is 700 / 25"), Budget, 28.f, 0.001f);
 		// The cheapest thing a wave can buy is one arrival: a single enemy, or a pack of PackMin (Prompt 61: the Rusher).
 		float CheapestUnlocked = TNumericLimits<float>::Max();
 		for (const UGSEnemyData* Data : Settings.EnemyPool)
@@ -14388,6 +14389,41 @@ namespace GSRangedCapTests
 		}
 		return FString::Printf(TEXT("%d BeatCop, %d PatrolOfficer (%.0f%% ranged)"), Wave.Num() - Ranged, Ranged, UGSWaveDirector::GetRangedShare(Wave) * 100.f);
 	}
+
+	/** "8 specials: 4 Patrol Officer, 3 Shield, 1 Heavy (50% ranged)", in pool order. */
+	FString DescribeSpecials(const TArray<TObjectPtr<UGSEnemyData>>& Specials, const TArray<TObjectPtr<UGSEnemyData>>& Pool)
+	{
+		FString Text;
+		TArray<UGSEnemyData*> Plain;
+		for (const TObjectPtr<UGSEnemyData>& Data : Specials)
+		{
+			Plain.Add(Data);
+		}
+		for (const UGSEnemyData* Type : Pool)
+		{
+			int32 Count = 0;
+			for (const UGSEnemyData* Data : Plain)
+			{
+				Count += Data == Type ? 1 : 0;
+			}
+			if (Count > 0 && Type)
+			{
+				Text += FString::Printf(TEXT("%s%d %s"), Text.IsEmpty() ? TEXT("") : TEXT(", "), Count, *Type->DisplayName.ToString());
+			}
+		}
+		return FString::Printf(TEXT("%d specials: %s (%.0f%% ranged)"), Plain.Num(), Text.IsEmpty() ? TEXT("none") : *Text,
+			UGSWaveDirector::GetRangedShare(Plain) * 100.f);
+	}
+
+	float SpentOn(const TArray<TObjectPtr<UGSEnemyData>>& Specials)
+	{
+		float Spent = 0.f;
+		for (const UGSEnemyData* Data : Specials)
+		{
+			Spent += Data ? Data->SpawnCost : 0.f;
+		}
+		return Spent;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundRangedCapTest, "BanditBaller.Round.RangedCap", GSTests::TestFlags)
@@ -14402,14 +14438,18 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		const UGSWaveSettings& Settings = Director->GetSettings();
 		const UGSCrowdSettings* Crowd = GameMode->GetCrowdSettings();
-		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.4"), Settings.MaxRangedShare, 0.4f, 0.0001f);
+		// Prompt 64b: half of a round's specials may be ranged (the specials only), one budget point per 25 light cops.
+		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.5"), Settings.MaxRangedShare, 0.5f, 0.0001f);
+		TestEqual(TEXT("DA_WaveSettings: one specials budget point per 25 light cops"), Settings.CrowdPerBudgetPoint, 25.f, 0.0001f);
+		const UGSEnemyData* Grenadier = UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_Grenadier"));
+		TestTrue(TEXT("DA_Enemy_Grenadier: at most 4 alive"), Grenadier && Grenadier->MaxAliveOfType == 4);
 		if (!TestNotNull(TEXT("DA_CrowdSettings"), Crowd))
 		{
 			return;
 		}
 
-		// The purchase rule itself (Prompt 58), on the old two-type pool and budgets (5 + 5 x round), with no other
-		// enemies in the wave: rounds 6-30 over 10 seeds, never above 40% ranged, and the budget is still spent.
+		// The purchase rule itself (Prompt 58), on the old two-type pool and budgets (5 + 5 x round): rounds 6-30 over 10
+		// seeds, never above the share, and the budget is still spent.
 		TArray<TObjectPtr<UGSEnemyData>> OldPool;
 		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("BeatCop")));
 		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer")));
@@ -14429,9 +14469,9 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 				HighestShare = FMath::Max(HighestShare, Share);
 				WithRanged += Share > 0.f ? 1 : 0;
 				++Waves;
-				if (Share > 0.4f + 0.0001f)
+				if (Share > Settings.MaxRangedShare + 0.0001f)
 				{
-					AddError(FString::Printf(TEXT("Seed %d round %d: %s is above 40%% ranged"), 5800 + Seed, Round, *DescribeWave(Wave)));
+					AddError(FString::Printf(TEXT("Seed %d round %d: %s is above the ranged share"), 5800 + Seed, Round, *DescribeWave(Wave)));
 				}
 				const float Cheapest = OldPool[0] ? OldPool[0]->GetMinArrivalCost() : 1.f; // the Beat Cop: not ranged
 				if (Wave.Num() < Settings.MaxGeneratedEnemies && Left >= Cheapest)
@@ -14444,57 +14484,115 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Ranged enemies are still bought"), WithRanged > 200);
 		AddInfo(FString::Printf(TEXT("[wave] the purchase rule, rounds 6-30, 10 seeds: highest ranged share %.0f%%"), HighestShare * 100.f));
 
-		// The cap is still enforced: a ranged-only pool with no other enemies in the wave can't buy anything at 40%.
+		// Prompt 64b: the cap holds only while a non-ranged type can take the budget. A ranged-only pool spends it all.
 		TArray<TObjectPtr<UGSEnemyData>> RangedOnly;
 		RangedOnly.Add(OldPool[1]);
-		TArray<UGSEnemyData*> None;
-		UGSWaveDirector::PurchaseWave(GetPC(), RangedOnly, 100.f, 10, 200, None, nullptr, 0.4f);
-		TestEqual(TEXT("A ranged-only purchase with nothing else in the wave buys nothing at 40%"), None.Num(), 0);
+		TArray<UGSEnemyData*> AllRanged;
+		UGSWaveDirector::PurchaseWave(GetPC(), RangedOnly, 100.f, 10, 200, AllRanged, nullptr, Settings.MaxRangedShare);
+		TestEqual(TEXT("A ranged-only pool spends its whole budget (nothing else could take it)"), AllRanged.Num(),
+			FMath::FloorToInt32(100.f / OldPool[1]->SpawnCost + KINDA_SMALL_NUMBER));
 
-		// Prompt 61h: the share counts the whole wave, the light cops included. The real rounds 1-30 (10 seeds): the
-		// specials (the pool is the Patrol Officer) are bought with the whole budget, and the wave is far below 40% ranged.
-		TestEqual(TEXT("The pool is the Patrol Officer alone"), Settings.EnemyPool.Num(), 1);
-		TestTrue(TEXT("...and it is ranged"), Settings.EnemyPool.Num() == 1 && Settings.EnemyPool[0] && Settings.EnemyPool[0]->bRanged);
-		float HighestWholeShare = 0.f;
+		// The real rounds 6-30, 10 seeds: the specials are bought with crowd / 25, spend it, are never more than half ranged
+		// and never hold more of a type than may be alive at once.
+		int32 RealWaves = 0;
+		int32 RealWithRanged = 0;
+		float HighestReal = 0.f;
+		TMap<const UGSEnemyData*, int32> MostOfType;
 		for (int32 Seed = 1; Seed <= 10; ++Seed)
 		{
 			GameMode->RestartRunWithSeed(5800 + Seed);
-			for (int32 Round = 1; Round <= 30; ++Round)
+			GameMode->SetRoundTimerPaused(true);
+			for (int32 Round = 6; Round <= 30; ++Round)
 			{
 				TArray<TObjectPtr<UGSEnemyData>> Specials;
 				TArray<uint8> Cops;
 				Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
-				TestEqual(*FString::Printf(TEXT("Round %d's crowd is CopsByRound"), Round), Cops.Num(), Crowd->GetCopsForRound(Round));
+				++RealWaves;
 				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
-				const float Cost = Settings.EnemyPool[0] ? Settings.EnemyPool[0]->SpawnCost : 2.f;
-				const int32 Affordable = FMath::Min(FMath::FloorToInt32((Budget + KINDA_SMALL_NUMBER) / Cost), Settings.MaxGeneratedEnemies);
-				if (Specials.Num() != Affordable)
+				if (!FMath::IsNearlyEqual(Budget, Crowd->GetCopsForRound(Round) / 25.f, 0.001f))
 				{
-					AddError(FString::Printf(TEXT("Seed %d round %d: %d specials, the budget %.1f buys %d (the cap limited it)"), 5800 + Seed, Round, Specials.Num(), Budget, Affordable));
+					AddError(FString::Printf(TEXT("Seed %d round %d: budget %.2f, not light cops / 25"), 5800 + Seed, Round, Budget));
 				}
-				const float WholeShare = static_cast<float>(Specials.Num()) / FMath::Max(1, Specials.Num() + Cops.Num());
-				HighestWholeShare = FMath::Max(HighestWholeShare, WholeShare);
-				if (WholeShare > 0.4f + 0.0001f)
+				TArray<UGSEnemyData*> Plain;
+				TMap<const UGSEnemyData*, int32> ByType;
+				for (UGSEnemyData* Data : Specials)
 				{
-					AddError(FString::Printf(TEXT("Seed %d round %d: the whole wave is %.0f%% ranged"), 5800 + Seed, Round, WholeShare * 100.f));
+					Plain.Add(Data);
+					++ByType.FindOrAdd(Data);
+				}
+				const float Share = UGSWaveDirector::GetRangedShare(Plain);
+				HighestReal = FMath::Max(HighestReal, Share);
+				RealWithRanged += Share > 0.f ? 1 : 0;
+				if (Share > Settings.MaxRangedShare + 0.0001f)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %s, more than half ranged"), 5800 + Seed, Round, *DescribeSpecials(Specials, Settings.EnemyPool)));
+				}
+				for (const TPair<const UGSEnemyData*, int32>& Type : ByType)
+				{
+					MostOfType.FindOrAdd(Type.Key) = FMath::Max(MostOfType.FindRef(Type.Key), Type.Value);
+					if (Type.Key && Type.Key->MaxAliveOfType > 0 && Type.Value > Type.Key->MaxAliveOfType)
+					{
+						AddError(FString::Printf(TEXT("Seed %d round %d: %d %s, above its alive limit %d"), 5800 + Seed, Round, Type.Value,
+							*Type.Key->DisplayName.ToString(), Type.Key->MaxAliveOfType));
+					}
+				}
+				// The budget rule: within the budget, and what is left can't buy a type no cap holds back.
+				float CheapestFree = TNumericLimits<float>::Max();
+				for (const UGSEnemyData* Data : Settings.EnemyPool)
+				{
+					if (Data && Data->MinRound <= Round && !Data->bRanged && Data->MaxAliveOfType <= 0 && !Data->HasWaveShareLimit())
+					{
+						CheapestFree = FMath::Min(CheapestFree, Data->GetMinArrivalCost());
+					}
+				}
+				const float Spent = SpentOn(Specials);
+				if (Spent > Budget + 0.001f || (Specials.Num() < Settings.MaxGeneratedEnemies && Budget - Spent >= CheapestFree - 0.001f))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: spent %.1f of %.1f (%s)"), 5800 + Seed, Round, Spent, Budget, *DescribeSpecials(Specials, Settings.EnemyPool)));
 				}
 			}
 		}
-		AddInfo(FString::Printf(TEXT("[wave] real rounds 1-30, 10 seeds: highest ranged share of the whole wave %.1f%% (cap 40%%)"), HighestWholeShare * 100.f));
-
-		// Before / after for rounds 6-15 (seed 5801), the purchase rule on the old pool: no cap (the old rule) and with the cap.
-		for (int32 Round = 6; Round <= 15; ++Round)
+		TestEqual(TEXT("Real rounds 6-30: 250 rounds checked"), RealWaves, 250);
+		TestTrue(TEXT("...ranged specials are still bought"), RealWithRanged > 200);
+		for (const TPair<const UGSEnemyData*, int32>& Type : MostOfType)
 		{
-			TArray<UGSEnemyData*> Before, After;
-			const float Budget = 5.f + 5.f * Round;
-			GameMode->RestartRunWithSeed(5801);
-			UGSWaveDirector::PurchaseWave(GetPC(), OldPool, Budget, Round, Settings.MaxGeneratedEnemies, Before, nullptr, 1.f);
-			GameMode->RestartRunWithSeed(5801);
-			UGSWaveDirector::PurchaseWave(GetPC(), OldPool, Budget, Round, Settings.MaxGeneratedEnemies, After, nullptr, Settings.MaxRangedShare);
-			AddInfo(FString::Printf(TEXT("[wave] round %d (budget %.1f): before %s | after %s"), Round, Budget, *DescribeWave(Before), *DescribeWave(After)));
+			AddInfo(FString::Printf(TEXT("[wave] real rounds 6-30, 10 seeds: at most %d %s in a round"), Type.Value, Type.Key ? *Type.Key->DisplayName.ToString() : TEXT("?")));
+		}
+		AddInfo(FString::Printf(TEXT("[wave] real rounds 6-30, 10 seeds: highest ranged share of the specials %.0f%% (cap %.0f%%)"), HighestReal * 100.f,
+			Settings.MaxRangedShare * 100.f));
+
+		// The size cap never cuts a round short up to round 35, and the same seed gives the same rounds.
+		GameMode->RestartRunWithSeed(5801);
+		GameMode->SetRoundTimerPaused(true);
+		int32 MostSpecials = 0;
+		for (int32 Round = 1; Round <= 35; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Specials;
+			Director->BuildRoundWave(Round, Specials);
+			MostSpecials = FMath::Max(MostSpecials, Specials.Num());
+		}
+		TestTrue(*FString::Printf(TEXT("Rounds 1-35: at most %d specials, under MaxGeneratedEnemies %d"), MostSpecials, Settings.MaxGeneratedEnemies),
+			MostSpecials < Settings.MaxGeneratedEnemies);
+		TArray<TObjectPtr<UGSEnemyData>> SameA, SameB;
+		GameMode->RestartRunWithSeed(5801);
+		Director->BuildRoundWave(20, SameA);
+		GameMode->RestartRunWithSeed(5801);
+		Director->BuildRoundWave(20, SameB);
+		TestTrue(TEXT("The same seed gives the same round 20"), SameA == SameB && SameA.Num() > 0);
+
+		// The report: the specials of rounds 5, 10, 20 and 30 (seed 5801).
+		GameMode->RestartRunWithSeed(5801);
+		GameMode->SetRoundTimerPaused(true);
+		for (const int32 Round : { 5, 10, 20, 30 })
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Specials;
+			TArray<uint8> Cops;
+			Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
+			AddInfo(FString::Printf(TEXT("[wave] seed 5801 round %d (%d light cops, budget %.0f): %s"), Round, Cops.Num(), Settings.GetSpecialsBudget(Cops.Num()),
+				*DescribeSpecials(Specials, Settings.EnemyPool)));
 		}
 
-		// The director's own round 7 follows the cap too (its whole wave: queued and telegraphing specials, and its crowd).
+		// The director's own round 7 follows the cap too (its queued and telegraphing specials).
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		GameMode->RestartRunWithSeed(5899);
 		GameMode->SetRound(7);
@@ -14510,9 +14608,8 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 		}
 		const FGSRoundWave* Round7 = Director->FindRoundWave(7);
 		TestEqual(TEXT("Round 7's specials are all queued or telegraphing"), Queued.Num(), Round7 ? Round7->Total : -1);
-		const float RealShare = Round7 ? static_cast<float>(Queued.Num()) / FMath::Max(1, Round7->GetTotalAll()) : 1.f;
-		TestTrue(*FString::Printf(TEXT("Round 7's real wave (%s and %d light cops) is at most 40%% ranged"), *DescribeWave(Queued), Round7 ? Round7->CrowdTotal : 0),
-			RealShare <= 0.4f + 0.0001f);
+		TestTrue(*FString::Printf(TEXT("Round 7's real specials (%d) are at most half ranged (%.0f%%)"), Queued.Num(), UGSWaveDirector::GetRangedShare(Queued) * 100.f),
+			Queued.Num() > 0 && UGSWaveDirector::GetRangedShare(Queued) <= Settings.MaxRangedShare + 0.0001f);
 		Director->StopAll(true);
 	});
 	EndPIE();
@@ -15371,7 +15468,7 @@ bool FGSRoundAliveCap100Test::RunTest(const FString& Parameters)
 		Fast->RoundSpawnWindow = 2.f;
 		Fast->MinSpawnGap = 0.05f;
 		Fast->MaxSpawnGap = 0.1f;
-		// Rounds 31-33 have 30 specials each (3,000 light cops / 50 = 60 budget), so three of them can fill the cap of 60.
+		// Rounds 31-33 have about 50 specials each (3,000 light cops / 25 = 120 budget), so three of them can fill the cap of 60.
 		GameMode->SetRound(31); // not a breather round (30 is): 31 rolls into 32, 32 into 33
 		GameMode->AdvancePhase(); // Combat: round 31
 	});
@@ -15448,7 +15545,7 @@ bool FGSRoundBiggerWavesTest::RunTest(const FString& Parameters)
 			return;
 		}
 		// Prompt 61h: a round is its crowd of light cops plus specials bought with crowd / 50 (was a budget of 5 + 5 x round).
-		TestEqual(TEXT("DA_WaveSettings: one specials budget point per 50 light cops"), Settings.CrowdPerBudgetPoint, 50.f);
+		TestEqual(TEXT("DA_WaveSettings: one specials budget point per 25 light cops (Prompt 64b)"), Settings.CrowdPerBudgetPoint, 25.f);
 		TestEqual(TEXT("DA_WaveSettings: MaxAliveEnemies 60 (was 100)"), Settings.MaxAliveEnemies, 60);
 		const int32 Counts[][2] = { { 1, 50 }, { 5, 250 }, { 10, 500 }, { 15, 1000 }, { 20, 1500 }, { 25, 2250 }, { 30, 3000 }, { 35, 3000 }, { 60, 3000 } };
 		for (const auto& Count : Counts)
@@ -15474,7 +15571,7 @@ bool FGSRoundBiggerWavesTest::RunTest(const FString& Parameters)
 				TArray<uint8> Cops;
 				Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
 				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
-				TestEqual(*FString::Printf(TEXT("Round %d: specials budget = light cops / 50"), Round), Budget, Crowd->GetCopsForRound(Round) / 50.f, 0.001f);
+				TestEqual(*FString::Printf(TEXT("Round %d: specials budget = light cops / 25"), Round), Budget, Crowd->GetCopsForRound(Round) / 25.f, 0.001f);
 				const float Spent = SpentBudget(Specials);
 				float Cheapest = TNumericLimits<float>::Max();
 				for (const UGSEnemyData* Data : Settings.EnemyPool)
@@ -16040,6 +16137,9 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 		UGSEnemyData* PackRusher = DuplicateObject<UGSEnemyData>(Rusher(), GetTransientPackage());
 		PackRusher->PackMin = 6;
 		PackRusher->PackMax = 6;
+		// Prompt 64b: the per-type share counts the specials only, and this pack is the only special, so the copy has none
+		// (the share itself: Round.TypeShareCap).
+		PackRusher->MaxWaveShare = 0.f;
 		GPackRusher = PackRusher;
 		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
 		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
@@ -16134,6 +16234,13 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 		S->RushersSeen.Reset();
 		GetGameMode()->SetRound(4);
 		GetGameMode()->AdvancePhase();
+		// Prompt 64b: a round buys no more of a type than its alive limit (and a pack of 4 doesn't fit under 3), so four
+		// Rushers go in round 4's line by hand for the limit to hold back.
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		for (int32 i = 0; i < 4; ++i)
+		{
+			TestTrue(TEXT("A Rusher is put in round 4's line"), Director->AddToQueueBackForTest(4, WaveRusher()));
+		}
 	});
 	WaitUntil(this, TEXT("round 4's Rushers under a limit of 3"), [S]()
 	{
@@ -17304,7 +17411,7 @@ bool FGSRoundTypeShareCapTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("DA_Enemy_Rusher: MaxWaveShare 0.3"), Rusher->MaxWaveShare, 0.3f, 0.0001f);
 		TestEqual(TEXT("DA_Enemy_BeatCop: MaxWaveShare 0 (no limit)"), Beat->MaxWaveShare, 0.f);
 		TestEqual(TEXT("DA_Enemy_PatrolOfficer: MaxWaveShare 0 (no limit)"), Patrol->MaxWaveShare, 0.f);
-		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.4"), Settings.MaxRangedShare, 0.4f, 0.0001f);
+		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.5 (Prompt 64b)"), Settings.MaxRangedShare, 0.5f, 0.0001f);
 		// Prompt 61h: the rounds' Rushers are light cops (their share: Crowd.Rounds). The per-type share is a rule of the
 		// purchase, checked here on the old pool and budgets (Beat Cop, Rusher, Patrol Officer; 5 + 5 x round).
 		TestFalse(TEXT("The full Rusher is in no pool"), Settings.EnemyPool.Contains(Rusher));
@@ -18603,7 +18710,7 @@ bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Neither is in the pool"), Settings.EnemyPool.Contains(FullBeat) || Settings.EnemyPool.Contains(FullRusher));
 		TestEqual(TEXT("The specials' cap: 60 alive"), Director->GetMaxAlive(), 60);
 
-		// Rounds 1-30 over 10 seeds: the counts, no Rusher before round 4 and 20-30% from it, the specials = crowd / 50.
+		// Rounds 1-30 over 10 seeds: the counts, no Rusher before round 4 and 20-30% from it, the specials spend crowd / 25.
 		float LowestShare = 1.f, HighestShare = 0.f;
 		for (int32 Seed = 1; Seed <= 10; ++Seed)
 		{
@@ -18642,10 +18749,26 @@ bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
 						AddError(FString::Printf(TEXT("Seed %d round %d: %.1f%% Rushers"), Seed, Round, Share * 100.f));
 					}
 				}
-				const int32 Expected = FMath::Min(FMath::FloorToInt32(Settings.GetSpecialsBudget(Cops.Num()) / 2.f + KINDA_SMALL_NUMBER), Settings.MaxGeneratedEnemies);
-				if (Specials.Num() != Expected)
+				// Prompt 64b: the specials cost 2 to 6 (the Heavy), so the budget (crowd / 25) is checked as spent: within it,
+				// and less left than the cheapest unlocked arrival with no alive limit (a Patrol Officer, a Shield; none in round 1).
+				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
+				float Spent = 0.f;
+				for (const UGSEnemyData* Data : Specials)
 				{
-					AddError(FString::Printf(TEXT("Seed %d round %d: %d specials, not crowd / 50 / 2 = %d"), Seed, Round, Specials.Num(), Expected));
+					Spent += Data ? Data->SpawnCost : 0.f;
+				}
+				float Cheapest = TNumericLimits<float>::Max();
+				for (const UGSEnemyData* Data : Settings.EnemyPool)
+				{
+					if (Data && Data->MinRound <= Round && Data->MaxAliveOfType <= 0)
+					{
+						Cheapest = FMath::Min(Cheapest, Data->GetMinArrivalCost());
+					}
+				}
+				if (!FMath::IsNearlyEqual(Budget, Cops.Num() / 25.f, 0.001f) || Spent > Budget + 0.001f
+					|| (Specials.Num() < Settings.MaxGeneratedEnemies && Budget - Spent >= Cheapest - 0.001f))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %d specials spent %.1f of crowd / 25 = %.1f"), Seed, Round, Specials.Num(), Spent, Budget));
 				}
 			}
 		}
@@ -19554,6 +19677,9 @@ bool FGSEnemiesHeavyTest::RunTest(const FString& Parameters)
 		GetGameMode()->SetRoundTimerPaused(false);
 		GetGameMode()->SetRound(10);
 		GetGameMode()->AdvancePhase(); // Combat
+		// Prompt 64b: a round buys at most 3 Heavies (its alive limit), so two more go in the line by hand for the limit to hold back.
+		TestTrue(TEXT("Round 10 bought 3 Heavies, and two more are put in its line"), Director->FindRoundWave(10) && Director->FindRoundWave(10)->Total == 3
+			&& Director->AddToQueueBackForTest(10, Data) && Director->AddToQueueBackForTest(10, Data));
 	});
 	// Prompt 63b: with 3 Heavies alive and Heavies next in line, a Patrol Officer at the back of the same round's line
 	// still arrives.

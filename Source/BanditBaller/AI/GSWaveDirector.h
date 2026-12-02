@@ -142,7 +142,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FGSOnRoundWaveEvent, int32 /*Round*/);
  *
  * Wave contents (Prompt 61h): a crowd of light cops (DA_CrowdSettings CopsByRound: Beat Cops, and Rushers from their
  * MinRound at a rolled share) and special enemies bought from DA_WaveSettings EnemyPool with a budget of the crowd count /
- * CrowdPerBudgetPoint (UGSEnemyData SpawnCost and MinRound, at most MaxRangedShare of the whole wave ranged). The counts,
+ * CrowdPerBudgetPoint (UGSEnemyData SpawnCost and MinRound; Prompt 64b: at most MaxRangedShare of the specials ranged, at
+ * most MaxAliveOfType of a type). The counts,
  * shares, order and purchase use a stream made from the run seed and the round (UGSRunRandom::MakeRoundStream), so the
  * same seed gives the same rounds however fast the player kills. DT_Waves is no longer read (Prompt 61h).
  *
@@ -272,18 +273,17 @@ public:
 	 * or the pack's size), in buying order.
 	 * Per-type cap (Prompt 61c): a type with UGSEnemyData::MaxWaveShare can only be picked while (its count + n) <= share x
 	 * (count + n) for the n it adds (a pack is cut to fit; below PackMin it isn't offered), together with the ranged cap.
+	 * Prompt 64b: the caps count the bought enemies only (a round's specials, not its light cops); the ranged cap holds only
+	 * while a non-ranged type is unlocked; a type with MaxAliveOfType > 0 is bought at most that many times.
 	 */
 	static void PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
 		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
-		TArray<int32>* OutArrivalSizes = nullptr, int32 OtherEnemies = 0);
+		TArray<int32>* OutArrivalSizes = nullptr);
 
-	/**
-	 * The same purchase drawing from Stream (a round's own stream). OtherEnemies (Prompt 61h): enemies of the wave that are
-	 * not bought (the light cops), counted in the shares' totals.
-	 */
+	/** The same purchase drawing from Stream (a round's own stream). */
 	static void PurchaseWaveFromStream(FRandomStream& Stream, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
 		int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft = nullptr, float MaxRangedShare = 1.f,
-		TArray<int32>* OutArrivalSizes = nullptr, int32 OtherEnemies = 0);
+		TArray<int32>* OutArrivalSizes = nullptr);
 
 	/** Share of Enemies that is ranged (0..1; 0 for an empty list). */
 	static float GetRangedShare(const TArray<UGSEnemyData*>& Enemies);

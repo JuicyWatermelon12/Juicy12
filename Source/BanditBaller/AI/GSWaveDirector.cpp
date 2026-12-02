@@ -171,40 +171,44 @@ float UGSWaveDirector::GetTypeShare(const TArray<UGSEnemyData*>& Enemies, const 
 }
 
 void UGSWaveDirector::PurchaseWave(const UObject* WorldContextObject, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes, int32 OtherEnemies)
+	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
 {
 	PurchaseWaveFromStream(UGSRunRandom::GetStream(WorldContextObject), Pool, Budget, Round, MaxCount, OutEnemies, OutBudgetLeft, MaxRangedShare,
-		OutArrivalSizes, OtherEnemies);
+		OutArrivalSizes);
 }
 
 void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray<TObjectPtr<UGSEnemyData>>& Pool, float Budget, int32 Round,
-	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes, int32 OtherEnemies)
+	int32 MaxCount, TArray<UGSEnemyData*>& OutEnemies, float* OutBudgetLeft, float MaxRangedShare, TArray<int32>* OutArrivalSizes)
 {
 	OutEnemies.Reset();
-	const int32 Others = FMath::Max(OtherEnemies, 0); // the wave's light cops: in the shares' totals (Prompt 61h)
 	if (OutArrivalSizes)
 	{
 		OutArrivalSizes->Reset();
 	}
 	int32 RangedBought = 0;
 	TArray<UGSEnemyData*> Unlocked;
+	bool bAnyNonRanged = false;
 	for (UGSEnemyData* Data : Pool)
 	{
 		if (Data && Data->MinRound <= Round && Data->SpawnCost > 0.f)
 		{
 			Unlocked.Add(Data);
+			bAnyNonRanged |= !Data->bRanged;
 		}
 	}
 
-	// Ranged cap: Count more ranged enemies must keep the wave at or under the share (the small margin keeps float noise
-	// such as 0.4 x 5 = 2.0000001 from refusing an exact fit).
+	// Ranged cap: Count more ranged enemies must keep the bought enemies (the specials; Prompt 64b: no longer the light
+	// cops) at or under the share (the small margin keeps float noise such as 0.4 x 5 = 2.0000001 from refusing an exact
+	// fit). Prompt 64b: it holds only while a non-ranged type is unlocked to take the budget; a round whose only types are
+	// ranged (rounds 2-5: the Patrol Officer) buys them freely.
 	auto RangedFits = [&](int32 Count)
 	{
-		return MaxRangedShare >= 1.f
-			|| static_cast<float>(RangedBought + Count) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + Others + Count) + KINDA_SMALL_NUMBER;
+		return MaxRangedShare >= 1.f || !bAnyNonRanged
+			|| static_cast<float>(RangedBought + Count) <= MaxRangedShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
 	};
-	// Per-type cap (Prompt 61c, UGSEnemyData::MaxWaveShare), the same rule per type. Both caps must hold. A type with no
-	// share and not ranged always fits, so it draws from the stream exactly as before.
+	// Per-type cap (Prompt 61c, UGSEnemyData::MaxWaveShare), the same rule per type. Prompt 64b: and a type with
+	// MaxAliveOfType is bought at most that many times (no more than may be alive at once). All the caps must hold. A type
+	// with none of them and not ranged always fits, so it draws from the stream exactly as before.
 	TMap<const UGSEnemyData*, int32> TypeBought;
 	auto Fits = [&](const UGSEnemyData* Data, int32 Count)
 	{
@@ -212,8 +216,12 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 		{
 			return false;
 		}
+		if (Data->MaxAliveOfType > 0 && TypeBought.FindRef(Data) + Count > Data->MaxAliveOfType)
+		{
+			return false;
+		}
 		return !Data->HasWaveShareLimit()
-			|| static_cast<float>(TypeBought.FindRef(Data) + Count) <= Data->MaxWaveShare * static_cast<float>(OutEnemies.Num() + Others + Count) + KINDA_SMALL_NUMBER;
+			|| static_cast<float>(TypeBought.FindRef(Data) + Count) <= Data->MaxWaveShare * static_cast<float>(OutEnemies.Num() + Count) + KINDA_SMALL_NUMBER;
 	};
 
 	float Left = Budget;
@@ -333,13 +341,13 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 	TArray<int32> ByType;
 	BuildRoundCrowd(Round, Stream, Crowd, &ByType);
 
-	// 2) The specials, bought with crowd / CrowdPerBudgetPoint; the shares count the whole wave (light cops included).
+	// 2) The specials, bought with crowd / CrowdPerBudgetPoint; the shares count the specials only (Prompt 64b).
 	TArray<TPair<UGSEnemyData*, int32>> Arrivals;
 	const float Budget = Settings.GetSpecialsBudget(Crowd.Num());
 	float Left = 0.f;
 	TArray<UGSEnemyData*> Bought;
 	TArray<int32> Sizes;
-	PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Bought, &Left, Settings.MaxRangedShare, &Sizes, Crowd.Num());
+	PurchaseWaveFromStream(Stream, Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Bought, &Left, Settings.MaxRangedShare, &Sizes);
 	int32 Next = 0;
 	for (const int32 Size : Sizes)
 	{
@@ -356,7 +364,8 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 			CrowdText += FString::Printf(TEXT("%s%d %s"), CrowdText.IsEmpty() ? TEXT("") : TEXT(", "), ByType[T],
 				CrowdSettings && CrowdSettings->GetType(T) ? *CrowdSettings->Types[T].Name.ToString() : TEXT("?"));
 		}
-		*OutSource = FString::Printf(TEXT("crowd %d (%s), specials budget %.1f, %.1f left"), Crowd.Num(), *CrowdText, Budget, Left);
+		*OutSource = FString::Printf(TEXT("crowd %d (%s), specials budget %.1f, %.1f left, specials %.0f%% ranged (cap %.0f%%)"), Crowd.Num(), *CrowdText,
+			Budget, Left, GetRangedShare(Bought) * 100.f, Settings.MaxRangedShare * 100.f);
 		for (const UGSEnemyData* Data : Settings.EnemyPool)
 		{
 			if (Data && Data->HasWaveShareLimit() && Data->MinRound <= Round)

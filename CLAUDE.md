@@ -24,9 +24,10 @@ single-player is finished or nearly finished.
 - **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
   - **Light cops** (since Prompt 61h): every round's Beat Cops and Rushers are light cops of the crowd (see **Crowd**):
     50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Rushers (from round 4) are 20–30% of a round.
-  - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 50: the Patrol
-    Officer (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since Prompt 63 the Heavy
-    (round 10; drawn at 160%, at most 3 alive), since Prompt 64 the Grenadier (round 8; drawn at 115%). At most 60 alive.
+  - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 25 (÷ 50 before
+    Prompt 64b): the Patrol Officer (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since
+    Prompt 63 the Heavy (round 10; drawn at 160%, at most 3 alive), since Prompt 64 the Grenadier (round 8; drawn at 115%,
+    at most 4 alive). At most 60 alive. At most half of a round's specials are ranged (Prompt 64b).
     Sniper and Drone come in M2d as specials (rules for each: **New enemy types** below).
   - **The Grenadier's grenade** (`GA_GrenadeThrow`, `UGSEnemyData` "Grenade" fields; ranged AI with
     `bRangedNeedsLineOfSight` off): at most every 4 s, within 22 m, a lob (`AGSLobbedThrow`, `LieTime`) over cover at the
@@ -42,8 +43,8 @@ single-player is finished or nearly finished.
     body. At 0 it drops off and the enemy fights like `ShieldBrokenData` (the full Beat Cop; `GetCombatData`).
   - The full Beat Cop and Rusher (`DA_Enemy_BeatCop`, `DA_Enemy_Rusher`) are in no round; `gs.Spawn BeatCop|Rusher`
     places light cops, `gs.Spawn DA_Enemy_BeatCop` the full one.
-  - Ranged enemies fire visible, dodgeable projectiles (no hit-scan). `MaxRangedShare` 0.4 counts the whole wave, light
-    cops included, so it limits nothing today (decide before the ranged specials of 62–66).
+  - Ranged enemies fire visible, dodgeable projectiles (no hit-scan). `MaxRangedShare` 0.5 counts a round's specials only
+    (Prompt 64b), while a non-ranged special is unlocked (rounds 2–5 have only the Patrol Officer).
   - Code names: `BeatCop` / `PatrolOfficer` / `Rusher` (renamed from MeleeBandit / RangedBandit in Prompt 57).
 - **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.**
   - A full enemy character can't get there: 100 cost about 8.4 ms.
@@ -265,7 +266,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   set in `UGSEnemyData` as the other cops do, and today's animations. It must be easy to tell from every other type at
   25 m from the default camera. (`MeshScale` can change its build; the Rusher is 85% wide.)
 - It is a special: in the `DA_WaveSettings` pool, bought from its MinRound with the round's specials budget (light cops
-  ÷ 50; Prompt 61h). `gs.Spawn <Name>` spawns it. Packs (`PackMin` / `PackMax`, one arrival in the spawn stream) are
+  ÷ 25 since Prompt 64b). `gs.Spawn <Name>` spawns it. Packs (`PackMin` / `PackMax`, one arrival in the spawn stream) are
   available to any type. (The Rusher of Prompt 61 is now a light cop; its full asset is in no round.)
 - It is damaged, killed and paid for like any enemy: the rifle and pistol, all seven weapons, Powder Keg, crits, the
   combo, cash, the XP orb and the health orb chance work on it with no special cases beyond what its own prompt says.
@@ -274,12 +275,14 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - Every attack has a warning the player can react to (a glow, a ground marker or a sound).
 - A per-type limit on how many can be alive at once (`MaxAliveOfType` in `UGSEnemyData`, 0 = no limit). Only that type's
   spawns wait for room; the round's other specials come past it (since Prompt 63b). The alive cap still holds every
-  special back.
-- A per-type share of a generated wave (`MaxWaveShare` in `UGSEnemyData`, 0 = no limit; since Prompt 61c): the wave never
-  has more than that share of the type by count. It works with the 40% ranged cap: a pick or pack that would go over isn't
-  bought and the budget goes to the other types; a pack is cut to fit, and below PackMin none is bought. The ranged cap
-  and the shares count the whole wave, light cops included, since Prompt 61h. A pack type should usually get one, since
-  one pick buys a whole pack.
+  special back. Since Prompt 64b a round also buys no more of the type than this limit; the budget it can't spend there
+  buys the other types.
+- A per-type share of a generated wave (`MaxWaveShare` in `UGSEnemyData`, 0 = no limit; since Prompt 61c): the round's
+  specials never have more than that share of the type by count. It works with the 50% ranged cap: a pick or pack that
+  would go over isn't bought and the budget goes to the other types; a pack is cut to fit, and below PackMin none is
+  bought. Since Prompt 64b the ranged cap and the shares count the round's special enemies only (not its light cops); the
+  ranged cap holds while a non-ranged special is unlocked. A pack type should usually get a share, since one pick buys a
+  whole pack.
 - It keeps the Prompt 60 performance switches on (the `UGSEnemyData` defaults), and its one-shot effects use
   `GSEffects::SpawnOneShot`. Since Prompt 60 a living enemy is hit on its capsule, not its body mesh, so the capsule has
   to cover the body.
