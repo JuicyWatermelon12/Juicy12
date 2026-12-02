@@ -16,6 +16,7 @@ EGSDamageSource GSDamageSource::FromTags(const FGameplayTagContainer& Tags)
 	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_LuckyCoin)) { return EGSDamageSource::LuckyCoin; }
 	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_Molotov)) { return EGSDamageSource::Molotov; }
 	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_Tomahawk)) { return EGSDamageSource::Tomahawk; }
+	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_DroneBlast)) { return EGSDamageSource::DroneBlast; }
 	return EGSDamageSource::Other;
 }
 
@@ -32,6 +33,7 @@ const TCHAR* GSDamageSource::GetName(EGSDamageSource Source)
 	case EGSDamageSource::LuckyCoin: return TEXT("Lucky Coin");
 	case EGSDamageSource::Molotov: return TEXT("Molotov");
 	case EGSDamageSource::Tomahawk: return TEXT("Tomahawk");
+	case EGSDamageSource::DroneBlast: return TEXT("Drone blast");
 	default: return TEXT("other");
 	}
 }

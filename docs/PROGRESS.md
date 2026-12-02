@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); **next is Prompt 66**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); **next is Prompt 66b**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Sniper" (Prompt 65), not pushed. The build is clean; the Enemies tests pass (and Round.RangedCap and Spawn.LocationFinder in 65; the Round and Crowd.Rounds tests in 64c) (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Drone" (Prompt 66), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -177,7 +177,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 64 | Grenadier (round 8, a special): 45 health, keeps 12–20 m (ranged AI, no clear line needed), every 4 s within 22 m a grenade lobbed over cover at the player's spot, a 3 m circle that fills for 1.5 s, 25 to a player inside with no cover between (players only); drawn at 115%; chest rig of grenades and the thrown grenade from Blender (`GrenadierCop.blend`); `GA_GrenadeThrow`, `bRangedNeedsLineOfSight`, `FGSLobLaunch::LieTime`; `Enemies.Grenadier` | 72c80db |
 | M2d 64b | Special enemies: twice as many (`CrowdPerBudgetPoint` 25), at most half ranged (`MaxRangedShare` 0.5 counted against the specials only, while a non-ranged type is unlocked), `MaxWaveShare` against the specials, a round buys at most `MaxAliveOfType` of a type, the Grenadier at most 4; `Round.RangedCap` and `Crowd.Rounds` true again | ca65125 |
 | M2d 64c | A round clears with its crowd: cleared (bonus, pop-up, vacuum, save) when its last light cop is dead, its specials stay, fight and still arrive, a late kill pays into its own round; roll-over and breather count the crowd only; "enemies left" = light cops; `Round.CrowdClear` | 3c47d14 |
-| M2d 65 | Sniper (round 12, a special): 40 health, at most 2 alive, spawns and stays 30–45 m out with a clear line, backs off inside 15 m, moves after 3 s with no line; a red laser follows the player 1.5 s, locks bright and flashing for 0.4 s, then one visible 200 m/s shot along the locked line (40, 80 m, passes enemies and light cops), 3 s between shots; the aim laser now runs muzzle → player (Follow / Locked); per-type spawn ring (`SpawnRingMin/Max`); `GA_SniperShot`, `ST_Sniper`; rifle, tracer and boonie from Blender (`SniperCop.blend`); `Enemies.Sniper` | (this commit) |
+| M2d 65 | Sniper (round 12, a special): 40 health, at most 2 alive, spawns and stays 30–45 m out with a clear line, backs off inside 15 m, moves after 3 s with no line; a red laser follows the player 1.5 s, locks bright and flashing for 0.4 s, then one visible 200 m/s shot along the locked line (40, 80 m, passes enemies and light cops), 3 s between shots; the aim laser now runs muzzle → player (Follow / Locked); per-type spawn ring (`SpawnRingMin/Max`); `GA_SniperShot`, `ST_Sniper`; rifle, tracer and boonie from Blender (`SniperCop.blend`); `Enemies.Sniper` | 6dddf95 |
+| M2d 66 | Drone (round 14, a special, the first flying enemy): 20 health, at most 4 alive, a flying movement mode on `AGSEnemyCharacter` (no NavMesh), 3 m over the ground, 10–15 m from the player and drifting round, over low cover and round tall buildings; a 0.7 s beep with its red light flashing, then 3 dodgeable shots 0.2 s apart (5 each), then 2.5 s; shot down it explodes (20 to every enemy and light cop within 2.5 m, the player's kills); `ST_Drone` (`GS Drone Fly`), `DA_DroneGun`, quadcopter from Blender (`Drone.blend`); `Damage.Source.DroneBlast`; `Enemies.Drone`; full suite 88 of 88 (`UI.RoundHUD`, `Round.BiggerWaves` fixed) | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5628,6 +5629,119 @@ The fifth new enemy type, a special: a long-range threat with a clear warning (C
   - The Sniper's hat is a boonie; the new art lives in `SniperCop.blend`, made from `GrenadierCop.blend`, because
     `LowPolyBody.blend` has your uncommitted changes.
 
+### Prompt 66 — Drone
+The sixth and last new enemy type, a special: the first flying enemy, a small black security quadcopter that hovers,
+beeps and shoots (CLAUDE.md "New enemy types").
+- **How it flies: a flying movement mode on `AGSEnemyCharacter`, not an actor of its own.** Everything that makes something
+  an enemy is keyed on `AGSEnemyCharacter`: the wave director's alive cap and per-type limit, the kill path (cash, XP and
+  health orbs, the combo, Leech, Powder Keg), round scaling, health bars, GE_Damage, and every weapon's targeting through
+  `GSTargets`. A separate actor would need its own version of each, or a base class split out of the enemy. CharacterMovement
+  already has a flying mode with collision and sliding along walls, and at most 4 drones are alive, so the cost doesn't matter.
+- **`UGSEnemyData`, new fields** (0 / off = every walking type unchanged):
+  - "Flying": `bFlying`, `HoverHeight` 300, `FlyingCapsuleRadius` / `HalfHeight` (45 / 45 on the Drone: a ball),
+    `DriftSpeed` 150, `ClimbSpeed` 400, `MaxFlyHeight` 1,200 (above the ground under the player), `LookAhead` 400.
+  - "Look": `StaticBodyMesh` (a static body instead of the skeletal `Mesh`, its slots get `SlotMaterials`) and
+    `TelegraphFlashRate` (the wind-up glow flashes on and off this many times a second; 6 on the Drone).
+  - "Ranged": `AimTelegraphSound` (played by `GA_EnemyFire` when the aim telegraph starts: the beep).
+  - "DeathBlast": `DeathBlastRadius` 250, `DeathBlastDamage` 20, `DeathBlastMaxHeight` 400, `DeathBlastDamageEffect`
+    (GE_Damage), effect and sound (the Powder Keg's placeholders, at 0.8).
+- **`AGSEnemyCharacter`:** a flying type gets `MOVE_Flying` (no gravity, no NavMesh), its own round capsule that ignores
+  pawns (it never bumps the player or another enemy; walls, the map boundary and its ceiling still stop it), spawns at its
+  hover height over the spawn point (`SpawnEnemy`), looks from its centre for a clear line, and fires from its weapon's
+  `MuzzleOffset` on its body (the Drone's gun has no mesh). `MaxFlySpeed` follows MoveSpeed. A static body
+  (`StaticBodyComponent`) replaces the skeletal mesh. The tick stays on while a flashing glow is on. A gun with no mesh is
+  no longer attached to `hand_r`.
+- **The flight** (`FGSStateTreeTask_DroneFly`, the whole of `ST_Drone`: Idle → Fly; `gs.Editor.BuildEnemyStateTree drone`):
+  - Every 0.1 s it plans: a spot on a circle 10–15 m round the player (`PreferredRangeMin/Max`, radius rolled on the run
+    stream); farther out it heads straight in, on the circle it drifts round at 150 cm/s, and the drift may turn round every
+    4–9 s (run stream).
+  - Height: its capsule centre `HoverHeight` above the top of whatever is under it and under a point 4 m ahead (so it rises
+    over crates, walls and low roofs before it gets there).
+  - Anything it would have to climb above `MaxFlyHeight` to clear (a tower, a landmark): it tries ±40°, ±80°, ±120° (drift
+    side first) and takes the first way it can clear; boxed in, it holds and turns its drift round.
+  - Inside the map boundary (4 m from its walls) and 1.5 m under the ceiling.
+  - It faces the player (360°/s) and starts its attack whenever it isn't attacking, is within 15 + 5 m and has a clear line.
+- **The attack:** `GA_EnemyFire` (`DA_EnemyAbilities_Drone`), unchanged code: the 0.7 s aim telegraph (now with the beep,
+  `/Engine/EngineSounds/1kSineTonePing`, and the red light flashing), then 3 shots 0.2 s apart (`DA_DroneGun`: 300 rounds
+  a minute, 5 damage, the Patrol Officer's bolt at 2,800 cm/s, 3.5° spread, aimed at the player's chest where it is at each
+  shot), then 2.5 s (`BurstRecovery`). It keeps drifting during all of it.
+- **Shot down** (`AGSEnemyCharacter::ExplodeOnDeath`, after the kill is counted): it explodes at once. Every full enemy and
+  light cop within 2.5 m flat and 4 m up or down (so it reaches the ground under it) takes 20 through `GSTargets::DamageTarget`
+  (GE_Damage / `DamageCop`), from the killer's ASC when the player shot it down, so the blast's kills are the player's (cash,
+  XP orb, health orb chance, combo, Leech, Powder Keg). Players are never in the gather. New `Damage.Source.DroneBlast` and
+  `EGSDamageSource::DroneBlast` ("Drone blast" in the run stats). The body hides (no ragdoll, no corpse) and the actor goes
+  0.2 s later. Log `[drone]` one line per blast.
+- **Its drops:** the kill's location is the ground under it (`AGSEnemyCharacter::FindGroundBelow`), so the cash, the XP
+  orb, a health orb and a Powder Keg blast start on the ground below it.
+- **`DA_Enemy_Drone`:** 20 health, 650 cm/s ±10%, MinRound 14, SpawnCost 1.5, `MaxAliveOfType` 4, $10 and 10 XP, `bRanged`,
+  drawn at 150%; in the `DA_WaveSettings` specials pool (Patrol Officer, Shield, Heavy, Grenadier, Sniper, Drone), so the
+  cap of 60 full enemies, the 50% ranged cap and "a round buys at most 4" apply. `gs.Spawn DA_Enemy_Drone`.
+- **Look** (Blender, `Art/Blender/Drone.blend`, a new file; `Art/Export/Enemies/SM_Drone.fbx` →
+  `/Game/Art/Placeholders/Enemies/SM_Drone`, 460 triangles, 60 × 60 × 23 cm, origin at its centre): a flattened octagonal
+  black body with a tapered top, four arms, motors and two-blade rotors, a camera turret under the nose, landing skids, and
+  the red light (a dome on top and a band on the nose). Slots `DroneBody` / `DroneRotor` / `DroneLight` / `DroneLens` →
+  `MI_Drone_Body` / `_Rotor` / `_Light` / `_Lens` (M_LowPoly). Only the light glows on the wind-up (`TelegraphColor` red
+  ×60; the others black), and it glows faintly red the rest of the time.
+- **Which weapons can hit it** (PIE: four drones flying with their AI round a player in god mode, all seven weapons, the
+  player's Damage at 0.03 so they lived; damage by source over 12 s; and the code):
+
+  | Weapon | Hits a drone? | Why |
+  |---|---|---|
+  | Rifle, pistol | yes | aimed at it |
+  | Floating Gun | yes (+17 in 12 s) | aimed at its centre |
+  | Razor Cards | yes (+7) | home on its centre |
+  | Lucky Coin | yes (+4) | homes on its centre; bounces to and from drones |
+  | Dynamite | yes (+4; every blast "target hit") | the 3 m blast is centred over the landing at body height, 2.55 m from a drone 3 m up |
+  | Molotov | **no** (every patch "0 enemies in it") | the patch reaches 2 m up; the drone is 3 m up. It still throws at drones (they're often the nearest) |
+  | Tomahawk | **no** (+0) | flies level at the throw height (1.4 m) with a 30 cm sweep; the drone's capsule starts at 2.55 m. It still throws at drones |
+  | Barbed Wire | **no** (+0) | it holds 10–15 m away, outside the ring; and a drone right over the ring is 2.04 m above the player's centre, just past its 2 m reach |
+  | Powder Keg | yes, under 3 m away | its blast is a 3 m sphere from where the enemy died on the ground |
+- **Test** `Enemies.Drone` (four checks, see the test table). Measured: 4 beeps before 4 bursts of 3, each beep 0.7 s and
+  each burst's first shot 0.7 s after its beep began (off by 0.001 s), flying at 3.00 m; the blast took a Beat Cop 60 → 40,
+  two light cops 30 → 10, the farther ones and the player nothing.
+- **Tests changed** (one line each): `UI.RoundHUD` killed a full enemy and expected "enemies left" to drop, untrue since
+  Prompt 64c (enemies left = light cops), so it kills a light cop of the round; `Round.BiggerWaves` required the budget left
+  to be under the cheapest special, untrue since Prompt 66 (the Drone at 1.5 is ranged and can be held back by the ranged cap
+  or its limit of 4), so it compares with the cheapest non-ranged type still below its per-round limit.
+- **Full suite:** 88 tests; 86 passed, then the two above were fixed and pass (`UI.RoundHUD`, `Round.BiggerWaves`).
+  Prompts 62–65 broke nothing else.
+- **PIE check** (town, god mode, `gs.Spawn DA_Enemy_Drone 4`): the four held 10.8–14.4 m from the player at 3.00 m up,
+  attacking; seen from the default camera they were small black quadcopters with red lights against the skyline. The weapon
+  check above was the same session.
+- **Round 30 with every special, measured as Prompt 61i's Part 4:** town, the editor maximized on the main monitor, PIE in
+  the F11 immersive viewport at 2560 × 1392, screen percentage 100, frame cap lifted, throttling off; camera preset 3 held at
+  pitch −35, god mode, cop shadows on, XPGain 0; Barbed Wire, Dynamite and Molotov at power 5, Powder Keg 10 picks, the
+  pistol on `gs.Debug.AutoFire`; seed 6301, standing on the ring road at (0, −83 m); `gs.Crowd.Stats 60` from the start of
+  round 30's Combat. Round 30's specials: 25 Shields, 16 Patrol Officers, 4 Drones, 4 Grenadiers, 3 Heavies, 2 Snipers
+  (54, budget 120; 48% ranged). Nothing was changed to make it faster.
+
+  | fps | Frame avg / p95 / worst | Game thread avg / p95 | Most light cops alive | Most full enemies alive | Frames over 33 ms |
+  |---|---|---|---|---|---|
+  | 141.3 | 7.08 / 9.43 / 23.54 ms | 5.60 / 8.60 ms | 2,470 (at 20 s) | 38 (at 20 s) | 0 |
+
+  - The most alive are from the 5 s samples (light / full: 6 / 0, 757 / 12, 1,429 / 23, 1,933 / 30, 2,470 / 38, 2,301 / 33,
+    2,000 / 28, 1,750 / 28, 1,659 / 27, 1,410 / 27, 1,261 / 22, 1,157 / 22, 1,857 / 33); round 30 is a breather round, so the
+    breather came at 45 s and round 31 at 55 s.
+  - The worst frame is a garbage collection at 1.1 s. 31.6 kills and 207 hits a second.
+  - Against Prompt 61i's Part 4 (30 Patrol Officers, half the specials): 141.0 fps, 7.09 / 8.55 / 26.72 ms, game 5.08 /
+    8.00 ms, peak 2,454 light cops and 29 specials. Twice the specials cost about 0.5 ms of game thread on average and 0.9 ms
+    at frame p95. The p95 is well under 16.7 ms, so no costs are named.
+- **Decided here, to confirm:**
+  - Flying is a movement mode on the existing enemy (above), with its steering in one StateTree task.
+  - "About 3 m above the ground" is the capsule centre 3 m above whatever is under it, a crate or a roof included: it rises
+    over low cover and roofs it can clear, and goes round anything that needs more than 12 m over the player's ground.
+  - The blast is measured flat (2.5 m) with 4 m up or down, so a drone 3 m up reaches the cops under it; measured in 3D from
+    its centre, 2.5 m would hardly reach the ground.
+  - The blast does a flat 20 (no crit, not × the player's Damage), like an enemy's explosion; it's the player's damage when
+    the player shot the drone down (otherwise nobody is credited).
+  - The drone's own kill is counted before its blast, so the blast's kills come after it in the combo.
+  - Its drops and a Powder Keg blast start on the ground under it (the toss lands there anyway).
+  - The beep is the engine's 1 kHz ping, the light flashes 6 times a second, and the shots have the carbine's 3.5° spread.
+  - It keeps drifting while it beeps and shoots (it doesn't stop like the Patrol Officer).
+  - Drawn at 150% (90 cm across) so it reads at 15 m; the capsule is a 45 cm ball.
+  - Health 20 scales with the round like every enemy (52 at round 14).
+  - The new art lives in a new `Drone.blend` (`LowPolyBody.blend` has your uncommitted changes).
+
 ---
 
 ## Console commands and CVars
@@ -5788,9 +5902,9 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 **Abilities:**
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
-  `GA_SniperShot` (Prompt 65, the Sniper).
+  `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (86; the last full run, Prompt 61i, passed all 82 then in 344.9 s)
+## Automation tests (88; the last full run, Prompt 66, passed all 88 in about 380 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5834,7 +5948,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Progression.LevelUpRewards` | DA_LevelRewards wiring; +10 per stack; damaged → two level-ups → MaxHealth +20, Health full, 2 stacks, HUD health/level/XP follow; same in RoundClear; new run removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
 | `Progression.LevelUpFeedback` | DescribeRewards "+10" / "+20 Max Health"; kill → no popup, collected orb → "+XPValue XP" at the collection point; double level-up → banner "Level 3" + "+20 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+30"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
-| `UI.RoundHUD` | PreRound: "ROUND 1", "PRE-ROUND", countdown "Round 1 in 3…" → "… 2…" a second later, no enemy count, ROUND 1 banner, no icons; gs.Round.Set 2 restarts text + countdown and shows ROUND 2; a level-up hides it and queues it again (LEVEL UP!, offer open, paused); 3.5 s with the cards up: still waiting; the pick replays ROUND 2; icons: picked upgrade x1 → same again x2 (one icon) → another upgrade (two icons); Combat: "COMBAT", no countdown, "N enemies left · N alive", a kill updates it; round 3 rolls in during round 2 (still COMBAT, no countdown); round 2's clear shows the pop-up, never a ROUND CLEAR banner; a level-up during the pop-up, then two skips start round 5 with the cards up → the stale ROUND 4 is dropped, pop-ups 2–4 and ROUND 5 show one at a time after LEVEL UP!; no frame with a banner or pop-up over LEVEL UP! or an open offer; a new run clears the icons. |
+| `UI.RoundHUD` | PreRound: "ROUND 1", "PRE-ROUND", countdown "Round 1 in 3…" → "… 2…" a second later, no enemy count, ROUND 1 banner, no icons; gs.Round.Set 2 restarts text + countdown and shows ROUND 2; a level-up hides it and queues it again (LEVEL UP!, offer open, paused); 3.5 s with the cards up: still waiting; the pick replays ROUND 2; icons: picked upgrade x1 → same again x2 (one icon) → another upgrade (two icons); Combat: "COMBAT", no countdown, "N cops · N specials", a light cop's kill lowers "enemies left" by one (since Prompt 66; was any kill); round 3 rolls in during round 2 (still COMBAT, no countdown); round 2's clear shows the pop-up, never a ROUND CLEAR banner; a level-up during the pop-up, then two skips start round 5 with the cards up → the stale ROUND 4 is dropped, pop-ups 2–4 and ROUND 5 show one at a time after LEVEL UP!; no frame with a banner or pop-up over LEVEL UP! or an open offer; a new run clears the icons. |
 | `Profile.PermanentCash` | Test slot; reset deletes the save; pickup → profile + HUD + CashEarned; spend / no overspend; no save on change; a round's clear pays its bonus into the profile and saves at the clear (one more round-clear save, bonus included, version, no owned items); new run resets CashEarned but keeps the balance; death saves; balance survives death + return to the hub (the hub's HUD shows it); quitting saves it and the next PIE session (new GameInstance) loads it (HUD too); `gs.Profile.Reset` through the console → 0 and no save file. |
 | `Round.ClearBonus` | DA_RoundClearSettings ($20 / $15 / $15, 8 s + 1.5 s per enemy); one round at a time (RollOverRemaining 0); PreRound opens round 1's record (no payout, no pop-up); Combat records its start and wave size; round 1 killed fast with no damage → base + no damage + fast clear, kept in its record, kills = wave size, profile += bonus + cash collected, round 2 starts with no countdown; the HUD pop-up "Round 1 clear  +$50" with its three lines (not the big banner); after the vacuum round 1's cash ≥ kills × CashValue, XP = kills × XPValue, profile and CashEarned += cash + bonus; round 2's record from zero, 5 damage → round 2 only (round 1 already cleared), an impossible time limit → base only, pop-up "missed" lines; gs.Round.Set stops the open round 3 with no bonus or cash; round 9 (skip) pays the same as round 1; gs.Run.Stats shows the last bonus; a new run clears payout and records. |
 | `Upgrades.StatUpgrades` | The 3 DA_Upgrade_* assets (Common, no cap, description shows +10% / +8%); ReloadSpeed ×5 via `gs.Upgrade.Grant` → 1.5, 5 GE stacks, real reload shorter (≥ ReloadTime / 1.5); Damage ×3 → 1.3; MoveSpeed ×2 → base × 1.16 and MaxWalkSpeed follows; MaxStacks 1 refuses a second pick; unknown name refused; new run removes all upgrades and restores the stats. |
@@ -5889,6 +6003,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
 | `Enemies.Grenadier` | Prompt 64, the player on the ring road (round 1, god mode off, 1000 health), a still Grenadier 15 m away throwing by hand (`ThrowGrenade`): 1) the circle (3 m) shows every frame from the throw to the blast, the blast comes 1.5 s after the throw (±0.1) and the circle goes with it; 2) a player inside takes exactly 25, a player moved 6 m away during the fuse takes none; 3) a wall between the grenade (2.2 m away) and the player blocks it (no damage, one player counted behind cover); 4) a frozen light cop and a still Beat Cop inside the circle lose no health, nor the player 6 m away. Real time (no dilation), about 7 s. |
 | `Enemies.Sniper` | Prompt 65, the player on the ring road: 1) a Sniper from `gs.Spawn` (its own 30–45 m ring) with its AI, the player still in god mode, 12 s of game time at ×2: every frame 30–45 m away (30.5 m in the run, 3 shots); 2) a still Sniper 36 m along the ring road, aimed by hand, the player swaying ±1.5 m: the laser ends on the player's chest every frame of the follow (0.0 cm off) and moves with them, then locks and holds still (0.00 cm drift) for 0.4 s (±0.05) until the shot; 3) the player who stepped 3 m sideways at the lock takes none, a player who stays put takes exactly 40 (a fresh Sniper); 4) round 12 with a pool of only Snipers and two more put in its line: never more than 2 alive or arriving, the limit reached, a third once one has died. About 12 s. |
+| `Enemies.Drone` | Prompt 66, the player on the ring road: 1) a Drone from `gs.Spawn` with its AI round a player standing still (god mode), 14 s of game time at ×2: every burst came after a beep (beeps = telegraphs, at least 2 bursts, no shot without a beep before it and none past the burst of 3), each beep (the flashing light) lasted 0.7 s and each burst's first shot came 0.7 s after it began (±0.08 s; measured 0.001); 2) a still Drone 3 m over the road shot down by the player: it explodes once, a Beat Cop 1.5 m away takes 20 (60 → 40) and one 3.8 m away none, two light cops within 2.5 m take 20 (30 → 10) and one 4.2 m away none, the player 1.8 m away none (god mode off); 3) round 14 with a pool of only Drones and two more put in its line, game time ×4: never more than 4 alive or arriving, the limit reached, a fifth once one has died; 4) a new run (`RestartRunWithSeed`) leaves no Drone and none explodes on the way out. About 8 s. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5920,6 +6035,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   | Shield (Prompt 62; drawn at 125% with a 125% capsule) | 60, shield 150 (both x the round's health multiplier) | 312 (±10%; the full Beat Cop's 520 x its own factor once the shield breaks) | 15 dmg bash, 0.6 s wind-up (glow), 0.8 s recovery, range 170; the shield stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120°, turns 120°/s; after the break the Beat Cop's melee | 2 | 6 | $20, 20 XP |
   | Heavy (Prompt 63; drawn at 160% with a 160% capsule) | 480 | 260 (±10%) | ground slam: stops within 4 m, a 3 m red circle 2 m in front toward the player, 1.0 s wind-up (glow + circle filling), 30 dmg to a player inside it when it lands (players only), 1.2 s recovery; at most 3 alive; always drops a health orb | 6 | 10 | $40, 40 XP |
   | Grenadier (Prompt 64; drawn at 115% with a 115% capsule) | 45 | 430 (±12%) | ranged AI at 12–20 m, backs off < 8 m, no clear line needed; every 4 s at most, within 22 m, a grenade lobbed at the player's spot (1.0 s flight), a 3 m red circle filling for 1.5 s, then 25 dmg to a player inside with no cover between (players only), 0.6 s recovery | 2 | 8 | $15, 15 XP |
+  | Drone (Prompt 66; flies; drawn at 150%, a 45 cm ball capsule) | 20 | 650 (±10%) | flies 3 m over the ground, holds 10–15 m from the player and drifts round at 150 cm/s; with a clear line a 0.7 s beep (red light flashing), then 3 shots 0.2 s apart (5 each, the Patrol Officer's bolt, 3.5° spread), then 2.5 s; shot down it explodes: 20 to every enemy and light cop within 2.5 m (the player's kills); at most 4 alive | 1.5 | 14 | $10, 10 XP |
   | Sniper (Prompt 65; drawn at 115% with a 115% capsule) | 40 | 400 (±10%) | spawns 30–45 m out and holds a spot 30–45 m away with a clear line (a new spot after 3 s without one), backs off inside 15 m; laser follows 1.5 s, locks 0.4 s (bright, flashing, sound, body glow), then one shot along the locked line at 20,000 cm/s, 40 dmg, 80 m (passes enemies and light cops); 3 s before the next aim; at most 2 alive | 3 | 12 | $20, 20 XP |
 
   XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
@@ -6115,6 +6231,15 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Drone (Prompt 66):
+  - The Molotov and the Tomahawk can't reach a drone (3 m up) but still pick drones as targets when they're the nearest, so
+    those throws are wasted; Barbed Wire never reaches one (it holds 10–15 m away, and the ring reaches 2 m up). Not changed.
+  - Its steering only looks 4 m ahead and straight down: it can scrape along a wall it slides past, and with a tall landmark
+    between it and its spot it goes round by trying ±40° to ±120°, not by a path. In the town that was enough in the test
+    and the PIE check; the city (67) may need more.
+  - No rotor spin or tilt (one static mesh); it turns to face the player.
+  - The beep (`1kSineTonePing`) and the blast effect and sound are engine / editor placeholders.
+  - Run-stats kills count it as `Drone`; its blast's damage shows as "Drone blast".
 - Sniper (Prompt 65):
   - No aiming or firing animation: the Sniper holds the rifle in the `ABP_Unarmed` hand pose, so the laser starts at the
     muzzle of a rifle that points off to the side; it turns its body toward the player while following.
@@ -6722,8 +6847,8 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 64b. ~~**Special enemies: twice as many, half ranged.**~~ Done (see Prompt 64b).
 64c. ~~**A round clears with its crowd.**~~ Done (see Prompt 64c).
 65. ~~**Sniper** (round 12).~~ Done (see Prompt 65).
-66. **Drone** (round 14). **Next.**
-66b. **A run starts with the pistol only.**
+66. ~~**Drone** (round 14).~~ Done (see Prompt 66). All eight enemy types are built.
+66b. **A run starts with the pistol only.** **Next.**
 66c. **Balance report.**
 66d. **Damage rebalance.**
 67. **The city map:** a 500 × 500 m city graybox with a 100 m ceiling replaces the town (NavMesh, boundary, spawns,

@@ -127,6 +127,22 @@ public:
 	int32 GetWaveRound() const { return WaveRound; }
 	void SetWaveRound(int32 Round) { WaveRound = Round; }
 
+	/** Prompt 66: a flying type (UGSEnemyData::bFlying, the Drone). */
+	bool IsFlying() const;
+
+	/** Prompt 66: the static body (UGSEnemyData::StaticBodyMesh); no mesh on the walking types (tests). */
+	UStaticMeshComponent* GetStaticBodyComponent() const { return StaticBodyComponent; }
+
+	/**
+	 * Prompt 66: the top of whatever is under Location (world geometry: WorldStatic / WorldDynamic; pawns don't count),
+	 * traced down from FromHeight above Location's Z. False if nothing is there.
+	 */
+	static bool FindGroundBelow(const UWorld* World, const FVector& Location, float FromHeight, float& OutGroundZ, const AActor* Ignore = nullptr);
+
+	// Prompt 66, tests and debug: every death blast (the Drone's) in this process, and what the last one hit.
+	static int32 GetDeathBlasts();
+	static int32 GetLastDeathBlastHits();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -159,7 +175,15 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shield")
 	TObjectPtr<UGSEnemyShieldComponent> ShieldComponent;
 
+	/** Prompt 66: a static body (the Drone), used instead of the skeletal mesh when EnemyData->StaticBodyMesh is set. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Look")
+	TObjectPtr<UStaticMeshComponent> StaticBodyComponent;
+
 private:
+	/** Prompt 66: the Drone's blast when it dies (EnemyData->DeathBlastRadius > 0). */
+	void ExplodeOnDeath(AActor* Killer);
+	/** Prompt 66: a flashing wind-up glow (EnemyData->TelegraphFlashRate). */
+	bool IsFlashingTelegraph() const;
 	void UpdateAimLaser();
 	void ApplyEnemyDataVisuals();
 	void InitializeStats();
@@ -179,6 +203,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Telegraphing)
 	bool bTelegraphing = false;
+
+	/** When the wind-up glow last came on (a flashing glow starts at its brightest). */
+	double TelegraphStartTime = 0.0;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> BodyMaterials;

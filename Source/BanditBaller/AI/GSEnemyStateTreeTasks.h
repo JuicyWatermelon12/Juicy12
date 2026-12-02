@@ -247,6 +247,73 @@ struct BANDITBALLER_API FGSStateTreeTask_SniperAttack : public FStateTreeTaskCom
 	float TurnRate = 360.f;
 };
 
+// ---------------------------------------------------------------------------
+// Drone (Prompt 66, ST_Drone)
+//
+//   Idle --succeeded--> Fly --failed (target lost)--> Idle
+// ---------------------------------------------------------------------------
+
+USTRUCT()
+struct FGSStateTreeDroneFlyInstanceData
+{
+	GENERATED_BODY()
+
+	/** Where round the target it wants to be (degrees, from the target). */
+	UPROPERTY()
+	float OrbitAngle = 0.f;
+
+	/** How far from the target it holds (PreferredRangeMin..Max, rolled on the run stream). */
+	UPROPERTY()
+	float OrbitRadius = 1250.f;
+
+	/** +1 / -1: which way it drifts round the target. */
+	UPROPERTY()
+	float DriftSign = 1.f;
+
+	/** Seconds until the drift may turn round (run stream). */
+	UPROPERTY()
+	float DriftFlipTimer = 5.f;
+
+	/** Seconds until the next steering plan. */
+	UPROPERTY()
+	float PlanTimer = 0.f;
+
+	/** Seconds since the last plan (the drift moves by this much). */
+	UPROPERTY()
+	float SincePlan = 0.f;
+
+	/** The planned velocity (cm/s), fed to the movement every frame. */
+	UPROPERTY()
+	FVector DesiredVelocity = FVector::ZeroVector;
+};
+
+/**
+ * The Drone's whole behaviour: it flies (CharacterMovement's flying mode, no NavMesh) to PreferredRangeMin..Max from the
+ * target and drifts round it at DriftSpeed, its capsule centre HoverHeight above whatever is under it and under a point
+ * LookAhead ahead (so it rises over low cover before it gets there). Anything it would have to climb above MaxFlyHeight to
+ * clear, it steers round. It stays inside the map boundary and under its ceiling, turns to face the target, and starts its
+ * Ability.Attack.Ranged (GA_EnemyFire: the beep and flashing light, then the burst) whenever it has a clear line and isn't
+ * attacking already. Plans every PlanInterval. Fails if the target is lost.
+ */
+USTRUCT(meta = (DisplayName = "GS Drone Fly", Category = "BanditBaller|Enemy"))
+struct BANDITBALLER_API FGSStateTreeTask_DroneFly : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FGSStateTreeDroneFlyInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	float PlanInterval = 0.1f;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	float TurnRate = 360.f;
+};
+
 /** True when the target is closer than the enemy's RetreatRange. */
 USTRUCT(meta = (DisplayName = "GS Target Too Close", Category = "BanditBaller|Enemy"))
 struct BANDITBALLER_API FGSStateTreeCondition_TargetTooClose : public FStateTreeConditionCommonBase

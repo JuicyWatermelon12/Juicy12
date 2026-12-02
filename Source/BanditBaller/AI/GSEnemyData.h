@@ -8,6 +8,7 @@
 #include "GSEnemyData.generated.h"
 
 class UAnimInstance;
+class UGameplayEffect;
 class UGSAbilitySet;
 class UGSWeaponData;
 class UMaterialInterface;
@@ -73,6 +74,20 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
 	TArray<FGSMeshAttachment> MeshAttachments;
+
+	/**
+	 * Prompt 66: a static mesh body instead of the skeletal Mesh (the Drone), centred on the capsule and facing +X. Its
+	 * material slots get SlotMaterials like the skeletal body's (TelegraphAmount on every slot).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
+	TObjectPtr<UStaticMesh> StaticBodyMesh;
+
+	/**
+	 * Prompt 66: the wind-up glow flashes this many times a second instead of holding steady (0 = steady, every walking
+	 * type). The Drone's red light.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look", meta = (ClampMin = "0", Units = "Hz"))
+	float TelegraphFlashRate = 0.f;
 
 	/** Scale of the body mesh (and its props): e.g. (0.85, 0.85, 1) for a lean build. The capsule doesn't change. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
@@ -243,6 +258,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0", Units = "s"))
 	float AimTelegraphTime = 0.4f;
 
+	/** Prompt 66: plays at the enemy when the aim telegraph starts (the Drone's beep). Unset = silent (the Patrol Officer). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged")
+	TObjectPtr<USoundBase> AimTelegraphSound;
+
 	/** Shots per burst; spacing comes from Weapon->FireRateRPM. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "1"))
 	int32 BurstCount = 4;
@@ -388,6 +407,80 @@ public:
 	TObjectPtr<USoundBase> SniperLockSound;
 
 	bool HasSniperAim() const { return SniperFollowTime > 0.f; }
+
+	// --- Flying (Prompt 66: the Drone; ST_Drone's GS Drone Fly task) ---
+
+	/**
+	 * A flying enemy: CharacterMovement's flying mode, no NavMesh. It keeps its capsule centre HoverHeight above whatever is
+	 * under it (and under a point ahead, so it rises over low cover in time), holds PreferredRangeMin..Max from the target
+	 * and drifts round it at DriftSpeed. Its capsule ignores pawns (it never bumps the player or other enemies); walls, the
+	 * map boundary and its ceiling still stop it. It starts its Ability.Attack.Ranged whenever it has a clear line.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying")
+	bool bFlying = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "0", Units = "cm"))
+	float HoverHeight = 300.f;
+
+	/** The flying body's capsule (round: radius = half height for a ball). Replaces the class's capsule and CapsuleScale. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "1", Units = "cm"))
+	float FlyingCapsuleRadius = 35.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "1", Units = "cm"))
+	float FlyingCapsuleHalfHeight = 35.f;
+
+	/** How fast it drifts round the target once it holds its range. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "0", Units = "cm/s"))
+	float DriftSpeed = 150.f;
+
+	/** Up and down speed. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "1", Units = "cm/s"))
+	float ClimbSpeed = 400.f;
+
+	/**
+	 * The highest it climbs, above the ground under the target. Something it would need to climb higher than this to clear
+	 * (a tower, a landmark) it flies round instead. Never above the map ceiling either.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "0", Units = "cm"))
+	float MaxFlyHeight = 1200.f;
+
+	/** How far ahead it looks for cover to rise over or go round. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Flying", meta = (ClampMin = "0", Units = "cm"))
+	float LookAhead = 400.f;
+
+	bool IsFlying() const { return bFlying; }
+
+	// --- Death blast (Prompt 66: the Drone explodes when it is shot down) ---
+
+	/**
+	 * > 0: when it dies it explodes at once: every enemy and light cop within this radius (flat) and DeathBlastMaxHeight up
+	 * or down takes DeathBlastDamage, from the killer's ASC (a player's kill: the blast's kills are the player's too). The
+	 * player is never hurt. Its body is hidden (no ragdoll). 0 = no blast (every walking type).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast", meta = (ClampMin = "0", Units = "cm"))
+	float DeathBlastRadius = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast", meta = (ClampMin = "0"))
+	float DeathBlastDamage = 20.f;
+
+	/** GE_Damage (SetByCaller Data.Damage), the full enemies' damage path; light cops take DamageCop with the same numbers. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast")
+	TSubclassOf<UGameplayEffect> DeathBlastDamageEffect;
+
+	/** Reach up or down from the body (it flies 3 m up: enough to reach the ground under it). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast", meta = (ClampMin = "0", Units = "cm"))
+	float DeathBlastMaxHeight = 400.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast")
+	TObjectPtr<UNiagaraSystem> DeathBlastEffect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast", meta = (ClampMin = "0"))
+	float DeathBlastEffectScale = 0.8f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "DeathBlast")
+	TObjectPtr<USoundBase> DeathBlastSound;
+
+	bool HasDeathBlast() const { return DeathBlastRadius > 0.f; }
 
 	// --- Wave budget (generated waves past the last DT_Waves row) ---
 

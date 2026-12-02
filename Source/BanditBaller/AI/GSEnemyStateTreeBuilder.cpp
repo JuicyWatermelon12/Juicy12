@@ -4,8 +4,8 @@
 // (the MCP StateTree tools can only inspect trees). The result is a normal StateTree asset that can
 // be opened and edited in the StateTree editor afterwards.
 //
-// Console:  gs.Editor.BuildEnemyStateTree [melee|ranged|sniper|all] [/Game/Path/ST_Name]
-//           (default: all -> /Game/BanditBaller/Enemies/ST_BeatCop, ST_PatrolOfficer and ST_Sniper)
+// Console:  gs.Editor.BuildEnemyStateTree [melee|ranged|sniper|drone|all] [/Game/Path/ST_Name]
+//           (default: all -> /Game/BanditBaller/Enemies/ST_BeatCop, ST_PatrolOfficer, ST_Sniper and ST_Drone)
 
 #if WITH_EDITOR
 
@@ -126,6 +126,22 @@ namespace GSStateTreeBuilder
 		BackOff.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Position);
 	}
 
+	/** Prompt 66: the Drone (ST_Drone). One task flies, holds its range, drifts and starts the burst. */
+	static void BuildDroneEnemyTree(UStateTreeEditorData& EditorData)
+	{
+		UStateTreeState& Root = EditorData.AddRootState();
+
+		UStateTreeState& Idle = Root.AddChildState(TEXT("Idle"));
+		Idle.AddTask<FGSStateTreeTask_WaitForTarget>();
+
+		UStateTreeState& Fly = Root.AddChildState(TEXT("Fly"));
+		Fly.AddTask<FGSStateTreeTask_DroneFly>();
+
+		Idle.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState, &Fly);
+		Idle.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &Idle);
+		Fly.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Idle);
+	}
+
 	using FLayoutBuilder = void (*)(UStateTreeEditorData&);
 
 	static void BuildTree(const FString& PackagePath, FLayoutBuilder Layout)
@@ -202,15 +218,20 @@ namespace GSStateTreeBuilder
 			BuildTree(PathOverride.IsEmpty() || Which == TEXT("all") ? TEXT("/Game/BanditBaller/Enemies/ST_Sniper") : PathOverride, &BuildSniperEnemyTree);
 			bKnown = true;
 		}
+		if (Which == TEXT("drone") || Which == TEXT("all"))
+		{
+			BuildTree(PathOverride.IsEmpty() || Which == TEXT("all") ? TEXT("/Game/BanditBaller/Enemies/ST_Drone") : PathOverride, &BuildDroneEnemyTree);
+			bKnown = true;
+		}
 		if (!bKnown)
 		{
-			UE_LOG(LogBanditBaller, Error, TEXT("gs.Editor.BuildEnemyStateTree: unknown layout '%s' (melee|ranged|sniper|all)"), *Which);
+			UE_LOG(LogBanditBaller, Error, TEXT("gs.Editor.BuildEnemyStateTree: unknown layout '%s' (melee|ranged|sniper|drone|all)"), *Which);
 		}
 	}
 
 	static FAutoConsoleCommand BuildEnemyStateTreeCommand(
 		TEXT("gs.Editor.BuildEnemyStateTree"),
-		TEXT("Build/rebuild enemy StateTree assets from code. Usage: gs.Editor.BuildEnemyStateTree [melee|ranged|sniper|all] [/Game/Path/ST_Name]"),
+		TEXT("Build/rebuild enemy StateTree assets from code. Usage: gs.Editor.BuildEnemyStateTree [melee|ranged|sniper|drone|all] [/Game/Path/ST_Name]"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&BuildCommand));
 }
 

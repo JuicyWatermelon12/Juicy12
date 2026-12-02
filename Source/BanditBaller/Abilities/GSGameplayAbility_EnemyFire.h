@@ -56,6 +56,9 @@ public:
 	/** Shots this ability instance has fired (tests). */
 	int32 GetShotsFired() const { return ShotsFired; }
 
+	/** Prompt 66: every aim-telegraph sound (UGSEnemyData::AimTelegraphSound, the Drone's beep) in this process (tests). */
+	static int32 GetBeepsPlayed();
+
 private:
 	int32 ShotsFired = 0;
 };

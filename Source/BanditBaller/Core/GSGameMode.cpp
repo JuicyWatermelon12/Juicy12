@@ -121,6 +121,12 @@ void AGSGameMode::HandleEnemyKilled(AActor* Enemy, AActor* Killer)
 	Kill.Enemy = Enemy;
 	Kill.Killer = Killer;
 	Kill.Location = Enemy ? Enemy->GetActorLocation() : FVector::ZeroVector;
+	// Prompt 66: a flying enemy's drops (and a Powder Keg blast) start on the ground under it.
+	float GroundZ = 0.f;
+	if (EnemyCharacter && EnemyCharacter->IsFlying() && AGSEnemyCharacter::FindGroundBelow(GetWorld(), Kill.Location, 0.f, GroundZ, Enemy))
+	{
+		Kill.Location.Z = GroundZ + 50.f;
+	}
 	Kill.TypeName = GetEnemyTypeName(Enemy);
 	Kill.Round = GetEnemyStatsRound(Enemy);
 	Kill.CashValue = EnemyData ? EnemyData->CashValue : 0;

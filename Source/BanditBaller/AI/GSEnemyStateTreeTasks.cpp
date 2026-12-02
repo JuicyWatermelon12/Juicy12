@@ -6,7 +6,9 @@
 #include "GSEnemyCharacter.h"
 #include "GSEnemyData.h"
 #include "GSGameplayTags.h"
+#include "GSMapBoundary.h"
 #include "GSRunRandom.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "NavigationSystem.h"
@@ -678,6 +680,200 @@ void FGSStateTreeTask_SniperAttack::ExitState(FStateTreeExecutionContext& Contex
 		const FGameplayTagContainer Tags(GSGameplayTags::Ability_Attack_Ranged);
 		ASC->CancelAbilities(&Tags);
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Drone (Prompt 66)
+// ---------------------------------------------------------------------------
+
+namespace GSDroneTasks
+{
+	/** Directions tried, in degrees from the way it wants to go, when that way is blocked by something too tall. */
+	constexpr float DroneTryOffsets[] = { 0.f, 40.f, -40.f, 80.f, -80.f, 120.f, -120.f };
+	/** It keeps this far inside the map boundary's walls and below its ceiling. */
+	constexpr float DroneBoundaryMargin = 400.f;
+	constexpr float DroneCeilingMargin = 150.f;
+	/** Vertical speed per cm off its height (it eases onto it). */
+	constexpr float DroneClimbGain = 3.f;
+	/** Horizontal speed per cm off its spot (it slows down as it arrives). */
+	constexpr float DroneArriveGain = 1.5f;
+	/** How often the drift may turn round, seconds (run stream). */
+	constexpr float DroneFlipMin = 4.f;
+	constexpr float DroneFlipMax = 9.f;
+	/** Farther than this beyond its range it heads straight in (no drift). */
+	constexpr float DroneApproachSlack = 300.f;
+	/** It starts a burst only within PreferredRangeMax plus this. */
+	constexpr float DroneAttackSlack = 500.f;
+
+	/** The height its capsule centre wants over Point: the top of whatever is under it plus HoverHeight. */
+	float NeededZ(const UWorld& World, const AGSEnemyCharacter& Drone, const UGSEnemyData& Data, const FVector& Point, float SearchTopZ)
+	{
+		float GroundZ = 0.f;
+		if (AGSEnemyCharacter::FindGroundBelow(&World, FVector(Point.X, Point.Y, SearchTopZ), 0.f, GroundZ, &Drone))
+		{
+			return GroundZ + Data.HoverHeight;
+		}
+		return Point.Z; // nothing under it (off the map): keep the height it has
+	}
+}
+
+EStateTreeRunStatus FGSStateTreeTask_DroneFly::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context);
+	AGSEnemyCharacter* Drone = GSEnemyTasks::GetEnemy(AIC);
+	const AActor* Target = AIC ? AIC->GetTargetActor() : nullptr;
+	const UGSEnemyData* EnemyData = Drone ? Drone->GetEnemyData() : nullptr;
+	if (!Drone || !Target || !EnemyData)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	const FVector FromTarget = Drone->GetActorLocation() - Target->GetActorLocation();
+	Data.OrbitAngle = FMath::RadiansToDegrees(FMath::Atan2(FromTarget.Y, FromTarget.X));
+	Data.OrbitRadius = UGSRunRandom::FRandRange(Drone, EnemyData->PreferredRangeMin, FMath::Max(EnemyData->PreferredRangeMin, EnemyData->PreferredRangeMax));
+	Data.DriftSign = UGSRunRandom::RollChance(Drone, 0.5f) ? 1.f : -1.f;
+	Data.DriftFlipTimer = UGSRunRandom::FRandRange(Drone, GSDroneTasks::DroneFlipMin, GSDroneTasks::DroneFlipMax);
+	Data.PlanTimer = 0.f;
+	Data.SincePlan = 0.f;
+	Data.DesiredVelocity = FVector::ZeroVector;
+	return Tick(Context, 0.f);
+}
+
+EStateTreeRunStatus FGSStateTreeTask_DroneFly::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	using namespace GSDroneTasks;
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context);
+	AGSEnemyCharacter* Drone = GSEnemyTasks::GetEnemy(AIC);
+	AActor* Target = AIC ? AIC->GetTargetActor() : nullptr;
+	const UGSEnemyData* EnemyData = Drone ? Drone->GetEnemyData() : nullptr;
+	UWorld* World = Drone ? Drone->GetWorld() : nullptr;
+	UCharacterMovementComponent* Movement = Drone ? Drone->GetCharacterMovement() : nullptr;
+	if (!Target || !EnemyData || !World || !Movement)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+
+	Data.SincePlan += DeltaTime;
+	Data.PlanTimer -= DeltaTime;
+	Data.DriftFlipTimer -= DeltaTime;
+	if (Data.DriftFlipTimer <= 0.f)
+	{
+		Data.DriftSign = UGSRunRandom::RollChance(Drone, 0.5f) ? -Data.DriftSign : Data.DriftSign;
+		Data.DriftFlipTimer = UGSRunRandom::FRandRange(Drone, DroneFlipMin, DroneFlipMax);
+	}
+
+	if (Data.PlanTimer <= 0.f)
+	{
+		Data.PlanTimer = PlanInterval;
+		const float Elapsed = Data.SincePlan;
+		Data.SincePlan = 0.f;
+
+		const FVector Pos = Drone->GetActorLocation();
+		const FVector TargetPos = Target->GetActorLocation();
+		const float Radius = FMath::Max(Data.OrbitRadius, 100.f);
+		const FVector FromTarget = Pos - TargetPos;
+		const float Dist = FromTarget.Size2D();
+
+		// Where it wants to be: on its circle round the target. Far out it heads straight in; on the circle it drifts round.
+		if (Dist > Radius + DroneApproachSlack)
+		{
+			Data.OrbitAngle = FMath::RadiansToDegrees(FMath::Atan2(FromTarget.Y, FromTarget.X));
+		}
+		else
+		{
+			Data.OrbitAngle += Data.DriftSign * FMath::RadiansToDegrees(EnemyData->DriftSpeed / Radius) * Elapsed;
+		}
+		const float AngleRad = FMath::DegreesToRadians(Data.OrbitAngle);
+		FVector Goal = TargetPos + FVector(FMath::Cos(AngleRad), FMath::Sin(AngleRad), 0.f) * Radius;
+
+		// Inside the map boundary's walls, under its ceiling, and no higher than MaxFlyHeight over the target's ground.
+		float MaxZ = Pos.Z + 100000.f;
+		float TargetGroundZ = TargetPos.Z;
+		if (AGSEnemyCharacter::FindGroundBelow(World, TargetPos, 0.f, TargetGroundZ, Target))
+		{
+			MaxZ = TargetGroundZ + EnemyData->MaxFlyHeight;
+		}
+		if (const AGSMapBoundary* Boundary = AGSMapBoundary::Find(World))
+		{
+			const FBox Bounds = Boundary->GetPlayBounds();
+			Goal.X = FMath::Clamp(Goal.X, Bounds.Min.X + DroneBoundaryMargin, Bounds.Max.X - DroneBoundaryMargin);
+			Goal.Y = FMath::Clamp(Goal.Y, Bounds.Min.Y + DroneBoundaryMargin, Bounds.Max.Y - DroneBoundaryMargin);
+			MaxZ = FMath::Min(MaxZ, Boundary->GetCeilingZ() - Drone->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - DroneCeilingMargin);
+		}
+
+		FVector ToGoal = Goal - Pos;
+		ToGoal.Z = 0.f;
+		const float HorizontalSpeed = FMath::Min(Movement->MaxFlySpeed, static_cast<float>(ToGoal.Size()) * DroneArriveGain);
+		const FVector WantDir = ToGoal.GetSafeNormal();
+
+		// Over low cover, round anything taller than it may climb: the height it needs here and a little ahead, along the
+		// way it wants to go, else the nearest way round (drift side first).
+		const float SearchTop = MaxZ + 200.f;
+		const float HereZ = NeededZ(*World, *Drone, *EnemyData, Pos, SearchTop);
+		float NeedZ = HereZ;
+		FVector Dir = FVector::ZeroVector;
+		if (WantDir.IsNearlyZero())
+		{
+			Dir = FVector::ZeroVector; // holding its spot
+		}
+		else
+		{
+			bool bFound = false;
+			for (float Offset : DroneTryOffsets)
+			{
+				const FVector TryDir = WantDir.RotateAngleAxis(Offset * Data.DriftSign, FVector::UpVector);
+				const FVector Ahead = Pos + TryDir * EnemyData->LookAhead;
+				const float AheadZ = FMath::Max(HereZ, NeededZ(*World, *Drone, *EnemyData, Ahead, SearchTop));
+				if (AheadZ <= MaxZ)
+				{
+					Dir = TryDir;
+					NeedZ = AheadZ;
+					bFound = true;
+					break;
+				}
+			}
+			if (!bFound)
+			{
+				Data.DriftSign = -Data.DriftSign; // boxed in this way: try the other way round next
+			}
+		}
+		const float TargetZ = FMath::Min(NeedZ, MaxZ);
+		const float ClimbSpeed = FMath::Max(EnemyData->ClimbSpeed, 1.f);
+		const float VerticalSpeed = FMath::Clamp((TargetZ - static_cast<float>(Pos.Z)) * DroneClimbGain, -ClimbSpeed, ClimbSpeed);
+		Data.DesiredVelocity = Dir * HorizontalSpeed + FVector(0.f, 0.f, VerticalSpeed);
+	}
+
+	// Fly: the planned velocity as movement input (flying mode: speed = input x MaxFlySpeed).
+	const float MaxSpeed = FMath::Max(Movement->MaxFlySpeed, 1.f);
+	const float Speed = Data.DesiredVelocity.Size();
+	if (Speed > 1.f)
+	{
+		Drone->AddMovementInput(Data.DesiredVelocity / Speed, FMath::Min(Speed / MaxSpeed, 1.f));
+	}
+
+	// Face the target.
+	const FVector ToTarget = (Target->GetActorLocation() - Drone->GetActorLocation()).GetSafeNormal2D();
+	if (!ToTarget.IsNearlyZero())
+	{
+		Drone->SetActorRotation(FMath::RInterpConstantTo(Drone->GetActorRotation(), ToTarget.Rotation(), DeltaTime, TurnRate));
+	}
+
+	// Attack whenever it can: a clear line, in range, not attacking already (the burst ends with its 2.5 s wait).
+	UAbilitySystemComponent* ASC = Drone->GetAbilitySystemComponent();
+	FGameplayAbilitySpec* Spec = ASC ? GSEnemyTasks::FindAttackSpec(*ASC, GSGameplayTags::Ability_Attack_Ranged) : nullptr;
+	if (Spec && !Spec->IsActive()
+		&& FVector::DistSquared2D(Drone->GetActorLocation(), Target->GetActorLocation()) <= FMath::Square(EnemyData->PreferredRangeMax + DroneAttackSlack)
+		&& Drone->HasClearShotAt(*Target))
+	{
+		ASC->TryActivateAbility(Spec->Handle);
+	}
+	return EStateTreeRunStatus::Running;
+}
+
+void FGSStateTreeTask_DroneFly::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	Context.GetInstanceData(*this).DesiredVelocity = FVector::ZeroVector;
 }
 
 // ---------------------------------------------------------------------------

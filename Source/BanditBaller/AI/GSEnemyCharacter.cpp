@@ -2,7 +2,13 @@
 
 #include "GSEnemyCharacter.h"
 #include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
+#include "GSEffects.h"
+#include "GSGameplayEffects.h"
+#include "GSGameplayTags.h"
+#include "GSPlayerState.h"
+#include "GSTarget.h"
 #include "BrainComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -38,6 +44,12 @@ namespace
 
 	/** Where an enemy's clear-line checks start: its shoulder, this far above its centre (x CapsuleScale). */
 	constexpr float EnemyShoulderHeight = 50.f;
+
+	/** Prompt 66: the death blast's counters (names unique to this file: the unity build). */
+	int32 GSEnemyDeathBlasts = 0;
+	int32 GSEnemyLastDeathBlastHits = 0;
+	/** A flying body that dies is gone this long after (it exploded; no ragdoll). */
+	constexpr float GSEnemyExplodedLifetime = 0.2f;
 }
 
 AGSEnemyCharacter::AGSEnemyCharacter()
@@ -79,7 +91,14 @@ AGSEnemyCharacter::AGSEnemyCharacter()
 	AimLaserComponent->SetCastShadow(false);
 	AimLaserComponent->SetHiddenInGame(true);
 
-	// Tick only runs while the laser is visible.
+	// Prompt 66: a static body (the Drone); empty and hidden on the walking types.
+	StaticBodyComponent = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StaticBody"));
+	StaticBodyComponent->SetupAttachment(RootComponent);
+	StaticBodyComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	StaticBodyComponent->SetGenerateOverlapEvents(false);
+	StaticBodyComponent->SetCanEverAffectNavigation(false);
+
+	// Tick only runs while the laser is visible (or a flashing wind-up glow is on).
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
@@ -114,6 +133,17 @@ void AGSEnemyCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	ApplyEnemyDataVisuals();
+
+	// Prompt 66: a flying type flies (no NavMesh, no gravity); its fly task steers it and turns it toward its target.
+	if (IsFlying())
+	{
+		UCharacterMovementComponent* CMC = GetCharacterMovement();
+		CMC->DefaultLandMovementMode = MOVE_Flying;
+		CMC->SetMovementMode(MOVE_Flying);
+		CMC->bOrientRotationToMovement = false;
+		CMC->BrakingDecelerationFlying = 1200.f;
+		CMC->bUseSeparateBrakingFriction = false;
+	}
 
 	AbilitySystemComponent->InitAbilityActorInfo(this, this);
 	AbilitySystemComponent->GetGameplayAttributeValueChangeDelegate(UGSAttributeSet::GetMoveSpeedAttribute())
@@ -163,17 +193,33 @@ void AGSEnemyCharacter::ApplyEnemyDataVisuals()
 		}
 	}
 
+	// Prompt 66: a flying body has its own round capsule (no CapsuleScale), and a static body mesh at the capsule's centre.
+	if (EnemyData->IsFlying())
+	{
+		GetCapsuleComponent()->SetCapsuleSize(EnemyData->FlyingCapsuleRadius, FMath::Max(EnemyData->FlyingCapsuleHalfHeight, EnemyData->FlyingCapsuleRadius));
+		// It never bumps the player or another enemy (pawns pass through it); walls, the boundary and the ceiling still stop it.
+		GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	}
+	UMeshComponent* BodyComp = MeshComp;
+	if (EnemyData->StaticBodyMesh)
+	{
+		StaticBodyComponent->SetStaticMesh(EnemyData->StaticBodyMesh);
+		StaticBodyComponent->SetRelativeScale3D(EnemyData->MeshScale);
+		StaticBodyComponent->SetCastShadow(true);
+		BodyComp = StaticBodyComponent;
+	}
+
 	// One dynamic material per slot (the slot's own entry, else the fallback), so the wind-up glow (TelegraphAmount)
 	// reaches every part of the body.
 	BodyMaterials.Reset();
-	const TArray<FName> SlotNames = MeshComp->GetMaterialSlotNames();
-	for (int32 Slot = 0; Slot < MeshComp->GetNumMaterials(); ++Slot)
+	const TArray<FName> SlotNames = BodyComp->GetMaterialSlotNames();
+	for (int32 Slot = 0; Slot < BodyComp->GetNumMaterials(); ++Slot)
 	{
 		const TObjectPtr<UMaterialInterface>* Entry = SlotNames.IsValidIndex(Slot) ? EnemyData->SlotMaterials.Find(SlotNames[Slot]) : nullptr;
 		UMaterialInterface* Source = (Entry && *Entry) ? Entry->Get() : EnemyData->BodyMaterial.Get();
 		if (Source)
 		{
-			BodyMaterials.Add(MeshComp->CreateDynamicMaterialInstance(Slot, Source));
+			BodyMaterials.Add(BodyComp->CreateDynamicMaterialInstance(Slot, Source));
 		}
 	}
 
@@ -202,7 +248,8 @@ void AGSEnemyCharacter::ApplyEnemyDataVisuals()
 		HealthBarComponent->InitWidget();
 	}
 
-	if (const UGSWeaponData* Weapon = EnemyData->Weapon)
+	const UGSWeaponData* Weapon = EnemyData->Weapon;
+	if (Weapon && Weapon->Mesh) // a gun with no mesh (the Drone's, Prompt 66) isn't attached anywhere
 	{
 		WeaponMeshComponent->SetStaticMesh(Weapon->Mesh);
 		WeaponMeshComponent->AttachToComponent(MeshComp, FAttachmentTransformRules::SnapToTargetNotIncludingScale, Weapon->AttachSocket);
@@ -231,8 +278,9 @@ AGSEnemyCharacter* AGSEnemyCharacter::SpawnEnemy(UWorld* World, UGSEnemyData* In
 		return nullptr;
 	}
 	// Standing on the ground with its own capsule (a bigger type, CapsuleScale, would otherwise start in the ground; Prompt 63).
+	// A flying type (Prompt 66) starts at its hover height over the point.
 	const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * FMath::Max(InEnemyData->CapsuleScale, 0.1f);
-	const FVector Location = NavLocation + FVector(0.f, 0.f, HalfHeight + 2.f);
+	const FVector Location = NavLocation + FVector(0.f, 0.f, InEnemyData->IsFlying() ? InEnemyData->HoverHeight : HalfHeight + 2.f);
 	const FTransform Transform((FaceTowards - Location).GetSafeNormal2D().Rotation(), Location);
 
 	AGSEnemyCharacter* Enemy = World->SpawnActorDeferred<AGSEnemyCharacter>(AGSEnemyCharacter::StaticClass(), Transform,
@@ -266,8 +314,42 @@ FVector AGSEnemyCharacter::GetMuzzleLocation() const
 		const FVector LocalOffset = (EnemyData && EnemyData->Weapon) ? EnemyData->Weapon->MuzzleOffset : FVector::ZeroVector;
 		return WeaponMeshComponent->GetComponentTransform().TransformPosition(LocalOffset);
 	}
+	// Prompt 66: a gun with no mesh (the Drone's, built into its body): its MuzzleOffset from the body's centre.
+	if (IsFlying() && EnemyData->Weapon)
+	{
+		return GetActorTransform().TransformPosition(EnemyData->Weapon->MuzzleOffset);
+	}
 	return GetActorLocation() + GetActorForwardVector() * 60.f + FVector(0.f, 0.f, 40.f);
 }
+
+bool AGSEnemyCharacter::IsFlying() const
+{
+	return EnemyData && EnemyData->IsFlying();
+}
+
+bool AGSEnemyCharacter::FindGroundBelow(const UWorld* World, const FVector& Location, float FromHeight, float& OutGroundZ, const AActor* Ignore)
+{
+	if (!World)
+	{
+		return false;
+	}
+	FCollisionObjectQueryParams Solid;
+	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSEnemyGroundBelow), false, Ignore);
+	FHitResult Hit;
+	const FVector Start(Location.X, Location.Y, Location.Z + FromHeight);
+	const FVector End(Location.X, Location.Y, Location.Z - 20000.f);
+	if (World->LineTraceSingleByObjectType(Hit, Start, End, Solid, Params))
+	{
+		OutGroundZ = Hit.ImpactPoint.Z;
+		return true;
+	}
+	return false;
+}
+
+int32 AGSEnemyCharacter::GetDeathBlasts() { return GSEnemyDeathBlasts; }
+int32 AGSEnemyCharacter::GetLastDeathBlastHits() { return GSEnemyLastDeathBlastHits; }
 
 void AGSEnemyCharacter::MulticastShotFired_Implementation(FVector_NetQuantize Start, FVector_NetQuantize End, bool bHit)
 {
@@ -302,6 +384,26 @@ void AGSEnemyCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	UpdateAimLaser();
+
+	// Prompt 66: a flashing wind-up glow (the Drone's red light): on and off TelegraphFlashRate times a second, starting on.
+	if (IsFlashingTelegraph() && GetWorld())
+	{
+		const double Since = GetWorld()->GetTimeSeconds() - TelegraphStartTime;
+		const float Phase = FMath::Frac(static_cast<float>(Since) * EnemyData->TelegraphFlashRate);
+		const float Amount = Phase < 0.5f ? 1.f : 0.1f;
+		for (UMaterialInstanceDynamic* MID : BodyMaterials)
+		{
+			if (MID)
+			{
+				MID->SetScalarParameterValue(TelegraphParamName, Amount);
+			}
+		}
+	}
+}
+
+bool AGSEnemyCharacter::IsFlashingTelegraph() const
+{
+	return bTelegraphing && EnemyData && EnemyData->TelegraphFlashRate > 0.f;
 }
 
 void AGSEnemyCharacter::SetAimLaserFollow(AActor* Target)
@@ -342,7 +444,8 @@ bool AGSEnemyCharacter::HasClearShotAt(const AActor& Target) const
 		return false;
 	}
 	const float Scale = EnemyData ? FMath::Max(EnemyData->CapsuleScale, 0.1f) : 1.f;
-	const FVector From = GetActorLocation() + FVector(0.f, 0.f, EnemyShoulderHeight * Scale);
+	// A flying body looks from its centre (where its gun is); a walking one from its shoulder.
+	const FVector From = GetActorLocation() + FVector(0.f, 0.f, IsFlying() ? 0.f : EnemyShoulderHeight * Scale);
 	FCollisionObjectQueryParams Solid;
 	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
 	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
@@ -360,7 +463,7 @@ void AGSEnemyCharacter::UpdateAimLaser()
 	if (!bHasLaser || AimLaserMode == EGSAimLaserMode::Off || (AimLaserMode == EGSAimLaserMode::Follow && !Target))
 	{
 		AimLaserComponent->SetHiddenInGame(true);
-		SetActorTickEnabled(false);
+		SetActorTickEnabled(IsFlashingTelegraph()); // a flashing glow still needs the tick (Prompt 66)
 		return;
 	}
 
@@ -436,6 +539,7 @@ void AGSEnemyCharacter::InitializeStats()
 	ASC->SetNumericAttributeBase(UGSAttributeSet::GetDamageAttribute(), EnemyData->DamageMultiplier);
 	ASC->SetNumericAttributeBase(UGSAttributeSet::GetFireRateAttribute(), 1.f);
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
+	GetCharacterMovement()->MaxFlySpeed = Speed; // a flying type (Prompt 66)
 
 	if (EnemyData->AbilitySet)
 	{
@@ -486,6 +590,7 @@ void AGSEnemyCharacter::OnMoveSpeedChanged(const FOnAttributeChangeData& Data)
 	if (Data.NewValue > 0.f)
 	{
 		GetCharacterMovement()->MaxWalkSpeed = Data.NewValue;
+		GetCharacterMovement()->MaxFlySpeed = Data.NewValue;
 	}
 }
 
@@ -528,6 +633,27 @@ void AGSEnemyCharacter::OnDeathStarted(AActor* DeadActor, AActor* Killer)
 	CMC->StopMovementImmediately();
 	CMC->DisableMovement();
 
+	// Prompt 66: a flying body (the Drone) explodes at once and is gone: no ragdoll, no corpse to count.
+	if (IsFlying() || (EnemyData && EnemyData->HasDeathBlast()))
+	{
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		StaticBodyComponent->SetHiddenInGame(true);
+		GetMesh()->SetHiddenInGame(true);
+		for (UStaticMeshComponent* Prop : MeshAttachmentComponents)
+		{
+			if (Prop)
+			{
+				Prop->SetHiddenInGame(true);
+			}
+		}
+		if (HasAuthority())
+		{
+			ExplodeOnDeath(Killer);
+			SetLifeSpan(GSEnemyExplodedLifetime);
+		}
+		return;
+	}
+
 	// Ragdoll; the capsule stops blocking so players can walk through the body.
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	USkeletalMeshComponent* MeshComp = GetMesh();
@@ -561,6 +687,64 @@ void AGSEnemyCharacter::OnDeathStarted(AActor* DeadActor, AActor* Killer)
 	}
 }
 
+void AGSEnemyCharacter::ExplodeOnDeath(AActor* Killer)
+{
+	UWorld* World = GetWorld();
+	if (!World || !EnemyData || !EnemyData->HasDeathBlast())
+	{
+		return;
+	}
+	const FVector Center = GetActorLocation();
+	if (!EnemyData->DeathBlastDamageEffect)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("[drone] %s has no DeathBlastDamageEffect; its blast did no damage."), *GetNameSafe(EnemyData));
+	}
+
+	// The killer's ASC: when the player shot it down the blast is the player's, so its kills are the player's (cash, XP orb,
+	// health orb chance, combo, Leech, Powder Keg). Anything else: this enemy's own, and nobody is credited.
+	UAbilitySystemComponent* SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Killer);
+	if (!SourceASC || !Cast<AGSPlayerState>(SourceASC->GetOwnerActor()))
+	{
+		SourceASC = AbilitySystemComponent;
+	}
+
+	// Every living enemy and light cop under and around it (players are never targets): flat radius, reaching the ground.
+	TArray<FGSTarget> Targets;
+	GSTargets::GatherInCylinder(World, Center, EnemyData->DeathBlastRadius, EnemyData->DeathBlastMaxHeight, Targets);
+	int32 Hits = 0;
+	{
+		GSTargets::FAreaHitScope Area(World, Center); // one damage number for the light cops it hits
+		for (const FGSTarget& Target : Targets)
+		{
+			if (Target.GetEnemy() == this || (!Target.IsCrowd() && !EnemyData->DeathBlastDamageEffect))
+			{
+				continue;
+			}
+			FGSTargetHit Hit;
+			Hit.SourceASC = SourceASC;
+			Hit.DamageEffect = EnemyData->DeathBlastDamageEffect;
+			Hit.Amount = EnemyData->DeathBlastDamage; // flat, no crit
+			Hit.SourceTag = GSGameplayTags::Damage_Source_DroneBlast;
+			GSTargets::DamageTarget(World, Target, Hit);
+			++Hits;
+		}
+	}
+	++GSEnemyDeathBlasts;
+	GSEnemyLastDeathBlastHits = Hits;
+
+	// TODO(co-op): the explosion is local.
+	if (EnemyData->DeathBlastEffect)
+	{
+		GSEffects::SpawnOneShot(World, EnemyData->DeathBlastEffect, Center, FRotator::ZeroRotator, FVector(EnemyData->DeathBlastEffectScale));
+	}
+	if (EnemyData->DeathBlastSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, EnemyData->DeathBlastSound, Center);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[drone] %s shot down by %s at %s: blast %.0f cm, %.0f damage, %d hit"), *GetActorNameOrLabel(), *GetNameSafe(Killer),
+		*Center.ToCompactString(), EnemyData->DeathBlastRadius, EnemyData->DeathBlastDamage, Hits);
+}
+
 void AGSEnemyCharacter::SetTelegraphing(bool bInTelegraphing)
 {
 	if (bTelegraphing != bInTelegraphing)
@@ -577,6 +761,10 @@ void AGSEnemyCharacter::OnRep_Telegraphing()
 
 void AGSEnemyCharacter::ApplyTelegraphVisual()
 {
+	if (bTelegraphing && GetWorld())
+	{
+		TelegraphStartTime = GetWorld()->GetTimeSeconds();
+	}
 	for (UMaterialInstanceDynamic* MID : BodyMaterials)
 	{
 		if (MID)

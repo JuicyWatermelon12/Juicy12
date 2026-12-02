@@ -20,6 +20,8 @@ enum class EGSDamageSource : uint8
 	LuckyCoin,
 	Molotov,
 	Tomahawk,
+	/** Prompt 66: a shot-down Drone's explosion (the kill was the player's). */
+	DroneBlast,
 	/** Anything untagged (debug damage such as gs.KillAll). */
 	Other,
 	Count

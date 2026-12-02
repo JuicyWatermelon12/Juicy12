@@ -28,6 +28,7 @@
 #include "GSStartRunPortal.h"
 #include "GSEnemyData.h"
 #include "GSEnemyShieldComponent.h"
+#include "GSGameplayAbility_EnemyFire.h"
 #include "GSGameplayAbility_GrenadeThrow.h"
 #include "GSGameplayAbility_SniperShot.h"
 #include "GSGroundMarker.h"
@@ -6416,19 +6417,32 @@ bool FGSRoundHUDTest::RunTest(const FString& Parameters)
 		// Prompt 61h: the round line shows the light cops alive and the specials alive (was "N enemies left · N alive").
 		TestEqual(TEXT("The round line: light cops and specials alive"), HUD->GetEnemiesText().ToString(), CopsLine());
 	});
-	WaitWatchingBanners(this, TEXT("a wave enemy to spawn"), Overlaps, []() { return CountLivingEnemies() > 0; });
-	Step([this]()
+	// Prompt 64c: "enemies left" is the round's light cops, so the kill is a light cop of the newest round (was any enemy).
+	TSharedRef<int32> LeftBefore = MakeShared<int32>(0);
+	WaitWatchingBanners(this, TEXT("a wave enemy and a light cop to arrive"), Overlaps, []()
 	{
-		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		return CountLivingEnemies() > 0 && Crowd && Crowd->GetNumCops() > 0;
+	});
+	Step([this, LeftBefore]()
+	{
+		*LeftBefore = GetGameState()->GetWaveEnemiesRemaining();
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const int32 Newest = GetGameState()->GetRoundNumber();
+		for (int32 Index = 0; Index < Crowd->GetNumCops(); ++Index)
 		{
-			if (!It->GetHealthComponent()->IsDead())
+			const int32 Id = Crowd->GetCopId(Index);
+			if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Newest)
 			{
-				ApplyDamage(It->GetAbilitySystemComponent(), 100000.f, GetPlayerASC());
+				Crowd->DamageCop(Id, FGSCrowdHit{ GetPlayerASC(), 100000.f });
 				break;
 			}
 		}
-		const int32 Remaining = GetGameState()->GetWaveEnemiesRemaining();
-		TestEqual(TEXT("A kill updates the count"), Remaining, GetGameMode()->GetWaveDirector()->GetTotal() - 1);
+	});
+	WaitUntil(this, TEXT("the count to follow the kill"), [LeftBefore]() { return GetGameState()->GetWaveEnemiesRemaining() != *LeftBefore; }, 2.0);
+	Step([this, LeftBefore]()
+	{
+		TestEqual(TEXT("A kill updates the count"), GetGameState()->GetWaveEnemiesRemaining(), *LeftBefore - 1);
 		TestEqual(TEXT("The round line follows"), GetHUD()->GetEnemiesText().ToString(), CopsLine());
 	});
 	// Round 2 rolls over into round 3 (no countdown: still Combat, a ROUND 3 banner), then clears: a small pop-up, no
@@ -15606,10 +15620,13 @@ bool FGSRoundBiggerWavesTest::RunTest(const FString& Parameters)
 				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
 				TestEqual(*FString::Printf(TEXT("Round %d: specials budget = light cops / 25"), Round), Budget, Crowd->GetCopsForRound(Round) / 25.f, 0.001f);
 				const float Spent = SpentBudget(Specials);
+				// Prompt 66: the cheapest a round could still buy is a non-ranged type below its per-round limit (the Drone,
+				// at 1.5 the cheapest special, is ranged: the 50% cap or its limit of 4 can leave budget it may not spend).
 				float Cheapest = TNumericLimits<float>::Max();
 				for (const UGSEnemyData* Data : Settings.EnemyPool)
 				{
-					if (Data && Data->MinRound <= Round)
+					const int32 Bought = Specials.FilterByPredicate([Data](const TObjectPtr<UGSEnemyData>& S) { return S == Data; }).Num();
+					if (Data && Data->MinRound <= Round && !Data->bRanged && (Data->MaxAliveOfType <= 0 || Bought < Data->MaxAliveOfType))
 					{
 						Cheapest = FMath::Min(Cheapest, Data->GetMinArrivalCost());
 					}
@@ -20486,6 +20503,292 @@ bool FGSEnemiesSniperTest::RunTest(const FString& Parameters)
 		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
 		Director->StopAll(true);
 		Director->SetWaveSettingsOverride(nullptr);
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 66: the Drone. Four checks: it beeps (its light flashing) for 0.7 s before each burst and never fires without it;
+// shot down, it damages a full enemy and light cops within 2.5 m and not the player; never more than 4 alive; a new run
+// removes it.
+namespace GSDroneTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* DroneData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Drone.DA_Enemy_Drone"));
+	}
+
+	/** An enemy of Data held still (no brain, no movement) on the ground point Feet (a Drone: at its hover height over it). */
+	AGSEnemyCharacter* SpawnStill(UGSEnemyData* Data, const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = Data ? AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Data, Feet, FaceTowards) : nullptr;
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Drone test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	float HealthOf(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy ? Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+	}
+
+	int32 LivingDrones()
+	{
+		int32 Count = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			Count += (It->GetEnemyData() == DroneData() && Health && !Health->IsDead()) ? 1 : 0;
+		}
+		return Count;
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet on the ring road
+		TWeakObjectPtr<AGSEnemyCharacter> Drone;
+		double Start = 0.0;
+		// 1) the beep before each burst
+		bool bWasTelegraphing = false;
+		double TelegraphOnAt = -1.0;
+		int32 Telegraphs = 0;
+		int32 BeepsBefore = 0;
+		int32 ShotsBefore = 0;
+		int32 LastShots = 0;
+		int32 ShotsSinceTelegraph = 0;
+		int32 Bursts = 0;
+		int32 ShotsWithoutBeep = 0;
+		float WorstBeepLength = 0.f; // how far a beep's length was from 0.7 s
+		float WorstFirstShot = 0.f;  // how far a burst's first shot was from 0.7 s after its beep began
+		float LowestHeight = 1.0e9f;
+		float HighestHeight = 0.f;
+		// 2) the blast
+		TWeakObjectPtr<AGSEnemyCharacter> Near;
+		TWeakObjectPtr<AGSEnemyCharacter> Far;
+		TArray<int32> NearCops;
+		int32 FarCop = INDEX_NONE;
+		float PlayerHealthBefore = 0.f;
+		int32 BlastsBefore = 0;
+		// 3) the limit
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
+		int32 Most = 0;
+		bool bCapBroken = false;
+	};
+
+	void PutPlayerAt(const FVector& Feet)
+	{
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(Feet + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesDroneTest, "BanditBaller.Enemies.Drone", GSTests::TestFlags)
+bool FGSEnemiesDroneTest::RunTest(const FString& Parameters)
+{
+	using namespace GSDroneTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) The beep: a Drone from gs.Spawn with its AI flying round a player standing still on the ring road (god mode).
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = DroneData();
+		if (!TestNotNull(TEXT("DA_Enemy_Drone exists"), Data) || !TestTrue(TEXT("...and flies"), Data->IsFlying()))
+		{
+			return;
+		}
+		TestTrue(TEXT("DA_Enemy_Drone: beeps 0.7 s, bursts of 3, then waits 2.5 s, with a beep sound and a flashing light"),
+			FMath::IsNearlyEqual(Data->AimTelegraphTime, 0.7f) && Data->BurstCount == 3 && FMath::IsNearlyEqual(Data->BurstRecovery, 2.5f)
+			&& Data->AimTelegraphSound != nullptr && Data->TelegraphFlashRate > 0.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpeedUpWorld(2.f);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		PutPlayerAt(S->P);
+		const TArray<AGSEnemyCharacter*> Spawned = UGSDebugLibrary::SpawnEnemiesAround(GetPC(), Data, 1);
+		S->Drone = Spawned.Num() > 0 ? Spawned[0] : nullptr;
+		TestTrue(TEXT("a Drone spawned"), S->Drone.IsValid());
+		S->Start = GetPIEWorld()->GetTimeSeconds();
+		S->BeepsBefore = UGSGameplayAbility_EnemyFire::GetBeepsPlayed();
+		S->ShotsBefore = GetProjectiles()->GetNumFired();
+		S->LastShots = S->ShotsBefore;
+	});
+	WaitUntil(this, TEXT("14 s of game time with the Drone's AI running"), [S]()
+	{
+		const AGSEnemyCharacter* Drone = S->Drone.Get();
+		if (!Drone)
+		{
+			return true;
+		}
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const UGSEnemyData* Data = Drone->GetEnemyData();
+		const bool bTelegraphing = Drone->IsTelegraphing();
+		if (bTelegraphing && !S->bWasTelegraphing)
+		{
+			S->TelegraphOnAt = Now;
+			++S->Telegraphs;
+			S->ShotsSinceTelegraph = 0;
+		}
+		else if (!bTelegraphing && S->bWasTelegraphing && S->TelegraphOnAt >= 0.0)
+		{
+			S->WorstBeepLength = FMath::Max(S->WorstBeepLength, static_cast<float>(FMath::Abs(Now - S->TelegraphOnAt - Data->AimTelegraphTime)));
+		}
+		S->bWasTelegraphing = bTelegraphing;
+		const int32 Shots = GetProjectiles()->GetNumFired();
+		for (int32 Shot = S->LastShots; Shot < Shots; ++Shot)
+		{
+			// A shot belongs to the burst after the last beep; a 4th shot, or one with no beep before it, came without one.
+			if (S->Telegraphs == 0 || S->ShotsSinceTelegraph >= Data->BurstCount)
+			{
+				++S->ShotsWithoutBeep;
+			}
+			else if (S->ShotsSinceTelegraph++ == 0)
+			{
+				++S->Bursts;
+				S->WorstFirstShot = FMath::Max(S->WorstFirstShot, static_cast<float>(FMath::Abs(Now - S->TelegraphOnAt - Data->AimTelegraphTime)));
+			}
+		}
+		S->LastShots = Shots;
+		float GroundZ = 0.f;
+		if (AGSEnemyCharacter::FindGroundBelow(GetPIEWorld(), Drone->GetActorLocation(), 0.f, GroundZ, Drone) && Now - S->Start > 3.0)
+		{
+			const float Height = static_cast<float>(Drone->GetActorLocation().Z) - GroundZ;
+			S->LowestHeight = FMath::Min(S->LowestHeight, Height);
+			S->HighestHeight = FMath::Max(S->HighestHeight, Height);
+		}
+		return Now - S->Start >= 14.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const int32 Beeps = UGSGameplayAbility_EnemyFire::GetBeepsPlayed() - S->BeepsBefore;
+		AddInfo(FString::Printf(TEXT("Drone: %d beeps, %d bursts, %d shots; beep length off by at most %.3f s, first shot off by at most %.3f s; height %.0f-%.0f cm"),
+			Beeps, S->Bursts, S->LastShots - S->ShotsBefore, S->WorstBeepLength, S->WorstFirstShot, S->LowestHeight, S->HighestHeight));
+		TestTrue(FString::Printf(TEXT("1) it beeped before each of its bursts (%d beeps, %d bursts, at least 2) and never fired without a beep (%d)"), Beeps, S->Bursts, S->ShotsWithoutBeep),
+			S->Bursts >= 2 && Beeps == S->Telegraphs && S->Bursts <= S->Telegraphs && S->ShotsWithoutBeep == 0);
+		TestTrue(FString::Printf(TEXT("1) ...each beep (the light flashing) lasted 0.7 s and the burst began 0.7 s after it started (off by %.3f / %.3f s)"),
+			S->WorstBeepLength, S->WorstFirstShot), S->WorstBeepLength <= 0.08f && S->WorstFirstShot <= 0.08f);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// 2) Shot down: a still Drone over the road; a Beat Cop and two light cops within 2.5 m, one of each farther out,
+		// and the player within 2.5 m with god mode off.
+		const FVector Under = S->P + FVector(600.f, 0.f, 0.f);
+		S->Drone = SpawnStill(DroneData(), Under, S->P);
+		S->Near = SpawnStill(UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop")), Under + FVector(150.f, 0.f, 0.f), S->P);
+		S->Far = SpawnStill(UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop")), Under + FVector(380.f, 0.f, 0.f), S->P);
+		const TArray<int32> Ids = PlaceFrozenCrowd(this, { Under + FVector(60.f, -180.f, 0.f), Under + FVector(-120.f, 150.f, 0.f), Under + FVector(0.f, 420.f, 0.f) });
+		S->NearCops = { Ids.IsValidIndex(0) ? Ids[0] : INDEX_NONE, Ids.IsValidIndex(1) ? Ids[1] : INDEX_NONE };
+		S->FarCop = Ids.IsValidIndex(2) ? Ids[2] : INDEX_NONE;
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		PutPlayerAt(Under + FVector(-180.f, 0.f, 0.f));
+	});
+	Step([this, S]()
+	{
+		S->PlayerHealthBefore = GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		S->BlastsBefore = AGSEnemyCharacter::GetDeathBlasts();
+		TestTrue(TEXT("the Drone hovers 3 m over the road"), S->Drone.IsValid() && FMath::IsNearlyEqual(static_cast<float>(S->Drone->GetActorLocation().Z), 300.f, 5.f));
+		ApplyDamage(S->Drone.IsValid() ? S->Drone->GetAbilitySystemComponent() : nullptr, 1000000.f, GetPlayerASC()); // shot down by the player
+	});
+	Step([this, S]()
+	{
+		const float Damage = DroneData()->DeathBlastDamage;
+		const float BeatCopMax = UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop"))->MaxHealth;
+		const float CopMax = CrowdSettingsAsset()->Types[0].Health;
+		AddInfo(FString::Printf(TEXT("Blast: %d hit; Beat Cop %.0f / %.0f (near / far), light cops %.0f, %.0f / %.0f, player %.0f -> %.0f"),
+			AGSEnemyCharacter::GetLastDeathBlastHits(), HealthOf(S->Near.Get()), HealthOf(S->Far.Get()), CopHealthOf(S->NearCops[0]), CopHealthOf(S->NearCops[1]),
+			CopHealthOf(S->FarCop), S->PlayerHealthBefore, GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute())));
+		TestTrue(FString::Printf(TEXT("2) shot down, it exploded at once: the Beat Cop within 2.5 m took %.0f, the one at 3.8 m none"), Damage),
+			AGSEnemyCharacter::GetDeathBlasts() == S->BlastsBefore + 1 && FMath::IsNearlyEqual(HealthOf(S->Near.Get()), BeatCopMax - Damage, 0.01f)
+			&& FMath::IsNearlyEqual(HealthOf(S->Far.Get()), BeatCopMax, 0.01f));
+		TestTrue(TEXT("2) ...both light cops within 2.5 m took it too, the one at 4.2 m none, and the player within 2.5 m none"),
+			FMath::IsNearlyEqual(CopHealthOf(S->NearCops[0]), CopMax - Damage, 0.01f) && FMath::IsNearlyEqual(CopHealthOf(S->NearCops[1]), CopMax - Damage, 0.01f)
+			&& FMath::IsNearlyEqual(CopHealthOf(S->FarCop), CopMax, 0.01f)
+			&& FMath::IsNearlyEqual(GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()), S->PlayerHealthBefore, 0.01f));
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+		GetCrowd()->SetFrozenForTest(false);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		PutPlayerAt(S->P);
+
+		// 3) Never more than 4 alive: round 14 with a pool of only Drones, two more put in its line by hand.
+		UGSEnemyData* Data = DroneData();
+		TestEqual(TEXT("DA_Enemy_Drone: at most 4 alive"), Data->MaxAliveOfType, 4);
+		SpeedUpWorld(4.f);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { Data };
+		Director->SetWaveSettingsOverride(Pool);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(14);
+		GetGameMode()->AdvancePhase(); // Combat
+		TestTrue(TEXT("Round 14 bought 4 Drones, and two more are put in its line"), Director->FindRoundWave(14) && Director->FindRoundWave(14)->Total == 4
+			&& Director->AddToQueueBackForTest(14, Data) && Director->AddToQueueBackForTest(14, Data));
+	});
+	WaitUntil(this, TEXT("a fifth Drone once one has died"), [S]()
+	{
+		UGSEnemyData* Data = DroneData();
+		const int32 Drones = GetGameMode()->GetWaveDirector()->GetAliveOfType(Data);
+		S->Most = FMath::Max(S->Most, Drones);
+		S->bCapBroken |= Drones > 4 || LivingDrones() > 4;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Data && Health && !Health->IsDead())
+			{
+				S->Seen.Add(*It);
+				// Kill one only once four have come, so the fifth has to wait for room.
+				if (S->Seen.Num() >= 4 && S->Most >= 4 && S->Seen.Num() < 5)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+					break;
+				}
+			}
+		}
+		return S->Seen.Num() >= 5;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("3) never more than 4 Drones alive or arriving"), S->bCapBroken);
+		TestEqual(TEXT("3) ...the limit was reached"), S->Most, 4);
+		TestTrue(TEXT("Drones of the round are alive before the new run"), LivingDrones() > 0);
+
+		// 4) A new run removes it: no Drone left, none explodes on the way out.
+		S->BlastsBefore = AGSEnemyCharacter::GetDeathBlasts();
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		Director->SetWaveSettingsOverride(nullptr);
+		GetGameMode()->RestartRunWithSeed(6601);
+	});
+	WaitWorldSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		int32 Left = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			Left += (It->GetEnemyData() == DroneData() && !It->IsActorBeingDestroyed()) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("4) a new run removes every Drone (%d left) and none explodes on the way out"), Left),
+			Left == 0 && AGSEnemyCharacter::GetDeathBlasts() == S->BlastsBefore);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
 		RemoveAllEnemies(GetPIEWorld());
 		GetCrowd()->ClearCrowd();
 		RestoreWorldSpeed();

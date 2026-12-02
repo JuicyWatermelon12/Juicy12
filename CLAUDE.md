@@ -30,9 +30,14 @@ single-player is finished or nearly finished.
   - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 25 (÷ 50 before
     Prompt 64b): the Patrol Officer (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since
     Prompt 63 the Heavy (round 10; drawn at 160%, at most 3 alive), since Prompt 64 the Grenadier (round 8; drawn at 115%,
-    at most 4 alive), since Prompt 65 the Sniper (round 12; drawn at 115%, at most 2 alive). At most 60 alive. At most
-    half of a round's specials are ranged (Prompt 64b). The Drone comes in M2d as a special (rules for each: **New enemy
-    types** below).
+    at most 4 alive), since Prompt 65 the Sniper (round 12; drawn at 115%, at most 2 alive), since Prompt 66 the Drone
+    (round 14; flies; drawn at 150%, at most 4 alive). At most 60 alive. At most half of a round's specials are ranged
+    (Prompt 64b). Rules for each: **New enemy types** below.
+  - **The Drone** (`DA_Enemy_Drone`, `ST_Drone`'s `GS Drone Fly`, `UGSEnemyData` "Flying" and "DeathBlast" fields): a flying
+    movement mode on `AGSEnemyCharacter` (no NavMesh; a static body, `StaticBodyMesh`), 3 m over whatever is under it,
+    10–15 m from the player, drifting round; over low cover, round anything over 12 m. With a clear line `GA_EnemyFire`:
+    a 0.7 s beep (`AimTelegraphSound`) with its red light flashing (`TelegraphFlashRate`), 3 bolts 0.2 s apart, 2.5 s.
+    Shot down it explodes (`ExplodeOnDeath`): 20 to every enemy and light cop within 2.5 m flat, the player's kills.
   - **The Sniper's shot** (`GA_SniperShot`, `UGSEnemyData` "Sniper" fields, `ST_Sniper`): spawns in its own 30–45 m ring
     (`SpawnRingMin / Max`) and holds a spot 30–45 m away with a clear line (world geometry only; a new spot after 3 s
     without one), backs off inside 15 m. A red laser follows the player 1.5 s (a broken line starts it over), locks bright
@@ -267,7 +272,7 @@ docs/PROGRESS.md  progress log and reference
 - **Commit after each working slice** (builds + works in editor). Never push without asking.
 
 ## New enemy types
-The rules for every new enemy type in M2d (Prompts 61–66: Rusher, Shield, Heavy, Grenadier and Sniper built; Drone next).
+The rules for every new enemy type in M2d (Prompts 61–66: Rusher, Shield, Heavy, Grenadier, Sniper and Drone, all built).
 Each type's own prompt adds what is special about it; details in `docs/PROGRESS.md` (Prompt 61).
 - It is a `UGSEnemyData` asset (`DA_Enemy_<Name>`) on `AGSEnemyCharacter`, with its display name, stats, MinRound,
   SpawnCost, cash and XP in data. Cash and XP are the same in every round.
@@ -432,7 +437,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - `CaptureViewport` shows the editor world, not PIE; use `CaptureEditorImage` (base64 PNG; decode with PowerShell).
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (only when a prompt asks for it):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6 minutes (344 s for 82 tests in Prompt 61i). Tests that use the
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6.5 minutes (379 s for 88 tests in Prompt 66). Tests that use the
   real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
@@ -480,7 +485,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - **Folders:** Blender sources `Art/Blender/<Group>.blend` (`Props.blend`, `LowPolyBody.blend`, `CrowdBeatCop.blend`
   for the crowd test's merged cop, `ShieldCop.blend` for the Shield's helmet and riot shield, `HeavyCop.blend` for
   the Heavy's armour, `GrenadierCop.blend` for the Grenadier's vest and grenade, `SniperCop.blend` for the Sniper's
-  rifle, boonie hat and shot tracer; one file per group);
+  rifle, boonie hat and shot tracer, `Drone.blend` for the Drone (a static prop file, Unit Scale 1); one file per group);
   exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props,
   Enemies, Weapons or City, and `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.
 - **Units (important):**
