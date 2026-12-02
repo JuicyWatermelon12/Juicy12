@@ -173,6 +173,80 @@ struct BANDITBALLER_API FGSStateTreeTask_BackOff : public FStateTreeTaskCommonBa
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 };
 
+// ---------------------------------------------------------------------------
+// Sniper (Prompt 65, ST_Sniper)
+//
+//   Idle --succeeded--> Position --succeeded--> Attack --completed--> Position
+//   Position / Attack --tick, Target Too Close (RetreatRange)--> Back Off --completed--> Position
+// ---------------------------------------------------------------------------
+
+USTRUCT()
+struct FGSStateTreeSniperPositionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float Elapsed = 0.f;
+};
+
+/**
+ * Succeeded at once when the sniper is PreferredRangeMin..Max from the target with a clear line. Otherwise it walks to a
+ * new spot in that band (a little inside it), near its current bearing from the target, with a clear line to the
+ * target if one can be found (run stream); Succeeded on arrival, once in the band with a line, or after
+ * RepositionMaxTime. Fails if the target is lost.
+ */
+USTRUCT(meta = (DisplayName = "GS Sniper Position", Category = "BanditBaller|Enemy"))
+struct BANDITBALLER_API FGSStateTreeTask_SniperPosition : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FGSStateTreeSniperPositionInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+};
+
+USTRUCT()
+struct FGSStateTreeSniperAttackInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float Elapsed = 0.f;
+
+	/** Seconds in a row with no clear line to the target. */
+	UPROPERTY()
+	float NoLineTime = 0.f;
+};
+
+/**
+ * Stands and aims: starts the sniper's Ability.Attack.Ranged (GA_SniperShot) whenever it can (a clear line, the 3 s after
+ * a shot over) and turns toward the target in between. Succeeded (to find a new spot) after SniperRelocateTime with no
+ * clear line, or, between shots, once the target is outside PreferredRangeMin..Max. Fails if the target is lost.
+ */
+USTRUCT(meta = (DisplayName = "GS Sniper Attack", Category = "BanditBaller|Enemy"))
+struct BANDITBALLER_API FGSStateTreeTask_SniperAttack : public FStateTreeTaskCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FGSStateTreeSniperAttackInstanceData;
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	/** It checks the range band only after this long in the state (no state ping-pong). */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	float MinTimeBeforeMoving = 1.f;
+
+	/** Turning toward the target between shots. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	float TurnRate = 360.f;
+};
+
 /** True when the target is closer than the enemy's RetreatRange. */
 USTRUCT(meta = (DisplayName = "GS Target Too Close", Category = "BanditBaller|Enemy"))
 struct BANDITBALLER_API FGSStateTreeCondition_TargetTooClose : public FStateTreeConditionCommonBase

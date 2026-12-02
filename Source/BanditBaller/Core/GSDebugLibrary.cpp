@@ -773,7 +773,8 @@ TArray<AGSEnemyCharacter*> UGSDebugLibrary::SpawnEnemiesAround(AGSPlayerControll
 
 	// Same location rules as round spawns (ring, NavMesh, reachable, spacing, off-screen, fallback).
 	FGSSpawnSearchStats Stats;
-	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(PC, FMath::Min(Count, 200), &Stats);
+	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(PC, FMath::Min(Count, 200), &Stats,
+		EnemyData->SpawnRingMin, EnemyData->SpawnRingMax); // a type's own ring (the Sniper's 30-45 m)
 	for (const FGSSpawnPoint& Point : Points)
 	{
 		if (AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(World, EnemyData, Point.Location, Origin))

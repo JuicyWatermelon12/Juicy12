@@ -17,6 +17,16 @@ class UStaticMeshComponent;
 class UWidgetComponent;
 struct FOnAttributeChangeData;
 
+/** Prompt 65: what the aim laser shows (a sniper aim). */
+enum class EGSAimLaserMode : uint8
+{
+	Off,
+	/** From the muzzle to the target's chest, every frame. */
+	Follow,
+	/** Held still on the locked line, bright and flashing. */
+	Locked,
+};
+
 /**
  * Base enemy. Owns its ASC + UGSAttributeSet, initialized from UGSEnemyData on spawn
  * (stats, mesh, abilities, StateTree). Dies through UGSHealthComponent (OnEnemyKilled).
@@ -72,6 +82,26 @@ public:
 
 	/** The aim laser beam (tests: shown while aiming). */
 	UStaticMeshComponent* GetAimLaserComponent() const { return AimLaserComponent; }
+
+	/**
+	 * Prompt 65, the sniper aim's laser (shown only with EnemyData->AimLaserMaterial). Follow: from the muzzle to Target's
+	 * chest every frame. Locked: held on Start..End, bright and flashing. Off hides it. Local only (TODO(co-op)).
+	 */
+	void SetAimLaserFollow(AActor* Target);
+	void SetAimLaserLocked(const FVector& Start, const FVector& End);
+	void ClearAimLaser();
+	EGSAimLaserMode GetAimLaserMode() const { return AimLaserMode; }
+	/** Where the laser ended when it was last drawn (tests). */
+	FVector GetAimLaserEnd() const { return AimLaserDrawnEnd; }
+
+	/** Where this enemy's shots aim on Target: its chest (EnemyData->AimHeightOffset above its centre). */
+	FVector GetAimPoint(const AActor& Target) const;
+
+	/**
+	 * Prompt 65: nothing solid (WorldStatic / WorldDynamic; pawns don't count, the shot passes through them) between this
+	 * enemy's shoulder and Target's chest.
+	 */
+	bool HasClearShotAt(const AActor& Target) const;
 
 	/** The dynamic body materials that carry TelegraphAmount, one per mesh slot (tests). */
 	const TArray<TObjectPtr<UMaterialInstanceDynamic>>& GetBodyMaterials() const { return BodyMaterials; }
@@ -155,6 +185,17 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> MeshAttachmentComponents;
+
+	/** The laser's own material, for its Intensity (follow / locked flash). */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> AimLaserMID;
+
+	EGSAimLaserMode AimLaserMode = EGSAimLaserMode::Off;
+	TWeakObjectPtr<AActor> AimLaserTarget;
+	FVector AimLaserStart = FVector::ZeroVector;
+	FVector AimLaserEnd = FVector::ZeroVector;
+	FVector AimLaserDrawnEnd = FVector::ZeroVector;
+	double AimLaserLockTime = 0.0;
 
 	int32 WaveRound = 0;
 	float SpeedFactor = 1.f;

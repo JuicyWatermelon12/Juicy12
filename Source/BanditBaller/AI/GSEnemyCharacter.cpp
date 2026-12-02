@@ -34,9 +34,10 @@ namespace
 {
 	const FName TelegraphParamName(TEXT("TelegraphAmount"));
 	const FName MuzzleSocketName(TEXT("Muzzle"));
+	const FName AimLaserIntensityParamName(TEXT("Intensity"));
 
-	/** Aim laser beam thickness (cm). */
-	constexpr float LaserThickness = 4.f;
+	/** Where an enemy's clear-line checks start: its shoulder, this far above its centre (x CapsuleScale). */
+	constexpr float EnemyShoulderHeight = 50.f;
 }
 
 AGSEnemyCharacter::AGSEnemyCharacter()
@@ -209,7 +210,7 @@ void AGSEnemyCharacter::ApplyEnemyDataVisuals()
 	}
 	if (EnemyData->AimLaserMaterial)
 	{
-		AimLaserComponent->SetMaterial(0, EnemyData->AimLaserMaterial);
+		AimLaserMID = AimLaserComponent->CreateDynamicMaterialInstance(0, EnemyData->AimLaserMaterial);
 	}
 }
 
@@ -303,29 +304,99 @@ void AGSEnemyCharacter::Tick(float DeltaSeconds)
 	UpdateAimLaser();
 }
 
+void AGSEnemyCharacter::SetAimLaserFollow(AActor* Target)
+{
+	AimLaserMode = Target ? EGSAimLaserMode::Follow : EGSAimLaserMode::Off;
+	AimLaserTarget = Target;
+	SetActorTickEnabled(true);
+	UpdateAimLaser();
+}
+
+void AGSEnemyCharacter::SetAimLaserLocked(const FVector& Start, const FVector& End)
+{
+	AimLaserMode = EGSAimLaserMode::Locked;
+	AimLaserStart = Start;
+	AimLaserEnd = End;
+	AimLaserLockTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	SetActorTickEnabled(true);
+	UpdateAimLaser();
+}
+
+void AGSEnemyCharacter::ClearAimLaser()
+{
+	AimLaserMode = EGSAimLaserMode::Off;
+	AimLaserTarget.Reset();
+	UpdateAimLaser();
+}
+
+FVector AGSEnemyCharacter::GetAimPoint(const AActor& Target) const
+{
+	return Target.GetActorLocation() + FVector(0.f, 0.f, EnemyData ? EnemyData->AimHeightOffset : 35.f);
+}
+
+bool AGSEnemyCharacter::HasClearShotAt(const AActor& Target) const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	const float Scale = EnemyData ? FMath::Max(EnemyData->CapsuleScale, 0.1f) : 1.f;
+	const FVector From = GetActorLocation() + FVector(0.f, 0.f, EnemyShoulderHeight * Scale);
+	FCollisionObjectQueryParams Solid;
+	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSEnemyClearShot), false, this);
+	Params.AddIgnoredActor(&Target);
+	return !World->LineTraceTestByObjectType(From, GetAimPoint(Target), Solid, Params);
+}
+
 void AGSEnemyCharacter::UpdateAimLaser()
 {
+	// Prompt 65: the laser is the sniper aim's (Follow / Locked); the Patrol Officer's laser along the facing is gone.
 	UWorld* World = GetWorld();
-	const bool bHasLaser = EnemyData && EnemyData->AimLaserMaterial && World;
-	const bool bAiming = bHasLaser && bTelegraphing;
-
-	if (!bAiming)
+	const bool bHasLaser = World && EnemyData && EnemyData->AimLaserMaterial;
+	AActor* Target = AimLaserTarget.Get();
+	if (!bHasLaser || AimLaserMode == EGSAimLaserMode::Off || (AimLaserMode == EGSAimLaserMode::Follow && !Target))
 	{
 		AimLaserComponent->SetHiddenInGame(true);
 		SetActorTickEnabled(false);
 		return;
 	}
 
-	// Aim laser: straight out of the muzzle along the facing (the server keeps the enemy facing its target).
-	const FVector Start = GetMuzzleLocation();
-	const float Range = (EnemyData->Weapon ? EnemyData->Weapon->Range : 5000.f);
-	FVector End = Start + GetActorForwardVector() * Range;
-	FHitResult Hit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSEnemyAimLaser), false, this);
-	if (World->LineTraceSingleByObjectType(Hit, Start, End, GetShotObjectQueryParams(), Params))
+	FVector Start;
+	FVector End;
+	float Thickness;
+	float Intensity;
+	if (AimLaserMode == EGSAimLaserMode::Follow)
 	{
-		End = Hit.ImpactPoint;
+		// From the muzzle to the target's chest, stopped by anything solid on the way.
+		Start = GetMuzzleLocation();
+		End = GetAimPoint(*Target);
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSEnemyAimLaser), false, this);
+		Params.AddIgnoredActor(Target);
+		FHitResult Hit;
+		if (World->LineTraceSingleByObjectType(Hit, Start, End, Solid, Params))
+		{
+			End = Hit.ImpactPoint;
+		}
+		Thickness = EnemyData->SniperLaserThickness;
+		Intensity = EnemyData->SniperLaserIntensity;
 	}
+	else
+	{
+		// Held on the locked line, flashing (starts at its brightest).
+		Start = AimLaserStart;
+		End = AimLaserEnd;
+		Thickness = EnemyData->SniperLockedLaserThickness;
+		const double Since = World->GetTimeSeconds() - AimLaserLockTime;
+		const float Wave = 0.5f + 0.5f * FMath::Cos(2.f * PI * EnemyData->SniperFlashRate * static_cast<float>(Since));
+		Intensity = EnemyData->SniperLockedLaserIntensity * (0.3f + 0.7f * Wave);
+	}
+	AimLaserDrawnEnd = End;
 
 	const FVector Segment = End - Start;
 	const float Length = Segment.Size();
@@ -338,7 +409,11 @@ void AGSEnemyCharacter::UpdateAimLaser()
 	// /Engine/BasicShapes/Cylinder: 100 cm tall along Z, 100 cm wide, pivot at its center.
 	const FVector Direction = Segment / Length;
 	AimLaserComponent->SetWorldLocationAndRotation(Start + Segment * 0.5f, FRotationMatrix::MakeFromZ(Direction).Rotator());
-	AimLaserComponent->SetWorldScale3D(FVector(LaserThickness / 100.f, LaserThickness / 100.f, Length / 100.f));
+	AimLaserComponent->SetWorldScale3D(FVector(Thickness / 100.f, Thickness / 100.f, Length / 100.f));
+	if (AimLaserMID)
+	{
+		AimLaserMID->SetScalarParameterValue(AimLaserIntensityParamName, Intensity);
+	}
 	AimLaserComponent->SetHiddenInGame(false);
 }
 
@@ -437,6 +512,7 @@ void AGSEnemyCharacter::OnDeathStarted(AActor* DeadActor, AActor* Killer)
 {
 	HealthBarComponent->SetHiddenInGame(true);
 	bTelegraphing = false;
+	ClearAimLaser();
 	ApplyTelegraphVisual();
 
 	if (AAIController* AIC = Cast<AAIController>(GetController()))

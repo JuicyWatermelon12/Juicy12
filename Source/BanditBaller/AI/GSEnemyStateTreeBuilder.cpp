@@ -4,8 +4,8 @@
 // (the MCP StateTree tools can only inspect trees). The result is a normal StateTree asset that can
 // be opened and edited in the StateTree editor afterwards.
 //
-// Console:  gs.Editor.BuildEnemyStateTree [melee|ranged|all] [/Game/Path/ST_Name]
-//           (default: all -> /Game/BanditBaller/Enemies/ST_BeatCop and ST_PatrolOfficer)
+// Console:  gs.Editor.BuildEnemyStateTree [melee|ranged|sniper|all] [/Game/Path/ST_Name]
+//           (default: all -> /Game/BanditBaller/Enemies/ST_BeatCop, ST_PatrolOfficer and ST_Sniper)
 
 #if WITH_EDITOR
 
@@ -90,6 +90,42 @@ namespace GSStateTreeBuilder
 		BackOff.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &Idle);
 	}
 
+	/** Prompt 65: the Sniper (ST_Sniper). Holds a spot 30-45 m out with a clear line and aims from there. */
+	static void BuildSniperEnemyTree(UStateTreeEditorData& EditorData)
+	{
+		UStateTreeState& Root = EditorData.AddRootState();
+
+		UStateTreeState& Idle = Root.AddChildState(TEXT("Idle"));
+		Idle.AddTask<FGSStateTreeTask_WaitForTarget>();
+
+		UStateTreeState& Position = Root.AddChildState(TEXT("Position"));
+		Position.AddTask<FGSStateTreeTask_SniperPosition>();
+
+		UStateTreeState& Attack = Root.AddChildState(TEXT("Attack"));
+		Attack.AddTask<FGSStateTreeTask_SniperAttack>();
+
+		UStateTreeState& BackOff = Root.AddChildState(TEXT("BackOff"));
+		BackOff.AddTask<FGSStateTreeTask_BackOff>();
+
+		Idle.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState, &Position);
+		Idle.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &Idle);
+
+		// The player within RetreatRange (15 m): back away, even mid-aim.
+		for (UStateTreeState* State : { &Position, &Attack })
+		{
+			FStateTreeTransition& TooClose = State->AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &BackOff);
+			TooClose.AddConditionWithOuter<FGSStateTreeCondition_TargetTooClose>(State);
+		}
+
+		Position.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState, &Attack);
+		Position.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &Idle);
+
+		Attack.AddTransition(EStateTreeTransitionTrigger::OnStateSucceeded, EStateTreeTransitionType::GotoState, &Position);
+		Attack.AddTransition(EStateTreeTransitionTrigger::OnStateFailed, EStateTreeTransitionType::GotoState, &Idle);
+
+		BackOff.AddTransition(EStateTreeTransitionTrigger::OnStateCompleted, EStateTreeTransitionType::GotoState, &Position);
+	}
+
 	using FLayoutBuilder = void (*)(UStateTreeEditorData&);
 
 	static void BuildTree(const FString& PackagePath, FLayoutBuilder Layout)
@@ -161,15 +197,20 @@ namespace GSStateTreeBuilder
 			BuildTree(PathOverride.IsEmpty() || Which == TEXT("all") ? TEXT("/Game/BanditBaller/Enemies/ST_PatrolOfficer") : PathOverride, &BuildRangedEnemyTree);
 			bKnown = true;
 		}
+		if (Which == TEXT("sniper") || Which == TEXT("all"))
+		{
+			BuildTree(PathOverride.IsEmpty() || Which == TEXT("all") ? TEXT("/Game/BanditBaller/Enemies/ST_Sniper") : PathOverride, &BuildSniperEnemyTree);
+			bKnown = true;
+		}
 		if (!bKnown)
 		{
-			UE_LOG(LogBanditBaller, Error, TEXT("gs.Editor.BuildEnemyStateTree: unknown layout '%s' (melee|ranged|all)"), *Which);
+			UE_LOG(LogBanditBaller, Error, TEXT("gs.Editor.BuildEnemyStateTree: unknown layout '%s' (melee|ranged|sniper|all)"), *Which);
 		}
 	}
 
 	static FAutoConsoleCommand BuildEnemyStateTreeCommand(
 		TEXT("gs.Editor.BuildEnemyStateTree"),
-		TEXT("Build/rebuild enemy StateTree assets from code. Usage: gs.Editor.BuildEnemyStateTree [melee|ranged|all] [/Game/Path/ST_Name]"),
+		TEXT("Build/rebuild enemy StateTree assets from code. Usage: gs.Editor.BuildEnemyStateTree [melee|ranged|sniper|all] [/Game/Path/ST_Name]"),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&BuildCommand));
 }
 

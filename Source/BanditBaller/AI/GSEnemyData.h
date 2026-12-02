@@ -262,7 +262,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged", meta = (ClampMin = "0", Units = "s"))
 	float RepositionMaxTime = 2.5f;
 
-	/** Material for the aim laser shown during the telegraph (unlit, emissive). Laser hidden if unset. */
+	/**
+	 * Material for the aim laser (unlit, emissive, with an "Intensity" scalar). Since Prompt 65 the laser shows only during
+	 * a sniper aim (it follows the target, then holds the locked line); unset = no laser.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged")
 	TObjectPtr<UMaterialInterface> AimLaserMaterial;
 
@@ -340,6 +343,52 @@ public:
 
 	bool HasGrenade() const { return GrenadeRadius > 0.f; }
 
+	// --- Sniper aim (Prompt 65: the Sniper; GA_SniperShot, ST_Sniper) ---
+
+	/**
+	 * Seconds the laser follows the target, with a clear line, before it locks. 0 = no sniper aim (every other type). A
+	 * broken line while following starts the aim over. Then the laser locks (stops following, turns bright and flashes,
+	 * with SniperLockSound) for SniperLockTime, then one shot (Weapon: its projectile, damage and range) flies along the
+	 * locked line. Players only; the shot passes through enemies and light cops.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0", Units = "s"))
+	float SniperFollowTime = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0", Units = "s"))
+	float SniperLockTime = 0.4f;
+
+	/** After a shot it waits this long before it aims again. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0", Units = "s"))
+	float SniperShotCooldown = 3.f;
+
+	/** With no clear line to the target this long it moves to a new spot (PreferredRangeMin..Max from the target). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0", Units = "s"))
+	float SniperRelocateTime = 3.f;
+
+	/** The laser's thickness while it follows, and once it has locked. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0.1", Units = "cm"))
+	float SniperLaserThickness = 6.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0.1", Units = "cm"))
+	float SniperLockedLaserThickness = 10.f;
+
+	/** The laser material's "Intensity" while it follows, and at the peak of the locked flash. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0"))
+	float SniperLaserIntensity = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0"))
+	float SniperLockedLaserIntensity = 80.f;
+
+	/** Flashes a second while locked. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper", meta = (ClampMin = "0", Units = "Hz"))
+	float SniperFlashRate = 10.f;
+
+	/** Plays at the sniper when the laser locks. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sniper")
+	TObjectPtr<USoundBase> SniperLockSound;
+
+	bool HasSniperAim() const { return SniperFollowTime > 0.f; }
+
 	// --- Wave budget (generated waves past the last DT_Waves row) ---
 
 	/** Budget points this enemy costs when the wave director buys a generated wave. */
@@ -382,6 +431,16 @@ public:
 	float MaxWaveShare = 0.f;
 
 	bool HasWaveShareLimit() const { return MaxWaveShare > 0.f && MaxWaveShare < 1.f; }
+
+	/**
+	 * Prompt 65: this type's own spawn ring around the player (the Sniper: 30-45 m), for wave arrivals and gs.Spawn.
+	 * 0 / 0 = DA_SpawnSettings' ring (every other type).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "0", Units = "cm"))
+	float SpawnRingMin = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Spawning", meta = (ClampMin = "0", Units = "cm"))
+	float SpawnRingMax = 0.f;
 
 	int32 GetPackMin() const { return FMath::Max(1, PackMin); }
 	int32 GetPackMax() const { return FMath::Max(GetPackMin(), PackMax); }

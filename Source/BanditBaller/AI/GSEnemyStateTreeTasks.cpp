@@ -491,6 +491,196 @@ void FGSStateTreeTask_BackOff::ExitState(FStateTreeExecutionContext& Context, co
 }
 
 // ---------------------------------------------------------------------------
+// Sniper (Prompt 65)
+// ---------------------------------------------------------------------------
+
+namespace GSSniperTasks
+{
+	/** How far inside the PreferredRangeMin..Max band a new spot is picked (so standing on it stays in the band). */
+	constexpr float SniperSpotInset = 300.f;
+	/** Tries near the current bearing first (within this many degrees either way), then anywhere around the target. */
+	constexpr float SniperNearBearing = 60.f;
+	constexpr int32 SniperNearTries = 16;
+	constexpr int32 SniperAnyTries = 8;
+	/** A spot's clear-line check starts this high above the ground (the sniper's shoulder). */
+	constexpr float SniperSpotShoulderHeight = 160.f;
+
+	bool IsInBand(const AGSEnemyCharacter& Enemy, const AActor& Target, const UGSEnemyData& Data)
+	{
+		const float Dist = FVector::Dist2D(Enemy.GetActorLocation(), Target.GetActorLocation());
+		return Dist >= Data.PreferredRangeMin && Dist <= Data.PreferredRangeMax;
+	}
+
+	bool SpotHasClearLine(const UWorld& World, const FVector& Spot, const AGSEnemyCharacter& Enemy, const AActor& Target)
+	{
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSSniperSpotLine), false, &Enemy);
+		Params.AddIgnoredActor(&Target);
+		return !World.LineTraceTestByObjectType(Spot + FVector(0.f, 0.f, SniperSpotShoulderHeight), Enemy.GetAimPoint(Target), Solid, Params);
+	}
+}
+
+EStateTreeRunStatus FGSStateTreeTask_SniperPosition::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	using namespace GSSniperTasks;
+	Context.GetInstanceData(*this).Elapsed = 0.f;
+
+	AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context);
+	AGSEnemyCharacter* Enemy = GSEnemyTasks::GetEnemy(AIC);
+	AActor* Target = AIC ? AIC->GetTargetActor() : nullptr;
+	const UGSEnemyData* Data = Enemy ? Enemy->GetEnemyData() : nullptr;
+	const UWorld* World = Enemy ? Enemy->GetWorld() : nullptr;
+	if (!Enemy || !Target || !Data || !World)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	if (IsInBand(*Enemy, *Target, *Data) && Enemy->HasClearShotAt(*Target))
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+
+	// A spot PreferredRangeMin..Max from the target (a little inside), near the current bearing first, with a clear line.
+	const float RadiusMin = Data->PreferredRangeMin + SniperSpotInset;
+	const float RadiusMax = FMath::Max(RadiusMin, Data->PreferredRangeMax - SniperSpotInset);
+	const FVector FromTarget = Enemy->GetActorLocation() - Target->GetActorLocation();
+	const float CurrentYaw = FMath::RadiansToDegrees(FMath::Atan2(FromTarget.Y, FromTarget.X));
+	bool bHaveFallback = false;
+	FVector Fallback = FVector::ZeroVector;
+	for (int32 Try = 0; Try < SniperNearTries + SniperAnyTries; ++Try)
+	{
+		const float Yaw = Try < SniperNearTries ? CurrentYaw + UGSRunRandom::FRandRange(Enemy, -SniperNearBearing, SniperNearBearing)
+			: UGSRunRandom::FRandRange(Enemy, -180.f, 180.f);
+		const float Radius = UGSRunRandom::FRandRange(Enemy, RadiusMin, RadiusMax);
+		FVector Spot;
+		if (!GSEnemyTasks::ProjectToNav(*World, GSEnemyTasks::PointAroundTarget(*Target, Yaw, Radius), Spot))
+		{
+			continue;
+		}
+		const float Dist = FVector::Dist2D(Spot, Target->GetActorLocation());
+		if (Dist < Data->PreferredRangeMin || Dist > Data->PreferredRangeMax)
+		{
+			continue;
+		}
+		if (SpotHasClearLine(*World, Spot, *Enemy, *Target))
+		{
+			if (GSEnemyTasks::MoveTo(*AIC, Spot))
+			{
+				return EStateTreeRunStatus::Running;
+			}
+			continue;
+		}
+		if (!bHaveFallback)
+		{
+			bHaveFallback = true;
+			Fallback = Spot;
+		}
+	}
+	// No spot with a clear line: at least get into the band; else stay and let the attack try.
+	if (bHaveFallback && !IsInBand(*Enemy, *Target, *Data) && GSEnemyTasks::MoveTo(*AIC, Fallback))
+	{
+		return EStateTreeRunStatus::Running;
+	}
+	return EStateTreeRunStatus::Succeeded;
+}
+
+EStateTreeRunStatus FGSStateTreeTask_SniperPosition::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context);
+	const AGSEnemyCharacter* Enemy = GSEnemyTasks::GetEnemy(AIC);
+	const AActor* Target = AIC ? AIC->GetTargetActor() : nullptr;
+	const UGSEnemyData* EnemyData = Enemy ? Enemy->GetEnemyData() : nullptr;
+	if (!EnemyData || !Target)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Data.Elapsed += DeltaTime;
+	if (AIC->GetMoveStatus() == EPathFollowingStatus::Idle || Data.Elapsed >= EnemyData->RepositionMaxTime)
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+	return EStateTreeRunStatus::Running;
+}
+
+void FGSStateTreeTask_SniperPosition::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	if (AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context))
+	{
+		AIC->StopMovement();
+	}
+}
+
+EStateTreeRunStatus FGSStateTreeTask_SniperAttack::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	Data.Elapsed = 0.f;
+	Data.NoLineTime = 0.f;
+	if (AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context))
+	{
+		AIC->StopMovement();
+	}
+	return Tick(Context, 0.f);
+}
+
+EStateTreeRunStatus FGSStateTreeTask_SniperAttack::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	AGSEnemyAIController* AIC = GSEnemyTasks::GetController(Context);
+	AGSEnemyCharacter* Enemy = GSEnemyTasks::GetEnemy(AIC);
+	AActor* Target = AIC ? AIC->GetTargetActor() : nullptr;
+	const UGSEnemyData* EnemyData = Enemy ? Enemy->GetEnemyData() : nullptr;
+	UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+	if (!Target || !EnemyData || !ASC)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	Data.Elapsed += DeltaTime;
+
+	// No clear line for SniperRelocateTime: a new spot.
+	Data.NoLineTime = Enemy->HasClearShotAt(*Target) ? 0.f : Data.NoLineTime + DeltaTime;
+	if (Data.NoLineTime >= EnemyData->SniperRelocateTime)
+	{
+		return EStateTreeRunStatus::Succeeded; // ExitState cancels an aim in progress
+	}
+
+	FGameplayAbilitySpec* Spec = GSEnemyTasks::FindAttackSpec(*ASC, GSGameplayTags::Ability_Attack_Ranged);
+	if (!Spec)
+	{
+		return EStateTreeRunStatus::Failed;
+	}
+	if (Spec->IsActive())
+	{
+		return EStateTreeRunStatus::Running; // aiming: the ability turns it
+	}
+
+	// Between shots: out of the range band -> a new spot; else face the target and aim again as soon as it may.
+	if (Data.Elapsed >= MinTimeBeforeMoving && !GSSniperTasks::IsInBand(*Enemy, *Target, *EnemyData))
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+	const FVector ToTarget = (Target->GetActorLocation() - Enemy->GetActorLocation()).GetSafeNormal2D();
+	if (!ToTarget.IsNearlyZero())
+	{
+		Enemy->SetActorRotation(FMath::RInterpConstantTo(Enemy->GetActorRotation(), ToTarget.Rotation(), DeltaTime, TurnRate));
+	}
+	ASC->TryActivateAbility(Spec->Handle);
+	return EStateTreeRunStatus::Running;
+}
+
+void FGSStateTreeTask_SniperAttack::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	// Leaving (a new spot, backing off, the tree stopped): an aim in progress is dropped.
+	AGSEnemyCharacter* Enemy = GSEnemyTasks::GetEnemy(GSEnemyTasks::GetController(Context));
+	if (UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr)
+	{
+		const FGameplayTagContainer Tags(GSGameplayTags::Ability_Attack_Ranged);
+		ASC->CancelAbilities(&Tags);
+	}
+}
+
+// ---------------------------------------------------------------------------
 // Target too close
 // ---------------------------------------------------------------------------
 

@@ -29,6 +29,7 @@
 #include "GSEnemyData.h"
 #include "GSEnemyShieldComponent.h"
 #include "GSGameplayAbility_GrenadeThrow.h"
+#include "GSGameplayAbility_SniperShot.h"
 #include "GSGroundMarker.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
@@ -20221,6 +20222,271 @@ bool FGSRoundCrowdClearTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("4) the breather after round 10 starts with one of its specials alive"), S->bSpecialAliveAtBreather);
 		TestFalse(TEXT("4) ...and nothing arrives during it (one more Patrol Officer was still in line)"), S->bArrivedInBreather);
 		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 65: the Sniper. Four checks: it stays 30-45 m from a player who stands still; the laser follows the player and
+// then holds still for 0.4 s before the shot; a player who stays put takes 40 and one who moves sideways during the lock
+// takes none; never more than 2 alive.
+namespace GSSniperTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* SniperData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Sniper.DA_Enemy_Sniper"));
+	}
+
+	/** A Sniper standing still at Feet, facing FaceTowards (no brain, no movement; its controller still knows the target). */
+	AGSEnemyCharacter* SpawnStillSniper(const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), SniperData(), Feet, FaceTowards);
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Sniper test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	float PlayerHealth()
+	{
+		return GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+	}
+
+	void PutPlayerAt(const FVector& Feet)
+	{
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(Feet + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet, on the ring road
+		TWeakObjectPtr<AGSEnemyCharacter> Sniper;
+		double Start = 0.0;
+		float Closest = 1.0e9f;
+		float Farthest = 0.f;
+		int32 ShotsBefore = 0;
+		// The aim
+		float FollowError = 0.f;
+		int32 FollowFrames = 0;
+		FVector FirstFollowEnd = FVector::ZeroVector;
+		float FollowMoved = 0.f;
+		bool bLocked = false;
+		double LockedAt = 0.0;
+		FVector LockedEnd = FVector::ZeroVector;
+		float LockedDrift = 0.f;
+		int32 LockedFrames = 0;
+		double ShotAt = 0.0;
+		float HealthBefore = 0.f;
+		// The limit
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
+		int32 Most = 0;
+		bool bCapBroken = false;
+	};
+
+	/** The Sniper's chest-high aim point on the player. */
+	FVector PlayerChest(const AGSEnemyCharacter& Sniper)
+	{
+		return Sniper.GetAimPoint(*GetPlayer());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesSniperTest, "BanditBaller.Enemies.Sniper", GSTests::TestFlags)
+bool FGSEnemiesSniperTest::RunTest(const FString& Parameters)
+{
+	using namespace GSSniperTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) It stays 30-45 m away: a Sniper from gs.Spawn (its own ring) with its AI, the player standing still on the ring road.
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = SniperData();
+		if (!TestNotNull(TEXT("DA_Enemy_Sniper exists"), Data) || !TestTrue(TEXT("...with a sniper aim"), Data->HasSniperAim()))
+		{
+			return;
+		}
+		TestTrue(TEXT("DA_Enemy_Sniper: its own spawn ring 30-45 m, kept 30-45 m, backs off inside 15 m"),
+			Data->SpawnRingMin == 3000.f && Data->SpawnRingMax == 4500.f && Data->PreferredRangeMin == 3000.f && Data->PreferredRangeMax == 4500.f
+			&& Data->RetreatRange == 1500.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpeedUpWorld(2.f);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		PutPlayerAt(S->P);
+		const TArray<AGSEnemyCharacter*> Spawned = UGSDebugLibrary::SpawnEnemiesAround(GetPC(), Data, 1);
+		S->Sniper = Spawned.Num() > 0 ? Spawned[0] : nullptr;
+		TestTrue(TEXT("a Sniper spawned"), S->Sniper.IsValid());
+		S->Start = GetPIEWorld()->GetTimeSeconds();
+		S->ShotsBefore = UGSGameplayAbility_SniperShot::GetShotsFired();
+	});
+	WaitUntil(this, TEXT("12 s of game time with the Sniper's AI running"), [S]()
+	{
+		const AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		if (!Sniper)
+		{
+			return true;
+		}
+		const float Dist = FVector::Dist2D(Sniper->GetActorLocation(), GetPlayer()->GetActorLocation());
+		S->Closest = FMath::Min(S->Closest, Dist);
+		S->Farthest = FMath::Max(S->Farthest, Dist);
+		return GetPIEWorld()->GetTimeSeconds() - S->Start >= 12.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Sniper distance over 12 s: %.1f-%.1f m, %d shot(s)"), S->Closest / 100.f, S->Farthest / 100.f,
+			UGSGameplayAbility_SniperShot::GetShotsFired() - S->ShotsBefore));
+		TestTrue(FString::Printf(TEXT("1) the Sniper stays 30-45 m from the player (%.1f-%.1f m)"), S->Closest / 100.f, S->Farthest / 100.f),
+			S->Sniper.IsValid() && S->Closest >= 3000.f && S->Farthest <= 4500.f);
+		RemoveAllEnemies(GetPIEWorld());
+		RestoreWorldSpeed();
+		SpeedUpWorld(1.f); // no editor throttling: real frames for the timing
+
+		// 2) The aim: a still Sniper 36 m along the ring road, god mode off, lots of health, no shields.
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		GSEnemyShotTests::SetPlayerHealth(1000.f);
+		PutPlayerAt(S->P);
+		S->Sniper = SpawnStillSniper(FVector(3500.f, -7520.f, 0.f), S->P);
+	});
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		TestTrue(TEXT("the still Sniper has a clear line to the player"), Sniper && Sniper->HasClearShotAt(*GetPlayer()));
+		S->HealthBefore = PlayerHealth();
+		S->ShotsBefore = UGSGameplayAbility_SniperShot::GetShotsFired();
+		S->Start = GetPIEWorld()->GetTimeSeconds();
+		TestTrue(TEXT("the aim starts"), Sniper && Sniper->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Ranged)));
+	});
+	// The player sways sideways while the laser follows, then steps 3 m sideways once it locks.
+	WaitUntil(this, TEXT("the Sniper's shot"), [S]()
+	{
+		const AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		if (!Sniper || UGSGameplayAbility_SniperShot::GetShotsFired() > S->ShotsBefore)
+		{
+			S->ShotAt = GetPIEWorld()->GetTimeSeconds();
+			return true;
+		}
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const EGSAimLaserMode Mode = Sniper->GetAimLaserMode();
+		if (Mode == EGSAimLaserMode::Follow)
+		{
+			// Measured before this frame's move: the laser was drawn after the last one.
+			if (S->FollowFrames++ == 0)
+			{
+				S->FirstFollowEnd = Sniper->GetAimLaserEnd();
+			}
+			S->FollowError = FMath::Max(S->FollowError, static_cast<float>(FVector::Dist(Sniper->GetAimLaserEnd(), PlayerChest(*Sniper))));
+			S->FollowMoved = FMath::Max(S->FollowMoved, static_cast<float>(FVector::Dist(Sniper->GetAimLaserEnd(), S->FirstFollowEnd)));
+			PutPlayerAt(S->P + FVector(0.f, -150.f * FMath::Sin(2.f * PI * 0.6f * static_cast<float>(Now - S->Start)), 0.f));
+		}
+		else if (Mode == EGSAimLaserMode::Locked)
+		{
+			if (!S->bLocked)
+			{
+				S->bLocked = true;
+				S->LockedAt = UGSGameplayAbility_SniperShot::GetLastLockTime();
+				S->LockedEnd = Sniper->GetAimLaserEnd();
+				PutPlayerAt(S->P + FVector(0.f, 300.f, 0.f)); // out of the locked line
+			}
+			++S->LockedFrames;
+			S->LockedDrift = FMath::Max(S->LockedDrift, static_cast<float>(FVector::Dist(Sniper->GetAimLaserEnd(), S->LockedEnd)));
+		}
+		return false;
+	}, 10.0);
+	WaitWorldSeconds(this, 0.6); // the shot flies past (36 m at 200 m/s) and ends
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Follow: %d frames, error %.1f cm, laser end moved %.0f cm; lock: %d frames, %.3f s, drift %.2f cm"),
+			S->FollowFrames, S->FollowError, S->FollowMoved, S->LockedFrames, S->ShotAt - S->LockedAt, S->LockedDrift));
+		TestTrue(TEXT("2) the laser follows the player's chest while aiming (within 5 cm, and it moved with the player)"),
+			S->FollowFrames > 10 && S->FollowError <= 5.f && S->FollowMoved >= 100.f);
+		TestTrue(TEXT("2) ...then locks and holds still until the shot"), S->bLocked && S->LockedFrames > 3 && S->LockedDrift <= 1.f);
+		TestEqual(TEXT("2) ...for 0.4 s"), S->ShotAt - S->LockedAt, 0.4, 0.05);
+		TestEqual(TEXT("3) a player who moved sideways during the lock takes none"), PlayerHealth(), S->HealthBefore, 0.01f);
+
+		// 3) A player who stays put takes 40: a fresh Sniper (its 3 s wait after a shot doesn't apply).
+		RemoveAllEnemies(GetPIEWorld());
+		PutPlayerAt(S->P);
+		S->Sniper = SpawnStillSniper(FVector(3500.f, -7520.f, 0.f), S->P);
+	});
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		S->HealthBefore = PlayerHealth();
+		S->ShotsBefore = UGSGameplayAbility_SniperShot::GetShotsFired();
+		TestTrue(TEXT("the second aim starts"), Sniper && Sniper->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Ranged)));
+	});
+	WaitUntil(this, TEXT("the second shot"), [S]() { return UGSGameplayAbility_SniperShot::GetShotsFired() > S->ShotsBefore; }, 10.0);
+	WaitWorldSeconds(this, 0.6);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3) a player who stays put takes 40"), S->HealthBefore - PlayerHealth(), 40.f, 0.01f);
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		// 4) Never more than 2 alive: round 12 with a pool of only Snipers, two more put in its line by hand.
+		UGSEnemyData* Data = SniperData();
+		TestEqual(TEXT("DA_Enemy_Sniper: at most 2 alive"), Data->MaxAliveOfType, 2);
+		SpeedUpWorld(4.f);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { Data };
+		Director->SetWaveSettingsOverride(Pool);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(12);
+		GetGameMode()->AdvancePhase(); // Combat
+		TestTrue(TEXT("Round 12 bought 2 Snipers, and two more are put in its line"), Director->FindRoundWave(12) && Director->FindRoundWave(12)->Total == 2
+			&& Director->AddToQueueBackForTest(12, Data) && Director->AddToQueueBackForTest(12, Data));
+	});
+	WaitUntil(this, TEXT("a third Sniper once one has died"), [S]()
+	{
+		UGSEnemyData* Data = SniperData();
+		const int32 Snipers = GetGameMode()->GetWaveDirector()->GetAliveOfType(Data);
+		S->Most = FMath::Max(S->Most, Snipers);
+		S->bCapBroken |= Snipers > 2;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Data && Health && !Health->IsDead())
+			{
+				S->Seen.Add(*It);
+				// Kill one only once two have come, so the third has to wait for room.
+				if (S->Seen.Num() >= 2 && S->Most >= 2)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+		}
+		return S->Seen.Num() >= 3;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("4) never more than 2 Snipers alive or arriving"), S->bCapBroken);
+		TestEqual(TEXT("4) ...the limit was reached"), S->Most, 2);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		Director->StopAll(true);
+		Director->SetWaveSettingsOverride(nullptr);
+		RemoveAllEnemies(GetPIEWorld());
 		GetCrowd()->ClearCrowd();
 		RestoreWorldSpeed();
 	});

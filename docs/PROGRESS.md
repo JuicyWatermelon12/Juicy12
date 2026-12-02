@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); **next is Prompt 65**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); **next is Prompt 66**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "A round clears with its crowd" (Prompt 64c), not pushed. The build is clean; the Round and Crowd.Rounds tests pass (the Enemies tests in 64b) (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Sniper" (Prompt 65), not pushed. The build is clean; the Enemies tests pass (and Round.RangedCap and Spawn.LocationFinder in 65; the Round and Crowd.Rounds tests in 64c) (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -176,7 +176,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 63b | Fix: a type at its `MaxAliveOfType` limit no longer holds up the round's other specials (the nearest arrival whose type has room comes first, `BringForwardArrivalWithRoom`); `Enemies.Heavy` check 1b | c548525 |
 | M2d 64 | Grenadier (round 8, a special): 45 health, keeps 12–20 m (ranged AI, no clear line needed), every 4 s within 22 m a grenade lobbed over cover at the player's spot, a 3 m circle that fills for 1.5 s, 25 to a player inside with no cover between (players only); drawn at 115%; chest rig of grenades and the thrown grenade from Blender (`GrenadierCop.blend`); `GA_GrenadeThrow`, `bRangedNeedsLineOfSight`, `FGSLobLaunch::LieTime`; `Enemies.Grenadier` | 72c80db |
 | M2d 64b | Special enemies: twice as many (`CrowdPerBudgetPoint` 25), at most half ranged (`MaxRangedShare` 0.5 counted against the specials only, while a non-ranged type is unlocked), `MaxWaveShare` against the specials, a round buys at most `MaxAliveOfType` of a type, the Grenadier at most 4; `Round.RangedCap` and `Crowd.Rounds` true again | ca65125 |
-| M2d 64c | A round clears with its crowd: cleared (bonus, pop-up, vacuum, save) when its last light cop is dead, its specials stay, fight and still arrive, a late kill pays into its own round; roll-over and breather count the crowd only; "enemies left" = light cops; `Round.CrowdClear` | (this commit) |
+| M2d 64c | A round clears with its crowd: cleared (bonus, pop-up, vacuum, save) when its last light cop is dead, its specials stay, fight and still arrive, a late kill pays into its own round; roll-over and breather count the crowd only; "enemies left" = light cops; `Round.CrowdClear` | 3c47d14 |
+| M2d 65 | Sniper (round 12, a special): 40 health, at most 2 alive, spawns and stays 30–45 m out with a clear line, backs off inside 15 m, moves after 3 s with no line; a red laser follows the player 1.5 s, locks bright and flashing for 0.4 s, then one visible 200 m/s shot along the locked line (40, 80 m, passes enemies and light cops), 3 s between shots; the aim laser now runs muzzle → player (Follow / Locked); per-type spawn ring (`SpawnRingMin/Max`); `GA_SniperShot`, `ST_Sniper`; rifle, tracer and boonie from Blender (`SniperCop.blend`); `Enemies.Sniper` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5561,6 +5562,72 @@ Special enemies hang back (Patrol Officers at 15–25 m, Grenadiers at 12–20 m
   - `WaveEnemiesTotal` stays every enemy of the round; only "enemies left" became the light cops.
   - The fast-clear clock still starts at the round's start and stops at the crowd's clear.
 
+### Prompt 65 — Sniper
+The fifth new enemy type, a special: a long-range threat with a clear warning (CLAUDE.md "New enemy types").
+- **`DA_Enemy_Sniper`** (a copy of `DA_Enemy_Grenadier` with its grenade removed):
+  - 40 health, speed 400 ±10%, MinRound 12, SpawnCost 3, `MaxAliveOfType` 2, $20 and 20 XP, `bRanged`;
+  - drawn at 115% with a 115% capsule;
+  - in the `DA_WaveSettings` specials pool (Patrol Officer, Shield, Heavy, Grenadier, Sniper), so the cap of 60 full
+    enemies applies. `gs.Spawn DA_Enemy_Sniper`.
+- **Its own spawn ring** (`UGSEnemyData::SpawnRingMin / SpawnRingMax`, new, 0 = DA_SpawnSettings'): the Sniper's 30–45 m.
+  `UGSSpawnLocationFinder::FindSpawnLocations` takes the ring; the wave director's arrivals and `gs.Spawn` pass the type's.
+- **Position** (`ST_Sniper`, built with `gs.Editor.BuildEnemyStateTree sniper`): Idle → Position → Attack → Position;
+  Position and Attack go to Back Off when the player is inside `RetreatRange` 15 m, then Position.
+  - `FGSStateTreeTask_SniperPosition`: done at once when 30–45 m from the player (`PreferredRangeMin / Max`) with a clear
+    line; otherwise it walks to a spot 33–42 m out, near its current bearing first (±60°, then anywhere), with a clear
+    line from 1.6 m up (run stream). Done on arrival or after `RepositionMaxTime` 8 s.
+  - `FGSStateTreeTask_SniperAttack`: stands, turns toward the player (360°/s) and starts the aim whenever it can. With no
+    clear line for `SniperRelocateTime` 3 s it goes for a new spot; between shots, once the player is outside 30–45 m too.
+  - A "clear line" (`AGSEnemyCharacter::HasClearShotAt`) is world geometry only (WorldStatic / WorldDynamic) from the
+    shoulder to the player's chest: pawns don't block it, as the shot passes through them.
+- **The aim** (`Abilities/GSGameplayAbility_SniperShot.*` → `GA_SniperShot`, in `DA_EnemyAbilities_Sniper`; new "Sniper"
+  fields on `UGSEnemyData`, `SniperFollowTime` 0 = none, so every other type is unchanged). Asset tag
+  `Ability.Attack.Ranged`; it starts only with a clear line and `SniperShotCooldown` 3 s after its last shot. A
+  per-frame world timer drives it, so it pauses with the game:
+  1. **Follow** (`SniperFollowTime` 1.5 s): a thin red laser from the muzzle to the player's chest, every frame; the
+     Sniper turns with it. A broken line starts the follow over (the laser goes out until the line is back).
+  2. **Lock** (`SniperLockTime` 0.4 s): the laser stops following and holds the line from the muzzle through where the
+     chest was (to the first wall, or 80 m), thicker and brighter, flashing at 10 Hz, with `SniperLockSound` and the
+     body's wind-up glow. The Sniper doesn't turn.
+  3. **The shot**: one pooled `AGSProjectile` along the locked line (no spread), `bEnemyShot` (hits a player or world
+     geometry, passes through enemies and light cops), `DA_SniperRifle`: 40 × the Sniper's Damage, `ProjectileSpeed`
+     20,000 cm/s, `Range` 80 m, through GE_Damage (dash i-frames, a Floating Shield and Second Wind apply).
+  - Log `[sniper]` (Verbose): one line per lock and per shot. Counters for tests: `GetShotsFired`, `GetLastLockTime`,
+    `GetLastShotTime`.
+- **The aim laser, changed** (`AGSEnemyCharacter`): the Patrol Officer's laser along the facing (unused since Prompt 59b)
+  is replaced. `SetAimLaserFollow(Target)` draws from the muzzle to the target's chest every frame (stopped by walls),
+  `SetAimLaserLocked(Start, End)` holds a line, `ClearAimLaser()` hides it; `GetAimLaserMode` / `GetAimLaserEnd` for
+  tests. Thickness and brightness come from the data (`SniperLaserThickness` 6 / `SniperLockedLaserThickness` 10 cm,
+  `SniperLaserIntensity` 20 / `SniperLockedLaserIntensity` 80 on the material's "Intensity"). It shows only with
+  `AimLaserMaterial` (`MI_SniperLaser`, an instance of M_XPOrb). `GetAimPoint` gives the chest point. Local only
+  (`TODO(co-op)`).
+- **Look** (Blender, `Art/Blender/SniperCop.blend`, made by opening `GrenadierCop.blend` and saving it as a new file):
+  - `SM_SniperRifle` (248 triangles, 140 cm, origin at the grip, Unreal `Weapons/`): a long rifle with a scope whose lens
+    glows red, a cheek rest, a muzzle brake and folded bipod legs (`MI_SniperRifle_Body` / `_Metal` / `_Lens`); it is the
+    weapon's mesh on `hand_r` (yaw 90 like the carbine), muzzle at (97, 0, 3.5);
+  - `SM_SniperBoonie` (130 triangles) on `head`: a wide-brimmed dark boonie hat (`MI_SniperBoonie_Cloth` / `_Band`);
+  - `SM_SniperTracer` (22 triangles, Unreal `Weapons/`): the shot, a glowing spike with a 1.5 m tail, drawn ×2 long
+    (`MI_SniperTracer`, M_XPOrb, orange-white);
+  - near-black dark gear: `MI_Sniper_Top`, `MI_Sniper_Trousers`, the Shield's black gloves and shoes.
+  - Exports: `Art/Export/Props/SM_SniperRifle.fbx`, `SM_SniperTracer.fbx` (next to the carbine and bolt),
+    `Art/Export/Enemies/SM_SniperBoonie.fbx`.
+- **Test** `Enemies.Sniper` (four checks, see the test table). Enemies tests: all eight pass; also `Round.RangedCap` and
+  `Spawn.LocationFinder` (the pool and the spawn finder changed). No existing test needed a change.
+- **PIE check** (town, god mode, round paused, `gs.Spawn DA_Enemy_Sniper`, the player moved to 43 m, `slomo 0.15`): the
+  Sniper stood on the church plaza and aimed; from the player's camera (preset 3) the following laser showed as a thin
+  red-orange line from the rifle to the robber's chest, and once locked as a bright thick beam past the player with the
+  Sniper's body glowing; after the shot it was gone.
+- **Decided here, to confirm:**
+  - "Clear line" ignores pawns (enemies and light cops don't block the Sniper, since its shot passes through them).
+  - The Sniper keeps 30–45 m between shots too: a player who walks inside 30 m makes it move to a new spot after its
+    current aim (inside 15 m it backs off at once, even mid-aim).
+  - During the lock the body glows (the wind-up glow) as well as the laser; the laser keeps flashing for the whole 0.4 s.
+  - The locked line runs to the first wall or 80 m, through the player's spot; the shot flies along it from the muzzle.
+  - The 3 s wait counts from the shot; a broken line during the follow starts the 1.5 s over without ending the aim.
+  - The shot's damage is the round's Damage multiplier × 40, like every enemy attack (40 at round 1).
+  - The Sniper's hat is a boonie; the new art lives in `SniperCop.blend`, made from `GrenadierCop.blend`, because
+    `LowPolyBody.blend` has your uncommitted changes.
+
 ---
 
 ## Console commands and CVars
@@ -5720,9 +5787,10 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 
 **Abilities:**
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
-- Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier).
+- Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
+  `GA_SniperShot` (Prompt 65, the Sniper).
 
-## Automation tests (85; the last full run, Prompt 61i, passed all 82 then in 344.9 s)
+## Automation tests (86; the last full run, Prompt 61i, passed all 82 then in 344.9 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5820,6 +5888,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Enemies.Shield` | Prompt 62, four still Shields on the ring road (no brain, no turning), round 1, a zero-spread pistol: 1) a pistol shot from the front takes its damage off the shield and none off the body; 2) the same shot into a Shield's back takes it off the body and none off the shield; 3) a Dynamite blast 1 m in front of one takes its damage off the body, none off the shield; 4) gun damage from the front equal to the shield's health breaks it (none off the body) and its MaxWalkSpeed becomes the full Beat Cop's speed x its own rolled factor. |
 | `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
 | `Enemies.Grenadier` | Prompt 64, the player on the ring road (round 1, god mode off, 1000 health), a still Grenadier 15 m away throwing by hand (`ThrowGrenade`): 1) the circle (3 m) shows every frame from the throw to the blast, the blast comes 1.5 s after the throw (±0.1) and the circle goes with it; 2) a player inside takes exactly 25, a player moved 6 m away during the fuse takes none; 3) a wall between the grenade (2.2 m away) and the player blocks it (no damage, one player counted behind cover); 4) a frozen light cop and a still Beat Cop inside the circle lose no health, nor the player 6 m away. Real time (no dilation), about 7 s. |
+| `Enemies.Sniper` | Prompt 65, the player on the ring road: 1) a Sniper from `gs.Spawn` (its own 30–45 m ring) with its AI, the player still in god mode, 12 s of game time at ×2: every frame 30–45 m away (30.5 m in the run, 3 shots); 2) a still Sniper 36 m along the ring road, aimed by hand, the player swaying ±1.5 m: the laser ends on the player's chest every frame of the follow (0.0 cm off) and moves with them, then locks and holds still (0.00 cm drift) for 0.4 s (±0.05) until the shot; 3) the player who stepped 3 m sideways at the lock takes none, a player who stays put takes exactly 40 (a fresh Sniper); 4) round 12 with a pool of only Snipers and two more put in its line: never more than 2 alive or arriving, the limit reached, a third once one has died. About 12 s. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5851,6 +5920,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   | Shield (Prompt 62; drawn at 125% with a 125% capsule) | 60, shield 150 (both x the round's health multiplier) | 312 (±10%; the full Beat Cop's 520 x its own factor once the shield breaks) | 15 dmg bash, 0.6 s wind-up (glow), 0.8 s recovery, range 170; the shield stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120°, turns 120°/s; after the break the Beat Cop's melee | 2 | 6 | $20, 20 XP |
   | Heavy (Prompt 63; drawn at 160% with a 160% capsule) | 480 | 260 (±10%) | ground slam: stops within 4 m, a 3 m red circle 2 m in front toward the player, 1.0 s wind-up (glow + circle filling), 30 dmg to a player inside it when it lands (players only), 1.2 s recovery; at most 3 alive; always drops a health orb | 6 | 10 | $40, 40 XP |
   | Grenadier (Prompt 64; drawn at 115% with a 115% capsule) | 45 | 430 (±12%) | ranged AI at 12–20 m, backs off < 8 m, no clear line needed; every 4 s at most, within 22 m, a grenade lobbed at the player's spot (1.0 s flight), a 3 m red circle filling for 1.5 s, then 25 dmg to a player inside with no cover between (players only), 0.6 s recovery | 2 | 8 | $15, 15 XP |
+  | Sniper (Prompt 65; drawn at 115% with a 115% capsule) | 40 | 400 (±10%) | spawns 30–45 m out and holds a spot 30–45 m away with a clear line (a new spot after 3 s without one), backs off inside 15 m; laser follows 1.5 s, locks 0.4 s (bright, flashing, sound, body glow), then one shot along the locked line at 20,000 cm/s, 40 dmg, 80 m (passes enemies and light cops); 3 s before the next aim; at most 2 alive | 3 | 12 | $20, 20 XP |
 
   XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
   0.3 (at most 30% of a generated wave), the others 0 (no limit). Corpses stay 5 s (at most 20 at
@@ -6045,6 +6115,15 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Sniper (Prompt 65):
+  - No aiming or firing animation: the Sniper holds the rifle in the `ABP_Unarmed` hand pose, so the laser starts at the
+    muzzle of a rifle that points off to the side; it turns its body toward the player while following.
+  - The laser is a thin cylinder (6 cm following, 10 cm locked) with `MI_SniperLaser` (M_XPOrb, red); at 43 m in
+    daylight it read clearly in PIE (preset 3), thin at the Sniper's end. It has no previous-frame motion, like the crowd.
+  - The tracer (`SM_SniperTracer`, ×2 long, 3 m) crosses 36 m in under 0.2 s; it wasn't caught in a still screenshot.
+  - The lock sound (`VR_shep_scale_up_04_Cue`) and fire sound (`VR_click3_Cue`) are editor placeholders and may not cook.
+  - A round buys at most 2 Snipers (its alive limit; Prompt 64b) and they count as ranged.
+  - The Sniper's spot search uses a line from 1.6 m above the ground; the attack's clear line starts at its shoulder.
 - Grenadier (Prompt 64):
   - It is ranged (`bRanged`); since Prompt 64b at most half of a round's specials are ranged and a round buys at most 4
     Grenadiers. Four at once lob four circles at the player.
@@ -6642,10 +6721,8 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 64. ~~**Grenadier** (round 8).~~ Done (see Prompt 64).
 64b. ~~**Special enemies: twice as many, half ranged.**~~ Done (see Prompt 64b).
 64c. ~~**A round clears with its crowd.**~~ Done (see Prompt 64c).
-65. **Sniper** (round 12). Note (from Prompt 59b): the aim-laser code (`AGSEnemyCharacter::UpdateAimLaser`) points the
-    beam straight along the enemy's facing, from the muzzle; the Sniper's laser has to point at the player (and follow
-    them, then lock), not along the facing.
-66. **Drone** (round 14).
+65. ~~**Sniper** (round 12).~~ Done (see Prompt 65).
+66. **Drone** (round 14). **Next.**
 66b. **A run starts with the pistol only.**
 66c. **Balance report.**
 66d. **Damage rebalance.**

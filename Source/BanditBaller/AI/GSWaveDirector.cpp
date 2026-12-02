@@ -1004,7 +1004,10 @@ int32 UGSWaveDirector::SpawnOne(FGSRoundWave& Wave, double DueTime, int32 Room, 
 	}
 	APlayerController* Target = Living[UGSRunRandom::RandRange(this, 0, Living.Num() - 1)];
 	const FVector PlayerLocation = Target->GetPawn()->GetActorLocation();
-	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(Target, 1);
+	// A type with its own spawn ring (the Sniper, Prompt 65) arrives in it.
+	const UGSEnemyData* NextData = Wave.Queue.Last();
+	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(Target, 1, nullptr,
+		NextData ? NextData->SpawnRingMin : 0.f, NextData ? NextData->SpawnRingMax : 0.f);
 	if (Points.IsEmpty())
 	{
 		return 0;
