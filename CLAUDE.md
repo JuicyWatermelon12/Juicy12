@@ -84,7 +84,10 @@ single-player is finished or nearly finished.
 - **Per-run progression** (reset on death): XP, level, and level-up upgrades. XP comes from pickups enemies drop,
   not instantly on the kill. A run starts with running, the slide and one normal jump; the dash is earned through the
   Dash Charge upgrade (0 charges to start, its first pick gives the first; Prompt 61d), as air jumps are through Extra
-  Jump. Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
+  Jump. Since Prompt 66b a run (and the hub) starts with the pistol only: slot 1 the pistol, slot 2 empty
+  (`StartingWeapons` on `BP_GSCharacter`'s weapon component; the M3 loadout of up to two guns will fill it). The rifle stays
+  as `DA_Rifle`; `gs.GiveWeapon Rifle` puts it in slot 2. With one gun the swap input does nothing.
+  Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - Each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
   - Every upgrade is in one of three categories:
@@ -438,7 +441,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`. Area tests: `RunTests(["BanditBaller.Round.PhaseLoop",
   ...])` or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (only when a prompt asks for it):
   `RunTestsByFilter("StartsWith:BanditBaller")`, about 6.5 minutes (379 s for 88 tests in Prompt 66). Tests that use the
-  real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. The editor console also works:
+  real dash input need a Dash Charge pick first (`GrantFirstDashCharge`): the run starts without the dash. Tests that use
+  the rifle give it first (`GiveWeaponTo(GetPC(), FindWeaponData("Rifle"))`): the run starts with the pistol only (Prompt 66b). The editor console also works:
   `Automation RunTests BanditBaller`. Each result has a `duration` for speed checks.
 - Playing in PIE through MCP: still too slow to fight (each call is a round trip). Read live round state with
   `ObjectTools.get_properties` on `...UEDPIE_0_L_Town_Graybox...:PersistentLevel.BP_GSGameState_C_0` (`RoundPhase`,

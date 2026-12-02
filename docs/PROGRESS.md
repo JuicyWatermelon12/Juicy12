@@ -82,7 +82,7 @@ from round 30, with full enemies as specials and roll-over at 10% left or 45 s (
 combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); **next is Prompt 66b**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Fix: Molotov and Tomahawk don't aim at Drones" (Prompt 66f), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Start with the pistol" (Prompt 66b), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -179,7 +179,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 64c | A round clears with its crowd: cleared (bonus, pop-up, vacuum, save) when its last light cop is dead, its specials stay, fight and still arrive, a late kill pays into its own round; roll-over and breather count the crowd only; "enemies left" = light cops; `Round.CrowdClear` | 3c47d14 |
 | M2d 65 | Sniper (round 12, a special): 40 health, at most 2 alive, spawns and stays 30–45 m out with a clear line, backs off inside 15 m, moves after 3 s with no line; a red laser follows the player 1.5 s, locks bright and flashing for 0.4 s, then one visible 200 m/s shot along the locked line (40, 80 m, passes enemies and light cops), 3 s between shots; the aim laser now runs muzzle → player (Follow / Locked); per-type spawn ring (`SpawnRingMin/Max`); `GA_SniperShot`, `ST_Sniper`; rifle, tracer and boonie from Blender (`SniperCop.blend`); `Enemies.Sniper` | 6dddf95 |
 | M2d 66 | Drone (round 14, a special, the first flying enemy): 20 health, at most 4 alive, a flying movement mode on `AGSEnemyCharacter` (no NavMesh), 3 m over the ground, 10–15 m from the player and drifting round, over low cover and round tall buildings; a 0.7 s beep with its red light flashing, then 3 dodgeable shots 0.2 s apart (5 each), then 2.5 s; shot down it explodes (20 to every enemy and light cop within 2.5 m, the player's kills); `ST_Drone` (`GS Drone Fly`), `DA_DroneGun`, quadcopter from Blender (`Drone.blend`); `Damage.Source.DroneBlast`; `Enemies.Drone`; full suite 88 of 88 (`UI.RoundHUD`, `Round.BiggerWaves` fixed) | a8f184b |
-| M2d 66f | Fix: the Molotov and the Tomahawk don't aim at Drones (`bCanTargetFlyingEnemies` on every targeting weapon's settings, off for those two; they pick among the enemies that don't fly and don't throw with only flyers in range); `Enemies.Drone` check 5 | (this commit) |
+| M2d 66f | Fix: the Molotov and the Tomahawk don't aim at Drones (`bCanTargetFlyingEnemies` on every targeting weapon's settings, off for those two; they pick among the enemies that don't fly and don't throw with only flyers in range); `Enemies.Drone` check 5 | 1656a30 |
+| M2d 66b | Start with the pistol: `StartingWeapons` on `BP_GSCharacter` = the pistol only (slot 2 empty), the hub too; `gs.GiveWeapon Rifle` fills slot 2; a placeholder pistol from Blender (`SM_Pistol`, 160 triangles) seated in the right hand, muzzle at the barrel's end; `Weapons.PistolStart`; five tests give the rifle first | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5768,6 +5769,46 @@ reach (the Molotov's patch reaches 2 m up, the Tomahawk flies level at 1.4 m, a 
   - The setting is on all six targeting weapons (on for four), so each weapon's data says whether it may target a flyer.
   - The Lucky Coin's bounces follow the same setting as its first target.
 
+### Prompt 66b — Start with the pistol
+A run starts with the pistol in slot 1 and slot 2 empty (was the rifle and the pistol), and the pistol has a placeholder
+model. Runs after 66f. Better guns will come from the Black Market (M3) with a loadout of up to two; none of that is built.
+- **The starting guns are on the character:** `UGSWeaponComponent::StartingWeapons` on `BP_GSCharacter`'s weapon component
+  (it was already a data list there), now `[DA_Pistol]` (was `[DA_Rifle, DA_Pistol]`). The hub uses the same character, so it
+  has the pistol only too. A loadout can fill both slots later through the same list.
+- **No gameplay code changed for it:** `GA_SwapWeapon` already refused with fewer than two guns (no sound, no error);
+  reloading, aiming and the automatic weapons don't care how many guns there are; `gs.GiveWeapon Rifle` (it existed) puts
+  the rifle into the empty slot 2 and equips it, and the swap input then works both ways. New query
+  `UGSWeaponComponent::GetWeaponDataAt(Index)` (tests).
+- **The HUD** shows only the equipped gun's name and ammo, as before ("Pistol 12 / 12"); it never listed the second slot, so
+  the empty slot is simply not shown.
+- **The rifle** stays as `DA_Rifle` (still the engine cube). No number changed: the pistol is still 45 damage, 300 rounds a
+  minute, 12 rounds, 1.2 s reload.
+- **The pistol model** (Blender, `Art/Blender/Props.blend` with the other props; `Art/Export/Props/SM_Pistol.fbx` →
+  `/Game/Art/Placeholders/Weapons/SM_Pistol`): a low-poly semi-automatic, 160 triangles, flat shaded, the slide 20.5 cm from
+  its back to the muzzle (23 × 3 × 18 cm with the slanted grip), origin at the top of the grip, +X forward. A dark frame,
+  trigger guard and sights (`MI_Pistol_Frame`), a dark brown grip (`MI_Pistol_Grip`) and a lighter steel slide
+  (`MI_Pistol_Slide`, the part that reads against the robber's dark clothes).
+- **Seated in the right hand** (`DA_Pistol.MeshTransform` on `hand_r`, measured in PIE on the idle pose): the grip runs down
+  the palm along the fingers with its top 2 cm into the palm from the wrist, the slide toward the wrist, and the barrel along
+  the robber's forward (its direction · his forward = 1.00, almost level). The first try, the carbine's yaw 90, pointed the
+  barrel sideways across the hand. `MuzzleOffset` (16.5, 0, 3.9): the barrel's end, so shots and the muzzle effect start
+  there (17 cm in front of the grip).
+- **Test** `Weapons.PistolStart` (four checks, see the test table).
+- **Tests changed** (each gets the rifle given first, nothing else changed): `Weapons.HeldFire` (it tests the rifle's held
+  fire), `Upgrades.FireRateAndMagnet` (the rifle's refire), `Upgrades.BiggerMagsAndLeech` (the rifle's magazine of 30),
+  `Upgrades.LoadedDice` (a real rifle hit of 20), `Upgrades.FloatingGunLevels` (its rifle DPS info line). All five and the new
+  test pass. The full suite isn't run here (Prompt 66e runs it).
+- **PIE check:** the hub (via `gs.Market.Teleport`): the robber with the pistol, no weapon HUD (safe area). A run (via
+  `gs.Market.Return`): "Pistol 12 / 12" on the HUD and no second gun; the pistol's placement measured as above.
+- **Decided here, to confirm:**
+  - The starting list stays on the character (where it already was), not on the run's settings: the hub and the run share
+    it, and the M3 loadout can write it per run.
+  - `gs.GiveWeapon Rifle` equips the rifle as it fills slot 2 (it always equipped what it gave).
+  - The HUD doesn't show an empty second slot (it never showed the second gun).
+  - The pistol is held pointing forward with the hand hanging (the idle pose has no aiming animation), the grip along the
+    fingers; the rifle keeps its cube and its transform.
+  - The model lives in `Props.blend` with the carbine and the other props.
+
 ---
 
 ## Console commands and CVars
@@ -5946,6 +5987,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `GAS.HealthClampsToZeroAndMax` | Health clamps at 0 and MaxHealth. |
 | `GAS.DeathAddsStateDead` | Death adds `State.Dead`. |
 | `Weapons.FireConsumesAmmoReloadRefills` | GA_Fire uses ammo, GA_Reload refills. |
+| `Weapons.PistolStart` | Prompt 66b: 1) a new run has the pistol in slot 1 (equipped) and nothing in slot 2 (the HUD shows its 12 / 12); 2) the swap input does nothing with one gun; 3) `gs.GiveWeapon Rifle` fills slot 2 (and equips it) and the swap input then changes guns both ways; 4) the next new run (`gs.Market.Teleport` to the hub, which also has the pistol only, then `gs.Market.Return`) starts with the pistol only again. About 1 s. Since 66b, `Weapons.HeldFire`, `Upgrades.FireRateAndMagnet`, `Upgrades.BiggerMagsAndLeech`, `Upgrades.LoadedDice` and `Upgrades.FloatingGunLevels` give the rifle first. |
 | `Weapons.HeldFire` | Rifle 600 RPM (0.100 s). Every frame of every burst: shots = 1 + floor(elapsed / interval). Held 6 shots: reload refused while firing; release: no further shot, State.Firing ends in the first frame at or after the next shot's due time, and a reload starts in that frame. A whole magazine held: 30 shots on schedule, the auto-reload starts when the 31st would have been due, held fire resumes after it. Fire Rate x10 granted mid-burst: the next shots follow 0.0556 s from the last shot's scheduled time. Game time ×16 (frames longer than the interval): catch-up fires several shots in one frame, still on schedule. Game paused mid-burst: no shot, no game time, the burst resumes on schedule. Safe zone mid-burst: ends at the next due time, no reload, held fire doesn't restart until it's gone, then resumes. Pistol (semi-auto): one shot per press however long it's held, a second press inside the interval does nothing, the next press after it fires. Death mid-burst: firing ends at once, no shot, no reload. |
 | `Abilities.DashInvulnerabilityBlocksDamage` | Dash i-frames block damage (since Prompt 61d after one Dash Charge pick, as the run starts without the dash). |
 | `Map.Hub` | PIE in L_Hub_Graybox: AGSHubGameMode (no AGSGameMode), area MarketDistrict, round 0 / WaitingToStart; Casino, 4 stalls, MarketArrival, MarketExitPortalSpot; player starts at MarketArrival; no NavMesh; AGSMapBoundary contains the player and the Casino; gs.Spawn refused, no enemies; State.SafeZone (GE_SafeZone) on the player, GE_Damage blocked, the fire input fires nothing (no State.Firing, ammo unchanged); HUD in the safe area hides every combat element and shows the cash (= profile); still no round half a second later; since Prompt 61d no dash in the hub (0 charges, the dash input does nothing, the dash icon hidden). |
@@ -6046,7 +6088,8 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   max and end speed and the dash's distance and exit speed are × the speed ratio (MoveSpeed / 900, at least 1, taken
   when the slide or dash starts): at Move Speed ×2 the slide caps at 3,200 and ends at 1,200 cm/s, the dash covers
   12 m in the same 0.15 s and exits at 1,800 cm/s.
-- **Weapons** (damage / RPM / mag / reload):
+- **Weapons** (damage / RPM / mag / reload). Since Prompt 66b a run starts with the pistol only (slot 2 empty;
+  `StartingWeapons` on `BP_GSCharacter`); `gs.GiveWeapon Rifle` fills slot 2.
   - Rifle: 20 / 600 auto / 30 / 1.8 s, spread hip 2° and ADS 0.5°. Held fire is exactly 600 rounds a minute
     (0.100 s apart, Prompt 31b), at any frame rate.
   - Pistol: 45 / 300 semi / 12 / 1.2 s.
@@ -6876,7 +6919,8 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 65. ~~**Sniper** (round 12).~~ Done (see Prompt 65).
 66. ~~**Drone** (round 14).~~ Done (see Prompt 66). All eight enemy types are built.
 66f. ~~**Fix: the Molotov and the Tomahawk don't aim at Drones.**~~ Done (see Prompt 66f; run before 66e).
-66b. **A run starts with the pistol only.** **Next.**
+66b. ~~**A run starts with the pistol only.**~~ Done (see Prompt 66b; run after 66f). Prompt 66e (it runs the full suite) is
+    named in 66b; not planned here yet.
 66c. **Balance report.**
 66d. **Damage rebalance.**
 67. **The city map:** a 500 × 500 m city graybox with a 100 m ceiling replaces the town (NavMesh, boundary, spawns,

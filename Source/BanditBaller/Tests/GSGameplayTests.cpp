@@ -811,6 +811,7 @@ bool FGSHeldFireTest::RunTest(const FString& Parameters)
 		SpeedUpWorld(4.f);
 		GetGameMode()->SetRoundTimerPaused(true); // stay in PreRound: no enemies
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
 		if (!TestNotNull(TEXT("A weapon is equipped"), Rifle))
@@ -3284,6 +3285,7 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 		S->BaseRadius = GetAttr(UGSAttributeSet::GetPickupRadiusAttribute());
 		TestEqual(TEXT("PickupRadius starts at 300 (GE_InitPlayerStats)"), S->BaseRadius, 300.f, 0.5f);
 
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
 		if (TestNotNull(TEXT("A weapon is equipped"), Rifle))
 		{
@@ -3444,6 +3446,7 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 
 		TestEqual(TEXT("MagazineSizeMultiplier starts at 1"), GetAttr(UGSAttributeSet::GetMagazineSizeMultiplierAttribute()), 1.f, 0.001f);
 		TestEqual(TEXT("HealthOnKill starts at 0"), GetAttr(UGSAttributeSet::GetHealthOnKillAttribute()), 0.f, 0.001f);
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
 		TestTrue(TEXT("The rifle is equipped"), Rifle && Rifle->MagazineSize == 30);
 		TestEqual(TEXT("Rifle magazine 30"), GetPlayerMagazineSize(), 30);
@@ -3718,6 +3721,7 @@ bool FGSLoadedDiceTest::RunTest(const FString& Parameters)
 	// hit deals 40 and shows a critical number (bigger, another colour).
 	Step([S]()
 	{
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		GetPlayer()->TeleportTo(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator);
 		S->Target = SpawnFrozenCop(FVector(400.f, 0.f, 0.f));
 	});
@@ -9079,6 +9083,7 @@ bool FGSFloatingGunLevelsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Level 5: about 40.6 damage a second from both guns"), Dps > 34.f && Dps < 47.f);
 
 		// Next to the rifle (held fire, Damage 1).
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponComponent* Weapons = GetPlayer()->GetWeaponComponent();
 		const UGSWeaponData* Rifle = Weapons ? Weapons->GetCurrentWeaponData() : nullptr;
 		if (TestNotNull(TEXT("The rifle"), Rifle))
@@ -20835,6 +20840,91 @@ bool FGSEnemiesDroneTest::RunTest(const FString& Parameters)
 			&& !GetMolotov()->FindAnyTarget().IsSet() && GetTomahawk()->FindAnyTargets(1).Num() == 0);
 		RemoveAllEnemies(GetPIEWorld());
 		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 66b: a run starts with the pistol only. Four checks: a new run has the pistol in slot 1 and nothing in slot 2; the
+// swap input does nothing; giving the rifle fills slot 2 and swapping then works; the next new run (hub -> Start Run) starts
+// with the pistol only again.
+namespace GSPistolStartTests
+{
+	using namespace GSTests;
+
+	const UGSWeaponData* Pistol() { return UGSDebugLibrary::FindWeaponData(TEXT("DA_Pistol")); }
+	const UGSWeaponData* Rifle() { return UGSDebugLibrary::FindWeaponData(TEXT("DA_Rifle")); }
+
+	UGSWeaponComponent* Weapons()
+	{
+		AGSCharacter* Player = GetPlayer();
+		return Player ? Player->GetWeaponComponent() : nullptr;
+	}
+
+	/** The pistol in slot 1, equipped, and nothing in slot 2. */
+	bool HasPistolOnly()
+	{
+		const UGSWeaponComponent* W = Weapons();
+		return W && W->GetNumWeapons() == 1 && W->GetWeaponDataAt(0) == Pistol() && W->GetWeaponDataAt(1) == nullptr
+			&& W->GetCurrentWeaponData() == Pistol();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSWeaponsPistolStartTest, "BanditBaller.Weapons.PistolStart", GSTests::TestFlags)
+bool FGSWeaponsPistolStartTest::RunTest(const FString& Parameters)
+{
+	using namespace GSPistolStartTests;
+	BeginPIE(this);
+	TSharedRef<TWeakObjectPtr<UWorld>> PreviousWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+
+	Step([this, PreviousWorld]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		if (!TestNotNull(TEXT("DA_Pistol and DA_Rifle exist"), Pistol()) || !TestNotNull(TEXT("DA_Rifle exists"), Rifle()))
+		{
+			return;
+		}
+		// 1) A new run: the pistol in slot 1 and nothing in slot 2.
+		TestTrue(TEXT("1) a new run has the pistol in slot 1 (equipped) and nothing in slot 2"), HasPistolOnly());
+		TestEqual(TEXT("HUD: the pistol"), GetHUD() ? GetHUD()->GetAmmoText() : FString(), FString::Printf(TEXT("%d / %d"), Pistol()->MagazineSize, Pistol()->MagazineSize));
+
+		// 2) The swap input does nothing.
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		TestTrue(TEXT("2) the swap input does nothing with one gun"), HasPistolOnly() && Weapons()->GetCurrentIndex() == 0);
+
+		// 3) gs.GiveWeapon Rifle fills slot 2; swapping then works both ways.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("GiveWeapon"), { TEXT("Rifle") });
+		UGSWeaponComponent* W = Weapons();
+		const bool bFilled = W->GetNumWeapons() == 2 && W->GetWeaponDataAt(0) == Pistol() && W->GetWeaponDataAt(1) == Rifle();
+		const UGSWeaponData* AfterGive = W->GetCurrentWeaponData();
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		const UGSWeaponData* AfterSwap = W->GetCurrentWeaponData();
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		const UGSWeaponData* AfterSecondSwap = W->GetCurrentWeaponData();
+		TestTrue(TEXT("3) gs.GiveWeapon Rifle fills slot 2 (and equips it), and the swap input then changes guns both ways"),
+			bFilled && AfterGive == Rifle() && AfterSwap == Pistol() && AfterSecondSwap == Rifle());
+
+		// 4) The next new run: to the hub and through Start Run.
+		*PreviousWorld = GetPIEWorld();
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("MarketTeleport"), {});
+	});
+	WaitForMapTravel(this, PreviousWorld, HubMap);
+	WaitUntil(this, TEXT("the player in the hub"), []() { return Weapons() && Weapons()->GetNumWeapons() > 0; });
+	Step([this, PreviousWorld]()
+	{
+		AddInfo(FString::Printf(TEXT("Hub: %d gun(s), %s"), Weapons()->GetNumWeapons(), *GetNameSafe(Weapons()->GetCurrentWeaponData())));
+		TestTrue(TEXT("The hub: the pistol only"), HasPistolOnly());
+		*PreviousWorld = GetPIEWorld();
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("MarketReturn"), {});
+	});
+	WaitForMapTravel(this, PreviousWorld, TownMap);
+	WaitUntil(this, TEXT("the player in the new run"), []() { return Weapons() && Weapons()->GetNumWeapons() > 0; });
+	Step([this]()
+	{
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		TestTrue(TEXT("4) the next new run starts with the pistol only again"), HasPistolOnly());
 	});
 	EndPIE();
 	return true;
