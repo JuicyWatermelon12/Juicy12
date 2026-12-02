@@ -79,10 +79,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); **next is Prompt 64**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); **next is Prompt 65**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Fix: a type at its limit doesn't hold up the specials" (Prompt 63b), not pushed. The build is clean; the Enemies tests pass (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Grenadier" (Prompt 64), not pushed. The build is clean; the Enemies tests pass (the full suite last ran in Prompt 61i: 82 of 82). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -173,7 +173,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 61j | Lighter testing (docs only): only the touched area's tests per prompt, the full suite only when a prompt asks (end of a block, checkpoints), one new test per prompt with at most five checks, untrue tests named in one line, reports and measurements only when asked | 4675190 |
 | M2d 62 | Shield (round 6, a special): body 60, riot shield 150 that stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120° (area damage, Pierce and hits from outside get through), turns at 120°/s, a 15-damage bash; at 0 the shield drops off and it fights like the full Beat Cop; helmet and shield from Blender (`ShieldCop.blend`), drawn at 125%; `UGSEnemyShieldComponent`, `Damage.PiercesTarget`, grey shield numbers; `Enemies.Shield` | 96403cf |
 | M2d 63 | Heavy (round 10, a special): 480 health, half the Beat Cop's speed, a ground slam (a 3 m circle 2 m in front, 1.0 s wind-up, 30 to a player inside it, 1.2 s recovery), at most 3 alive, $40 / 40 XP, always a health orb; drawn at 160%; armour from Blender (`HeavyCop.blend`); the shared ground marker `AGSGroundMarker`; spawn height uses `CapsuleScale`; `Enemies.Heavy` | 6cddf02 |
-| M2d 63b | Fix: a type at its `MaxAliveOfType` limit no longer holds up the round's other specials (the nearest arrival whose type has room comes first, `BringForwardArrivalWithRoom`); `Enemies.Heavy` check 1b | (this commit) |
+| M2d 63b | Fix: a type at its `MaxAliveOfType` limit no longer holds up the round's other specials (the nearest arrival whose type has room comes first, `BringForwardArrivalWithRoom`); `Enemies.Heavy` check 1b | c548525 |
+| M2d 64 | Grenadier (round 8, a special): 45 health, keeps 12–20 m (ranged AI, no clear line needed), every 4 s within 22 m a grenade lobbed over cover at the player's spot, a 3 m circle that fills for 1.5 s, 25 to a player inside with no cover between (players only); drawn at 115%; chest rig of grenades and the thrown grenade from Blender (`GrenadierCop.blend`); `GA_GrenadeThrow`, `bRangedNeedsLineOfSight`, `FGSLobLaunch::LieTime`; `Enemies.Grenadier` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5406,6 +5407,64 @@ Shields arrived.
   - "Nearest" is the closest arrival in line; it moves to the front and everyone else keeps their order.
   - A pack is moved whole; if its type has room for only part of it, the rest follows by the usual cut-short rule.
 
+### Prompt 64 — Grenadier
+The fourth new enemy type, a special: a cop who keeps his distance and lobs grenades over cover (CLAUDE.md "New enemy
+types").
+- **`DA_Enemy_Grenadier`** (a copy of `DA_Enemy_PatrolOfficer`: `ST_PatrolOfficer`, sight 25 m):
+  - 45 health, the Patrol Officer's speed (430 ±12%), MinRound 8, SpawnCost 2, $15 and 15 XP, `bRanged`, no gun;
+  - the ranged AI keeps 12–20 m (`PreferredRangeMin/Max` 1200 / 2000) and backs off inside 8 m (`RetreatRange`);
+  - drawn at 115% with a 115% capsule (`MeshScale` / `CapsuleScale`);
+  - in the `DA_WaveSettings` specials pool (Patrol Officer, Shield, Heavy, Grenadier), so the cap of 60 full enemies
+    applies. `gs.Spawn DA_Enemy_Grenadier`.
+- **The grenade** (`Abilities/GSGameplayAbility_GrenadeThrow.*` → `GA_GrenadeThrow`, in `DA_EnemyAbilities_Grenadier`; new
+  "Grenade" fields on `UGSEnemyData`, `GrenadeRadius` 0 = none, so every other type is unchanged):
+  - It carries the `Ability.Attack.Ranged` tag, so the ranged StateTree's attack state starts it like a burst. It refuses
+    within `GrenadeInterval` 4 s of its last throw and when the target is past `GrenadeRange` 22 m (flat); the tree then
+    repositions and tries again.
+  - It stops, faces the player and lobs a grenade (`AGSLobbedThrow`, the Dynamite's lob, over cover) at the ground under
+    where the player stands at that moment (no lead). A 3 m `AGSGroundMarker` (the Heavy's) appears there at once and
+    fills for `GrenadeFuseTime` 1.5 s. The grenade lands after `GrenadeFlightTime` 1.0 s, lies there and explodes when the
+    1.5 s are up; then a 0.6 s recovery.
+  - The blast: every living player whose centre is within 3 m (flat) and feet within 2 m up or down, and with nothing
+    solid (WorldStatic / WorldDynamic) on the line from 30 cm above the grenade to the player's body, takes
+    `GrenadeDamage` 25 × the Grenadier's Damage (set at the throw) through GE_Damage, so dash i-frames, a Floating Shield
+    and Second Wind apply. Players only: no light cop and no full enemy is hurt.
+  - Effect `SimpleExplosion`, sounds `VR_click3_Cue` / `VR_negative_Cue` (the Dynamite's placeholders).
+  - Log `[grenade]` (Verbose): one line per throw and per blast. Counters for tests: `GetGrenadesThrown`,
+    `GetGrenadeBlasts`, `GetLastBlastHits`, `GetLastBlastBlocked`.
+- **`UGSEnemyData::bRangedNeedsLineOfSight`** (new, default true): the ranged AI's "move to firing range" no longer waits
+  for a clear line when it is off (the Grenadier), so it lobs from behind cover.
+- **`FGSLobLaunch::LieTime`** (new, default 0): seconds a lob lies on the ground after landing before `OnLanded`. Dynamite
+  and the Molotov keep 0 (unchanged). A lob launched with no material now clears a pooled actor's old material override.
+- **Look** (Blender, `Art/Blender/GrenadierCop.blend`, made by opening `HeavyCop.blend` and saving it as a new file;
+  exports in `Art/Export/Enemies/`):
+  - `SM_GrenadierVest` (300 triangles) on `spine_04`: a tan chest rig with dark straps over the shoulders and six olive
+    grenades with orange bands on the front (`MI_Grenadier_Rig`, `MI_Grenadier_Strap`, `MI_Grenade_Body` / `_Band` /
+    `_Fuse`);
+  - `SM_Grenade` (72 triangles, real size, origin at its centre): the thrown grenade with fuse and spoon, drawn at ×2.5
+    in flight (`GrenadeScale`); the band glows faintly orange;
+  - an olive top (`MI_Grenadier_Top`), dark trousers (`MI_Grenadier_Trousers`), the Shield's black gloves and shoes, the
+    navy police cap.
+- **Test** `Enemies.Grenadier` (four checks, see the test table). Enemies tests: all seven pass. No existing test needed a
+  change. `Round.RangedCap` and `Crowd.Rounds` stay untrue (Prompts 62 and 63) until the full run in Prompt 66.
+- **PIE check** (town, god mode, round paused, `gs.Spawn DA_Enemy_Grenadier 3`): they stood 12–16 m out and each threw
+  about every 4 s; in `slomo 0.1` the red circle filled round the player with a grenade lying at the player's feet and
+  another in the air. The tan rig and the olive top read clearly at 15 m.
+- **Decided here, to confirm:**
+  - No wind-up glow: the circle is the warning. The Grenadier throws at once and stands still for 0.6 s after.
+  - Throws are at least 4 s apart (counted from the last throw), not exactly every 4 s: in between it repositions.
+  - The ranged AI starts its attack inside 20 m with no clear line needed; the ability itself refuses past 22 m.
+  - The landing is the ground under the player (a trace down), so a jumping player is targeted where they would land
+    straight below.
+  - The grenade's damage scales with the round like every enemy attack (25 at round 1).
+  - "Inside the circle" is the Heavy's rule; "nothing solid between" is one line from 30 cm above the grenade to the
+    player's capsule centre, world geometry only (pawns don't block it).
+  - A grenade already thrown still explodes if the Grenadier dies (then applied as the player's own damage if the
+    Grenadier is gone); a new run drops it unexploded.
+  - The vest's grenades are part of the vest mesh; there is no grenade in the hand.
+  - The new art lives in `GrenadierCop.blend`, made from `HeavyCop.blend`, because `LowPolyBody.blend` has your
+    uncommitted changes.
+
 ---
 
 ## Console commands and CVars
@@ -5565,9 +5624,9 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 
 **Abilities:**
 - Player (`DA_PlayerAbilitySet`): `GA_Fire`, `GA_Reload`, `GA_SwapWeapon`, `GA_Slide`, `GA_Dash`.
-- Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`.
+- Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier).
 
-## Automation tests (84; the last full run, Prompt 61i, passed all 82 then in 344.9 s)
+## Automation tests (85; the last full run, Prompt 61i, passed all 82 then in 344.9 s)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -5663,6 +5722,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Crowd.Hold` | Prompt 61i, round timer paused in PreRound, god mode: `gs.Crowd.Hold 300` gives 300 light cops, 89–91 Rushers, all round 0 (no round's cops), at round 1's health and touch, 35–60 m out on reachable cells; 100 killed as the player → back at 300 within 2 s of game time, the new ones 35–60 m out; `Hold 100` → 100 (removed, not killed); `Hold 300 30` replaces them at round 30's health and touch; once round 1 runs, its enemies left doesn't include the held cops; `Hold 0` → none, and none for 1 s; a new run → not holding, none for 1 s. Game time ×4. |
 | `Enemies.Shield` | Prompt 62, four still Shields on the ring road (no brain, no turning), round 1, a zero-spread pistol: 1) a pistol shot from the front takes its damage off the shield and none off the body; 2) the same shot into a Shield's back takes it off the body and none off the shield; 3) a Dynamite blast 1 m in front of one takes its damage off the body, none off the shield; 4) gun damage from the front equal to the shield's health breaks it (none off the body) and its MaxWalkSpeed becomes the full Beat Cop's speed x its own rolled factor. |
 | `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
+| `Enemies.Grenadier` | Prompt 64, the player on the ring road (round 1, god mode off, 1000 health), a still Grenadier 15 m away throwing by hand (`ThrowGrenade`): 1) the circle (3 m) shows every frame from the throw to the blast, the blast comes 1.5 s after the throw (±0.1) and the circle goes with it; 2) a player inside takes exactly 25, a player moved 6 m away during the fuse takes none; 3) a wall between the grenade (2.2 m away) and the player blocks it (no damage, one player counted behind cover); 4) a frozen light cop and a still Beat Cop inside the circle lose no health, nor the player 6 m away. Real time (no dilation), about 7 s. |
 
 All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWith:BanditBaller")`.
 
@@ -5693,6 +5753,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   | Rusher (Prompt 61; full; since 61h in no round, `gs.Spawn DA_Enemy_Rusher`) | 30 | 780 (±10%) | 5 dmg melee, 0.25 s wind-up (glow), 0.4 s recovery, range 170; packs of 4–6 | 0.5 each | 4 | $5, 5 XP |
   | Shield (Prompt 62; drawn at 125% with a 125% capsule) | 60, shield 150 (both x the round's health multiplier) | 312 (±10%; the full Beat Cop's 520 x its own factor once the shield breaks) | 15 dmg bash, 0.6 s wind-up (glow), 0.8 s recovery, range 170; the shield stops the guns, Floating Gun, Razor Cards, Lucky Coin and Tomahawk inside its front 120°, turns 120°/s; after the break the Beat Cop's melee | 2 | 6 | $20, 20 XP |
   | Heavy (Prompt 63; drawn at 160% with a 160% capsule) | 480 | 260 (±10%) | ground slam: stops within 4 m, a 3 m red circle 2 m in front toward the player, 1.0 s wind-up (glow + circle filling), 30 dmg to a player inside it when it lands (players only), 1.2 s recovery; at most 3 alive; always drops a health orb | 6 | 10 | $40, 40 XP |
+  | Grenadier (Prompt 64; drawn at 115% with a 115% capsule) | 45 | 430 (±12%) | ranged AI at 12–20 m, backs off < 8 m, no clear line needed; every 4 s at most, within 22 m, a grenade lobbed at the player's spot (1.0 s flight), a 3 m red circle filling for 1.5 s, then 25 dmg to a player inside with no cover between (players only), 0.6 s recovery | 2 | 8 | $15, 15 XP |
 
   XP: BeatCop 10, PatrolOfficer 15, Rusher 5. MaxAliveOfType 0 (no limit) for all three. MaxWaveShare (Prompt 61c): Rusher
   0.3 (at most 30% of a generated wave), the others 0 (no limit). Corpses stay 5 s (at most 20 at
@@ -5885,6 +5946,16 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Grenadier (Prompt 64):
+  - It is ranged (`bRanged`), so from round 8 the pool has two ranged specials; the 40% ranged cap still counts the whole
+    wave with the light cops and limits nothing (decide before 65–66).
+  - From round 8 the purchase picks four types at equal odds, so about a quarter of the specials are Grenadiers. Several
+    at once lob several circles at the player.
+  - No throwing animation: the grenade leaves from over the right shoulder while the body stands in the idle pose.
+  - The blast's player count (`[grenade]` line, `GetLastBlastHits`) counts the damage applied even when god mode or a dash
+    blocks it.
+  - The vest's grenades and the thrown grenade are placeholders; the placeholder explosion and sounds are the Dynamite's
+    (editor sounds may not cook).
 - Heavy (Prompt 63):
   - **Pool checks in other areas are untrue with the Heavy** (cost 6, from round 10), fixed at the next full run (Prompt
     63 made them untrue): `Crowd.Rounds` expects the specials to number crowd ÷ 50 ÷ 2 (all specials costing 2), and
@@ -6480,7 +6551,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     cap should count the specials alone.
 63. ~~**Heavy** (round 10).~~ Done (see Prompt 63).
 63b. ~~**Fix: a type at its limit doesn't hold up the specials.**~~ Done (see Prompt 63b).
-64. **Grenadier** (round 8).
+64. ~~**Grenadier** (round 8).~~ Done (see Prompt 64).
 65. **Sniper** (round 12). Note (from Prompt 59b): the aim-laser code (`AGSEnemyCharacter::UpdateAimLaser`) points the
     beam straight along the enemy's facing, from the muzzle; the Sniper's laser has to point at the player (and follow
     them, then lock), not along the facing.

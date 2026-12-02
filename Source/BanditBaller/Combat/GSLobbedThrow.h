@@ -37,7 +37,12 @@ struct FGSLobLaunch
 	FVector Scale = FVector(0.1f);
 	/** Cosmetic tumble while it flies (degrees a second). */
 	float SpinRate = 0.f;
-	/** Called once when it lands, with the landing point, after it went back to the pool. */
+	/**
+	 * Prompt 64: seconds it lies on the ground after landing before OnLanded is called (a grenade's fuse). 0 = OnLanded
+	 * the moment it lands (Dynamite, the Molotov).
+	 */
+	float LieTime = 0.f;
+	/** Called once when it lands (after LieTime on the ground), with the landing point, after it went back to the pool. */
 	TFunction<void(const FVector&)> OnLanded;
 };
 

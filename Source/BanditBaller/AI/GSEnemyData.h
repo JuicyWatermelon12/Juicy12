@@ -266,6 +266,80 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged")
 	TObjectPtr<UMaterialInterface> AimLaserMaterial;
 
+	/**
+	 * Prompt 64: the ranged AI (ST_PatrolOfficer) attacks only with a clear line to the target. Off for an attack that goes
+	 * over cover (the Grenadier's lob): it attacks once inside PreferredRangeMax, line or not.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ranged")
+	bool bRangedNeedsLineOfSight = true;
+
+	// --- Grenade (Prompt 64: the Grenadier; GA_GrenadeThrow) ---
+
+	/**
+	 * The blast's radius, and the warning circle's (AGSGroundMarker). 0 = no grenade (every other type). The grenade is
+	 * lobbed at the ground where the target stands at the throw (no lead), the circle appears there at once and fills for
+	 * GrenadeFuseTime; the grenade lands after GrenadeFlightTime and explodes when the fuse is up. Players only.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0", Units = "cm"))
+	float GrenadeRadius = 0.f;
+
+	/** Damage to a player inside the circle with nothing solid between them and the grenade (x the Damage attribute). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0"))
+	float GrenadeDamage = 25.f;
+
+	/** At most one throw this often. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0.1", Units = "s"))
+	float GrenadeInterval = 4.f;
+
+	/** It throws only at a target within this distance (flat). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0", Units = "cm"))
+	float GrenadeRange = 2200.f;
+
+	/** Seconds in the air (AGSLobbedThrow). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0.05", Units = "s"))
+	float GrenadeFlightTime = 1.f;
+
+	/** Seconds from the throw to the blast: the circle's fill time. At least the flight time (it lies there for the rest). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0.05", Units = "s"))
+	float GrenadeFuseTime = 1.5f;
+
+	/** The arc's apex above the straight line from the hand to the landing. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0", Units = "cm"))
+	float GrenadeArcHeight = 350.f;
+
+	/** A player counts as inside the circle within this height of its centre (up or down), like the Heavy's slam. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0", Units = "cm"))
+	float GrenadeMaxHeightDifference = 200.f;
+
+	/** The thrower stands still this long after a throw. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0", Units = "s"))
+	float GrenadeRecovery = 0.6f;
+
+	/** The thrown grenade (its own materials). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade")
+	TObjectPtr<UStaticMesh> GrenadeMesh;
+
+	/** Drawn bigger than life so it can be followed in the air. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade")
+	FVector GrenadeScale = FVector(2.5f);
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (Units = "DegreesPerSecond"))
+	float GrenadeSpinRate = 540.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade")
+	TObjectPtr<USoundBase> GrenadeThrowSound;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade")
+	TObjectPtr<UNiagaraSystem> GrenadeBlastEffect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade", meta = (ClampMin = "0"))
+	float GrenadeBlastEffectScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Grenade")
+	TObjectPtr<USoundBase> GrenadeBlastSound;
+
+	bool HasGrenade() const { return GrenadeRadius > 0.f; }
+
 	// --- Wave budget (generated waves past the last DT_Waves row) ---
 
 	/** Budget points this enemy costs when the wave director buys a generated wave. */

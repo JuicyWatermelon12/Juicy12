@@ -26,8 +26,12 @@ single-player is finished or nearly finished.
     50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Rushers (from round 4) are 20–30% of a round.
   - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 50: the Patrol
     Officer (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since Prompt 63 the Heavy
-    (round 10; drawn at 160%, at most 3 alive). At most 60 alive. Grenadier, Sniper and Drone come in M2d as specials
-    (rules for each: **New enemy types** below).
+    (round 10; drawn at 160%, at most 3 alive), since Prompt 64 the Grenadier (round 8; drawn at 115%). At most 60 alive.
+    Sniper and Drone come in M2d as specials (rules for each: **New enemy types** below).
+  - **The Grenadier's grenade** (`GA_GrenadeThrow`, `UGSEnemyData` "Grenade" fields; ranged AI with
+    `bRangedNeedsLineOfSight` off): at most every 4 s, within 22 m, a lob (`AGSLobbedThrow`, `LieTime`) over cover at the
+    ground under the player; a 3 m `AGSGroundMarker` fills for 1.5 s, then 25 to a player inside with no world geometry
+    between them and the grenade (players only).
   - **The Heavy's ground slam** (`UGSEnemyData` "Slam" fields, a mode of `GA_MeleeAttack`): within 4 m it stops, a 3 m
     circle appears 2 m in front toward the player and stays put; after the 1.0 s wind-up a player inside takes 30 (players
     only). The circle is `AGSGroundMarker` (`AI/GSGroundMarker.*`), a shared ground marker the Grenadier also uses. Every
@@ -253,7 +257,7 @@ docs/PROGRESS.md  progress log and reference
 - **Commit after each working slice** (builds + works in editor). Never push without asking.
 
 ## New enemy types
-The rules for every new enemy type in M2d (Prompts 61–66: Rusher, Shield and Heavy built; Grenadier, Sniper, Drone next).
+The rules for every new enemy type in M2d (Prompts 61–66: Rusher, Shield, Heavy and Grenadier built; Sniper, Drone next).
 Each type's own prompt adds what is special about it; details in `docs/PROGRESS.md` (Prompt 61).
 - It is a `UGSEnemyData` asset (`DA_Enemy_<Name>`) on `AGSEnemyCharacter`, with its display name, stats, MinRound,
   SpawnCost, cash and XP in data. Cash and XP are the same in every round.
@@ -463,7 +467,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
   name becomes the Unreal slot name (`Rubber`, `Top`, …).
 - **Folders:** Blender sources `Art/Blender/<Group>.blend` (`Props.blend`, `LowPolyBody.blend`, `CrowdBeatCop.blend`
   for the crowd test's merged cop, `ShieldCop.blend` for the Shield's helmet and riot shield, `HeavyCop.blend` for
-  the Heavy's armour; one file per group);
+  the Heavy's armour, `GrenadierCop.blend` for the Grenadier's vest and grenade; one file per group);
   exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props,
   Enemies, Weapons or City, and `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.
 - **Units (important):**

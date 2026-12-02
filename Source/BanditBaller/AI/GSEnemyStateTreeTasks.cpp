@@ -295,7 +295,8 @@ EStateTreeRunStatus FGSStateTreeTask_MoveToFiringRange::Tick(FStateTreeExecution
 	}
 
 	const float Dist = FVector::Dist2D(Enemy->GetActorLocation(), Target->GetActorLocation());
-	const bool bLineOfSight = GSEnemyTasks::HasLineOfSight(*Enemy, *Target);
+	// Prompt 64: an attack that goes over cover (the Grenadier) needs no clear line.
+	const bool bLineOfSight = !EnemyData->bRangedNeedsLineOfSight || GSEnemyTasks::HasLineOfSight(*Enemy, *Target);
 	if (Dist <= EnemyData->PreferredRangeMax && bLineOfSight)
 	{
 		AIC->StopMovement();

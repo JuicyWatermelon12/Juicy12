@@ -80,6 +80,10 @@ void AGSLobbedThrow::Launch(FGSLobLaunch&& InLaunch)
 	{
 		Mesh->SetMaterial(0, Params.Material);
 	}
+	else
+	{
+		Mesh->EmptyOverrideMaterials(); // the mesh's own materials (a pooled lob may carry another throw's override)
+	}
 	SetActorScale3D(Params.Scale);
 	SetActorLocation(GetArcLocation(Flown), false, nullptr, ETeleportType::TeleportPhysics);
 }
@@ -99,6 +103,12 @@ void AGSLobbedThrow::Tick(float DeltaSeconds)
 	}
 	const FVector From = GetActorLocation();
 	Flown += DeltaSeconds;
+	if (Flown >= Params.FlightTime && Flown < Params.FlightTime + Params.LieTime)
+	{
+		// Prompt 64: on the ground, waiting out its fuse.
+		SetActorLocation(Params.Landing);
+		return;
+	}
 	if (Flown >= Params.FlightTime)
 	{
 		// Down: back to the pool first, so the landing (a blast, a fire patch) can use the pool freely.

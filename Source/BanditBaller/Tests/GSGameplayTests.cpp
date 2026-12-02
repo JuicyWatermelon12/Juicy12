@@ -28,6 +28,8 @@
 #include "GSStartRunPortal.h"
 #include "GSEnemyData.h"
 #include "GSEnemyShieldComponent.h"
+#include "GSGameplayAbility_GrenadeThrow.h"
+#include "GSGroundMarker.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSGameState.h"
@@ -19669,6 +19671,183 @@ bool FGSEnemiesHeavyTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("3) a dead Heavy always drops one health orb"), GetCashSubsystem()->GetNumHealthOrbsDropped() - S->OrbsBefore, 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
 		RemoveAllEnemies(GetPIEWorld());
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 64: the Grenadier. Four checks: the circle shows for the 1.5 s before the blast; a player inside takes 25 and a
+// player who left takes none; cover between the grenade and the player blocks it; no light cop and no full enemy inside
+// the circle is hurt.
+namespace GSGrenadierTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* GrenadierData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Grenadier.DA_Enemy_Grenadier"));
+	}
+
+	/** An enemy standing still at Feet, facing FaceTowards (no brain, no movement). */
+	AGSEnemyCharacter* SpawnStill(UGSEnemyData* Data, const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Data, Feet, FaceTowards);
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Grenadier test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	float PlayerHealth()
+	{
+		return GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+	}
+
+	void PutPlayerAt(const FVector& Feet)
+	{
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(Feet + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TWeakObjectPtr<AGSEnemyCharacter> Thrower;
+		TWeakObjectPtr<AGSGroundMarker> Marker;
+		TSubclassOf<UGameplayEffect> Effect;
+		double ThrownAt = 0.0;
+		double BlastAt = 0.0;
+		int32 BlastsBefore = 0;
+		bool bMarkerMissing = false;
+		float HealthBefore = 0.f;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		TWeakObjectPtr<AGSEnemyCharacter> Enemy;
+		TArray<int32> Cops;
+		float EnemyBefore = 0.f;
+		float CopBefore = 0.f;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesGrenadierTest, "BanditBaller.Enemies.Grenadier", GSTests::TestFlags)
+bool FGSEnemiesGrenadierTest::RunTest(const FString& Parameters)
+{
+	using namespace GSGrenadierTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// The player on the ring road, round 1 (Damage x1), god mode off with lots of health and no shields; a still Grenadier
+	// 15 m away throws by hand (the ability's own throw, without its interval).
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = GrenadierData();
+		if (!TestNotNull(TEXT("DA_Enemy_Grenadier exists"), Data) || !TestTrue(TEXT("...with a grenade"), Data->HasGrenade()))
+		{
+			return;
+		}
+		SpeedUpWorld(1.f); // no editor throttling: real frames for the timing
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		GSEnemyShotTests::SetPlayerHealth(1000.f);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		PutPlayerAt(S->P);
+		S->Thrower = SpawnStill(Data, S->P + FVector(-1500.f, 0.f, 0.f), S->P);
+		S->Effect = GetGameMode()->GetDynamiteSettings()->DamageEffect; // GE_Damage
+	});
+
+	// Throw at Where, then watch the circle every frame until the blast.
+	auto ThrowAndWait = [this, S](TFunction<FVector()> Where, TFunction<void()> AfterThrow, const TCHAR* What)
+	{
+		Step([this, S, Where, AfterThrow]()
+		{
+			S->BlastsBefore = UGSGameplayAbility_GrenadeThrow::GetGrenadeBlasts();
+			S->HealthBefore = PlayerHealth();
+			S->bMarkerMissing = false;
+			S->ThrownAt = GetPIEWorld()->GetTimeSeconds();
+			AGSEnemyCharacter* Thrower = S->Thrower.Get();
+			S->Marker = Thrower ? UGSGameplayAbility_GrenadeThrow::ThrowGrenade(*Thrower, Where(), S->Effect) : nullptr;
+			TestTrue(TEXT("the grenade is thrown and its circle appears"), S->Marker.IsValid());
+			if (AfterThrow)
+			{
+				AfterThrow();
+			}
+		});
+		WaitUntil(this, *FString::Printf(TEXT("the blast (%s)"), What), [S]()
+		{
+			if (UGSGameplayAbility_GrenadeThrow::GetGrenadeBlasts() > S->BlastsBefore)
+			{
+				S->BlastAt = GetPIEWorld()->GetTimeSeconds();
+				return true;
+			}
+			S->bMarkerMissing |= !S->Marker.IsValid() || S->Marker->IsHidden();
+			return false;
+		}, 5.0);
+	};
+
+	// 1) The circle shows for the 1.5 s before the blast; 2) a player inside takes 25.
+	ThrowAndWait([S]() { return GetPlayer()->GetActorLocation(); }, nullptr, TEXT("at the player"));
+	Step([this, S]()
+	{
+		const UGSEnemyData* Data = GrenadierData();
+		TestEqual(TEXT("1) the circle is the blast's 3 m radius"), Data->GrenadeRadius, 300.f);
+		TestTrue(TEXT("1) the circle shows every frame from the throw to the blast"), !S->bMarkerMissing);
+		TestEqual(TEXT("1) ...and the blast comes 1.5 s after the throw"), S->BlastAt - S->ThrownAt, 1.5, 0.1);
+		TestFalse(TEXT("1) ...and the circle goes with the blast"), S->Marker.IsValid());
+		TestEqual(TEXT("2) a player inside the circle takes 25"), S->HealthBefore - PlayerHealth(), 25.f, 0.01f);
+	});
+
+	// 2) A player who left the circle during the fuse takes none.
+	ThrowAndWait([S]() { return GetPlayer()->GetActorLocation(); }, [S]() { PutPlayerAt(S->P + FVector(600.f, 0.f, 0.f)); },
+		TEXT("the player left"));
+	Step([this, S]()
+	{
+		TestEqual(TEXT("2) a player who left the circle takes none"), PlayerHealth(), S->HealthBefore, 0.01f);
+		// 3) Cover: the grenade lands 2.2 m from the player (inside the circle) with a wall between them.
+		PutPlayerAt(S->P);
+		S->Wall = SpawnTestWall(S->P + FVector(110.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
+	});
+	ThrowAndWait([S]() { return S->P + FVector(220.f, 0.f, 100.f); }, nullptr, TEXT("behind cover"));
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3) a wall between the grenade and the player blocks the blast"), PlayerHealth(), S->HealthBefore, 0.01f);
+		TestEqual(TEXT("3) ...the player was inside the circle, shielded"), UGSGameplayAbility_GrenadeThrow::GetLastBlastBlocked(), 1);
+		if (AStaticMeshActor* Wall = S->Wall.Get())
+		{
+			Wall->Destroy();
+		}
+		// 4) A light cop and a full enemy inside the circle, the player 6 m away.
+		const FVector Q = S->P + FVector(600.f, 0.f, 0.f);
+		S->Cops = PlaceFrozenCrowd(this, { Q + FVector(100.f, 0.f, 0.f) });
+		S->Enemy = SpawnStill(LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_BeatCop.DA_Enemy_BeatCop")), Q + FVector(-80.f, 60.f, 0.f), S->P);
+		S->CopBefore = S->Cops.Num() > 0 ? GetCrowd()->GetCopHealth(S->Cops[0]) : -1.f;
+		S->EnemyBefore = S->Enemy.IsValid() ? S->Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+	});
+	ThrowAndWait([S]() { return S->P + FVector(600.f, 0.f, 100.f); }, nullptr, TEXT("on the enemies"));
+	Step([this, S]()
+	{
+		TestTrue(TEXT("4) a light cop was inside the circle"), S->Cops.Num() == 1 && S->CopBefore > 0.f);
+		TestTrue(TEXT("4) a full enemy was inside the circle"), S->Enemy.IsValid() && S->EnemyBefore > 0.f);
+		const float CopAfter = S->Cops.Num() > 0 ? GetCrowd()->GetCopHealth(S->Cops[0]) : -2.f;
+		const float EnemyAfter = S->Enemy.IsValid() ? S->Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -2.f;
+		TestTrue(TEXT("4) no light cop and no full enemy inside the circle is hurt"), CopAfter == S->CopBefore && EnemyAfter == S->EnemyBefore);
+		TestEqual(TEXT("4) ...and the player, 6 m away, isn't either"), PlayerHealth(), S->HealthBefore, 0.01f);
+
+		GetCrowd()->SetFrozenForTest(false);
+		GetCrowd()->ClearCrowd();
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;
