@@ -19,14 +19,14 @@
   // uneven (how lumpy the idle and exhaust note are), three resonances [Hz, dB], the brightest it gets (Hz), and a level
   // set by measurement so the stock cars come out about as loud as each other, the bigger engines a little louder
   const ENGINES = {
-    kumo: { name: 'four-cylinder', cyl: 4, idle: 950, redline: 7200, rasp: 0.55, uneven: 0.18, tone: [[300, 5], [900, 4], [2400, 3]], bright: 4200, level: 0.61 },
-    hachi: { name: 'high-revving four-cylinder', cyl: 4, idle: 1000, redline: 8000, rasp: 0.7, uneven: 0.12, tone: [[380, 4], [1100, 6], [2900, 5]], bright: 5200, level: 0.72 },
-    kaze: { name: 'straight six', cyl: 6, idle: 850, redline: 7400, rasp: 0.4, uneven: 0.07, tone: [[260, 6], [750, 5], [2000, 3]], bright: 4400, level: 0.435 },
-    rotor: { name: 'rotary', cyl: 4, idle: 1100, redline: 9200, rasp: 0.95, uneven: 0.3, tone: [[420, 4], [1300, 7], [3200, 5]], bright: 6000, level: 1.14 },
-    skyward: { name: 'twin-cam six', cyl: 6, idle: 900, redline: 8000, rasp: 0.6, uneven: 0.1, tone: [[300, 5], [1000, 6], [2600, 5]], bright: 5200, level: 0.525 },
-    shogun: { name: 'V8', cyl: 8, idle: 800, redline: 7000, rasp: 0.5, uneven: 0.35, banks: true, tone: [[160, 8], [520, 5], [1700, 3]], bright: 3800, level: 0.75 },
-    raijin: { name: 'high-revving V10', cyl: 10, idle: 1000, redline: 9000, rasp: 0.75, uneven: 0.06, tone: [[450, 3], [1500, 7], [3600, 6]], bright: 6500, level: 0.71 },
-    kaiju: { name: 'monster V8', cyl: 8, idle: 750, redline: 7600, rasp: 0.65, uneven: 0.4, banks: true, tone: [[130, 9], [440, 6], [1500, 4]], bright: 4200, level: 0.7 },
+    kumo: { name: 'four-cylinder', cyl: 4, idle: 950, redline: 7200, rasp: 0.55, uneven: 0.18, tone: [[300, 5], [900, 4], [2400, 3]], bright: 4200, level: 0.59 },
+    hachi: { name: 'high-revving four-cylinder', cyl: 4, idle: 1000, redline: 8000, rasp: 0.7, uneven: 0.12, tone: [[380, 4], [1100, 6], [2900, 5]], bright: 5200, level: 0.715 },
+    kaze: { name: 'straight six', cyl: 6, idle: 850, redline: 7400, rasp: 0.4, uneven: 0.07, tone: [[260, 6], [750, 5], [2000, 3]], bright: 4400, sub: 0.8, level: 0.42 },
+    rotor: { name: 'rotary', cyl: 4, idle: 1100, redline: 9200, rasp: 0.95, uneven: 0.3, tone: [[420, 4], [1300, 7], [3200, 5]], bright: 6000, level: 0.98 },
+    skyward: { name: 'twin-cam six', cyl: 6, idle: 900, redline: 8000, rasp: 0.6, uneven: 0.1, tone: [[300, 5], [1000, 6], [2600, 5]], bright: 5200, sub: 0.8, level: 0.547 },
+    shogun: { name: 'V8', cyl: 8, idle: 800, redline: 7000, rasp: 0.5, uneven: 0.35, banks: true, tone: [[160, 8], [520, 5], [1700, 3]], bright: 3800, level: 0.473 },
+    raijin: { name: 'high-revving V10', cyl: 10, idle: 1000, redline: 9000, rasp: 0.75, uneven: 0.06, tone: [[450, 3], [1500, 7], [3600, 6]], bright: 6500, sub: 0.9, level: 0.72 },
+    kaiju: { name: 'monster V8', cyl: 8, idle: 750, redline: 7600, rasp: 0.65, uneven: 0.4, banks: true, tone: [[130, 9], [440, 6], [1500, 4]], bright: 4200, level: 0.571 },
   };
   const FAINT = 0.12;   // the boost a kit's turbos or supercharger make on a stock Turbo part: there, but quiet
 
@@ -38,9 +38,9 @@
     const boost = tur > 0 ? tur / 8 : sup || twin ? FAINT : 0;   // 0 = no forced induction to hear
     return {
       model: car.model, engine: e.name, cyl: e.cyl, banks: !!e.banks, idle: e.idle, redline: e.redline, rasp: e.rasp, uneven: e.uneven, bright: e.bright,
-      tone: e.tone,
+      tone: e.tone, sub: e.sub || 0,
       // the Engine part: deeper and louder at each stage
-      level: e.level * (1 + 0.05 * eng), drive: 1.6 + 0.16 * eng + (kit === 'kaido' ? 1.2 : 0), deep: eng,
+      level: e.level * (1 + 0.03 * eng), drive: 2 + 0.2 * eng + (kit === 'kaido' ? 1.4 : 0), deep: eng,
       straightPipe: kit === 'kaido',
       // forced induction: 'super' (a whine tied to the revs, no blow-off), 'turbo', or none
       induction: boost <= 0 ? null : sup ? 'super' : 'turbo',
@@ -113,21 +113,25 @@
 
   /* ---------- The synth ---------- */
   const R0 = 3000, CYCLES = 8;   // the engine buffer holds 8 engine cycles as they sound at 3000 rpm
+  // Deeper and meaner than a true-to-revs engine, which came out thin and buzzy: the engine is pitched down, a copy
+  // an octave lower growls under it, and its resonances and top end sit lower. The turbo, supercharger and intake
+  // are not touched by any of this.
+  const PITCH = 0.72, SUB = 0.34, TONE_DOWN = 0.8, BRIGHT = 0.95;
   const bufOf = new WeakMap();
   function engineBuffer(c, P) {
     let per = bufOf.get(c);
     if (!per) bufOf.set(c, (per = {}));
-    const key = [P.cyl, P.rasp, P.uneven, P.banks].join('|');
+    const key = [P.cyl, P.rasp, P.uneven, P.banks].join('|');   // (the low layer reuses this buffer)
     if (per[key]) return per[key];
     const sr = c.sampleRate, cyc = Math.round(sr / (R0 / 120)), n = cyc * CYCLES, b = c.createBuffer(1, n, sr), d = b.getChannelData(0);
-    const space = cyc / P.cyl, tau = space * (0.55 - 0.3 * P.rasp), period = space * 0.9;
+    const space = cyc / P.cyl, tau = space * (0.55 - 0.3 * P.rasp), period = space * 1.15;   // wide pulses that run into each other: more body, less whine
     let seed = 4242;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const cylAmp = [];
-    for (let k = 0; k < P.cyl; k++) cylAmp.push(1 + P.uneven * (rnd() * 2 - 1) + (P.banks && [1, 2, 4, 7].includes(k) ? -0.4 : 0));   // a V8's two banks pulse unevenly
+    for (let k = 0; k < P.cyl; k++) cylAmp.push((k % 2 ? 0.72 : 1) + P.uneven * (rnd() * 2 - 1) + (P.banks && [1, 2, 4, 7].includes(k) ? -0.4 : 0));   // every other pulse is softer (a growl an octave down); a V8's two banks pulse unevenly
     for (let cy = 0; cy < CYCLES; cy++) {
       for (let k = 0; k < P.cyl; k++) {
-        const amp = cylAmp[k] * (1 + P.uneven * 0.5 * (rnd() * 2 - 1)), at = Math.round((cy + k / P.cyl) * cyc + (rnd() - 0.5) * space * 0.04 * (1 + P.uneven * 3));
+        const amp = cylAmp[k] * (1 + (0.12 + P.uneven * 0.5) * (rnd() * 2 - 1)), at = Math.round((cy + k / P.cyl) * cyc + (rnd() - 0.5) * space * 0.04 * (1 + P.uneven * 3));
         for (let j = 0, len = Math.floor(tau * 6); j < len; j++) {
           const v = amp * (Math.sin((2 * Math.PI * j) / period) * Math.exp(-j / tau) - P.rasp * 0.8 * Math.exp(-j / (tau * 0.1)));
           d[(at + j + n) % n] += v;
@@ -142,9 +146,9 @@
     return (per[key] = b);
   }
   const shaperOf = new WeakMap();
-  function clipper(c) {
+  function clipper(c) {   // lopsided on purpose: a rougher, growlier clip than an even one
     let curve = shaperOf.get(c);
-    if (!curve) { curve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = (i / 1023) * 2 - 1; curve[i] = Math.tanh(1.5 * x) / Math.tanh(1.5); } shaperOf.set(c, curve); }
+    if (!curve) { curve = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = (i / 1023) * 2 - 1; curve[i] = Math.tanh(1.8 * x + 0.3) - Math.tanh(0.3); } shaperOf.set(c, curve); }
     const w = c.createWaveShaper(); w.curve = curve; return w;
   }
 
@@ -157,11 +161,18 @@
     // the engine: buffer -> drive -> clipper -> resonances -> a filter that opens with the throttle -> level
     const eAmp = gain(0, main), eLP = filter('lowpass', 800, 0.7, eAmp);
     let node = eLP;
-    P.tone.forEach(([f, db]) => { node = filter('peaking', f, 1.4, node, db); });
+    P.tone.forEach(([f, db], i) => { node = filter('peaking', f * TONE_DOWN, 1.4, node, db + (i === 0 ? 2 : i === 1 ? 2 : 0)); });
+    node = filter('highpass', 32, 0.7, node);   // the lopsided clip leaves a steady offset: take it out
     if (P.deep) node = filter('lowshelf', 180, null, node, P.deep * 0.5);
     const clip = clipper(c); clip.connect(node);
+    // the snarl: the engine's upper half clipped hard a second time, for bite without a higher pitch
+    const snAmp = gain(0, eAmp), snBP = filter('bandpass', 1300, 0.6, snAmp), snClip = clipper(c);
+    snClip.connect(snBP); clip.connect(filter('highpass', 500, 0.7, gain(5, snClip)));
     const drive = gain(P.drive, clip), eng = c.createBufferSource();
-    eng.buffer = engineBuffer(c, P); eng.loop = true; eng.playbackRate.value = P.idle / R0; eng.connect(drive); eng.start(); stops.push(eng);
+    eng.buffer = engineBuffer(c, P); eng.loop = true; eng.playbackRate.value = (P.idle / R0) * PITCH; eng.connect(drive); eng.start(); stops.push(eng);
+    // the same engine an octave down, kept to its low end and clipped together with the main one
+    const sub = c.createBufferSource(), subLP = filter('lowpass', 320, 0.7, gain(P.sub || SUB * Math.pow(P.cyl / 4, 0.8), drive));   // more cylinders fire higher, so they get more of it
+    sub.buffer = eng.buffer; sub.loop = true; sub.playbackRate.value = (P.idle / R0) * PITCH * 0.5; sub.connect(subLP); sub.start(); stops.push(sub);
     // intake roar: noise that follows the revs and the throttle
     const inAmp = gain(0, main), inBP = filter('bandpass', 700, 0.8, inAmp); stops.push(noise(inBP));
     // forced induction
@@ -187,10 +198,11 @@
     function set(v, t) {
       if (!live) return;
       const rev = clamp(v.rpm / P.redline, 0, 1.05), thr = v.throttle;
-      to(eng.playbackRate, v.rpm / R0, t, 0.02);
-      to(eLP.frequency, lerp(P.straightPipe ? 900 : 550, P.bright * (P.straightPipe ? 1.25 : 1), thr) * (0.5 + 0.5 * rev), t, 0.02);
+      to(eng.playbackRate, (v.rpm / R0) * PITCH, t, 0.02); to(sub.playbackRate, (v.rpm / R0) * PITCH * 0.5, t, 0.02);
+      to(eLP.frequency, lerp(P.straightPipe ? 800 : 480, P.bright * BRIGHT * (P.straightPipe ? 1.25 : 1), thr) * (0.5 + 0.5 * rev), t, 0.02);
       to(drive.gain, P.drive * (0.45 + 0.55 * thr), t, 0.015);
-      to(eAmp.gain, 0.3 * P.level * Math.sqrt(1.6 / P.drive) * (0.3 + 0.7 * thr) * (0.5 + 0.5 * rev), t, 0.015);   // more drive is harsher, not just louder
+      to(eAmp.gain, 0.3 * P.level * Math.sqrt(2 / P.drive) * (0.3 + 0.7 * thr) * (0.5 + 0.5 * rev), t, 0.015);   // more drive is harsher, not just louder
+      to(snAmp.gain, (0.26 + 0.2 * P.rasp + 0.03 * P.deep + (P.straightPipe ? 0.25 : 0)) * thr * (0.4 + 0.6 * rev), t, 0.02);
       to(inBP.frequency, 450 + 1500 * rev, t);
       to(inAmp.gain, 0.05 * P.intake * thr * rev * rev, t);
       const sp = v.spool, lv = Math.pow(P.boost, 0.8);

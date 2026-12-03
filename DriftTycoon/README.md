@@ -430,6 +430,12 @@ Planned next: more venues. Not built yet: sound.
       banks pulse unevenly), played faster as revs rise, clipped, shaped by three resonances and a filter that
       opens with the throttle. On top: the whistle or whine, intake roar, blow-off and pops, tyre squeal by drift
       angle and speed, and wind. Stock cars are levelled by measurement so no model is much louder than another.
+    - **Deeper and meaner than true-to-revs** (tuned after the first listen, which was thin and buzzy): the engine
+      is pitched down to 0.72 of its real firing pitch (`PITCH`), a copy an octave lower growls under it (`SUB`; the
+      sixes and the V10 get more), every other pulse is softer, the clip is lopsided, the resonances and top end
+      sit lower, and a "snarl" layer clips the upper half a second time for bite without a higher pitch. Measured on
+      a stock Kumo at full throttle: the strongest tone went from 200 Hz to 145 Hz and the share of energy below
+      150 Hz from 2% to about 60%. The turbo, supercharger and intake are not touched by this.
     - `DT.carSound.profile(car)` and the rev model are plain data and are covered by tests;
       `DT.carSound.render(car)` renders a scripted drive offline for checks.
   - Part 4 (not built yet): the venue's blended car sound and a rev in the Garage.
