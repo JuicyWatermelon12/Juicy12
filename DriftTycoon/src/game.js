@@ -812,7 +812,10 @@
       });
       const driver = c.mine ? YOU : s.drivers.some((d) => d.id === c.driver) ? c.driver : null;
       const paint = byId(D.PAINTS, c.paint) || D.PAINTS.find((p) => p.color === c.color) || byId(D.PAINTS, D.FACTORY_PAINTS[i % D.FACTORY_PAINTS.length]);
-      return { id: c.id, model: c.model, parts, driver, ...(c.mine ? { mine: true } : {}), paint: paint.id, color: paint.color,
+      // the car's furthest Drift run on each map, in metres
+      const best = {};
+      if (c.best && typeof c.best === 'object') for (const k of Object.keys(c.best)) { const v = Math.floor(num(c.best[k], 0)); if (v > 0) best[k] = v; }
+      return { id: c.id, model: c.model, parts, driver, ...(c.mine ? { mine: true } : {}), ...(Object.keys(best).length ? { best } : {}), paint: paint.id, color: paint.color,
         rims: byId(D.RIMS, c.rims) ? c.rims : 'steel', kit: byId(D.KITS, c.kit) ? c.kit : 'stock', glow: byId(D.GLOWS, c.glow) ? c.glow : 'none',
         // what was bought for this car. Saves from when cosmetics belonged to the team (raw.owned): every car
         // keeps the team's paints, rims and underglows, and the kits bought for its model

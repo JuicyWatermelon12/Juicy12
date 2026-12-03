@@ -194,6 +194,13 @@ i.swatch { width: 18px; height: 12px; border-radius: 4px; vertical-align: -1px; 
 .pick span { min-width: 0; }
 .pick strong { font-family: var(--display); font-weight: 600; }
 .pick em { flex: none; font-style: normal; font-size: 11px; font-weight: 800; color: var(--ink-2); text-align: right; max-width: 40%; }
+.car-pick > span { flex: 1; min-width: 0; }
+.rates { display: grid; gap: 3px; margin-top: 6px; }
+.rate { display: grid; grid-template-columns: 54px 1fr; align-items: center; gap: 6px; }
+.rate label { font-size: 10px; font-weight: 800; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.rate i { display: block; height: 6px; border-radius: 3px; background: rgba(120,130,150,0.22); overflow: hidden; }
+.rate b { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.rate:nth-child(2) b { background: var(--w-cash); }
 .pick.current { outline: 3px solid var(--go); }
 
 #nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; font-weight: 700; background: var(--sky); }

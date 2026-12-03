@@ -14,7 +14,8 @@ cash, and cash buys parts, drivers, mechanics and venue upgrades, all of which s
 Progress saves in the browser (`localStorage`). The menu button (top right) has "Reset all progress", the Drift
 steering setting, and testing tools (hidden by default; "Show testing tools" in the menu turns them on): add $500T, max street cred, max the current
 venue, fill all pits with the best car and a driver each, unlock all venues, a free Legendary tryout, skip an hour
-of away earnings, and start a Drift run at 5 km.
+of away earnings, start a Drift run at 5 km, and put every part on your cars at its top stage or back to stock
+(to compare a stock and a built car in Drift mode).
 
 ## What is built (first slice)
 
@@ -29,9 +30,9 @@ of away earnings, and start a Drift run at 5 km.
   Trading a team car up to the next model keeps its parts and driver (your own cars are bought new instead; see
   **You**). **Each team car of a model costs more than the last:** the price is the model's list price ×
   `CAR_PRICE_GROWTH` (1.3) for every team car already at that model or a better one, for trade-ups and new cars alike (the sixth car of a model costs about 3.7× list). This made the
-  whole game about 10% slower together with pit stops (pacing sim: about 27–28 hours, from 24–26). In Drift mode, stages past Works change
-  handling by only 0.4 of a stage each (`HANDLING_EXTRA`), so the latest builds stay drivable; they still add
-  their full style at the venue and their score bonus.
+  whole game about 10% slower together with pit stops (pacing sim: about 27–28 hours, from 24–26). In Drift mode every stage of Engine, Turbo, Tires
+  and Suspension counts in full (see "How the car drives" below); only the Angle kit's stages past Works count for
+  0.4 of a stage each (`HANDLING_EXTRA`).
 - **You:** pit 1's car is always yours and you drive it, shown as "You" (a stand-in until players choose usernames).
   You start at 19 skill / 19 control / 19 flair (`YOU_STATS`, the middle of the Common range) with no trait, and
   your level is your street cred rank + 1 (1 to 20), each level adding 8% of those stats like a team driver's
@@ -195,9 +196,38 @@ of away earnings, and start a Drift run at 5 km.
   | Aircraft Carrier | a jet formation flying over (Media), landing lights chasing down the angled deck (Lighting), signal flags strung from the island (Fan zone) |
 - **Away earnings:** up to four hours at the team's long-run rate, crashes included.
 - **Drift mode** (the Drift button; the code calls it "touge"): the main way to earn. Drive any of your own cars
-  (the one racing in pit 1 keeps earning at the venue meanwhile); the menu lists only yours, with you as the driver.
+  (the one racing in pit 1 keeps earning at the venue meanwhile); the menu lists only yours, and you drive.
   The car drives itself; you slide one finger left and right to steer (arrow keys or A / D on a keyboard). The
-  car's direction of travel lags behind its nose, so it slides through every bend. The menu has two kinds of map:
+  car's direction of travel lags behind its nose, so it slides through every bend.
+  - **The car picker:** each of your cars shows where it is (racing in pit 1 or in your garage), its furthest run
+    on the chosen map (`car.best`, per map; display only, no street cred), a **Power** bar and a **Control** bar
+    (`bars` in `tougecore.js`: 0 is a stock Kumo 180, 1 the best of a fully built car) and its score bonus.
+  - **How the car drives** (`step` and `carSetup` in `tougecore.js`, numbers in `TOUGE` in `src/data.js`). The
+    controls never change; the car does.
+    - **Speed:** the engine pushes all the time, hard from low speed and fading out near top speed
+      (`PUSH`, `TOP_SPEED`, `PUSH_FADE`). Sliding tyres scrub speed off, much more so at speed (`SCRUB`,
+      `SCRUB_POW`), so the car builds speed on a straight and loses it in the drift, and angle is the brake. A
+      sliding car also spins some of its push away (`SPIN`). A run starts from a slow roll (`START_SPEED`), so the
+      car pulls away down the start straight. A stock Kumo 180 does 106 km/h flat out and settles at about 64 km/h
+      in a deep drift; fully built it is 132 and 81, with twice the push.
+    - **Parts:** Engine is mostly acceleration, Turbo mostly top speed (`ENGINE`, `TURBO`; every stage counts).
+      Power alone spins more of itself away sideways (`SPIN_PER_POWER`); **Tires** put it down (`SPIN_PER_TIRES`)
+      and make the car follow its nose sooner, so it runs wide less (`GRIP_PER_TIRES`). **Suspension** makes the
+      front wheels answer the finger quicker (`RESPONSE_PER_SUSP`), for fast changes of direction. The **Angle
+      kit** adds steering lock and a bigger top angle, as before. Stance and Tires add to the score, as before.
+    - **Models** (`MODELS[].drive`): `power` counts as extra Engine stages (a stock Kaiju X pulls like a Kumo 180
+      with Engine 4) and brings a little grip and response with it, so a newer model is quicker and no harder.
+      `agile` is a mild character: small cars (Hachi, Rotor) turn in and answer a little quicker, long or heavy
+      ones (Kaze, Shogun, Kaiju) hold their line a little better.
+    - **Upgrades make runs easier.** A faster car is harder to keep on the road, so control has to outrun power.
+      Measured with three test drivers (`human`, a slower `human` with `LATE`, and `drifter`; `human` aims like a
+      careful driver but reacts late and wanders): a stock Kumo gets 5.8 / 3.1 / 2.7 km, half built 8.9 / 2.9 /
+      6.1, fully built 10.2 / 3.4 / 6.5 (1.7 times as far on the geometric mean), and a stock Kaiju X 6.8 / 3.7 /
+      3.0. On the old model a built car got about 20% less far than a stock one. **Power without control is
+      harder:** Engine and Turbo at stage 4 with everything else stock gets about half as far as stock.
+    - **Feel:** the body squats under power and dips as a slide scrubs speed off, and the camera falls back and
+      widens a little under power and at speed (`pull`, `camBack`, `camFov` in `touge.js`).
+  The menu has two kinds of map:
   - **Street:** street maps (`STREET_MAPS` in `src/data.js`), endless roads generated as you go, both open from the
     start (a map's `unlock`, `{ rank }` or `{ place }`, can lock it later; the menu then shows what opens it):
     - **Mountain Pass:** a winding mountain road at dusk, always heading downhill.
@@ -206,8 +236,8 @@ of away earnings, and start a Drift run at 5 km.
       it never crosses itself. Features over 20 km: about half square street corners, the rest 45° turns onto and off
       diagonal avenues, highway-ramp sweepers (a 90° turn at 32–70 m radius) and quick left-right chicanes, each
       followed by a block. Corners tighten and blocks shorten to 6 km and again to 10 km, like the pass. It is
-      tuned to be about as hard: the drifter test driver averages 2.14 km here against 2.25 km on the pass, and a
-      careful driver gets to 12 km on every road. Its points a second run about 75–85% of the pass's (more
+      tuned to be about as hard: the drifter test driver averages 5.2 km here against 5.5 km on the pass (over
+      stock, half-built and fully built cars), and a careful driver gets past 6 km on every road. Its points a second run about 75–85% of the pass's (more
       straight between corners). The look comes from the Neon City venue: towers with lit windows and neon along
       both pavements, a skyline ring, a kerb and pavement each side, concrete barriers with neon reflectors (they
       work like the guard rail), lane markings with a double yellow line, crosswalks and traffic lights at the
@@ -220,18 +250,26 @@ of away earnings, and start a Drift run at 5 km.
   Scoring, payout, street cred and the rules below are the same on both. Best score and distance are kept per map.
   - **Score:** speed x drift angle x a multiplier that builds while the drift is unbroken and resets after a
     straight or a barrier touch. The multiplier's cap starts at x5 and rises by 1 every kilometre.
-  - **The road:** a street is different every run. Bends tighten, straights shorten and top speed rises 5% a
-    kilometre over the first six kilometres, then it keeps getting harder (tighter still, up to +50% speed) until
-    10 km, where it holds. A track keeps its layout, so it is made harder with speed: 7% more top speed a
-    kilometre up to 10 km, and the Airfield track starts 15% faster (`TRACK_SPEED`). The test drivers get about
-    three quarters as far on a track as on the street, which leaves room for learning the layout.
+  - **The road:** a street is different every run. Bends tighten and straights shorten over the first six
+    kilometres, and again to 10 km, where the shape holds. The early straights are long enough to feel the car
+    pull (13–46 m at the start; they were 10–35). **The pace** rises all the way: the car's push and top speed
+    grow 10% a kilometre to 10 km (twice as quick there; `SPEED_PER_KM`) and 3% a kilometre after that for good
+    (`SPEED_PER_KM_LATE`), so every run ends. It was 5% a kilometre to 10 km; the new model made runs so much
+    longer that the pace had to rise faster to keep a stock car's run about as long as before (the three test
+    drivers got 5.3 / 3.3 / 2.1 km in a stock car on the old model). A track keeps its layout, so it is made
+    harder with pace alone: 14% a kilometre up to 10 km, and the Airfield track starts 15% faster (`TRACK_SPEED`).
   - **The end:** touching a barrier ends the run (`MAX_HITS` in `src/data.js`, now 1). "End run" banks it early. Either way you keep the score.
   - **Payout: the money is far down the road.** Points pay in seconds of the team's income, and each
     kilometre's points pay at that kilometre's rate (`PAY_PER_KM`): x1 in the first kilometre, then x5, x11, x15,
     x21, x23, x25, x27, x29, and x31 from the tenth kilometre on (at x1, 330 points pay one second). Against the
     flat pay runs had before (60 points a second, +20% per clean kilometre), a run that ends at 1 km pays about
     15%, 2 km about half, 3 km the same, 5 km about twice and 8 km about three times as much. The run's cash and
-    the current rate show under "End run", each kilometre marker announces the new rate. Runs are always in your own
+    the current rate show under "End run", each kilometre marker announces the new rate. **Pay after the driving
+    rework (first pass):** the pay table is unchanged. A stock car's run pays what it did (a good test driver
+    earns 4,350 seconds of income a run, 4,360 before). Built cars now get further, so they earn much more a run
+    than they did (a mid-skill test driver in a fully built car: about 60 times the venue's income while driving,
+    against about 8 before; the pacing sim has always assumed 15 at the last venue). The final pay and pacing
+    pass comes once the driving feel is settled. Runs are always in your own
     cars, so they earn street cred (your driver level) rather than seat time.
   - **Result card:** only what matters: the cash, the distance and the points (with "New best" tags), then the
     street cred earned in large gold figures over the rank bar, which grows from where it was (the part this run

@@ -123,24 +123,51 @@
   const handling = (stage) => Math.min(stage, T.HANDLING_STAGES) + Math.max(0, stage - T.HANDLING_STAGES) * T.HANDLING_EXTRA;
   function carSetup(state, car) {
     const parts = car.parts, d = G.driverOf(state, car), s = d ? G.driverStats(d) : { skill: 0, control: 0, flair: 0 };
-    const p = { engine: handling(parts.engine), turbo: handling(parts.turbo), angle: handling(parts.angle), suspension: handling(parts.suspension),
-      stance: parts.stance, tires: parts.tires };
-    return {
-      top: T.TOP_SPEED + T.TOP_PER_STAGE * (p.engine + p.turbo),
-      accel: T.ACCEL,
-      lock: T.LOCK + T.LOCK_PER_ANGLE * p.angle,
-      grip: T.GRIP,
-      maxSlip: T.MAX_SLIP + T.SLIP_PER_ANGLE * p.angle,
-      hitKeep: Math.min(0.85, T.HIT_KEEP + T.HIT_KEEP_PER_SUSP * p.suspension),
-      bonus: (1 + T.BONUS_PER_STANCE * p.stance + T.BONUS_PER_TIRES * p.tires) * (1 + s.skill / T.SKILL_DIV) * (1 + s.flair / T.FLAIR_DIV),
+    const m = G.model(car.model).drive || { power: 0, agile: 0 };
+    // power: Engine and Turbo stages, with the model's own power counted as extra Engine stages.
+    // control: Tires (grip, traction), Suspension (response) and the Angle kit (lock, angle; its late stages count for less)
+    const engine = parts.engine + m.power, tires = parts.tires + m.power * T.MODEL_TIRES, susp = parts.suspension + m.power * T.MODEL_SUSP, angle = handling(parts.angle);
+    const setup = {
+      top: T.TOP_SPEED * (1 + T.ENGINE.top * engine + T.TURBO.top * parts.turbo),
+      push: T.PUSH * (1 + T.ENGINE.push * engine + T.TURBO.push * parts.turbo),
+      spin: clamp(T.SPIN + T.SPIN_PER_POWER * (engine + parts.turbo) - T.SPIN_PER_TIRES * tires, 0, T.SPIN_MAX),
+      lock: (T.LOCK + T.LOCK_PER_ANGLE * angle) * (1 + T.AGILE_LOCK * m.agile),
+      grip: T.GRIP * (1 + T.GRIP_PER_TIRES * tires) * (1 + T.STEADY_GRIP * Math.max(0, -m.agile)),
+      response: T.STEER_RESPONSE * (1 + T.RESPONSE_PER_SUSP * susp) * (1 + T.AGILE_RESPONSE * m.agile),
+      maxSlip: T.MAX_SLIP + T.SLIP_PER_ANGLE * angle,
+      hitKeep: Math.min(0.85, T.HIT_KEEP + T.HIT_KEEP_PER_SUSP * handling(parts.suspension)),
+      bonus: (1 + T.BONUS_PER_STANCE * parts.stance + T.BONUS_PER_TIRES * parts.tires) * (1 + s.skill / T.SKILL_DIV) * (1 + s.flair / T.FLAIR_DIV),
     };
+    return setup;
+  }
+  /* How a car rates for the Drift menu's bars, each from 0 (a stock first model) to 1 (the last model, fully built):
+     power is its push and top speed, control its steering lock, grip and response. */
+  let barScale = null;
+  function bars(setup) {
+    const pw = (u) => (u.push / T.PUSH) * (u.top / T.TOP_SPEED), ct = (u) => (u.lock / T.LOCK) * (u.grip / T.GRIP) * (u.response / T.STEER_RESPONSE);
+    if (!barScale) {
+      const st = { cars: [], garage: [], drivers: [] }, fake = (model, n) => ({ model, driver: null, parts: Object.fromEntries(D.PARTS.map((p) => [p.id, n])) });
+      const all = D.MODELS.map((m) => carSetup(st, fake(m.id, D.PART_MAX))).concat(D.MODELS.map((m) => carSetup(st, fake(m.id, 0))));
+      barScale = { p0: Math.min(...all.map(pw)), p1: Math.max(...all.map(pw)), c0: Math.min(...all.map(ct)), c1: Math.max(...all.map(ct)) };
+    }
+    return { power: clamp((pw(setup) - barScale.p0) / (barScale.p1 - barScale.p0), 0, 1), control: clamp((ct(setup) - barScale.c0) / (barScale.c1 - barScale.c0), 0, 1) };
+  }
+  /* The speed a car settles at while sliding at a steady angle (radians), on the road's starting pace. */
+  function driftSpeed(setup, slip) {
+    const sn = Math.abs(Math.sin(slip));
+    let lo = 0, hi = setup.top;
+    for (let i = 0; i < 40; i++) {
+      const v = (lo + hi) / 2;
+      if (setup.push * (1 - Math.pow(v / setup.top, T.PUSH_FADE)) * (1 - setup.spin * sn) > T.SCRUB * sn * v * Math.pow(v / T.SCRUB_REF, T.SCRUB_POW)) lo = v; else hi = v;
+    }
+    return lo;
   }
 
   function newRun(road, setup) {
     extendRoad(road, T.START_OFFSET + 300);
     const p = road.pts[T.START_OFFSET];
     return { road, setup, x: p.x, z: p.z, h: p.h, va: p.h, speed: T.START_SPEED, steer: 0, idx: T.START_OFFSET, slip: 0, lateral: 0,
-      comboT: 0, grace: 0, mult: 1, bestMult: 1, score: 0, hits: 0, hitT: 0, t: 0, hold: T.COUNTDOWN,
+      accel: 0, comboT: 0, grace: 0, mult: 1, bestMult: 1, score: 0, hits: 0, hitT: 0, t: 0, hold: T.COUNTDOWN,
       dist: 0, km: 0, kmMarks: [], drifting: false, done: false };
   }
 
@@ -169,6 +196,8 @@
     return pts[best];
   }
 
+  /* How much quicker the car is at a distance down a road: the road's own pace, growing every kilometre. */
+  const paceAt = (road, metres) => { const km = Math.max(0, metres / 1000), sp = road.speed; return sp.top * (1 + sp.perKm * Math.min(km, T.HARD_KM) + T.SPEED_PER_KM_LATE * Math.max(0, km - T.HARD_KM)); };
   /* One step of driving. `input` is the steering from -1 (full left) to 1 (full right), as the driver sees it.
      Returns what happened: 'hit' (touched a barrier), 'km' (passed a kilometre marker), 'out' (the last allowed touch: run over). */
   function step(run, input, dt) {
@@ -178,7 +207,7 @@
     const s = run.setup;
     extendRoad(run.road, run.idx + 320);
     run.t += dt;
-    run.steer += (clamp(input || 0, -1, 1) - run.steer) * (1 - Math.exp(-T.STEER_RESPONSE * dt));
+    run.steer += (clamp(input || 0, -1, 1) - run.steer) * (1 - Math.exp(-(s.response || T.STEER_RESPONSE) * dt));
     // the nose turns with the wheel; steering right swings the heading towards -x
     run.h -= run.steer * s.lock * run.speed * dt;
     let p = run.road.pts[run.idx];
@@ -189,10 +218,12 @@
     slip = wrapPi(run.h - run.va);
     if (Math.abs(slip) > s.maxSlip) { slip = Math.sign(slip) * s.maxSlip; run.va = run.h - slip; }
     run.slip = slip;
-    const sp = run.road.speed;   // the road gets faster the further along it goes, up to HARD_KM
-    const top = s.top * sp.top * (1 + sp.perKm * clamp(run.dist / 1000, 0, T.HARD_KM));
-    const target = top * (1 - T.SLIDE_DRAG * Math.min(1, Math.abs(slip)));
-    run.speed += (target - run.speed) * (1 - Math.exp(-s.accel * dt));
+    // speed: the engine pushes, fading out near top speed; sliding tyres scrub speed off and spin some push away
+    // the car gets quicker the further along the road it is
+    const pace = paceAt(run.road, run.dist);
+    const sn = Math.abs(Math.sin(slip)), fade = 1 - Math.pow(run.speed / (s.top * pace), T.PUSH_FADE);
+    run.accel = s.push * pace * fade * (fade > 0 ? 1 - s.spin * sn : 1) - T.SCRUB * sn * run.speed * Math.pow(run.speed / T.SCRUB_REF, T.SCRUB_POW);
+    run.speed = Math.max(0, run.speed + run.accel * dt);
     run.x += Math.sin(run.va) * run.speed * dt;
     run.z += Math.cos(run.va) * run.speed * dt;
 
@@ -282,6 +313,9 @@
     res.map = run.map || 'pass';
     res.bestScore = res.score > best.score; res.bestDist = res.dist > best.dist;
     rec.runs++; best.score = Math.max(best.score, res.score); best.dist = Math.max(best.dist, res.dist);
+    car.best = car.best || {};   // each car also keeps its own furthest run on each map (shown in the Drift menu; no cred for it)
+    res.carBest = res.dist > (car.best[res.map] || 0);
+    car.best[res.map] = Math.max(car.best[res.map] || 0, Math.round(res.dist));
     res.cred = G.credFor(res.dist, res.score, (res.bestScore ? 1 : 0) + (res.bestDist ? 1 : 0));
     res.rank = G.addCred(state, res.cred);   // { before, after, unlocked }
     return res;
@@ -308,5 +342,25 @@
     return clamp(-wrapPi(nose - run.h) * 2.5, -1, 1);
   }
 
-  DT.touge = { handling, newRoad, trackRoad, lapsDone, extendRoad, difficulty, carSetup, newRun, skipAhead, step, payRate, paySeconds, payout, collect, multCap, hitsLeft, autopilot, drifter, steady, wrapPi };
+  /* A driver with a person's faults, for tuning how far a car gets: it aims like `steady` but weaves a little
+     (`lean`), reacts `delay` seconds late and wanders (`wobble`). The same run always goes the same way.
+     LATE is a slower, less sure one. */
+  const LATE = { keen: 2.5, lead: 0.8, delay: 0.14, wobble: 0.15, lean: 0.25 };
+  function human(run, o) {
+    o = o || {};
+    const delay = o.delay == null ? 0.1 : o.delay, wobble = o.wobble == null ? 0.2 : o.wobble, lean = o.lean == null ? 0.3 : o.lean;
+    const q = (run._human = run._human || { q: [], ph: (run.road.pts[40].x * 7.3 + run.road.pts[200].x) % 6.28 });
+    const pts = run.road.pts, a = pts[Math.min(pts.length - 1, run.idx + Math.round(6 + run.speed * 0.5))];
+    const want = Math.atan2(a.x - run.x, a.z - run.z);
+    const room = 1 - Math.abs(run.lateral) / (run.road.halfW - T.CAR_HALF);
+    const nose = want + clamp(wrapPi(want - run.va) * (o.lead == null ? 1.2 : o.lead), -0.9, 0.9) + Math.sin(run.t * 2.6 + q.ph) * lean * 0.5 * clamp(room * 2, 0, 1);
+    // a person learns the car: they steer just hard enough to bring the nose round at the same rate in any car
+    const ideal = clamp(-wrapPi(nose - run.h) * (o.keen || 2.5) / (run.setup.lock * Math.max(run.speed, 8)), -1, 1);
+    q.q.push({ t: run.t, v: ideal });
+    while (q.q.length > 1 && q.q[1].t <= run.t - delay) q.q.shift();
+    const t = run.t;
+    return clamp(q.q[0].v + wobble * (Math.sin(t * 5.1 + q.ph) * 0.6 + Math.sin(t * 8.7 + q.ph * 2) * 0.4), -1, 1);
+  }
+
+  DT.touge = { handling, newRoad, trackRoad, lapsDone, extendRoad, difficulty, carSetup, bars, driftSpeed, paceAt, newRun, skipAhead, step, payRate, paySeconds, payout, collect, multCap, hitsLeft, autopilot, drifter, steady, human, LATE, wrapPi };
 })(typeof window !== 'undefined' ? window : globalThis);

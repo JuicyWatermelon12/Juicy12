@@ -22,33 +22,36 @@
     PART_MAX: 8,
     PART_STAGES: ['Stock', 'Street', 'Sport', 'Race', 'Pro', 'Works', 'Prototype', 'Unlimited', 'Legend'],
     PARTS: [
-      { id: 'engine', name: 'Engine', blurb: 'More power down the straights', per: 0.25, cost: 200, crash: 1.0 },
+      { id: 'engine', name: 'Engine', blurb: 'Pulls harder out of every bend', per: 0.25, cost: 200, crash: 1.0 },
       { id: 'turbo', name: 'Turbo', blurb: 'Big boost, a little more risk', per: 0.3, cost: 800, crash: 1.07 },
-      { id: 'tires', name: 'Tires', blurb: 'More smoke and more grip', per: 0.12, cost: 60, crash: 0.9 },
-      { id: 'suspension', name: 'Suspension', blurb: 'Keeps the car off the wall', per: 0.08, cost: 110, crash: 0.75 },
+      { id: 'tires', name: 'Tires', blurb: 'Puts the power down sideways and runs wide less', per: 0.12, cost: 60, crash: 0.9 },
+      { id: 'suspension', name: 'Suspension', blurb: 'Answers the wheel quicker, for fast changes of direction', per: 0.08, cost: 110, crash: 0.75 },
       { id: 'stance', name: 'Stance', blurb: 'Low and wide. The crowd loves it', per: 0.15, cost: 320, crash: 1.0 },
       { id: 'angle', name: 'Angle kit', blurb: 'More steering lock, bigger angle', per: 0.2, cost: 500, crash: 1.0 },
     ],
 
     /* Cars are fictional. `base` is style points a second before parts and driver.
        Each model scores 4x the last and costs 100x the last: prices have to outrun what they
-       earn, or the game snowballs. `body` drives the low-poly model. */
+       earn, or the game snowballs. `body` drives the low-poly model. `drive` is how the model drives in Drift
+       mode: `power` is its own power, counted as extra Engine stages (each newer model has more), and `agile` its
+       character, from -1 (long or heavy: steady, slower to change direction) to 1 (small and light: quick to
+       turn in and to answer). */
     MODELS: [
-      { id: 'kumo', kitScale: 1, name: 'Kumo 180', blurb: 'Light pop-up-lamp coupe. Every team starts here.', cost: 800, base: 2,
+      { id: 'kumo', kitScale: 1, drive: { power: 0, agile: 0.2 }, name: 'Kumo 180', blurb: 'Light pop-up-lamp coupe. Every team starts here.', cost: 800, base: 2,
         body: { len: 4.1, wid: 1.75, cabLen: 2.0, cabOff: -0.35, cabH: 0.58, tf: 0.55, tr: 0.75, wing: 0 } },
-      { id: 'hachi', kitScale: 6, name: 'Hachi Coupe', blurb: 'Boxy little hatch that punches up.', cost: 60000, base: 8,
+      { id: 'hachi', kitScale: 6, drive: { power: 0.57, agile: 1 }, name: 'Hachi Coupe', blurb: 'Boxy little hatch that punches up.', cost: 60000, base: 8,
         body: { len: 3.9, wid: 1.7, cabLen: 2.1, cabOff: -0.45, cabH: 0.62, tf: 0.5, tr: 0.3, wing: 0 } },
-      { id: 'kaze', kitScale: 40, name: 'Kaze Tourer', blurb: 'Four doors, straight six, endless smoke.', cost: 1.5e7, base: 32,
+      { id: 'kaze', kitScale: 40, drive: { power: 1.14, agile: -0.6 }, name: 'Kaze Tourer', blurb: 'Four doors, straight six, endless smoke.', cost: 1.5e7, base: 32,
         body: { len: 4.6, wid: 1.8, cabLen: 2.4, cabOff: -0.2, cabH: 0.6, tf: 0.55, tr: 0.55, wing: 0 } },
-      { id: 'rotor', kitScale: 250, name: 'Rotor Seven', blurb: 'Screaming rotary with a long nose.', cost: 1.5e9, base: 128,
+      { id: 'rotor', kitScale: 250, drive: { power: 1.71, agile: 0.8 }, name: 'Rotor Seven', blurb: 'Screaming rotary with a long nose.', cost: 1.5e9, base: 128,
         body: { len: 4.3, wid: 1.85, cabLen: 1.8, cabOff: -0.5, cabH: 0.52, tf: 0.7, tr: 0.8, wing: 1 } },
-      { id: 'skyward', kitScale: 1500, name: 'Skyward R', blurb: 'Wide-body legend with round tail lamps.', cost: 1.5e11, base: 512,
+      { id: 'skyward', kitScale: 1500, drive: { power: 2.29, agile: -0.2 }, name: 'Skyward R', blurb: 'Wide-body legend with round tail lamps.', cost: 1.5e11, base: 512,
         body: { len: 4.6, wid: 1.95, cabLen: 2.1, cabOff: -0.3, cabH: 0.58, tf: 0.6, tr: 0.6, wing: 1 } },
-      { id: 'shogun', kitScale: 10000, name: 'Shogun GT', blurb: 'A thousand horsepower and a wing to match.', cost: 1.5e13, base: 2048,
+      { id: 'shogun', kitScale: 10000, drive: { power: 2.86, agile: -0.7 }, name: 'Shogun GT', blurb: 'A thousand horsepower and a wing to match.', cost: 1.5e13, base: 2048,
         body: { len: 4.7, wid: 2.0, cabLen: 2.0, cabOff: -0.4, cabH: 0.54, tf: 0.75, tr: 0.9, wing: 2 } },
-      { id: 'raijin', kitScale: 6e4, name: 'Raijin RS', blurb: 'Low, wide and electric blue at heart. Built for the city at night.', cost: 1.5e15, base: 8192,
+      { id: 'raijin', kitScale: 6e4, drive: { power: 3.43, agile: 0.4 }, name: 'Raijin RS', blurb: 'Low, wide and electric blue at heart. Built for the city at night.', cost: 1.5e15, base: 8192,
         body: { len: 4.5, wid: 2.0, cabLen: 1.9, cabOff: -0.35, cabH: 0.5, tf: 0.7, tr: 0.85, wing: 2 } },
-      { id: 'kaiju', kitScale: 4e5, name: 'Kaiju X', blurb: 'A monster of a car. Nobody quite knows what is under the bonnet.', cost: 1.5e17, base: 32768,
+      { id: 'kaiju', kitScale: 4e5, drive: { power: 4, agile: -1 }, name: 'Kaiju X', blurb: 'A monster of a car. Nobody quite knows what is under the bonnet.', cost: 1.5e17, base: 32768,
         body: { len: 4.9, wid: 2.1, cabLen: 1.8, cabOff: -0.45, cabH: 0.48, tf: 0.8, tr: 1.0, wing: 2 } },
     ],
 
@@ -297,20 +300,22 @@
       RAMP_KM: 6, HARD_KM: 10,
       TURN_MIN: [0.6, 0.95, 1.05], TURN_MAX: [1.3, 1.4, 1.45],   // how far a bend swings the road away from straight downhill
       RADIUS_MIN: [23, 18, 16], RADIUS_MAX: [43, 28, 23],
-      STRAIGHT_MIN: [10, 5, 4], STRAIGHT_MAX: [35, 13, 10],
-      SPEED_PER_KM: 0.05,                     // top speed grows 5% a kilometre, up to HARD_KM (+50%)
+      STRAIGHT_MIN: [13, 5, 4], STRAIGHT_MAX: [46, 13, 10],   // early straights are long enough to feel the car pull
+      // The pace: the car's push and top speed grow SPEED_PER_KM a kilometre up to HARD_KM (twice as quick there),
+      // then SPEED_PER_KM_LATE a kilometre for as long as the run lasts, so even the best car's run ends.
+      SPEED_PER_KM: 0.1, SPEED_PER_KM_LATE: 0.03,
       // The Neon City Downtown street map: city streets instead of mountain bends. Each pair is [at the start,
       // at RAMP_KM, at HARD_KM], like the mountain road's; the chances are per feature.
       CITY: {
         CORNER_R: [[24, 36], [20, 30], [18, 25]],       // square corners at street-corner radius (metres)
         SWEEP_R: [[45, 70], [36, 55], [32, 48]],        // a highway-ramp sweeper instead, SWEEP_CHANCE of the time
-        BLOCK: [[10, 26], [6, 16], [5, 12]],            // the straight block after each corner
+        BLOCK: [[13, 34], [6, 16], [5, 12]],            // the straight block after each corner
         CHICANE_R: [[22, 30], [18, 24], [16, 21]], CHICANE_GAP: [[6, 10], [4, 8], [4, 6]], CHICANE_TURN: 0.5,
         SWEEP_CHANCE: 0.2, DIAG_CHANCE: 0.18, CHICANE_CHANCE: 0.14,
       },
       // A venue track keeps its layout, so it is made harder with speed instead: the car's top speed is
       // multiplied by TRACK_SPEED for that track, and grows TRACK_SPEED_PER_KM a kilometre up to HARD_KM.
-      TRACK_SPEED: { lot: 1, docks: 1, airfield: 1.15, pro: 0.96, stadium: 1.03, neon: 0.88, carrier: 1.11 }, TRACK_SPEED_PER_KM: 0.07,
+      TRACK_SPEED: { lot: 1, docks: 1, airfield: 1.15, pro: 0.96, stadium: 1.03, neon: 0.88, carrier: 1.11 }, TRACK_SPEED_PER_KM: 0.14,
       // Part stages past HANDLING_STAGES change the car's handling here by only HANDLING_EXTRA of a stage each,
       // so the latest stages keep cars drivable (they still add their full style at the venue and score bonus).
       HANDLING_STAGES: 5, HANDLING_EXTRA: 0.4,
@@ -318,13 +323,27 @@
       // Steering by finger: a slide of STEER_DRAG x the screen width (up to 520 px) gives full lock, divided by the
       // player's sensitivity setting; the wheel follows the finger at STEER_RESPONSE (higher is quicker).
       STEER_DRAG: 0.245, STEER_RESPONSE: 8, STEER_SENS: [0.6, 1.5],   // sensitivity setting: lowest, highest (1 is the default)
-      COUNTDOWN: 2.4, START_SPEED: 13,
-      TOP_SPEED: 24, TOP_PER_STAGE: 0.4,       // m/s; engine and turbo stages each add TOP_PER_STAGE
-      ACCEL: 1.2,
+      COUNTDOWN: 2.4, START_SPEED: 6,         // the run starts from a slow roll, so the car pulls away down the start straight
+      // Speed. The engine pushes the car all the time: PUSH m/s2 from low speed, fading out as the car nears its
+      // TOP_SPEED (x (1 - (speed / top) ^ PUSH_FADE)). Sliding tyres scrub speed off, and much more so at speed:
+      // SCRUB x sin(drift angle) x speed x (speed / SCRUB_REF) ^ SCRUB_POW, so angle is the brake and a fast car
+      // thrown sideways sheds its extra speed quickly. A sliding car also spins some of its push away
+      // (wheelspin x sin(angle); the wheelspin is SPIN, plus SPIN_PER_POWER for each Engine and Turbo stage, less
+      // SPIN_PER_TIRES for each Tires stage, up to SPIN_MAX): power needs tyres to hold its speed sideways. So a car
+      // builds speed on the straights and loses it in the drift, and a stronger car holds more speed sideways.
+      TOP_SPEED: 29.5, PUSH: 5.9, PUSH_FADE: 3, SCRUB: 0.33, SCRUB_REF: 17, SCRUB_POW: 2, SPIN: 0.4, SPIN_PER_POWER: 0.03, SPIN_MAX: 0.9,
+      // What each part stage adds, as a share of the stock value. Engine and Turbo are power, Tires and Suspension
+      // are control; all PART_MAX stages count. (The Angle kit is LOCK_PER_ANGLE and SLIP_PER_ANGLE below.)
+      ENGINE: { push: 0.09, top: 0.008 }, TURBO: { push: 0.035, top: 0.022 },
+      GRIP: 2.3, GRIP_PER_TIRES: 0.055,       // how fast the car's direction of travel catches up with its nose (the car runs wide less)
+      SPIN_PER_TIRES: 0.07,                   // each Tires stage takes this off the wheelspin: more of the push reaches the road in a slide
+      RESPONSE_PER_SUSP: 0.085,               // how fast the front wheels follow the finger (STEER_RESPONSE): quicker changes of direction
+      // A car model (MODELS[].drive): `power` counts as that many extra Engine stages, and as MODEL_TIRES and
+      // MODEL_SUSP times as many Tires and Suspension stages, so a newer model is quicker and no harder to drive. `agile` is its
+      // character, from -1 (steady) to 1 (nimble): nimble cars turn in and answer quicker, steady ones hold their line.
+      MODEL_TIRES: 0.3, MODEL_SUSP: 0.8, AGILE_LOCK: 0.03, AGILE_RESPONSE: 0.05, STEADY_GRIP: 0.03,
       LOCK: 0.105, LOCK_PER_ANGLE: 0.005,     // tightest turn at full lock, as 1 / radius in metres: the nose turns faster the faster the car goes, so quick cars can still make the bends
-      GRIP: 2.3,                              // how fast the car's direction of travel catches up with its nose
       MAX_SLIP: 0.72, SLIP_PER_ANGLE: 0.1,    // biggest drift angle; the angle kit adds to it
-      SLIDE_DRAG: 0.3,                        // share of top speed lost at a full-angle slide
       HIT_KEEP: 0.5, HIT_KEEP_PER_SUSP: 0.06, // share of speed kept after touching a barrier
       BOUNCE: 0.35,
       DRIFT_MIN: 0.17, MIN_SPEED: 7,          // a slide counts as a drift past this angle and speed

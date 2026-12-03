@@ -564,14 +564,15 @@ test('street road: bends get tighter and straights shorter to RAMP_KM, harder st
   for (const k of ['TURN_MIN', 'TURN_MAX']) assert.ok(T[k][2] > T[k][1] && T[k][1] > T[k][0], k);
 });
 
-test('the hardest street is still drivable: a careful driver gets to 12 km on every road, in a stock car and a built one', () => {
+test('the street is drivable a long way: a careful driver gets past RAMP_KM on every road, in a stock car and a built one', () => {
+  // the pace keeps rising (twice as quick by HARD_KM, and on from there), so every run ends in the end
   const s = rich(), car = s.cars[0];
   for (const build of [0, D.PART_MAX]) {
     for (const p of D.PARTS) car.parts[p.id] = build;
     for (let seed = 1; seed <= 6; seed++) {
       const run = go(C.newRoad(G.seeded(seed)), C.carSetup(s, car));
-      for (let i = 0; i < HZ * 1200 && !run.done && run.dist < 12000; i++) C.step(run, C.steady(run), 1 / HZ);
-      assert.ok(!run.done && run.dist >= 12000, 'build ' + build + ', road ' + seed + ' ended at ' + (run.dist / 1000).toFixed(1) + ' km');
+      for (let i = 0; i < HZ * 1200 && !run.done && run.dist < T.RAMP_KM * 1000; i++) C.step(run, C.steady(run), 1 / HZ);
+      assert.ok(!run.done && run.dist >= T.RAMP_KM * 1000, 'build ' + build + ', road ' + seed + ' ended at ' + (run.dist / 1000).toFixed(1) + ' km');
     }
   }
 });
@@ -645,10 +646,10 @@ test('city road: as drivable as the mountain pass, and about as hard for the tes
   for (const build of [0, 3, D.PART_MAX]) {
     for (const p of D.PARTS) car.parts[p.id] = build;
     const setup = C.carSetup(s, car);
-    for (let seed = 1; seed <= 4; seed++) {   // a careful driver gets to 12 km on every city road
+    for (let seed = 1; seed <= 4; seed++) {   // a careful driver gets past RAMP_KM on every city road
       const run = go(C.newRoad(G.seeded(seed), 'city'), setup);
-      for (let i = 0; i < HZ * 1200 && !run.done && run.dist < 12000; i++) C.step(run, C.steady(run), 1 / HZ);
-      assert.ok(!run.done && run.dist >= 12000, 'build ' + build + ', city road ' + seed + ' ended at ' + (run.dist / 1000).toFixed(1) + ' km');
+      for (let i = 0; i < HZ * 1200 && !run.done && run.dist < T.RAMP_KM * 1000; i++) C.step(run, C.steady(run), 1 / HZ);
+      assert.ok(!run.done && run.dist >= T.RAMP_KM * 1000, 'build ' + build + ', city road ' + seed + ' ended at ' + (run.dist / 1000).toFixed(1) + ' km');
     }
     for (const style of ['pass', 'city']) {
       for (let seed = 1; seed <= 10; seed++) {
@@ -773,13 +774,18 @@ test('street distance: each kilometre raises the multiplier cap, the pay rate an
   assert.ok(run.bestMult > T.COMBO_MAX, 'the multiplier went past the first cap: x' + run.bestMult.toFixed(1));
   assert.equal(run.kmMarks.length, kms, 'the score is noted at every marker');
   for (let k = 1; k < kms; k++) assert.ok(run.kmMarks[k] > run.kmMarks[k - 1]);
-  // top speed: +SPEED_PER_KM a kilometre, up to HARD_KM
-  const fast = go(straight(500), setup);
+  // the pace: +SPEED_PER_KM a kilometre up to HARD_KM, then SPEED_PER_KM_LATE a kilometre for good
+  const road = straight(500);
+  near(C.paceAt(road, 0), 1); near(C.paceAt(road, 3000), 1 + 3 * T.SPEED_PER_KM);
+  near(C.paceAt(road, T.HARD_KM * 1000), 1 + T.HARD_KM * T.SPEED_PER_KM);
+  near(C.paceAt(road, (T.HARD_KM + 5) * 1000), 1 + T.HARD_KM * T.SPEED_PER_KM + 5 * T.SPEED_PER_KM_LATE);
+  assert.ok(T.SPEED_PER_KM_LATE > 0 && T.SPEED_PER_KM_LATE < T.SPEED_PER_KM, 'it never stops rising, so every run ends');
+  const fast = go(road, setup);
   drive(fast, () => 0, 30);
   const v0 = fast.speed;
-  drive(fast, () => 0, 900);
-  assert.ok(fast.dist > T.HARD_KM * 1000);
-  assert.ok(Math.abs(fast.speed / setup.top - (1 + T.SPEED_PER_KM * T.HARD_KM)) < 0.01 && v0 < fast.speed);
+  drive(fast, () => 0, 200);
+  assert.ok(fast.dist > 5000 && v0 < fast.speed);
+  assert.ok(Math.abs(fast.speed / (setup.top * C.paceAt(road, fast.dist)) - 1) < 0.02, 'flat out, the car runs at its top speed times the pace');
   // a venue track: its own starting speed and a faster rise per kilometre, to the same HARD_KM
   for (const id of DT.tracks.ids) {
     const r = C.trackRoad(id);
@@ -846,31 +852,145 @@ test('street runs: test drivers get a good way down every road, and a built car 
   assert.ok(rate[3] > rate[0] * 1.3 && rate[5] > rate[3], 'upgrades pay on the street');
 });
 
-test('the latest part stages change handling only a little, so built cars stay drivable', () => {
+test('power counts at every stage; the angle kit\'s latest stages change the steering only a little', () => {
   assert.equal(C.handling(T.HANDLING_STAGES), T.HANDLING_STAGES);
   near(C.handling(T.HANDLING_STAGES + 1), T.HANDLING_STAGES + T.HANDLING_EXTRA);
   for (let st = 0; st <= T.HANDLING_STAGES; st++) assert.equal(C.handling(st), st);
-  const s = rich(), car = s.cars[0];
-  for (const p of D.PARTS) car.parts[p.id] = T.HANDLING_STAGES;
-  const works = C.carSetup(s, car);
-  for (const p of D.PARTS) car.parts[p.id] = D.PART_MAX;
-  const top = C.carSetup(s, car), extra = (D.PART_MAX - T.HANDLING_STAGES) * T.HANDLING_EXTRA;
-  near(top.top - works.top, 2 * extra * T.TOP_PER_STAGE, 1e-9);
-  near(top.lock - works.lock, extra * T.LOCK_PER_ANGLE, 1e-9);
-  assert.ok(top.bonus > works.bonus, 'stance and tires still add their full score bonus');
+  const s = rich(), car = s.cars[0], at = (n) => { for (const p of D.PARTS) car.parts[p.id] = n; return C.carSetup(s, car); };
+  const works = at(T.HANDLING_STAGES), top = at(D.PART_MAX), late = D.PART_MAX - T.HANDLING_STAGES;
+  near(top.push - works.push, T.PUSH * late * (T.ENGINE.push + T.TURBO.push), 1e-9);
+  near(top.top - works.top, T.TOP_SPEED * late * (T.ENGINE.top + T.TURBO.top), 1e-9);
+  near(top.lock / works.lock, (T.LOCK + T.LOCK_PER_ANGLE * C.handling(D.PART_MAX)) / (T.LOCK + T.LOCK_PER_ANGLE * T.HANDLING_STAGES), 1e-9);
+  assert.ok(top.grip > works.grip && top.response > works.response && top.bonus > works.bonus, 'tires, suspension and the score bonus count in full too');
 });
 
-test('street setup: parts and the driver change the car on the road', () => {
+test('street setup: parts, the model and the driver change the car on the road', () => {
   const s = rich(), car = s.cars[0];
+  car.model = 'kumo';
   const a = C.carSetup(s, car);
-  car.parts.engine = 2; car.parts.turbo = 1; car.parts.angle = 3; car.parts.suspension = 2; car.parts.stance = 1; car.parts.tires = 1;
-  const b = C.carSetup(s, car);
-  near(b.top - a.top, 3 * T.TOP_PER_STAGE);
-  near(b.maxSlip - a.maxSlip, 3 * T.SLIP_PER_ANGLE);
-  assert.ok(b.lock > a.lock && b.hitKeep > a.hitKeep);
-  near(b.bonus / a.bonus, 1 + T.BONUS_PER_STANCE + T.BONUS_PER_TIRES);
+  near(a.top, T.TOP_SPEED); near(a.push, T.PUSH); near(a.grip, T.GRIP); near(a.spin, T.SPIN);
+  near(a.lock, T.LOCK * (1 + T.AGILE_LOCK * G.model('kumo').drive.agile));
+  // each part has a job: Engine and Turbo are power, Tires, Suspension and the Angle kit are control, Stance is score
+  const only = (id, n) => { for (const p of D.PARTS) car.parts[p.id] = p.id === id ? n : 0; return C.carSetup(s, car); };
+  const e = only('engine', 2), t = only('turbo', 2), ti = only('tires', 2), su = only('suspension', 2), an = only('angle', 2), st = only('stance', 2);
+  near(e.push / a.push, 1 + 2 * T.ENGINE.push); near(e.top / a.top, 1 + 2 * T.ENGINE.top);
+  near(t.push / a.push, 1 + 2 * T.TURBO.push); near(t.top / a.top, 1 + 2 * T.TURBO.top);
+  assert.ok(T.ENGINE.push > T.TURBO.push && T.TURBO.top > T.ENGINE.top, 'the engine is acceleration, the turbo top speed');
+  assert.ok(e.spin > a.spin && t.spin > a.spin, 'power alone spins more of itself away in a slide');
+  near(ti.grip / a.grip, 1 + 2 * T.GRIP_PER_TIRES); assert.ok(ti.spin < a.spin);
+  near(su.response / a.response, 1 + 2 * T.RESPONSE_PER_SUSP);
+  near(an.maxSlip - a.maxSlip, 2 * T.SLIP_PER_ANGLE); assert.ok(an.lock > a.lock);
+  near(ti.bonus / a.bonus, 1 + 2 * T.BONUS_PER_TIRES); near(st.bonus / a.bonus, 1 + 2 * T.BONUS_PER_STANCE);
+  for (const u of [e, t, su, an]) near(u.bonus, a.bonus);
+  for (const u of [ti, su, an, st]) { near(u.push, a.push); near(u.top, a.top); }
+  // models: each newer one has more power out of the box, and its own character
+  only('engine', 0);
+  let last = a;
+  for (const m of D.MODELS.slice(1)) {
+    car.model = m.id;
+    const u = C.carSetup(s, car);
+    assert.ok(u.push > last.push && u.top > last.top, m.name + ' has more power than the model before it');
+    assert.ok(u.grip > a.grip && u.response >= a.response * (1 - T.AGILE_RESPONSE), m.name + ' brings some control with its power');
+    last = u;
+  }
+  car.model = 'kaiju';
+  near(C.carSetup(s, car).push, T.PUSH * (1 + T.ENGINE.push * 4), 1e-9);   // a stock Kaiju pulls like a Kumo with Engine 4
+  car.model = 'hachi'; const nimble = C.carSetup(s, car);
+  car.model = 'kaze'; const steady = C.carSetup(s, car);
+  assert.ok(nimble.lock > steady.lock && nimble.response > steady.response, 'a small car turns in and answers quicker');
+  assert.ok(steady.grip > nimble.grip, 'a long one holds its line better');
+  assert.ok(Math.abs(nimble.lock / steady.lock - 1) < 0.1 && Math.abs(nimble.response / steady.response - 1) < 0.15, 'but the character is mild');
+  // the bars in the Drift menu
+  car.model = 'kumo';
+  assert.deepEqual(C.bars(only('engine', 0)), { power: 0, control: 0 });
+  car.model = 'kaiju'; for (const p of D.PARTS) car.parts[p.id] = D.PART_MAX;
+  const best = C.bars(C.carSetup(s, car));
+  assert.equal(best.power, 1); assert.ok(best.control > 0.85);
+  const pw = C.bars(only('turbo', D.PART_MAX)), ct = C.bars(only('tires', D.PART_MAX));
+  assert.ok(pw.power > ct.power && ct.control > pw.control);
+  // the driver: skill and flair add to the score
+  car.model = 'kumo';
+  const b = only('engine', 0);
   G.driverOf(s, car).skill += 40;
   assert.ok(C.carSetup(s, car).bonus > b.bonus);
+});
+
+test('street speed: the car pulls away from a slow roll, builds speed on the straight and loses it in the drift', () => {
+  const { s, car, setup } = stock();
+  const run = go(straight(500), setup);
+  assert.equal(run.speed, T.START_SPEED);
+  assert.ok(T.START_SPEED < setup.top * 0.3, 'a slow roll');
+  drive(run, () => 0, 1);
+  const v1 = run.speed;
+  assert.ok(v1 > T.START_SPEED + setup.push * 0.8 && run.accel > 0, 'it pulls away');
+  drive(run, () => 0, 30);
+  assert.ok(Math.abs(run.speed / (setup.top * C.paceAt(run.road, run.dist)) - 1) < 0.03 && Math.abs(run.accel) < 0.3, 'and runs out near its top speed: ' + (run.speed * 3.6).toFixed(0) + ' km/h');
+  // a slide scrubs speed off, more so the bigger the angle
+  const top = run.speed;
+  drive(run, (r) => Math.cos(r.t * 3.2), 0.5);
+  assert.ok(run.accel < -2 && run.speed < top, 'thrown sideways at speed, it slows hard');
+  const shallow = C.driftSpeed(setup, 0.3), deep = C.driftSpeed(setup, 0.6);
+  assert.ok(deep < shallow && shallow < setup.top * 0.9 && deep > setup.top * 0.45, (shallow * 3.6).toFixed(0) + ' and ' + (deep * 3.6).toFixed(0) + ' km/h');
+  // straightening up, it pulls again
+  drive(run, (r) => Math.cos(r.t * 3.2), 4);
+  const slow = run.speed;
+  drive(run, () => 0, 2.5);
+  assert.ok(run.speed > slow + 3, 'out of the slide it accelerates: ' + (slow * 3.6).toFixed(0) + ' to ' + (run.speed * 3.6).toFixed(0) + ' km/h');
+  // a built car: about twice the push, a higher top speed, and more speed held sideways
+  for (const p of D.PARTS) car.parts[p.id] = D.PART_MAX;
+  const built = C.carSetup(s, car);
+  assert.ok(built.push > setup.push * 1.8 && built.top > setup.top * 1.15);
+  assert.ok(C.driftSpeed(built, 0.6) > deep * 1.2, 'held in a deep drift: ' + (deep * 3.6).toFixed(0) + ' km/h stock, ' + (C.driftSpeed(built, 0.6) * 3.6).toFixed(0) + ' built');
+  const a = go(straight(500), setup), b = go(straight(500), built);
+  drive(a, () => 0, 3); drive(b, () => 0, 3);
+  assert.ok(b.speed > a.speed * 1.25, 'three seconds from the start: ' + (a.speed * 3.6).toFixed(0) + ' km/h stock, ' + (b.speed * 3.6).toFixed(0) + ' built');
+  // power without tyres spins away in the slide; tyres put it down
+  for (const p of D.PARTS) car.parts[p.id] = ['engine', 'turbo'].includes(p.id) ? D.PART_MAX : 0;
+  const bare = C.carSetup(s, car);
+  assert.ok(bare.spin > built.spin && C.driftSpeed(bare, 0.6) < C.driftSpeed(built, 0.6));
+});
+
+test('upgrades make the street easier: for drivers with human faults a built car gets further, and a newer model is no harder', () => {
+  const s = rich(), car = s.cars[0];
+  const drivers = [(r) => C.human(r), (r) => C.human(r, C.LATE), (r) => C.drifter(r, 0.7)];
+  const far = (model, n) => {
+    car.model = model;
+    for (const p of D.PARTS) car.parts[p.id] = n;
+    const setup = C.carSetup(s, car);
+    return drivers.map((drv) => {
+      let d = 0;
+      for (let seed = 1; seed <= 8; seed++) {
+        const run = go(C.newRoad(G.seeded(seed)), setup);
+        for (let i = 0; i < HZ * 900 && !run.done && run.dist < 14000; i++) C.step(run, drv(run), 1 / HZ);
+        d += run.dist / 8000;
+      }
+      return d;
+    });
+  };
+  const gm = (a, b) => Math.exp(a.reduce((t, x, i) => t + Math.log(x / b[i]), 0) / a.length);
+  const stockKm = far('kumo', 0), half = far('kumo', 4), built = far('kumo', D.PART_MAX), last = far('kaiju', 0), lastBuilt = far('kaiju', D.PART_MAX);
+  const show = (a) => a.map((x) => x.toFixed(1)).join(' / ');
+  console.log(`   three test drivers, km: stock Kumo ${show(stockKm)}, half built ${show(half)}, fully built ${show(built)} (x${gm(built, stockKm).toFixed(2)}); stock Kaiju ${show(last)}, fully built ${show(lastBuilt)}`);
+  assert.ok(gm(half, stockKm) > 1.2, 'half built gets further');
+  assert.ok(gm(built, stockKm) > 1.4 && gm(built, stockKm) < 2.2, 'fully built gets about half as far again or more: x' + gm(built, stockKm).toFixed(2));
+  assert.ok(gm(last, stockKm) > 0.9, 'the last model, stock, is no harder than the first');
+  assert.ok(gm(lastBuilt, last) > 1.3);
+});
+
+test('each car keeps its own furthest run on each map', () => {
+  const s = richMine();
+  G.buyMyCar(s, 'hachi');
+  const [a, b] = G.myCars(s);
+  const finish = (car, dist, map) => { const run = go(C.newRoad(G.seeded(1)), C.carSetup(s, car)); Object.assign(run, { score: 100, t: 10, dist, done: true, map }); return C.collect(s, car, run); };
+  assert.ok(finish(a, 2400, 'pass').carBest);
+  assert.ok(!finish(a, 1800, 'pass').carBest, 'a shorter run is no best');
+  assert.ok(finish(a, 900, 'downtown').carBest, 'kept per map');
+  const first = finish(b, 1200, 'pass');
+  assert.ok(first.carBest && !first.bestDist, 'a best for this car, though not for you');
+  assert.deepEqual(a.best, { pass: 2400, downtown: 900 });
+  assert.deepEqual(b.best, { pass: 1200 });
+  const back = G.load(G.serialize(s), 0);
+  assert.deepEqual(G.myCars(back).map((c) => c.best), G.myCars(s).map((c) => c.best), 'saved and loaded');
 });
 
 test('street payout: points buy seconds of team income, the driver gets double seat time, records are kept', () => {

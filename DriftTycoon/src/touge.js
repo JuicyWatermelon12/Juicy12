@@ -99,7 +99,7 @@
     const tmp = new THREE.Object3D(), basis = new THREE.Matrix4(), f = new V3(), up = new V3(), side = new V3(), look = new V3();
     let active = false, scene = null, run = null, car = null, carM = null, road = null, result = null;
     let drag = null, keyL = false, keyR = false;
-    let camAng = 0, shake = 0, msgT = 0, lastMult = 1, markD = 0, went = false, shown = {};
+    let camAng = 0, pull = 0, camBack = 12.5, camFov = 58, shake = 0, msgT = 0, lastMult = 1, markD = 0, went = false, shown = {};
     let puffs = null, marks = null, markNext = 0, ground = null, peaks = null, shared = null, endT = 0;
     let shipUpdate = null, shipBounds = null;   // the carrier track's ship: its wake and radar move
     let map = { kind: 'street', id: 'pass' }, city = false, slope = T.SLOPE, lapShown = 0, markN = 700, income = 0, incomeT = 0, payFlash = 0;
@@ -754,6 +754,9 @@
       const parts = car.parts;
       carM.body.position.y = -Math.min(0.17, parts.stance * 0.034);
       carM.body.rotation.x = clamp(run.slip * 0.14, -0.1, 0.1);
+      // the body squats under power and dips as the slide scrubs speed off (pull: the smoothed acceleration, m/s2)
+      pull += ((run.hold > 0 || run.done ? 0 : run.accel) - pull) * (1 - Math.exp(-7 * dt));
+      carM.body.rotation.z = clamp(pull * 0.0065, -0.055, 0.06);
       const camber = Math.min(0.22, parts.stance * 0.044);
       carM.wheels.forEach((w) => { w.pivot.rotation.y = w.front ? clamp(-run.slip * 0.9, -0.7, 0.7) : 0; w.camber.rotation.x = -w.side * camber; });
       K.spinWheels(carM, run.hold > 0 ? 0 : run.speed * dt, run.slip, dt);   // still for the countdown
@@ -779,8 +782,13 @@
       camAng += C.wrapPi(run.va - camAng) * (1 - Math.exp(-3.2 * dt));
       const bx = Math.sin(camAng), bz = Math.cos(camAng);
       shake = Math.max(0, shake - dt * 2.4);
-      const cz = run.z - bz * 12.5;
-      camera.position.set(run.x - bx * 12.5 + rand(-1, 1) * shake, Math.max(y + 10, gy(cz) + 4) + rand(-1, 1) * shake * 0.6, cz);
+      // the camera falls back and widens a little under power and at speed, and closes up as the car slows
+      const fast = clamp((run.speed - 20) / 20, -0.4, 1);
+      camBack += (12.5 + clamp(pull, -10, 12) * 0.13 + fast * 1.4 - camBack) * (1 - Math.exp(-3 * dt));
+      camFov += (58 + clamp(pull, -8, 12) * 0.3 + fast * 7 - camFov) * (1 - Math.exp(-3 * dt));
+      if (Math.abs(camera.fov - camFov) > 0.02) { camera.fov = camFov; camera.updateProjectionMatrix(); }
+      const cz = run.z - bz * camBack;
+      camera.position.set(run.x - bx * camBack + rand(-1, 1) * shake, Math.max(y + 10, gy(cz) + 4) + rand(-1, 1) * shake * 0.6, cz);
       look.set(run.x + bx * 11, y + 0.6, run.z + bz * 11);
       camera.lookAt(look);
       if (ground) ground.position.set(run.x, y, run.z);
@@ -863,7 +871,7 @@
       run.map = track ? 'track:' + map.id : map.id;   // the key its records are kept under
       if (startKm) C.skipAhead(run, startKm);   // testing: start further down the road
       result = null; drag = null; keyL = keyR = false;
-      camAng = run.va; shake = 0; lastMult = 1; markD = 0; went = false; shown = {}; endT = 0; lapShown = 0; incomeT = 0; payFlash = 0;
+      camAng = run.va; pull = 0; camBack = 12.5; camFov = 58; shake = 0; lastMult = 1; markD = 0; went = false; shown = {}; endT = 0; lapShown = 0; incomeT = 0; payFlash = 0;
       build();
       streamRoad();
       music('mode', 'drift', run.hold);   // the build-up fills the countdown and the drop lands on GO

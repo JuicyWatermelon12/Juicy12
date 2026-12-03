@@ -481,6 +481,8 @@
             '<button class="ghost wide" data-act="test-tryout">Legendary tryout</button>' +
             '<button class="ghost wide" data-act="test-time">Skip 1 hour (away earnings)</button>' +
             '<button class="ghost wide" data-act="test-km">Start a Drift run at 5 km</button>' +
+            '<button class="ghost wide" data-act="test-parts-max">Max parts on your cars</button>' +
+            '<button class="ghost wide" data-act="test-parts-stock">Stock parts on your cars</button>' +
             '<button class="ghost wide" data-act="test-toggle">Hide testing tools</button>'
           : '<button class="ghost wide" data-act="test-toggle">Show testing tools</button>') +
         '<h3>Progress</h3><p class="note">Wipes this team for good: cash, cars, parts, drivers, mechanics and venue upgrades. You start again with one Kumo and the rookie.</p>' +
@@ -602,11 +604,12 @@
       h += '</div><p class="note">' + (track ? 'Lap the drift track of a venue you own, at full size. The laps never end and the pace rises every kilometre.'
         : esc((D.STREET_MAPS.find((m) => m.id === sel.id) || {}).blurb || '')) + '</p>' + rankBar() +
         '<h3>Pick a car to start</h3><div class="list">';
+      const bar = (name, v) => '<span class="rate"><label>' + name + '</label><i><b style="width:' + Math.round(6 + 94 * v) + '%"></b></i></span>';
       G.myCars(state).forEach((c) => {   // only your own cars: you drive them
-        const s = C.carSetup(state, c), d = G.driverOf(state, c);
-        h += '<button class="pick" data-act="touge-go" data-car="' + c.id + '"><span><strong><i class="swatch" style="background:' + c.color + '"></i> ' +
-          esc(G.model(c.model).name) + '</strong><small>' + esc(d.name) + ' <span class="rdot">' + rarityDot(d) + '</span> <span class="rdot">· ' + (state.cars[0] === c ? 'racing in pit 1' : 'in your garage') + '</span>' + '</small></span><em>' + Math.round(s.top * 3.6) + ' km/h · ' +
-          Math.round(s.maxSlip * 180 / Math.PI) + '° · score x' + s.bonus.toFixed(2) + '</em></button>';
+        const s = C.carSetup(state, c), r = C.bars(s), far = (c.best || {})[sel.id] || 0;
+        h += '<button class="pick car-pick" data-act="touge-go" data-car="' + c.id + '"><span><strong><i class="swatch" style="background:' + c.color + '"></i> ' +
+          esc(G.model(c.model).name) + '</strong><small>' + (state.cars[0] === c ? 'Racing in pit 1' : 'In your garage') + ' · ' + (far ? 'best ' + (far / 1000).toFixed(2) + ' km' : 'no run here yet') + '</small>' +
+          '<span class="rates">' + bar('Power', r.power) + bar('Control', r.control) + '</span></span><em>score x' + s.bonus.toFixed(2) + '</em></button>';
       });
       showModal(h + '</div><button class="ghost wide" data-act="close">Not now</button>');
     }
@@ -713,6 +716,11 @@
       }
       if (a === 'test-time') { const info = G.testSkipTime(state, 3600); actions.changed(); actions.showAway(info); return; }
       if (a === 'test-km') { testKm = 5; tougeMenu(); return; }
+      if (a === 'test-parts-max' || a === 'test-parts-stock') {   // to compare a stock car and a built one in Drift mode
+        const n = a === 'test-parts-max' ? D.PART_MAX : 0;
+        G.myCars(state).forEach((c) => D.PARTS.forEach((p) => (c.parts[p.id] = n)));
+        actions.changed(); if (tab) render(); toast(n ? 'Every part on your cars is at its top stage.' : 'Your cars are back on stock parts.'); return;
+      }
       if (a === 'test-venue') {   // every upgrade line at the venue the team is at, to its top level
         D.VENUE.forEach((v) => (state.venue[v.id] = v.max));
         actions.changed(); if (tab) render();
