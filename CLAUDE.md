@@ -127,8 +127,31 @@ MCP `spawn_enemies`) keep the code names.
   gun without an anim set (the rifle) keeps `ABP_Unarmed`.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
-  - Each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
-  - Every upgrade is in one of three categories:
+  - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83; until then the code follows the
+    lines after this list.
+    - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
+      slot machines (and later the other gambling games).
+    - **Movement from the start:** running, the slide, one jump, slide-hop (a jump out of a slide keeps its speed;
+      chained, up to about twice running speed) and ramp boost (sliding down a ramp builds speed). No dash and no air
+      jump at the start.
+    - **Cards** (one Common pick; rarity multiplies as today): the seven weapons, Damage +10%, Fire Rate +8% (it speeds
+      the automatic weapons too), Loaded Dice +5%, Move Speed +8%, Magnet +15%, and new: XP Gain +7%, Max Health +15,
+      Regen +0.3 health a second, Armor 5% less damage taken (less each pick, never zero), Luck +5% (better rarities from
+      cards and gambling, never win or lose chances), Sticky Fingers +10% cash from kills, Projectile Count +10% chance of
+      one extra projectile per attack, Size +8%, Raise the Stakes +10% guards each round. Reload Speed and Bigger Mags
+      are out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items.
+      Each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely, never below a fifth of its start.
+    - **Offers:** three cards, only the first offer's weapon card guaranteed; 3 rerolls plus one every 10 levels; 3
+      banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back.
+    - **Levels:** 10 XP for level 2, then +5 per level; a standard run ends at level 50–200. Each level +2 MaxHealth and a
+      10% heal. Starting pull range 6 m. Enemies are retuned to this pace in the rebalance, not before.
+    - **Items:** Dash (+1 charge, limit 12), Extra Jump (+1, limit 12), Wall Kick (limit 5), Wall Run, Momentum, Trample
+      (Legendary only), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind (Legendary only), Spiked Jacket.
+      An item at its limit stops dropping; the first item of a run is Dash or Extra Jump; about 15–20 items by round 15.
+    - **Run cash** pays for the slot machines (on the Strip's event spots); what is left is banked.
+  - Today: each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
+  - Today every upgrade is in one of three categories:
     - **Stat Boosts:** Damage, Fire Rate, Reload Speed, Move Speed, Magnet, Bigger Mags, Loaded Dice.
     - **Abilities:** Extra Jump, Dash Charge, Floating Shield, Piercing Rounds, Leech, Powder Keg. **Legendary
       abilities** are a sub-group: Second Wind today, more later.
@@ -142,13 +165,15 @@ MCP `spawn_enemies`) keep the code names.
     weapons (21 upgrades); the weapons checkpoint (Prompt 53) is done. The design and its rules are in
     `docs/PROGRESS.md` (**Design update — upgrade rework (M2c)**; the original list is under **Design update — M2b
     upgrades**).
-- **Current block: M2d** (Prompts 54–69, after the weapons checkpoint and before the market, M3): the theme (cops, then
-  the House since 66e), Blender placeholders, dodgeable shots, roll-over rounds, 100 enemies, six new enemy types and the
-  run map (the Strip, built in Prompt 67; 67b fits the crowd to it). Its checkpoint (Prompt 69) gives the income numbers that set
-  the M3 prices. The design is in `docs/PROGRESS.md` (**Design update — cops, city and round flow (M2d)** and **Design
-  update — the House and the Strip**).
   - The player must take one (no skip), but can reroll the 3 choices a limited number of times per run (3 to start).
   - The game pauses while the player chooses (the co-op party pause is M6).
+- **Current block: M2d** (Prompts 54–83 and on, after the weapons checkpoint and before the market, M3): the theme (cops,
+  then the House since 66e), Blender placeholders, dodgeable shots, roll-over rounds, 100 enemies, six new enemy types and
+  the run map (the Strip, built in Prompt 67; 67b fits the crowd to it); then (Prompt 70's design) slide-hop, faster
+  levels, the number cards, items and slot machines (71–83), the other gambling games, the rebalance, the placeholder
+  remake and the checkpoint, whose income numbers set the M3 prices. The design is in `docs/PROGRESS.md` (**Design
+  update — cops, city and round flow (M2d)**, **Design update — the House and the Strip** and **Design update —
+  movement, fast levels and items (2026-12-02)**).
 
 Systems, commands, GAS reference, tuning and known issues live in `docs/PROGRESS.md`.
 
@@ -238,6 +263,9 @@ docs/PROGRESS.md  progress log and reference
 - **Cash and XP per enemy are flat**: the same in every round, with no round scaling (the round clear bonus is a flat
   amount too). Income grows only through more enemies and faster kills.
 - **Level-up upgrades** (M2c; full design in `docs/PROGRESS.md`, **Design update — upgrade rework (M2c)**):
+  - Since Prompt 70 the cards are being changed (see **Per-run progression** and **Design update — movement, fast levels
+    and items (2026-12-02)**): abilities leave the cards and become items, nine number cards join. The rules below
+    (rarity, weights, weapons, no caps) still hold for the cards; the Ability category goes as Prompts 74 and 78 land.
   - Every upgrade is a Stat Boost, an Ability (Legendary abilities are a sub-group) or a Weapon.
   - Rarity is rolled for each card on the run stream, not fixed per upgrade. A pick's size is the upgrade's base
     value × the rarity multiplier: ×1 / ×1.5 / ×2 / ×3 for Common / Rare / Epic / Legendary. Whole-unit upgrades

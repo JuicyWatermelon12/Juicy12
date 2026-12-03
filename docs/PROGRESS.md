@@ -86,10 +86,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); **next are the items and the events**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; **next are slide-hop and ramp boost (71), then faster levels, the new cards, items and slot machines (72–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "The crowd on the Strip" (Prompt 67b), not pushed. The build is clean; the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Docs: movement, fast levels and items" (Prompt 70, docs only; the code is as after Prompt 67b and its camera fix), not pushed. The build is clean; the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -191,7 +191,9 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 66g | Pistol animations: `UGSWeaponAnimInstance` (C++, evaluates the pose in code, no anim graph) plays `DA_PistolAnims` (`UGSWeaponAnimSet`, on `DA_Pistol.AnimSet`) while the pistol is active, in a run and the hub: idle, walk and jog in eight directions, jump / fall / land, the steady aim pose while aiming or firing, a fire kick per shot, the reload fitted to its 1.2 s, the pitch aim offset and a small chest turn to the crosshair; the pistol re-seated for the pose; the rifle keeps `ABP_Unarmed`; `Art.PlayerPistolAnims` | 8902f69 |
 | M2d 66e | The House: the theme is gambling and casino security (design update: the Strip, 400 × 400 m, four suit quarters and a roulette plaza, replaces the city; events pay in items). On screen Beat Cop → Bouncer, Rusher → Runner, Patrol Officer → Armed Guard, "cops" → "guards" (HUD, `gs.Debug.Round`); `gs.Spawn` by on-screen name (`FindTypeBySpawnName`, `FindEnemyDataBySpawnName`), old short names refused; every enemy recoloured in House black, grey and glowing red; Bouncer shirt and tie, Armed Guard security cap and armband from Blender (`HouseSecurity.blend`); crowd Bouncer without cap and baton, re-baked; Grenadier without its cap; the Sniper's boonie gets its materials; four tests' strings updated | a45c665 |
 | M2d 67 | The Strip: the run map `L_Strip_Graybox`, 400 × 400 m with a 100 m ceiling, night with neon; two 24 m boulevards crossing at a 70 m round plaza with a 40 m roulette wheel (37 numbered wedges) set into its floor; four quarters with their own sign colour and suit (Diamonds ice white, Hearts orange, Clubs violet, Spades cyan); casino towers through the ceiling, 37 low buildings with 4 m ramps to their roofs; landmarks (a giant diamond, an observation wheel, a pair of dice, an old motel sign) and THE HOUSE ALWAYS WINS on the tallest tower; 39 pieces from Blender (`Strip.blend`), instanced street props; moon, fill light, night sky dome; `AGSEventSpot` (52 spots) and `gs.Map.ShowEventSpots`; the portal opens the Strip, tests stay in the town (`SetRunMapOverrideForTests`); `Map.Strip`; `Map.StartRunPortal` now checks the Strip | 8fa83f6 |
-| M2d 67b | The crowd on the Strip: the flow field only within 110 m of the player (`FlowFieldRadius`; a rebuild 1.75 → 0.73 ms), a cop on a cell it doesn't reach is moved; one walkable height per cell, ramps and low roofs walkable, 80 cm steps, cops drawn and hit at their cell's height, touch and the attack loop on the player's level only, piles merge within 2.2 m up or down; the crowd closes in as a swarm (straight lines when clear, a flank offset per cop, a blended field direction, a sidestep round the cop ahead); `gs.Crowd.RunRoute`; round 30 on the Strip p95 9.8 ms standing, 11.6 ms running; `Crowd.Strip` | (this commit) |
+| M2d 67b | The crowd on the Strip: the flow field only within 110 m of the player (`FlowFieldRadius`; a rebuild 1.75 → 0.73 ms), a cop on a cell it doesn't reach is moved; one walkable height per cell, ramps and low roofs walkable, 80 cm steps, cops drawn and hit at their cell's height, touch and the attack loop on the player's level only, piles merge within 2.2 m up or down; the crowd closes in as a swarm (straight lines when clear, a flank offset per cop, a blended field direction, a sidestep round the cop ahead); `gs.Crowd.RunRoute`; round 30 on the Strip p95 9.8 ms standing, 11.6 ms running; `Crowd.Strip` | 804097a |
+| Fix | `gs.Crowd.KeepLook` switches itself off when the play session ends (the camera pitch stayed locked after measuring) | 370b837 |
+| M2d 70 | Design update: movement, fast levels and items (docs only): level-up cards are numbers (9 new cards; Reload Speed and Bigger Mags out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items), slide-hop and ramp boost from the start, 10 XP for level 2 and +5 per level, +2 max health and a 10% heal per level, a 6 m pull range, rerolls every 10 levels and Banish, items from slot machines, run cash and banked cash; Prompts 71–83 planned | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6269,6 +6271,110 @@ User report after 67b: when shooting, the camera locked looking down at about 45
 - Checked in PIE on the Strip: set to −25, PIE stopped, the cvar read 0; a new session in Combat after firing, the camera
   turned up to 50.6°.
 
+### Design update — movement, fast levels and items (2026-12-02)
+
+Prompt 70. Docs only; no code changed and no tests run. Where older text (the M2b and M2c design updates, the
+level-up rules, **Next up**) differs, this is right. Until Prompts 71–83 build it, the code still follows the old
+design.
+
+**The rule (user).** Level-up cards are numbers that make the player stronger. Things that change how the player plays
+(moves and abilities) are **items**, won from slot machines and later from the other gambling games.
+
+**1. Movement from the start of a run**
+- **Slide-hop:** jumping out of a slide keeps the slide's speed; chaining slide → jump → slide holds it, up to about twice
+  the running speed.
+- **Ramp boost:** sliding down a ramp builds speed.
+- No dash and no extra jump at the start of a run (as today since Prompt 61d). Both become items (5).
+
+**2. Level-up cards** (the value of one Common pick; the rarity multiplies it as today: ×1 / ×1.5 / ×2 / ×3)
+
+| Card | Per Common pick | Status |
+|---|---|---|
+| The seven weapons (Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk) | weapon power, as today | kept |
+| Damage | +10% | kept |
+| Fire Rate | +8% | kept; it will speed the automatic weapons too (today only the rifle and pistol) |
+| Loaded Dice | +5% crit chance | kept |
+| Move Speed | +8% | kept |
+| Magnet | +15% pull range | kept |
+| XP Gain | +7% XP (no cap) | new |
+| Max Health | +15 | new |
+| Regen | +0.3 health a second | new |
+| Armor | 5% less damage taken; each pick a little less, never reaching zero damage | new |
+| Luck | +5%: better rarities from cards and gambling; never changes a win or lose chance | new |
+| Sticky Fingers | +10% cash from kills | new |
+| Projectile Count | +10% chance of one extra projectile per attack | new |
+| Size | +8% (weapon size: rings, blasts, patches, projectiles) | new |
+| Raise the Stakes | +10% guards each round | new |
+
+- **Leaving the cards:**
+  - Reload Speed and Bigger Mags: out of the game for now.
+  - Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind: they become items (5).
+- **Falling chance:** each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely to be offered again, never
+  below a fifth of its starting chance.
+- **Offers:** three cards. No guarantee beyond today's first weapon card in a run's first offer.
+- **Rerolls:** 3 to start, and one more every 10 levels.
+- **Banish:** 3 per run (a banished card is not offered again that run). No skip.
+
+**3. Levels**
+- **XP:** 10 for level 2, then 5 more per level (today 100 and +30). A standard run ends between level 50 and 200; level
+  1,000 and more is possible for a rare run.
+- **Per level:** +2 max health (today +10) and a 10% heal (today a full heal).
+- The pause for the card pick stays; level-ups earned together are picked back to back.
+- **Starting pull range** (PickupRadius): 6 m (today 3 m).
+- Enemies are retuned to this pace later, in the rebalance. No rebalance before then.
+
+**4. Gambling and cash in the run**
+- **Slot machines** as designed on 2026-11-24, on the Strip's event spots (`AGSEventSpot`). That design is not written
+  into these docs yet.
+- **Run cash and banked cash:** cash picked up in a run pays for the slot machines; what is left at the end is banked
+  (the profile).
+
+**5. Items** (won in the run; each has a limit where noted)
+
+| Item | What it does | Limit |
+|---|---|---|
+| Dash | +1 dash charge | 12 |
+| Extra Jump | +1 air jump | 12 |
+| Wall Kick | +1 kick off a wall per jump | 5 |
+| Wall Run | 1.5 s along walls taller than 3 m; +0.5 s per further one | – |
+| Momentum | +2% damage per m/s above running speed | – |
+| Trample | Legendary only: running through guards at speed knocks them down and hurts them | – |
+| Floating Shield | as the card today | – |
+| Piercing Rounds | as the card today | – |
+| Leech | as the card today | – |
+| Powder Keg | as the card today | – |
+| Second Wind | Legendary only; as the card today | – |
+| Spiked Jacket (new) | an enemy that hits the player takes 15 damage | – |
+
+- Moves: Dash, Extra Jump, Wall Kick, Wall Run, Momentum, Trample. Abilities: the rest.
+- An item at its limit stops dropping.
+- The first item won in a run is Dash or Extra Jump.
+- Target: about 15–20 items by round 15.
+
+**6. Later, not in this block**
+- The Black Market sells starting movement items, a wider starting pull range, extra rerolls and banishes, and a grapple
+  hook as a loadout gadget. This replaces the upgrades NPC.
+- Ground Slam may come later as a movement and damage ability.
+
+**What this changes** (for the prompts that build it; checked against today's code, not built)
+- `DA_XPCurve` BaseXP 100 → 10, XPIncreasePerLevel 30 → 5; `DA_LevelRewards` +10 → +2 MaxHealth, `GE_FullHeal` → a 10%
+  heal; `GE_InitPlayerStats` PickupRadius 300 → 600.
+- `DA_UpgradePool`: Reload Speed, Bigger Mags and the seven upgrades that become items leave it; nine new cards join it;
+  `UGSUpgradePool` gets the falling chance, Banish and the reroll per 10 levels.
+- The Floating Gun and Razor Cards fire on their own rate today, not the player's FireRate (an open question since Prompt
+  38; decided here: Fire Rate speeds them).
+- The Ability category and Legendary abilities on cards (0.8% chance) go with the abilities; items need their own data,
+  drop rules and HUD.
+- Tests that name the leaving upgrades or the old XP numbers (`Upgrades.*`, `Progression.*`, `Checkpoint.*`,
+  `UI.UpgradeChoice`) change in the prompt that makes them untrue.
+
+**Open questions** (settled in each prompt)
+- Raise the Stakes: are the extra guards light guards only, and do they pay as usual?
+- Luck: which rolls it touches beyond the card rarity (slot machine prizes?) and how much one point moves them.
+- Banish: does a banished card come back after a new run only, and do weapons count?
+- Wall Run's and Momentum's limits; Item rarities other than Trample and Second Wind.
+- Where the slot machine design of 2026-11-24 is recorded.
+
 ---
 
 ## Console commands and CVars
@@ -7449,14 +7555,31 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 67. ~~**The Strip.**~~ Done (see Prompt 67): the run map; the tests stay in the town.
 67b. ~~**The crowd on the Strip.**~~ Done (see Prompt 67b): a flow field near the player only, walkable roofs, and a crowd
     that closes in as a swarm instead of single file (asked for during the prompt).
-- **Then the items and the events** (each its own prompt; not planned in detail): the run's items (events pay mostly in
-  items), slot machines everywhere, blackjack tables in Diamonds, bookies (side bets on yourself) in Clubs, a poker hand
-  collected across the map and handed in in Hearts, the roulette plaza.
-- **Then the rebalance:** the balance report and damage rebalance that were planned as 66c and 66d.
-68. **Remake the older placeholders in Blender:** the engine-shape placeholders (weapons, pickups, portal, cover) in
-    the low-poly look.
-69. **M2d tests + checkpoint:** tests for the M2d rules and a PIE checkpoint, like Prompt 53; its income numbers set
-    the M3 prices.
+70. ~~**Design update — movement, fast levels and items.**~~ Done (docs only; see **Design update — movement, fast levels
+    and items (2026-12-02)**). It replaces the old plan for 68 onwards.
+71. **Slide-hop and ramp boost:** jumping out of a slide keeps its speed (chained up to about twice running speed);
+    sliding down a ramp builds speed.
+72. **Faster levels:** 10 XP for level 2, +5 per level; +2 max health and a 10% heal per level; level-ups earned together
+    picked back to back; starting pull range 6 m.
+73. **Rerolls and Banish:** 3 rerolls plus one every 10 levels; 3 banishes per run.
+74. **The number cards:** the nine new cards, the falling chance for Move Speed, Magnet and XP Gain; Reload Speed, Bigger
+    Mags and the seven future items leave the cards.
+75. **Fire Rate, Projectile Count and Size on every weapon.**
+76. **Raise the Stakes.**
+77. **Run cash and banked cash.**
+78. **Items:** Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind and Spiked Jacket as items
+    (limits, the first item is Dash or Extra Jump).
+79. **Slot machines** on the Strip's event spots (the 2026-11-24 design).
+80. **Wall Kick.**
+81. **Wall Run.**
+82. **Momentum.**
+83. **Trample.**
+- **Then** the other gambling games (blackjack tables in Diamonds, bookies in Clubs, the poker hand handed in in Hearts,
+  the roulette plaza), the rebalance (enemies retuned to the new level pace; the balance report and damage rebalance that
+  were planned as 66c and 66d), remaking the older placeholders in Blender (planned as 68) and the M2d tests and
+  checkpoint (planned as 69; its income numbers set the M3 prices). Not numbered yet.
+- **Later, not in this block:** the Black Market sells starting movement items, a wider starting pull range, extra
+  rerolls and banishes, and a grapple hook as a loadout gadget (replacing the upgrades NPC); Ground Slam maybe.
 
 **Then M3** (after the M2d checkpoint; not planned in detail yet; each item needs its own prompt). From the decisions so far:
 - The two-layer save (playthrough data: cash, owned items, loadout, total cash earned; prestige data, empty until
