@@ -132,7 +132,9 @@
       place: 0, placeOwned: 0,   // the venue the team is at, and the furthest venue it has bought (indexes into D.VENUES)
       street: { runs: 0, cred: 0, best: {} },   // Drift mode: runs, street cred, and the best { score, dist } on each map
       fx: [],   // tap-bubble effects running at the venue: { id, left }. Not carried across a reload
-      settings: { steer: 1, tools: false },   // the player's settings: Drift steering sensitivity (1 = default), testing tools shown (hidden by default)
+      // the player's settings: Drift steering sensitivity (1 = default), testing tools shown (hidden by default),
+      // and sound: everything muted, and the Music and Sounds volumes (0..1)
+      settings: { steer: 1, tools: false, mute: false, music: D.AUDIO.music, sfx: D.AUDIO.sfx },
       lastSeen: now || 0,
     };
     s.venue = s.levels[0];
@@ -742,6 +744,15 @@
   const steerSensOf = (v) => Math.min(D.TOUGE.STEER_SENS[1], Math.max(D.TOUGE.STEER_SENS[0], +v || 1));
   const steerSens = (state) => steerSensOf(state.settings && state.settings.steer);
   function setSteerSens(state, v) { state.settings = state.settings || {}; state.settings.steer = steerSensOf(v); return state.settings.steer; }
+  /* Sound settings: mute, and the Music and Sounds volumes, each 0..1. */
+  const volOf = (v, d) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
+  const audioSettings = (state) => { const s = (state && state.settings) || {}; return { mute: s.mute === true, music: volOf(s.music, D.AUDIO.music), sfx: volOf(s.sfx, D.AUDIO.sfx) }; };
+  function setAudio(state, key, v) {
+    state.settings = state.settings || {};
+    if (key === 'mute') state.settings.mute = !!v;
+    else if (key === 'music' || key === 'sfx') state.settings[key] = volOf(+v, D.AUDIO[key]);
+    return audioSettings(state);
+  }
 
   function cleanDriver(d, num) {
     const out = { id: d.id, name: d.name, rarity: d.rarity, skill: num(d.skill, 10), control: num(d.control, 10),
@@ -767,6 +778,7 @@
     // testing tools are hidden unless turned on. They were shown by default before (saved as `testing`), so that old
     // setting is ignored and every save starts with them hidden
     s.settings.tools = !!(raw.settings && raw.settings.tools === true);
+    Object.assign(s.settings, audioSettings(raw));
     s.tryouts = Math.floor(num(raw.tryouts, 0));
     s.nextTryoutAt = num(raw.nextTryoutAt, 0);
     s.mech.count = Math.min(D.MECH_MAX, Math.max(1, Math.floor(num(raw.mech && raw.mech.count, 1))));
@@ -876,7 +888,7 @@
   const clock = (seconds) => { seconds = Math.ceil(seconds); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); };
 
   DT.game = {
-    SAVE_VERSION, MAX_SLOTS, steerSens, setSteerSens, testFillPits, testUnlockVenues, testLegendaryTryout, testSkipTime, seeded, model, part, rarity, trait, modelIndex, newState, load, serialize,
+    SAVE_VERSION, MAX_SLOTS, steerSens, setSteerSens, audioSettings, setAudio, testFillPits, testUnlockVenues, testLegendaryTryout, testSkipTime, seeded, model, part, rarity, trait, modelIndex, newState, load, serialize,
     getCar, getDriver, driverOf, carOfDriver, benchDrivers, seatedDrivers,
     driverStats, driverMult, levelCap, xpForLevel, xpToNext, totalXP, addXP, tickXP, awayXP,
     partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carRepairBase, staffed, carUptime, mechTopLevel, mechTrainCap, mechTrainVenue, pitTime, carCost,

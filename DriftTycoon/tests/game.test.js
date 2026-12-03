@@ -1768,3 +1768,20 @@ test('your cars: loading a save that races a weaker car of yours puts the best o
   assert.ok(!('loadSwap' in JSON.parse(G.serialize(back))), 'not saved');
   assert.equal(G.load(G.serialize(back), 0).loadSwap, undefined, 'and only once');
 });
+
+test('sound settings: mute and the two volumes are saved, kept in range, and default for old saves', () => {
+  const s = G.newState(0);
+  assert.deepEqual(G.audioSettings(s), { mute: false, music: D.AUDIO.music, sfx: D.AUDIO.sfx });
+  assert.deepEqual(G.setAudio(s, 'mute', true), { mute: true, music: D.AUDIO.music, sfx: D.AUDIO.sfx });
+  assert.equal(G.setAudio(s, 'music', '0.25').music, 0.25, 'a slider gives a string');
+  assert.equal(G.setAudio(s, 'sfx', 7).sfx, 1, 'capped');
+  assert.equal(G.setAudio(s, 'sfx', -1).sfx, 0);
+  assert.equal(G.setAudio(s, 'sfx', 'x').sfx, D.AUDIO.sfx, 'nonsense falls back to the default');
+  G.setAudio(s, 'sfx', 0.4);
+  const back = G.load(G.serialize(s), 0);
+  assert.deepEqual(G.audioSettings(back), { mute: true, music: 0.25, sfx: 0.4 });
+  // a save from before there was sound
+  const old = JSON.parse(G.serialize(G.newState(0)));
+  delete old.settings.mute; delete old.settings.music; delete old.settings.sfx;
+  assert.deepEqual(G.audioSettings(G.load(JSON.stringify(old), 0)), { mute: false, music: D.AUDIO.music, sfx: D.AUDIO.sfx });
+});

@@ -377,12 +377,31 @@ Planned next: more venues. Not built yet: sound.
   sideways to build the multiplier. Touching a barrier ends the run; you keep what you scored." and "Pay rises
   every km: x1 in the first, up to x31 from km 10. Aim for about 3 km here."
 
+- **Sound** (`audio.js`; being built in four parts): everything is synthesized in the browser with the Web Audio
+  API, so there are no audio files and the game stays one HTML file. Game sounds and car sounds run through the
+  Sounds volume, music through the Music volume, then mute and a limiter. Browsers only allow sound after a tap, so
+  it starts on the first one, and it sleeps while the page is in the background. The menu has a **Sound** section:
+  a mute button (its icon and label switch to "Muted"; nothing outside the menu) and **Music** and **Sounds**
+  sliders, all saved with the game (`settings.mute / music / sfx`, kept through a reset).
+  - **Part 1 (built): game sounds.** Jingles are in F minor, the key the music will use. Taps and closing panels;
+    buying (an upgrade, a part's ratchet, a spray for paint, a bigger flourish for a car, pit or venue) and a low
+    buzz when you can't afford it; cash bubbles (coins) and timed bubbles (a rising sweep); a soft blip when a
+    bubble appears; driver level-ups; the tryout's drum roll and a signing chime that grows with rarity; a crash at
+    the venue (quieter from inside the Garage); a fanfare when a venue is fully built; moving venue; the automatic
+    car swap; in Drift mode the countdown, GO, each kilometre, each whole multiplier step (rising in pitch), the
+    barrier hit, the result's coins and a new street cred rank. `DT.audio.render(name)` renders a sound offline
+    for checks.
+  - Parts 2 to 4 (not built yet): the music (phonk house at the venue, a harder drift phonk beat in Drift mode,
+    no cowbells), Drift mode car sounds from each car's build (model, Engine and Turbo parts, kit), then the venue's
+    blended car sound and a rev in the Garage.
+
 ## Layout
 
 ```
 index.html        page shell; loads Three.js r128 from cdnjs and the files below
 src/data.js       every tuning number (parts, cars, rarities, costs, crash and repair times)
 src/game.js       rules: income, costs, purchases, drivers, save and load. No DOM, no Three.js
+src/audio.js      sound, made in the browser with the Web Audio API (no audio files): the mixer and the game sounds
 src/tracks.js     venue track layouts, drawn from straights and arcs. No DOM, no Three.js
 src/tougecore.js  Drift mode rules: the endless street, lapped tracks, handling, scoring, payout. No DOM, no Three.js
 src/touge.js      Drift mode in 3D: the street built in chunks ahead of the car, a venue track built once,

@@ -5,6 +5,12 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const pct = (x) => '+' + Math.round(x * 100) + '%';
+  const sfx = (name, opts) => (DT.audio ? DT.audio.play(name, opts) : false);
+  // the sound of a purchase, by action; anything else that buys something plays 'buy'
+  const BUY_SOUND = { part: 'part', train: 'part', trade: 'bigbuy', 'buy-mine': 'bigbuy', 'buy-car': 'bigbuy', slot: 'bigbuy', 'buy-place': 'bigbuy',
+    'move-place': 'whoosh', 'race-mine': 'fit', 'race-mine-yes': 'fit', assign: 'fit', 'release-yes': 'release', tryout: 'tryout', dismiss: 'close' };
+  const ICON_SOUND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zm12.5-.9a5 5 0 0 1 0 7.800l-1.300-1.500a3 3 0 0 0 0-4.800zm2.600-2.900a9 9 0 0 1 0 13.600l-1.300-1.500a7 7 0 0 0 0-10.600z"/></svg>';
+  const ICON_MUTED = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3zm11.600.400L16.800 11.600 19 9.400l1.400 1.400-2.200 2.200 2.200 2.200-1.400 1.400-2.200-2.200-2.200 2.200-1.400-1.400 2.200-2.200-2.200-2.200z"/></svg>';
 
   const STATUS = {
     run: ['Drifting', 'ok'], merge: ['Heading out', 'ok'], queue: ['Waiting for a gap', 'idle'], parked: ['Needs a driver', 'bad'],
@@ -20,6 +26,7 @@
        before it is bought: { car, kind, id } for a cosmetic, { car, trade } for the next model. It is never saved. */
     let gMode = 'car', preview = null;
     let myPick = null;   // which of your cars pit 1's page shows (your garage switcher); null = the one racing
+    let snd = null;      // the sound the tap being handled will make: a name, or { name, opts }; null for none
     /* The car a pit's page shows: pit 1 shows the one of your cars picked in the switcher. */
     function pitCar(i) {
       if (i === 0 && G.isMine(state.cars[0]) && myPick != null) { const c = G.getCar(state, myPick); if (c && c.mine) return c; }
@@ -398,11 +405,12 @@
     }
     function driverReveal(res) {
       const d = res.driver, r = G.rarity(d.rarity), car = G.carOfDriver(state, d.id);
+      snd = { name: 'sign', opts: { tier: D.RARITIES.indexOf(r) } };
       showModal('<div class="reveal" style="--r:' + r.color + '"><small>Signed</small><div class="helmet" style="background:' + d.helmet + '"><i></i></div>' +
         '<h2>' + esc(d.name) + '</h2>' + rarityTag(d) + traitLine(d) + '<div class="stats">' + stats(d) + '</div>' +
         '<p class="note">' + (res.retired ? esc(res.retired.name) + ' retires and stays on as mentor: ' + esc(d.name) + ' starts at level ' + d.level + '. ' : '') +
         (car ? 'Drives the ' + esc(G.model(car.model).name) + '.' : 'Reserve driver until a seat opens. Assign them from the Team tab.') + '</p>' +
-        '<button class="buy wide" data-act="close">Welcome aboard</button></div>');
+        '<button class="buy wide" data-act="close" data-snd="tap">Welcome aboard</button></div>');
     }
     function pickDriver(carId) {
       const car = G.getCar(state, carId);
@@ -430,7 +438,7 @@
     /* Tell the player when a purchase put another of their cars in pit 1. */
     function autoToast(before) {
       const now = state.cars[0];
-      if (now !== before && G.isMine(now)) toast('Your ' + G.model(now.model).name + ' now has the most style. It\'s racing.');
+      if (now !== before && G.isMine(now)) { toast('Your ' + G.model(now.model).name + ' now has the most style. It\'s racing.'); sfx('swap', { delay: 0.35 }); }
     }
     function confirmRelease(driverId) {
       const d = G.getDriver(state, driverId);
@@ -456,7 +464,11 @@
     function showMenu() {
       const on = armed === 'reset';
       const sens = G.steerSens(state), lo = T.STEER_SENS[0], hi = T.STEER_SENS[1];
-      showModal('<h2>Menu</h2><h3>Drift steering</h3><p class="note">How far you slide your finger to steer. Lower is smoother, higher reacts to smaller slides.</p>' +
+      const au = G.audioSettings(state), vol = (key, label) => '<div class="slider' + (au.mute ? ' off' : '') + '"><span>' + label + '</span><input type="range" data-set="' + key +
+        '" min="0" max="1" step="0.05" value="' + au[key] + '" aria-label="' + label + ' volume"><span id="' + key + '-val">' + Math.round(au[key] * 100) + '%</span></div>';
+      showModal('<h2>Menu</h2><h3>Sound</h3>' +
+        '<button class="ghost wide mute' + (au.mute ? ' on' : '') + '" data-act="mute" aria-pressed="' + au.mute + '">' + (au.mute ? ICON_MUTED + 'Muted' : ICON_SOUND + 'Sound on') + '</button>' +
+        vol('music', 'Music') + vol('sfx', 'Sounds') + '<h3>Drift steering</h3><p class="note">How far you slide your finger to steer. Lower is smoother, higher reacts to smaller slides.</p>' +
         '<div class="slider"><span>Smooth</span><input type="range" data-set="steer" min="' + lo + '" max="' + hi + '" step="0.05" value="' + sens + '" aria-label="Drift steering sensitivity"><span>Quick</span></div>' +
         '<p class="note slider-val" id="steer-val">' + Math.round(sens * 100) + '%' + (Math.abs(sens - 1) < 0.001 ? ' (default)' : '') + '</p>' +
         '<h3>Testing</h3>' + (state.settings.tools
@@ -620,6 +632,7 @@
         '<button class="buy wide" data-act="touge-again">Go again</button><button class="ghost wide" data-act="touge-menu">Change map or car</button>' +
         '<button class="ghost wide" data-act="touge-exit">Back to the venue</button></div>');
       credBar(res);
+      sfx('result', { delay: 0.15 });
     }
     /* Grow the rank bar from before the run to now: the part this run added in a brighter colour. Over a rank-up the
        bar fills to the end and flashes, then starts again from empty for the new rank. */
@@ -637,6 +650,7 @@
         setTimeout(() => {
           if (!card.isConnected) return;
           card.classList.add('flash');
+          sfx('rank');
           name.textContent = 'Rank ' + r1.index + ' · ' + r1.name + ' · driver Lv ' + (r1.index + 1);
           count.textContent = label(r1);
           gain.style.transition = 'none'; gain.style.width = '0'; was.style.width = '0';
@@ -649,7 +663,7 @@
       showModal('<div class="reveal away"><small>While you were away</small><h2>' + G.money(info.cash) + '</h2><p class="note">The team kept drifting for ' +
         G.duration(info.paidSeconds) + (info.seconds > info.paidSeconds ? ' (the crowd goes home after ' + G.duration(D.OFFLINE_CAP) + ')' : '') +
         (info.levelUps ? '. ' + info.levelUps + (info.levelUps === 1 ? ' driver' : ' drivers') + ' levelled up' : '') +
-        '.</p><button class="buy wide" data-act="close">Collect</button></div>');
+        '.</p><button class="buy wide" data-act="close" data-snd="collect">Collect</button></div>');
     }
 
     /* ---------- Clicks ---------- */
@@ -663,6 +677,7 @@
       const a = b.dataset.act, carId = +b.dataset.car, driverId = +b.dataset.driver, i = +b.dataset.i;
       const racingBefore = state.cars[0];   // a purchase can make another of your cars the best, which then races
       let changed = false;
+      snd = b.dataset.snd || (a === 'close' ? 'close' : 'tap');
       if (a === 'toggle-car') { openCar = openCar === carId ? null : carId; render(); return; }
       if (a === 'close') { testKm = 0; closeModal(); return; }
       if (a === 'pick-driver') { pickDriver(carId); return; }
@@ -688,6 +703,7 @@
       if (a === 'need-driver') { if (tab !== 'team') openTab('team'); else el.body.scrollTop = 0; pulseTryout(); return; }
       if (a === 'menu') { armed = ''; showMenu(); return; }
       if (a === 'test-cash') { G.earn(state, 5e14); actions.changed(); toast('Added $500T.'); return; }
+      if (a === 'mute') { G.setAudio(state, 'mute', !G.audioSettings(state).mute); DT.audio.apply(); actions.changed(); showMenu(); return; }
       if (a === 'test-toggle') { state.settings.tools = !state.settings.tools; actions.changed(); showMenu(); return; }
       if (a === 'test-pits') { G.testFillPits(state, Math.random); actions.changed(); if (tab) render(); toast('Every pit running a ' + G.model(state.cars[0].model).name + ' with a driver.'); return; }
       if (a === 'test-venues') { G.testUnlockVenues(state); actions.changed(); if (tab) render(); toast('Every venue is yours. Move the team from the Venue tab.'); return; }
@@ -714,14 +730,14 @@
       if (a === 'cos') {   // own it: fit it; otherwise: show it on the car, with a Buy button
         const kind = b.dataset.kind, id = b.dataset.id, car = G.getCar(state, carId);
         if (!car || car[kind] === id) { preview = null; render(); return; }
-        if (G.ownsCosmetic(car, kind, id)) { preview = null; if (G.applyCosmetic(state, carId, kind, id)) actions.changed(); }
+        if (G.ownsCosmetic(car, kind, id)) { preview = null; if (G.applyCosmetic(state, carId, kind, id)) { snd = 'fit'; actions.changed(); } }
         else preview = { car: carId, kind, id };
         render();
         return;
       }
       if (a === 'cos-buy') {
-        if (G.buyCosmetic(state, carId, b.dataset.kind, b.dataset.id)) { preview = null; autoToast(racingBefore); actions.changed(); render(); }
-        else { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+        if (G.buyCosmetic(state, carId, b.dataset.kind, b.dataset.id)) { snd = b.dataset.kind === 'paint' ? 'paint' : 'buy'; preview = null; autoToast(racingBefore); actions.changed(); render(); }
+        else { snd = 'deny'; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
         return;
       }
       if (a === 'preview-off') { preview = null; render(); return; }
@@ -756,7 +772,7 @@
       }
       else if (a === 'race-mine') {   // a car with less style than your best: ask first
         const car = G.getCar(state, carId), best = G.bestMyCar(state);
-        if (car && best && car !== best && G.carStyle(state, car) < G.carStyle(state, best) * (1 - 1e-9)) { confirmWeaker(car, best); return; }
+        if (car && best && car !== best && G.carStyle(state, car) < G.carStyle(state, best) * (1 - 1e-9)) { snd = 'warn'; confirmWeaker(car, best); return; }
         changed = G.raceMyCar(state, carId); if (changed) myPick = null;
       }
       else if (a === 'race-mine-yes') { closeModal(); changed = G.raceMyCar(state, carId); if (changed) myPick = null; }
@@ -767,10 +783,16 @@
         changed = G.movePlace(state, +b.dataset.place);
         if (changed) { el.body.scrollTop = 0; toast('Welcome to the ' + G.place(state).name + '.'); }
       }
-      else if (a === 'venue') changed = G.buyVenue(state, b.dataset.id);
+      else if (a === 'venue') {
+        const was = G.venueProgress(state.venue).done;
+        changed = G.buyVenue(state, b.dataset.id);
+        const p = G.venueProgress(state.venue);
+        if (changed && was < p.total && p.done >= p.total) snd = 'venuemax';   // the last upgrade: the venue is fully built
+        else if (changed) snd = 'buy';
+      }
       else if (a === 'hire') changed = G.hireMech(state);
       else if (a === 'train') changed = G.trainMech(state);
-      else if (a === 'release') { confirmRelease(driverId); return; }
+      else if (a === 'release') { snd = 'warn'; confirmRelease(driverId); return; }
       else if (a === 'release-yes') {
         const r = G.releaseDriver(state, driverId);
         closeModal();
@@ -785,12 +807,21 @@
         changed = G.dismissProspects(state); closeModal();
       }
       if (changed && a !== 'race-mine' && a !== 'race-mine-yes') autoToast(racingBefore);
+      if (changed && snd === 'tap') snd = BUY_SOUND[a] || 'buy';
       if (changed) { actions.changed(); render(); }
-      else if (b.dataset.cost) { b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
+      else if (b.dataset.cost) { snd = 'deny'; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
     }
     // settings sliders: saved as they move
     document.addEventListener('input', (e) => {
       const t = e.target;
+      if (t.dataset && (t.dataset.set === 'music' || t.dataset.set === 'sfx')) {   // the volume sliders: heard as they move
+        const v = G.setAudio(state, t.dataset.set, t.value)[t.dataset.set], out = document.getElementById(t.dataset.set + '-val');
+        if (out) out.textContent = Math.round(v * 100) + '%';
+        DT.audio.apply();
+        if (t.dataset.set === 'sfx') sfx('tap');
+        actions.changed();
+        return;
+      }
       if (!t.dataset || t.dataset.set !== 'steer') return;
       const v = G.setSteerSens(state, t.value), out = document.getElementById('steer-val');
       if (out) out.textContent = Math.round(v * 100) + '%' + (Math.abs(v - 1) < 0.001 ? ' (default)' : '');
@@ -798,10 +829,14 @@
     });
     document.addEventListener('click', (e) => {
       const t = e.target.closest('[data-tab]');
-      if (t) { openTab(t.dataset.tab); return; }
-      if (e.target.closest('#sheet-close')) { openTab(tab); return; }
+      if (t) { sfx(tab === t.dataset.tab ? 'close' : 'tap'); openTab(t.dataset.tab); return; }
+      if (e.target.closest('#sheet-close')) { sfx('close'); openTab(tab); return; }
       const b = e.target.closest('[data-act]');
-      if (b && !b.disabled) onAct(b);
+      if (!b || b.disabled) return;
+      snd = null;
+      onAct(b);
+      if (snd) sfx(snd.name || snd, snd.opts);
+      snd = null;
     });
     root.addEventListener('resize', () => layout(true));
 
@@ -826,6 +861,7 @@
       const car = G.carOfDriver(state, d.id), p = car && world.pos(car.id);
       if (p) popup(p.x, 5, p.z, 'Level ' + d.level + '!', 'good');
       toast(d.name + ' reached level ' + d.level + (d.level >= G.levelCap(d) ? ', their top level.' : '.'));
+      sfx('levelup');
       if (tab) render();
     }
     const marks = new Map();
@@ -927,6 +963,7 @@
       node.innerHTML = '<i></i><b>' + (id === 'perfect' ? '$' : id === 'wave' ? 'Wave' : 'Tandem') + '</b>';
       el.popups.appendChild(node);
       bubbleNow = { id, node, left: D.BUBBLE_LIFE, car: ids[Math.floor(Math.random() * ids.length)] };
+      sfx('bubble');
       return true;
     }
     function dropBubble() { if (bubbleNow) { bubbleNow.node.remove(); bubbleNow = null; } }
@@ -935,6 +972,7 @@
       if (!b) return;
       const def = G.bubble(b.id), at = bubblePoint(b) || [0, 6, 0];
       const cash = G.popBubble(state, b.id);
+      snd = def.time ? 'boost' : 'coin';
       popup(at[0], at[1], at[2], cash ? '+' + G.money(cash, 1) : def.name + '!', 'good big');
       if (def.time) toast(def.id === 'meet' ? 'Tandem! The cars line up in a train and cash is doubled for ' + def.time + ' s.'
         : 'Crowd wave: the crowd cheers twice as much for ' + def.time + ' s.');

@@ -18,6 +18,7 @@
        pit, so they carry over when the car is traded up; their prices do not depend on the car.
        `crash` multiplies the car's crash rate once per stage. */
     PART_STAGE_COST: [1, 50, 1e4, 7.5e5, 6.25e7, 4.375e9, 1.875e11, 9.375e12],   // was 50x a stage: x4, x6, x10, x14, x12, x12 from the Docks on
+    AUDIO: { music: 0.6, sfx: 0.8 },   // the Music and Sounds volumes a new game starts with (0..1)
     PART_MAX: 8,
     PART_STAGES: ['Stock', 'Street', 'Sport', 'Race', 'Pro', 'Works', 'Prototype', 'Unlimited', 'Legend'],
     PARTS: [

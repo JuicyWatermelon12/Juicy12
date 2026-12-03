@@ -14,7 +14,8 @@
     const saved = readSave();
     const state = saved ? G.load(saved, Date.now()) : G.newState(Date.now());
     const canvas = document.getElementById('view');
-    let world, ui;
+    DT.audio.attach(state);
+    let world, ui, garage, touge;
     try {
       world = DT.World(canvas, state, {
         popup: (x, y, z, text, kind) => ui && ui.popup(x, y, z, text, kind),
@@ -22,6 +23,7 @@
           if (!ui) return;
           const d = G.driverOf(state, car);
           ui.popup(x, 3, z, 'Crash!', 'bad');
+          if (!touge || !touge.active()) DT.audio.play('crash', { vol: garage && garage.active() ? 0.35 : 1 });   // quieter from inside the Garage
           ui.toast((d ? d.name : 'A driver') + ' binned the ' + G.model(car.model).name + '. Mechanics are on it.');
         },
       });
@@ -30,7 +32,7 @@
       document.getElementById('nogl').hidden = false;
       return;
     }
-    const garage = DT.Garage(world, state, { carLook: (car) => (ui && ui.carLook ? ui.carLook(car) : car), pitCar: (i) => (ui ? ui.pitCar(i) : state.cars[i]) });
+    garage = DT.Garage(world, state, { carLook: (car) => (ui && ui.carLook ? ui.carLook(car) : car), pitCar: (i) => (ui ? ui.pitCar(i) : state.cars[i]) });
     ui = DT.UI(state, world, {
       garage,
       changed: () => { world.sync(); writeSave(state); },
@@ -47,12 +49,13 @@
         Object.keys(state).forEach((k) => delete state[k]);
         Object.assign(state, G.newState(Date.now()));
         if (keep) state.settings = keep;
+        DT.audio.apply();
         world.sync();
         writeSave(state);
       },
     });
 
-    const touge = DT.Touge(world, state, { done: (res) => { ui.showTougeResult(res); writeSave(state); } });
+    touge = DT.Touge(world, state, { done: (res) => { ui.showTougeResult(res); writeSave(state); } });
 
     const away = saved ? G.offlineEarnings(state, Date.now()) : { cash: 0 };
     if (away.cash > 0) {

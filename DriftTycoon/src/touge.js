@@ -8,6 +8,7 @@
   'use strict';
   const DT = root.DT, THREE = root.THREE, D = DT.data, G = DT.game, C = DT.touge, K = DT.kit, T = D.TOUGE;
   const V3 = THREE.Vector3;
+  const sfx = (name, opts) => (DT.audio ? DT.audio.play(name, opts) : false);
   const SKY = 0x262c5c, FOG = 0x3a4180, GROUND = 0x2e5a4d;
   const CHUNK = 120, AHEAD = 3, CLEAR = 450;   // metres of road per chunk, chunks kept ahead, how far along the road trees check for tarmac
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -729,9 +730,9 @@
       }
       if (run.hold > 0) {
         const n = Math.max(1, Math.ceil(run.hold / (T.COUNTDOWN / 3)));
-        if (shown.count !== n) { shown.count = n; say(String(n), '', 9, 'Slide a finger left and right to steer'); }
-      } else if (!went) { went = true; say('GO!', 'good', 0.8); }
-      if (Math.floor(run.mult) > Math.floor(lastMult) && run.mult >= 2) say('x' + Math.floor(run.mult) + '!', 'good', 0.7);
+        if (shown.count !== n) { shown.count = n; say(String(n), '', 9, 'Slide a finger left and right to steer'); sfx('count'); }
+      } else if (!went) { went = true; say('GO!', 'good', 0.8); sfx('go'); }
+      if (Math.floor(run.mult) > Math.floor(lastMult) && run.mult >= 2) { say('x' + Math.floor(run.mult) + '!', 'good', 0.7); sfx('mult', { n: Math.floor(run.mult) }); }
       lastMult = run.mult;
       msgT -= dt;
       if (msgT <= 0 && el.msg.innerHTML) el.msg.innerHTML = '';
@@ -806,8 +807,10 @@
           const rate = C.payRate(run.km), was = C.payRate(run.km - 1);
           say(run.km + ' KM', 'good', 1.5, (rate > was ? 'Pay x' + was + ' → x' + rate + ' · ' : 'Pay x' + rate + ' · ') + 'multiplier up to x' + C.multCap(run));
           if (rate > was) payFlash = 1.5;
+          sfx('km');
         }
         if (ev.includes('hit')) {
+          sfx('hit');
           shake = 0.5;
           const left = C.hitsLeft(run);
           say(left ? 'Barrier!' : 'Barrier! Run over', 'bad', left ? 0.8 : 3, left ? left + (left === 1 ? ' touch left' : ' touches left') : '');

@@ -421,3 +421,10 @@ h2 .lv { font-size: 0.5em; vertical-align: 0.2em; }
 .race-row { background: rgba(255,107,44,0.08); border-radius: 12px; padding: 8px 10px; margin: 6px 0; }
 .race-row.best { background: rgba(23,163,74,0.12); }
 .race-row.best strong { color: var(--w-cash); }
+/* the Sound section of the menu */
+.mute { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.mute svg { width: 20px; height: 20px; fill: currentColor; }
+.mute.on { color: var(--bad, #e5484d); }
+.slider span:first-child { min-width: 52px; }
+.slider span:last-child { min-width: 40px; text-align: right; }
+.slider.off { opacity: 0.45; }
