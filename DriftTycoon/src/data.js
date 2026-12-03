@@ -351,7 +351,12 @@
       //   the speed and the scrub come from the gap itself, so the car is no harder to place.
       // swing: turning the wheel quickly throws the nose round (seconds of extra turning for a full change of
       //   steering), so a hard turn-in swings the tail out and a quick turn back catches it.
-      GAIN_PER_ANGLE: 0.2, GAIN_PER_POWER: 0.02, ANGLE_KNEE: 0.15, SWING_PER_ANGLE: 0.003, SWING_PER_POWER: 0.00075,
+      //   The extra angle eases in over ANGLE_EASE seconds, so a quick correction doesn't whip the nose about; a
+      //   slide that is held rotates out to its full angle.
+      // FEEL is how much of each is used (0 none, 1 all of the numbers here); the testing tools have a slider for
+      // each (kept in the save as settings.feel) to find the sweet spot by driving.
+      GAIN_PER_ANGLE: 0.2, GAIN_PER_POWER: 0.02, ANGLE_KNEE: 0.15, ANGLE_EASE: 0.35, SWING_PER_ANGLE: 0.003, SWING_PER_POWER: 0.00075,
+      FEEL: { angle: 0.45, swing: 0.25 },
       HIT_KEEP: 0.5, HIT_KEEP_PER_SUSP: 0.06, // share of speed kept after touching a barrier
       BOUNCE: 0.35,
       DRIFT_MIN: 0.17, MIN_SPEED: 7,          // a slide counts as a drift past this angle and speed

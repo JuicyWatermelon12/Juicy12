@@ -464,6 +464,8 @@
     function showMenu() {
       const on = armed === 'reset';
       const sens = G.steerSens(state), lo = T.STEER_SENS[0], hi = T.STEER_SENS[1];
+      const fl = G.feel(state), feelSlider = (key, label) => '<div class="slider"><span>' + label + '</span><input type="range" data-set="feel-' + key +
+        '" min="0" max="1" step="0.05" value="' + fl[key] + '" aria-label="' + label + '"><span id="feel-' + key + '-val">' + Math.round(fl[key] * 100) + '%</span></div>';
       const au = G.audioSettings(state), vol = (key, label) => '<div class="slider' + (au.mute ? ' off' : '') + '"><span>' + label + '</span><input type="range" data-set="' + key +
         '" min="0" max="1" step="0.05" value="' + au[key] + '" aria-label="' + label + ' volume"><span id="' + key + '-val">' + Math.round(au[key] * 100) + '%</span></div>';
       showModal('<h2>Menu</h2><h3>Sound</h3>' +
@@ -483,6 +485,8 @@
             '<button class="ghost wide" data-act="test-km">Start a Drift run at 5 km</button>' +
             '<button class="ghost wide" data-act="test-parts-max">Max parts on your cars</button>' +
             '<button class="ghost wide" data-act="test-parts-stock">Stock parts on your cars</button>' +
+            '<p class="note">Drift feel on built cars (a stock car has neither). 0% is how Version 69 drove. Changes apply from the next run.</p>' +
+            feelSlider('angle', 'Angle') + feelSlider('swing', 'Tail swing') +
             '<button class="ghost wide" data-act="test-toggle">Hide testing tools</button>'
           : '<button class="ghost wide" data-act="test-toggle">Show testing tools</button>') +
         '<h3>Progress</h3><p class="note">Wipes this team for good: cash, cars, parts, drivers, mechanics and venue upgrades. You start again with one Kumo and the rookie.</p>' +
@@ -827,6 +831,12 @@
         if (out) out.textContent = Math.round(v * 100) + '%';
         DT.audio.apply();
         if (t.dataset.set === 'sfx') sfx('tap');
+        actions.changed();
+        return;
+      }
+      if (t.dataset && (t.dataset.set === 'feel-angle' || t.dataset.set === 'feel-swing')) {   // testing: Drift feel on built cars
+        const key = t.dataset.set.slice(5), v = G.setFeel(state, key, t.value)[key], out = document.getElementById(t.dataset.set + '-val');
+        if (out) out.textContent = Math.round(v * 100) + '%';
         actions.changed();
         return;
       }

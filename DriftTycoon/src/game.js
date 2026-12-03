@@ -747,6 +747,14 @@
   /* Sound settings: mute, and the Music and Sounds volumes, each 0..1. */
   const volOf = (v, d) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
   const audioSettings = (state) => { const s = (state && state.settings) || {}; return { mute: s.mute === true, music: volOf(s.music, D.AUDIO.music), sfx: volOf(s.sfx, D.AUDIO.sfx) }; };
+  /* Drift feel, for tuning by driving (testing tools): how much of the built-car angle and of the tail swing is
+     used, each 0..1 (TOUGE.FEEL has the defaults). */
+  const feel = (state) => { const f = (state && state.settings && state.settings.feel) || {}; return { angle: volOf(f.angle, D.TOUGE.FEEL.angle), swing: volOf(f.swing, D.TOUGE.FEEL.swing) }; };
+  function setFeel(state, key, v) {
+    state.settings = state.settings || {};
+    if (key === 'angle' || key === 'swing') state.settings.feel = Object.assign(feel(state), { [key]: volOf(+v, D.TOUGE.FEEL[key]) });
+    return feel(state);
+  }
   function setAudio(state, key, v) {
     state.settings = state.settings || {};
     if (key === 'mute') state.settings.mute = !!v;
@@ -779,6 +787,7 @@
     // setting is ignored and every save starts with them hidden
     s.settings.tools = !!(raw.settings && raw.settings.tools === true);
     Object.assign(s.settings, audioSettings(raw));
+    if (raw.settings && raw.settings.feel) s.settings.feel = feel(raw);
     s.tryouts = Math.floor(num(raw.tryouts, 0));
     s.nextTryoutAt = num(raw.nextTryoutAt, 0);
     s.mech.count = Math.min(D.MECH_MAX, Math.max(1, Math.floor(num(raw.mech && raw.mech.count, 1))));
@@ -891,7 +900,7 @@
   const clock = (seconds) => { seconds = Math.ceil(seconds); return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0'); };
 
   DT.game = {
-    SAVE_VERSION, MAX_SLOTS, steerSens, setSteerSens, audioSettings, setAudio, testFillPits, testUnlockVenues, testLegendaryTryout, testSkipTime, seeded, model, part, rarity, trait, modelIndex, newState, load, serialize,
+    SAVE_VERSION, MAX_SLOTS, steerSens, setSteerSens, audioSettings, setAudio, feel, setFeel, testFillPits, testUnlockVenues, testLegendaryTryout, testSkipTime, seeded, model, part, rarity, trait, modelIndex, newState, load, serialize,
     getCar, getDriver, driverOf, carOfDriver, benchDrivers, seatedDrivers,
     driverStats, driverMult, levelCap, xpForLevel, xpToNext, totalXP, addXP, tickXP, awayXP,
     partsMult, looksMult, prepMult, sponsorMult, cashMult, crowdCap, carStyle, carCrashRate, repairTime, carRepairTime, carRepairBase, staffed, carUptime, mechTopLevel, mechTrainCap, mechTrainVenue, pitTime, carCost,

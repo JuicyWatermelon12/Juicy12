@@ -126,6 +126,7 @@
     const m = G.model(car.model).drive || { power: 0, agile: 0 };
     // power: Engine and Turbo stages, with the model's own power counted as extra Engine stages.
     // control: Tires (grip, traction), Suspension (response) and the Angle kit (lock, angle; its late stages count for less)
+    const feel = G.feel(state);   // how much of the built-car angle and tail swing is used
     const engine = parts.engine + m.power, tires = parts.tires + m.power * T.MODEL_TIRES, susp = parts.suspension + m.power * T.MODEL_SUSP, angle = handling(parts.angle);
     const setup = {
       top: T.TOP_SPEED * (1 + T.ENGINE.top * engine + T.TURBO.top * parts.turbo),
@@ -135,8 +136,8 @@
       grip: T.GRIP * (1 + T.GRIP_PER_TIRES * tires) * (1 + T.STEADY_GRIP * Math.max(0, -m.agile)),
       response: T.STEER_RESPONSE * (1 + T.RESPONSE_PER_SUSP * susp) * (1 + T.AGILE_RESPONSE * m.agile),
       maxSlip: T.MAX_SLIP + T.SLIP_PER_ANGLE * angle,
-      gain: 1 + T.GAIN_PER_ANGLE * angle + T.GAIN_PER_POWER * (engine + parts.turbo),
-      swing: T.SWING_PER_ANGLE * angle + T.SWING_PER_POWER * (engine + parts.turbo),
+      gain: 1 + feel.angle * (T.GAIN_PER_ANGLE * angle + T.GAIN_PER_POWER * (engine + parts.turbo)),
+      swing: feel.swing * (T.SWING_PER_ANGLE * angle + T.SWING_PER_POWER * (engine + parts.turbo)),
       hitKeep: Math.min(0.85, T.HIT_KEEP + T.HIT_KEEP_PER_SUSP * handling(parts.suspension)),
       bonus: (1 + T.BONUS_PER_STANCE * parts.stance + T.BONUS_PER_TIRES * parts.tires) * (1 + s.skill / T.SKILL_DIV) * (1 + s.flair / T.FLAIR_DIV),
     };
@@ -168,7 +169,7 @@
   function newRun(road, setup) {
     extendRoad(road, T.START_OFFSET + 300);
     const p = road.pts[T.START_OFFSET];
-    return { road, setup, x: p.x, z: p.z, h: p.h, va: p.h, nose: p.h, speed: T.START_SPEED, steer: 0, idx: T.START_OFFSET, slip: 0, lag: 0, lateral: 0,
+    return { road, setup, x: p.x, z: p.z, h: p.h, va: p.h, nose: p.h, speed: T.START_SPEED, steer: 0, idx: T.START_OFFSET, slip: 0, lag: 0, extra: 0, lateral: 0,
       accel: 0, comboT: 0, grace: 0, mult: 1, bestMult: 1, score: 0, hits: 0, hitT: 0, t: 0, hold: T.COUNTDOWN,
       dist: 0, km: 0, kmMarks: [], drifting: false, done: false };
   }
@@ -225,8 +226,11 @@
     if (Math.abs(lag) > s.maxSlip) { lag = Math.sign(lag) * s.maxSlip; run.va = run.h - lag; }
     run.lag = lag;
     // the drift angle: how far the nose really is from the direction of travel. A stock car's is the lag itself; a
-    // built car sits at a bigger angle on the same line (gain), fully once it is properly sliding (ANGLE_KNEE)
-    const al = Math.abs(lag), slip = Math.sign(lag) * Math.min(s.maxSlip, al * (1 + ((s.gain || 1) - 1) * al / (al + T.ANGLE_KNEE)));
+    // built car sits at a bigger angle on the same line (gain), fully once it is properly sliding (ANGLE_KNEE).
+    // The extra eases in (ANGLE_EASE), so a quick correction doesn't whip the nose about
+    const al = Math.abs(lag), more = Math.sign(lag) * al * ((s.gain || 1) - 1) * al / (al + T.ANGLE_KNEE);
+    run.extra += (more - run.extra) * (1 - Math.exp(-dt / T.ANGLE_EASE));
+    const slip = clamp(lag + run.extra, -s.maxSlip, s.maxSlip);
     run.slip = slip;
     run.nose = run.va + slip;
     // speed: the engine pushes, fading out near top speed; sliding tyres scrub speed off and spin some push away

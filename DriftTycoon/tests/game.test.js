@@ -950,36 +950,51 @@ test('street speed: the car pulls away from a slow roll, builds speed on the str
   assert.ok(bare.spin > built.spin && C.driftSpeed(bare, 0.6) < C.driftSpeed(built, 0.6));
 });
 
-test('angle on a built car: it sits at a bigger angle on the same line, and a quick turn of the wheel swings the tail out', () => {
+test('angle on a built car: it sits at a bigger angle on the same line, eased in, and a quick turn of the wheel swings the tail out', () => {
   const { s, car, setup } = stock();
   assert.equal(setup.gain, 1); assert.equal(setup.swing, 0);   // a stock car has neither
-  const only = (ids, n) => { for (const p of D.PARTS) car.parts[p.id] = ids.includes(p.id) ? n : 0; return C.carSetup(s, car); };
-  near(only(['angle'], 3).gain, 1 + 3 * T.GAIN_PER_ANGLE); near(only(['engine', 'turbo'], 2).gain, 1 + 4 * T.GAIN_PER_POWER);
-  near(only(['angle'], 3).swing, 3 * T.SWING_PER_ANGLE); near(only(['engine'], 2).swing, 2 * T.SWING_PER_POWER);
+  const F = T.FEEL, only = (ids, n) => { for (const p of D.PARTS) car.parts[p.id] = ids.includes(p.id) ? n : 0; return C.carSetup(s, car); };
+  assert.deepEqual(G.feel(s), F);
+  near(only(['angle'], 3).gain, 1 + F.angle * 3 * T.GAIN_PER_ANGLE); near(only(['engine', 'turbo'], 2).gain, 1 + F.angle * 4 * T.GAIN_PER_POWER);
+  near(only(['angle'], 3).swing, F.swing * 3 * T.SWING_PER_ANGLE); near(only(['engine'], 2).swing, F.swing * 2 * T.SWING_PER_POWER);
   assert.equal(only(['tires', 'suspension', 'stance'], D.PART_MAX).gain, 1, 'the other parts leave the angle alone');
+  const all = D.PARTS.map((p) => p.id);
+  // the feel sliders (testing tools): how much of each is used, kept in the save
+  assert.deepEqual(G.setFeel(s, 'angle', 1), { angle: 1, swing: F.swing });
+  near(only(all, D.PART_MAX).gain, 1 + T.GAIN_PER_ANGLE * C.handling(D.PART_MAX) + T.GAIN_PER_POWER * 2 * D.PART_MAX);
+  G.setFeel(s, 'swing', 5); assert.equal(G.feel(s).swing, 1, 'kept in range');
+  assert.deepEqual(G.feel(G.load(G.serialize(s), 0)), { angle: 1, swing: 1 });
+  G.setFeel(s, 'angle', 0); G.setFeel(s, 'swing', 0);
+  const flat = only(all, D.PART_MAX);
+  assert.equal(flat.gain, 1); assert.equal(flat.swing, 0);
+  delete s.settings.feel;
   // the same steering on the same car, with and without the gain: the same line and speed, a bigger angle
-  const built = only(D.PARTS.map((p) => p.id), D.PART_MAX), plain = Object.assign({}, built, { gain: 1 });
+  const built = only(all, D.PART_MAX), plain = Object.assign({}, built, { gain: 1 });
   const a = go(straight(500), built), b = go(straight(500), plain);
   let big = 0, small = 0;
   for (let i = 0; i < HZ * 8; i++) {
     const st = Math.cos(a.t * 2.4) * 0.5;
     C.step(a, st, 1 / HZ); C.step(b, st, 1 / HZ);
     big = Math.max(big, Math.abs(a.slip)); small = Math.max(small, Math.abs(b.slip));
-    assert.ok(Math.abs(a.slip) >= Math.abs(b.slip) - 1e-9 && Math.abs(a.slip) <= built.maxSlip + 1e-9);
+    assert.ok(Math.abs(a.slip) <= built.maxSlip + 1e-9);
     near(a.nose, a.va + a.slip);
   }
   near(a.x, b.x); near(a.z, b.z); near(a.speed, b.speed); near(a.lag, b.lag);
-  assert.ok(a.score > b.score * 1.3, 'and it scores more for it');
-  assert.ok(big > small * 1.6, 'biggest angle: ' + (small * 57.3).toFixed(0) + ' deg without, ' + (big * 57.3).toFixed(0) + ' with');
-  // small corrections near straight are hardly amplified; a proper slide is, in full
-  const angleAt = (lag) => { const al = Math.abs(lag); return al * (1 + (built.gain - 1) * al / (al + T.ANGLE_KNEE)); };
-  assert.ok(angleAt(0.03) / 0.03 < 1 + (built.gain - 1) * 0.2 && angleAt(0.6) / 0.6 > 1 + (built.gain - 1) * 0.75);
-  // swing: a sudden turn of the wheel turns the car further than the same turn fed in slowly
-  const quick = go(straight(500), built), slow = go(straight(500), Object.assign({}, built, { swing: 0 }));
+  assert.ok(a.score > b.score * 1.1, 'and it scores more for it');
+  assert.ok(big > small * 1.15 && big < small * 2, 'biggest angle: ' + (small * 57.3).toFixed(0) + ' deg without, ' + (big * 57.3).toFixed(0) + ' with');
+  // the extra angle eases in: thrown sideways, the nose is at first where the steering puts it, then rotates out
+  const c = go(straight(500), built), d = go(straight(500), plain);
+  drive(c, () => 0, 3); drive(d, () => 0, 3);
+  drive(c, () => 1, 0.12); drive(d, () => 1, 0.12);
+  assert.ok(Math.abs(c.slip) < Math.abs(d.slip) * 1.25, 'a quick flick is hardly amplified');
+  drive(c, () => 0.45, 1.5); drive(d, () => 0.45, 1.5);
+  assert.ok(Math.abs(c.slip) > Math.abs(d.slip) * 1.3, 'a held slide is: ' + (Math.abs(d.slip) * 57.3).toFixed(0) + ' deg to ' + (Math.abs(c.slip) * 57.3).toFixed(0));
+  // swing: a sudden turn of the wheel turns the car further than the same turn without it
+  const quick = go(straight(500), Object.assign({}, built, { swing: 0.03 })), slow = go(straight(500), Object.assign({}, built, { swing: 0 }));
   drive(quick, () => 0, 3); drive(slow, () => 0, 3);
   const h0 = quick.h;
   drive(quick, () => 1, 0.25); drive(slow, () => 1, 0.25);
-  assert.ok(Math.abs(quick.h - h0) > Math.abs(slow.h - h0) * 1.05 && Math.abs(quick.slip) > Math.abs(slow.slip), 'the nose is thrown further');
+  assert.ok(Math.abs(quick.h - h0) > Math.abs(slow.h - h0) * 1.05 && Math.abs(quick.lag) > Math.abs(slow.lag), 'the nose is thrown further');
 });
 
 test('upgrades make the street easier: for drivers with human faults a built car gets further, and a newer model is no harder', () => {

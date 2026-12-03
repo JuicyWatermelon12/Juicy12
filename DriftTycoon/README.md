@@ -230,17 +230,22 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
       (about 16°) while its top angle had nearly doubled (41° to 77°), so it felt flat.
       - **Gain:** the car sits at a bigger angle on the same line. `run.h` is where the steering points the car and
         `run.lag` the gap to the direction of travel; the line, the speed and the scrub come from that gap, as
-        before. The drift angle (`run.slip`, and the nose, `run.nose`) is the gap times up to `gain`, in full once
-        the car is properly sliding (`ANGLE_KNEE`), so small corrections near straight are not exaggerated. The
-        score, the angle readout, the smoke and the picture all use the real angle. The test drivers' average
-        angle in a fully built car went from 14–18° to 29–40°, with 55–77° on the big moments, and they get just as
-        far. (Tried first and dropped: making the car follow its nose more slowly the further sideways it is.
-        That gave only a few degrees and a fully built car got a tenth as far.)
+        before. The drift angle (`run.slip`, and the nose, `run.nose`) is the gap plus an extra (`run.extra`) of up
+        to `gain - 1` times the gap, in full once the car is properly sliding (`ANGLE_KNEE`). The extra eases in
+        over `ANGLE_EASE` (0.35 s), so a quick correction doesn't whip the nose about and a held slide rotates out
+        to its full angle. The score, the angle readout, the smoke and the picture all use the real angle.
+        (Tried first and dropped: making the car follow its nose more slowly the further sideways it is. That
+        gave only a few degrees and a fully built car got a tenth as far.)
       - **Swing:** turning the wheel quickly throws the nose round a little further (`SWING_PER_ANGLE`,
-        `SWING_PER_POWER`: 0.03 s of extra turning for a full change of steering on a maxed car, about 15° of
-        angle), so a hard turn-in swings the tail out and a quick turn back catches it.
-      - More angle is more points: the drifter test driver scores about 1,900 points a second in a Works car,
-        against 790 before this and 190 in a stock car. Pay is not re-tuned for it yet.
+        `SWING_PER_POWER`), so a hard turn-in swings the tail out and a quick turn back catches it.
+      - **How much of each** is `TOUGE.FEEL` (now 45% of the gain and 25% of the swing). At 100% of both, with no
+        easing, built cars felt too loose and twitchy; at 0% a maxed car felt flat. The testing tools have an
+        **Angle** and a **Tail swing** slider (kept in the save as `settings.feel`, applied from the next run) to
+        find the sweet spot by driving. Test drivers in a fully built Kumo, average angle and the big moments:
+        14–18° and 26–35° at 0%; 19–26° and 36–49° now; 29–40° and 55–77° at 100%. They get 1.75 times as far as
+        in a stock car now (2.0 at 100%, from the swing).
+      - More angle is more points: the drifter test driver scores about 1,700 points a second in a fully built
+        car, against 1,040 at 0% and 190 in a stock car. Pay is not re-tuned for it yet.
     - **Feel:** the body squats under power and dips as a slide scrubs speed off, and the camera falls back and
       widens a little under power and at speed (`pull`, `camBack`, `camFov` in `touge.js`).
   The menu has two kinds of map:
