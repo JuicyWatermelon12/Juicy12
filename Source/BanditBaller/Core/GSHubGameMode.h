@@ -50,12 +50,22 @@ public:
 
 	const TSoftObjectPtr<UWorld>& GetRunMap() const { return RunMap; }
 
+	/**
+	 * Tests only (Prompt 67): while automation tests run, Start Run opens MapPath (a long package name such as
+	 * /Game/BanditBaller/Maps/L_Town_Graybox) instead of RunMap, so the tests keep playing in the town. An empty path
+	 * clears it. Ignored outside automation tests.
+	 */
+	static void SetRunMapOverrideForTests(const FString& MapPath);
+
+	/** The map Start Run opens: RunMap, or the tests' override while automation tests run. */
+	TSoftObjectPtr<UWorld> GetRunMapToOpen() const;
+
 protected:
 	/** GE_SafeZone (UGSSafeZoneEffect child), applied once to every player's ASC. */
 	UPROPERTY(EditDefaultsOnly, Category = "Hub")
 	TSubclassOf<UGameplayEffect> SafeZoneEffect;
 
-	/** The run map the portal opens (L_Town_Graybox). */
+	/** The run map the portal opens (L_Strip_Graybox since Prompt 67; was L_Town_Graybox). */
 	UPROPERTY(EditDefaultsOnly, Category = "Start Run")
 	TSoftObjectPtr<UWorld> RunMap;
 

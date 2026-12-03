@@ -132,6 +132,7 @@
 #include "GSUpgradePool.h"
 #include "GSCollisionChannels.h"
 #include "GSMapBoundary.h"
+#include "GSEventSpot.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GSUpgradeCardWidget.h"
@@ -308,6 +309,8 @@ namespace GSTests
 	/** The run map most tests play in, and the hub (the editor's startup map). */
 	const FString TownMap = TEXT("/Game/BanditBaller/Maps/L_Town_Graybox");
 	const FString HubMap = TEXT("/Game/BanditBaller/Maps/L_Hub_Graybox");
+	/** Prompt 67: the run map the portal opens. Tests still play in the town (BeginPIE points Start Run at it). */
+	const FString StripMap = TEXT("/Game/BanditBaller/Maps/L_Strip_Graybox");
 
 	/** Enqueue: open MapPath in the editor unless it already is the editor's map. */
 	void OpenEditorMap(const FString& MapPath)
@@ -325,6 +328,9 @@ namespace GSTests
 	/** Open MapPath (the town by default; the startup map is the hub), start PIE and wait for the player. */
 	void BeginPIE(FAutomationTestBase* Test, const FString& MapPath = TownMap)
 	{
+		// Prompt 67: Start Run opens the Strip; the tests keep playing their runs in the town (a test that checks the real
+		// portal clears this after BeginPIE).
+		Step([]() { AGSHubGameMode::SetRunMapOverrideForTests(TownMap); });
 		OpenEditorMap(MapPath);
 		ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
 		WaitUntil(Test, TEXT("PIE player ready (pawn, ASC, weapon, grounded)"), &IsPlayerReady, 30.0);
@@ -6638,6 +6644,8 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 	static constexpr int32 ChosenSeed = 4242;
 
 	BeginPIE(this, HubMap);
+	// Prompt 67: this test checks the real portal, which opens the Strip.
+	Step([]() { AGSHubGameMode::SetRunMapOverrideForTests(FString()); });
 	Step([this, HubWorld, CashBefore]()
 	{
 		UWorld* World = GetPIEWorld();
@@ -6654,7 +6662,7 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		const AActor* Spot = FindTagged(World, TEXT("MarketExitPortalSpot"));
 		TestTrue(TEXT("Portal stands at MarketExitPortalSpot"), Spot && FVector::Dist2D(Portal->GetActorLocation(), Spot->GetActorLocation()) < 50.f);
 		TestEqual(TEXT("Portal prompt"), Portal->GetPromptText().ToString(), FString(TEXT("START RUN")));
-		TestEqual(TEXT("Portal opens the town (RunMap)"), Hub->GetRunMap().ToSoftObjectPath().GetLongPackageName(), TownMap);
+		TestEqual(TEXT("Portal opens the Strip (RunMap, Prompt 67)"), Hub->GetRunMap().ToSoftObjectPath().GetLongPackageName(), StripMap);
 
 		// gs.Run.Seed in the hub picks the next run's seed.
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("RunSeed"), { FString::FromInt(ChosenSeed) });
@@ -6673,14 +6681,14 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Entering the portal fades the screen out"), Camera && Camera->bEnableFading && Camera->FadeColor.Equals(FLinearColor::Black));
 		TestFalse(TEXT("A second start is refused while one is under way"), GetHubGameMode()->StartRun(GetPC()));
 	});
-	WaitForMapTravel(this, HubWorld, TownMap);
+	WaitForMapTravel(this, HubWorld, StripMap);
 
-	// The run starts when the town loads: the chosen seed, fresh stats, round 1, the cash kept.
+	// The run starts when the Strip loads: the chosen seed, fresh stats, round 1, the cash kept.
 	Step([this, CashBefore]()
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		const AGSGameState* GS = GetGameState();
-		if (!TestNotNull(TEXT("Town GameMode after the portal"), GameMode) || !TestNotNull(TEXT("GameState"), GS))
+		if (!TestNotNull(TEXT("Run GameMode (the Strip) after the portal"), GameMode) || !TestNotNull(TEXT("GameState"), GS))
 		{
 			return;
 		}
@@ -21138,6 +21146,179 @@ bool FGSArtPlayerPistolAnimsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("4) the reload still takes 1.2 s"), static_cast<float>(S->ReloadTook), Expected, 0.06f);
 		TestTrue(TEXT("The magazine is full again"), GetPlayer()->GetWeaponComponent()->IsCurrentMagazineFull());
 		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 67: the Strip, the run map (400 x 400 m, 100 m ceiling, four suit quarters, the roulette plaza)
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMapStripTest, "BanditBaller.Map.Strip", GSTests::TestFlags)
+bool FGSMapStripTest::RunTest(const FString& Parameters)
+{
+	static constexpr float Half = 20000.f;        // 400 x 400 m
+	static constexpr float PlazaRadius = 3500.f;  // the plaza is about 70 m across
+	TSharedRef<TWeakObjectPtr<UWorld>> HubWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+
+	// Start in the hub and walk into the real portal (the tests' town override cleared).
+	BeginPIE(this, HubMap);
+	Step([this, HubWorld]()
+	{
+		AGSHubGameMode::SetRunMapOverrideForTests(FString());
+		AGSStartRunPortal* Portal = nullptr;
+		for (TActorIterator<AGSStartRunPortal> It(GetPIEWorld()); It; ++It)
+		{
+			Portal = *It;
+		}
+		if (TestNotNull(TEXT("A Start Run portal in the hub"), Portal))
+		{
+			*HubWorld = GetPIEWorld();
+			GetPlayer()->TeleportTo(Portal->GetActorLocation() + FVector(0.f, 0.f, 100.f), GetPlayer()->GetActorRotation());
+		}
+	});
+	WaitForMapTravel(this, HubWorld, StripMap);
+	Step([this]()
+	{
+		UWorld* World = GetPIEWorld();
+		const AGSGameState* GS = GetGameState();
+		const FVector P = GetPlayer() ? GetPlayer()->GetActorLocation() : FVector(1e9);
+		AddInfo(FString::Printf(TEXT("Run starts at (%.0f, %.0f, %.0f) in %s"), P.X, P.Y, P.Z, *World->GetOutermost()->GetName()));
+
+		// 4) A run started through the portal begins in the plaza on the Strip.
+		TestTrue(TEXT("4) a run started through the portal begins on the Strip (the run GameMode, round 1) in the plaza"),
+			World->GetOutermost()->GetName().EndsWith(TEXT("L_Strip_Graybox")) && GetGameMode() != nullptr && GS && GS->GetRoundNumber() >= 1
+			&& GS->GetCurrentArea() == EGSArea::Town && FVector2D(P).Size() < PlazaRadius && P.Z > 0.f && P.Z < 300.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		// 1) 400 x 400 m with a 100 m ceiling; the boundary matches; ground with its top at Z 0; kill Z below it.
+		const AGSMapBoundary* Boundary = AGSMapBoundary::Find(World);
+		bool bGround = true;
+		for (const FVector2D& G : { FVector2D(19900.f, 19900.f), FVector2D(-19900.f, 19900.f), FVector2D(19900.f, -19900.f), FVector2D(-19900.f, -19900.f),
+			FVector2D(19900.f, 0.f), FVector2D(-19900.f, 0.f), FVector2D(0.f, 19900.f), FVector2D(0.f, -19900.f), FVector2D(-3000.f, 0.f) })
+		{
+			FVector Hit;
+			const bool bHit = TraceGround(World, G.X, G.Y, Hit) && FMath::IsNearlyEqual(Hit.Z, 0.f, 5.f);
+			if (!bHit)
+			{
+				AddInfo(FString::Printf(TEXT("No ground at Z 0 at (%.0f, %.0f)"), G.X, G.Y));
+			}
+			bGround &= bHit;
+		}
+		bool bNavBounds = false;
+		for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+		{
+			const FBox Box = It->GetComponentsBoundingBox(true);
+			bNavBounds |= Box.Min.X <= -Half + 1.f && Box.Min.Y <= -Half + 1.f && Box.Max.X >= Half - 1.f && Box.Max.Y >= Half - 1.f && Box.Min.Z < 0.f;
+		}
+		TestTrue(TEXT("1) the Strip is 400 x 400 m with a 100 m ceiling, the boundary matches it, the ground's top is at Z 0, kill Z is below it, the NavMesh bounds cover it"),
+			Boundary && Boundary->PlayAreaSize.Equals(FVector2D(2.f * Half, 2.f * Half), 1.f) && FMath::IsNearlyEqual(Boundary->CeilingHeight, 10000.f, 1.f)
+			&& FVector(Boundary->GetActorLocation()).IsNearlyZero(1.f) && bGround && World->GetWorldSettings()->KillZ < -1000.f && bNavBounds);
+
+		// 2) The NavMesh is one connected area: every ground sample on an 8 m grid, the four corners, the plaza and every low
+		// roof (over its ramp) have a path from where the run starts.
+		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+		FNavLocation StartNav;
+		if (!TestNotNull(TEXT("NavMesh data"), NavData) || !TestTrue(TEXT("The start on the NavMesh"), NavSys->ProjectPointToNavigation(P, StartNav, FVector(200.f, 200.f, 300.f))))
+		{
+			return;
+		}
+		auto Reaches = [NavSys, NavData, &StartNav](const FVector& Where, const FVector& Extent, FVector* OutNav = nullptr) -> bool
+		{
+			FNavLocation L;
+			if (!NavSys->ProjectPointToNavigation(Where, L, Extent))
+			{
+				return false;
+			}
+			if (OutNav)
+			{
+				*OutNav = L.Location;
+			}
+			return NavSys->TestPathSync(FPathFindingQuery(nullptr, *NavData, StartNav.Location, L.Location, NavData->GetDefaultQueryFilter()));
+		};
+		int32 Samples = 0;
+		TArray<FString> Unreachable;
+		for (float X = -19600.f; X <= 19600.f; X += 800.f)
+		{
+			for (float Y = -19600.f; Y <= 19600.f; Y += 800.f)
+			{
+				FNavLocation L;
+				if (!NavSys->ProjectPointToNavigation(FVector(X, Y, 30.f), L, FVector(60.f, 60.f, 80.f)) || L.Location.Z > 60.f)
+				{
+					continue; // inside a building, or a ramp
+				}
+				++Samples;
+				if (!NavSys->TestPathSync(FPathFindingQuery(nullptr, *NavData, StartNav.Location, L.Location, NavData->GetDefaultQueryFilter())))
+				{
+					Unreachable.Add(FString::Printf(TEXT("(%.0f, %.0f)"), X, Y));
+				}
+			}
+		}
+		TArray<FString> Missing;
+		for (const FVector2D& C : { FVector2D(19300.f, 19300.f), FVector2D(-19300.f, 19300.f), FVector2D(19300.f, -19300.f), FVector2D(-19300.f, -19300.f),
+			FVector2D(2800.f, 0.f), FVector2D(-2800.f, 0.f), FVector2D(0.f, 2800.f), FVector2D(0.f, -2800.f) })
+		{
+			if (!Reaches(FVector(C, 30.f), FVector(300.f, 300.f, 100.f)))
+			{
+				Missing.Add(FString::Printf(TEXT("(%.0f, %.0f)"), C.X, C.Y));
+			}
+		}
+		int32 Roofs = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("StripLowRoof")))
+			{
+				continue;
+			}
+			++Roofs;
+			const FBox Box = It->GetComponentsBoundingBox(false);
+			FVector OnRoof;
+			if (!Reaches(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Max.Z + 50.f), FVector(150.f, 150.f, 100.f), &OnRoof) || OnRoof.Z < Box.Max.Z - 60.f)
+			{
+				Missing.Add(FString::Printf(TEXT("the roof of %s"), *It->GetActorNameOrLabel()));
+			}
+		}
+		AddInfo(FString::Printf(TEXT("NavMesh: %d ground samples (8 m grid), %d unreachable %s; %d low roofs; missing %s"), Samples, Unreachable.Num(),
+			*FString::Join(Unreachable, TEXT(" ")), Roofs, *FString::Join(Missing, TEXT(", "))));
+		TestTrue(TEXT("2) the NavMesh is one connected area: every ground sample, the four corners, the plaza and every low roof have a path from the start"),
+			Samples >= 1000 && Unreachable.Num() == 0 && Missing.Num() == 0 && Roofs > 0);
+
+		// 3) 12 event spots in each quarter and 4 in the plaza, each on the NavMesh and at least 25 m from the next.
+		const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+		TArray<FString> Bad;
+		for (const EGSQuarter Q : { EGSQuarter::Diamonds, EGSQuarter::Hearts, EGSQuarter::Clubs, EGSQuarter::Spades, EGSQuarter::Plaza })
+		{
+			const int32 Want = Q == EGSQuarter::Plaza ? 4 : 12;
+			const int32 Have = AGSEventSpot::GetAllInQuarter(World, Q).Num();
+			if (Have != Want)
+			{
+				Bad.Add(FString::Printf(TEXT("%s has %d"), *AGSEventSpot::GetQuarterName(Q), Have));
+			}
+		}
+		float Closest = TNumericLimits<float>::Max();
+		for (const AGSEventSpot* Spot : Spots)
+		{
+			FNavLocation L;
+			if (!NavSys->ProjectPointToNavigation(Spot->GetActorLocation(), L, FVector(50.f, 50.f, 100.f)) || FMath::Abs(L.Location.Z - Spot->GetActorLocation().Z) > 60.f)
+			{
+				Bad.Add(FString::Printf(TEXT("%s off the NavMesh"), *Spot->GetActorNameOrLabel()));
+			}
+			for (const AGSEventSpot* Other : Spots)
+			{
+				if (Other != Spot)
+				{
+					Closest = FMath::Min(Closest, FVector::Dist2D(Spot->GetActorLocation(), Other->GetActorLocation()));
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("Event spots: %d, closest pair %.0f cm apart %s"), Spots.Num(), Closest, *FString::Join(Bad, TEXT(", "))));
+		TestTrue(TEXT("3) every quarter has 12 event spots and the plaza 4, each on the NavMesh and at least 25 m from the next"),
+			Spots.Num() == 52 && Bad.Num() == 0 && Closest >= 2500.f);
+
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
 	});
 	EndPIE();
 	return true;

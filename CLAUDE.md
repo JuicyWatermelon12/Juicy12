@@ -11,9 +11,15 @@ single-player is finished or nearly finished.
 - **Hub:** the game starts in the safe **Market District**, the Black Market (shop + casino), its own
   map `L_Hub_Graybox` (`AGSHubGameMode`; the startup map). The "Start Run" portal (`AGSStartRunPortal`) opens the run
   map, and the run starts when it loads. The hub's gambling is where money is made.
-- **Run map:** today the 300 × 300 m town `L_Town_Graybox` (75 m ceiling). In Prompt 67 **the Strip** replaces it: a neon
-  casino boulevard at night, **400 × 400 m**, in four quarters named after the card suits (Diamonds, Hearts, Clubs,
-  Spades), with a roulette wheel in the central plaza. (It replaces the planned 500 × 500 m city.)
+- **Run map:** **the Strip**, `L_Strip_Graybox` (since Prompt 67): a neon casino strip at night, **400 × 400 m**, a
+  **100 m ceiling**. Two 24 m boulevards cross at a 70 m round plaza with a 40 m roulette wheel set into its floor (the
+  run starts beside it). They split the map into four quarters, each with its own sign colour and suit symbol:
+  **Diamonds** (north-east, ice white: luxury resorts), **Hearts** (north-west, orange: show hotels, wedding chapels),
+  **Clubs** (south-east, violet: bars, arcades, small casinos), **Spades** (south-west, cyan: pawn shops, motels, a big
+  car park). Casino towers go through the ceiling; small buildings have flat roofs with a 4 m ramp. 52 **event spots**
+  (`AGSEventSpot`: 12 per quarter, 4 round the plaza) are where events will go. It replaces the 300 × 300 m town
+  `L_Town_Graybox`, which stays only as the automation tests' map (the game no longer opens it). Details:
+  `docs/PROGRESS.md`, **Prompt 67**.
 - **Events in a run** (planned, none built): they pay mostly in items. Slot machines everywhere; blackjack tables in
   Diamonds; bookies (side bets on yourself) in Clubs; a poker hand collected across the map and handed in in Hearts; the
   roulette plaza.
@@ -138,7 +144,7 @@ MCP `spawn_enemies`) keep the code names.
     upgrades**).
 - **Current block: M2d** (Prompts 54–69, after the weapons checkpoint and before the market, M3): the theme (cops, then
   the House since 66e), Blender placeholders, dodgeable shots, roll-over rounds, 100 enemies, six new enemy types and the
-  run map (the Strip, Prompt 67, with 67b the crowd on it). Its checkpoint (Prompt 69) gives the income numbers that set
+  run map (the Strip, built in Prompt 67; 67b fits the crowd to it). Its checkpoint (Prompt 69) gives the income numbers that set
   the M3 prices. The design is in `docs/PROGRESS.md` (**Design update — cops, city and round flow (M2d)** and **Design
   update — the House and the Strip**).
   - The player must take one (no skip), but can reroll the 3 choices a limited number of times per run (3 to start).
@@ -168,7 +174,8 @@ Source/BanditBaller/
               kill combo, floating shields (state on the PlayerState, visuals on the character), second wind,
               debug library + cheat commands, profile subsystem + save (permanent cash),
               map boundary (AGSMapBoundary) + collision channels, worn props (FGSMeshAttachment),
-              the player's gun animations (UGSWeaponAnimInstance + UGSWeaponAnimSet; Prompt 66g)
+              the player's gun animations (UGSWeaponAnimInstance + UGSWeaponAnimSet; Prompt 66g),
+              event spots (AGSEventSpot + EGSQuarter; Prompt 67)
   Abilities/  GAS: ASC, AttributeSet, tags, abilities, effects, ability sets
   Combat/     weapons, health/death component, target dummy, hit camera shake, critical hits, projectile + pool
               (optional homing, ignore list, finish callback), floating gun (gun actor + character component +
@@ -186,8 +193,10 @@ Source/BanditBaller/
   Variant_*/  template sample code, reference only
 Content/BanditBaller/
   Core (framework BPs), Abilities (GA_/GE_/ability sets), Data (DA_/DT_ tuning), Enemies, Weapons, Input,
-  UI (WBP_), Materials, Maps (L_Hub_Graybox, L_Town_Graybox), Characters, Hub (hub actors: BP_GSStartRunPortal)
-Content/Art/Placeholders/  Blender placeholders: Characters, Props, Enemies, Weapons, City, Materials (M_LowPoly + MI_)
+  UI (WBP_), Materials, Maps (L_Hub_Graybox, L_Strip_Graybox the run map, L_Town_Graybox the tests' map), Characters,
+  Hub (hub actors: BP_GSStartRunPortal)
+Content/Art/Placeholders/  Blender placeholders: Characters, Props, Enemies, Weapons, City (the Strip's pieces),
+                           Materials (M_LowPoly + MI_; Materials/Strip: the Strip's MI_Strip_* and M_StripNightSky)
 Content/Python/   init_unreal.py + banditballer_toolset/ (project MCP toolset; restart the editor after edits)
 Art/Blender/      Blender sources (.blend); Art/Export/<Kind>/ the FBX exports (both in git LFS)
 docs/PROGRESS.md  progress log and reference
@@ -267,8 +276,8 @@ docs/PROGRESS.md  progress log and reference
   - No new animations yet: the models use the skeleton and the animations the game has today. The engine's mannequin sets
     on that skeleton (Pistol, Rifle) can be played: a gun's `UGSWeaponAnimSet` (Prompt 66g) is the pattern. Animation
     blueprints can't be built by tool (no anim-graph editing from Python), so weapon animation is evaluated in C++.
-- **Combat only in the run map.** Enemies spawn, path and fight only in `L_Town_Graybox` (NavMesh covers the town
-  only; the Strip replaces it in Prompt 67). The Market District hub map is safe: no spawns, no NavMesh, no round loop, and players there have
+- **Combat only in the run map.** Enemies spawn, path and fight only in the run map, `L_Strip_Graybox` (and in
+  `L_Town_Graybox`, where the automation tests play). The Market District hub map is safe: no spawns, no NavMesh, no round loop, and players there have
   `State.SafeZone` (GE_SafeZone: no firing, no damage). Shop and casino actors live only in the hub.
 - **Every map has a boundary**: invisible walls around the play area and a ceiling (`AGSMapBoundary`, object type
   `GSCollision::MapBoundary`). It blocks pawns only (players and enemies); shots, traces, pickups and the camera pass
@@ -283,7 +292,8 @@ docs/PROGRESS.md  progress log and reference
     the GameInstance.
 - **Area travel** (single-player: `OpenLevel`; co-op server travel is M6).
   - The game starts in the hub.
-  - The "Start Run" portal starts a run and travels the player to the town (`AGSHubGameMode::StartRun`). The only
+  - The "Start Run" portal starts a run and travels the player to the Strip (`AGSHubGameMode::StartRun`,
+    `BP_GSHubGameMode.RunMap`; while automation tests run, `SetRunMapOverrideForTests` sends it to the town). The only
     thing passed along is the seed chosen with `gs.Run.Seed` in the hub (`?GSSeed=N`).
   - Death → run summary → travel back to the hub.
   - There is no travel to the hub during a run. `gs.Market.Teleport` (open the hub) / `gs.Market.Return` (start a
@@ -423,7 +433,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[ttk]`, `[xp]`, `[profile]`, `[upgrade]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[secondwind]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`, `[coin]`, `[molotov]`, `[tomahawk]`, `[round]` one line per finished round, with health orbs and damage dealt by source).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub), since the
-  editor starts in the hub. `EndPIE` only requests the end: before a second `BeginPIE` in the same test, wait for
+  editor starts in the hub. The tests still play their runs in the town: `BeginPIE` points Start Run there
+  (`AGSHubGameMode::SetRunMapOverrideForTests`); only `Map.StartRunPortal` and `Map.Strip` clear it and go to the Strip. `EndPIE` only requests the end: before a second `BeginPIE` in the same test, wait for
   `GetPIEWorld() == nullptr`. When appending, keep the closing `#endif` last.
 - Keep tests fast without changing what they check:
   - Wait on conditions (`WaitUntil`), not fixed times.
@@ -526,7 +537,9 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
   for the crowd test's merged cop, `ShieldCop.blend` for the Shield's helmet and riot shield, `HeavyCop.blend` for
   the Heavy's armour, `GrenadierCop.blend` for the Grenadier's vest and grenade, `SniperCop.blend` for the Sniper's
   rifle, boonie hat and shot tracer, `Drone.blend` for the Drone (a static prop file, Unit Scale 1), `HouseSecurity.blend` for the Bouncer's shirt and
-  tie, the Armed Guard's security cap and armband (made from `LowPolyBody.blend`); one file per group);
+  tie, the Armed Guard's security cap and armband (made from `LowPolyBody.blend`), `Strip.blend` for the Strip's
+  buildings, signs, wheel, landmarks, cars and street props (static, Unit Scale 1; safe mode allows no classes, lambdas,
+  callbacks or stored scripts, so each call carries its own helper functions); one file per group);
   exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props,
   Enemies, Weapons or City, and `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.
 - **Units (important):**

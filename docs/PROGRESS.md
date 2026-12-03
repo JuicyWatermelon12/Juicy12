@@ -12,9 +12,10 @@ events in the run (planned: slot machines, blackjack, bookies, a poker hand, the
 pay mostly in items, and the hub's gambling is where money is made. **Single-player first**;
 2–4 player listen-server co-op is planned for **M6** (see **Later — co-op (M6)**).
 - **Hub:** the game starts in the safe **Market District** hub, the black market and casino (shop + casino), its own
-  map. A "Start Run" portal takes the player to the run map (`OpenLevel`): today the 300 × 300 m town, from Prompt 67 the
-  Strip (a neon casino boulevard at night, 400 × 400 m, four quarters named after the card suits, a roulette plaza in the
-  middle; it replaces the planned 500 × 500 m city).
+  map. A "Start Run" portal takes the player to the run map (`OpenLevel`): since Prompt 67 the Strip, `L_Strip_Graybox`
+  (a neon casino strip at night, 400 × 400 m with a 100 m ceiling, four quarters named after the card suits, a roulette
+  plaza in the middle, 52 event spots; it replaces the planned 500 × 500 m city). The 300 × 300 m town `L_Town_Graybox`
+  stays as the automation tests' map.
 - **Run:** a 3 s countdown, then rounds that roll over into each other (since Prompt 59): the next round's cops start
   arriving when only 3 of the current round are left, in a steady stream, and each round's clear pays a small pop-up
   bonus while play goes on; after every 10th round a 10 s breather. Harder rounds, until the player dies. Cops drop cash
@@ -85,10 +86,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); **next is Prompt 67, the Strip**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); **next is Prompt 67b, the crowd on the Strip**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "The House: names and colours" (Prompt 66e), not pushed. The build is clean; the full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "The Strip" (Prompt 67), not pushed. The build is clean; the Map tests pass (Prompt 67); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -188,7 +189,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 66f | Fix: the Molotov and the Tomahawk don't aim at Drones (`bCanTargetFlyingEnemies` on every targeting weapon's settings, off for those two; they pick among the enemies that don't fly and don't throw with only flyers in range); `Enemies.Drone` check 5 | 1656a30 |
 | M2d 66b | Start with the pistol: `StartingWeapons` on `BP_GSCharacter` = the pistol only (slot 2 empty), the hub too; `gs.GiveWeapon Rifle` fills slot 2; a placeholder pistol from Blender (`SM_Pistol`, 160 triangles) seated in the right hand, muzzle at the barrel's end; `Weapons.PistolStart`; five tests give the rifle first | 41d76e7 |
 | M2d 66g | Pistol animations: `UGSWeaponAnimInstance` (C++, evaluates the pose in code, no anim graph) plays `DA_PistolAnims` (`UGSWeaponAnimSet`, on `DA_Pistol.AnimSet`) while the pistol is active, in a run and the hub: idle, walk and jog in eight directions, jump / fall / land, the steady aim pose while aiming or firing, a fire kick per shot, the reload fitted to its 1.2 s, the pitch aim offset and a small chest turn to the crosshair; the pistol re-seated for the pose; the rifle keeps `ABP_Unarmed`; `Art.PlayerPistolAnims` | 8902f69 |
-| M2d 66e | The House: the theme is gambling and casino security (design update: the Strip, 400 × 400 m, four suit quarters and a roulette plaza, replaces the city; events pay in items). On screen Beat Cop → Bouncer, Rusher → Runner, Patrol Officer → Armed Guard, "cops" → "guards" (HUD, `gs.Debug.Round`); `gs.Spawn` by on-screen name (`FindTypeBySpawnName`, `FindEnemyDataBySpawnName`), old short names refused; every enemy recoloured in House black, grey and glowing red; Bouncer shirt and tie, Armed Guard security cap and armband from Blender (`HouseSecurity.blend`); crowd Bouncer without cap and baton, re-baked; Grenadier without its cap; the Sniper's boonie gets its materials; four tests' strings updated | (this commit) |
+| M2d 66e | The House: the theme is gambling and casino security (design update: the Strip, 400 × 400 m, four suit quarters and a roulette plaza, replaces the city; events pay in items). On screen Beat Cop → Bouncer, Rusher → Runner, Patrol Officer → Armed Guard, "cops" → "guards" (HUD, `gs.Debug.Round`); `gs.Spawn` by on-screen name (`FindTypeBySpawnName`, `FindEnemyDataBySpawnName`), old short names refused; every enemy recoloured in House black, grey and glowing red; Bouncer shirt and tie, Armed Guard security cap and armband from Blender (`HouseSecurity.blend`); crowd Bouncer without cap and baton, re-baked; Grenadier without its cap; the Sniper's boonie gets its materials; four tests' strings updated | a45c665 |
+| M2d 67 | The Strip: the run map `L_Strip_Graybox`, 400 × 400 m with a 100 m ceiling, night with neon; two 24 m boulevards crossing at a 70 m round plaza with a 40 m roulette wheel (37 numbered wedges) set into its floor; four quarters with their own sign colour and suit (Diamonds ice white, Hearts orange, Clubs violet, Spades cyan); casino towers through the ceiling, 37 low buildings with 4 m ramps to their roofs; landmarks (a giant diamond, an observation wheel, a pair of dice, an old motel sign) and THE HOUSE ALWAYS WINS on the tallest tower; 39 pieces from Blender (`Strip.blend`), instanced street props; moon, fill light, night sky dome; `AGSEventSpot` (52 spots) and `gs.Map.ShowEventSpots`; the portal opens the Strip, tests stay in the town (`SetRunMapOverrideForTests`); `Map.Strip`; `Map.StartRunPortal` now checks the Strip | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6005,6 +6007,150 @@ No behaviour, stats, code names, asset names or test names changed.
   - The robber's charcoal is close to the Bouncer's black: the mask and the tan bag tell them apart (the player wasn't
     to be touched).
 
+### Prompt 67 — The Strip
+The run map: a neon casino strip at night, `Maps/L_Strip_Graybox`. Map and model work; no gameplay changed and no event is
+built. The town stays for the automation tests.
+- **The plan** (made first, then built as planned unless noted under "Decided here"): one quarter template mirrored
+  four ways, so the map is symmetric in its streets but each quarter has its own colour, suit, building types and
+  landmark; towers on the boulevards and the plaza, small buildings with ramps in the back blocks, car parks between;
+  every piece a low-poly Blender mesh reused (instanced where it repeats); the level built by an editor-Python script that
+  also checks the gap rule and picks the event spots, so it can be built again.
+- **Size and frame:** 400 × 400 m of flat ground centred on the origin, top at Z 0 (`SM_StripTile` scaled, 1 m thick);
+  `AGSMapBoundary` `PlayAreaSize` 40000 × 40000, `CeilingHeight` 10000 (100 m); kill Z −5000.
+- **Layout** (north = +X, east = +Y; per quarter in local metres from the boulevard axes):
+  - **Boulevards:** north–south and east–west, 24 m wide (a 16 m roadway with centre dashes, 4 m pavements each side).
+  - **The plaza:** a 70 m round floor where they cross; the **roulette wheel** (`SM_RouletteWheel`, 40 m across, 37
+    pockets in the European order, red / black / one green, numbers on a band, gold frets and rim, a wooden inner cone) is
+    set into it, 4 cm proud; a low gold dome in the middle (`SM_RouletteHub`, 6 m wide, 0.5 m high, 19° at its edge).
+    Eight palms round the edge. The run starts beside the wheel (the PlayerStart at (−25, 0), facing north).
+  - **Each quarter** is a 3 × 3 grid of blocks: side streets 14 m wide at 76–90 m and 146–160 m from each boulevard, a
+    14 m service road along the boundary (186–200 m). Blocks have pavement-coloured ground; streets are asphalt.
+    - The corner block by the plaza: a casino tower (34 × 34 m). Two hotel slabs (30 × 44 m), one facing each boulevard,
+      with forecourts in front and car parks behind.
+    - The back blocks: rows of 1- and 2-storey buildings with 6 m alleys between them and a car park in the middle; car
+      park decks (Clubs, Spades); open corner lots.
+  - Nothing is walled off: every block is open to at least two streets; alleys are 6 m.
+- **The quarters** (sign colour, suit on signs, on the blade signs and on the pavement; the colour chosen to stay clear of
+  the magenta bolts and the three pickups):
+
+  | Quarter | Where | Sign colour | Its buildings | Landmark |
+  |---|---|---|---|---|
+  | Diamonds | north-east | ice white (0.85, 0.95, 1.0) | cream resorts: fountains in the forecourts, limousines | a giant diamond (35 m) on the north hotel; THE HOUSE ALWAYS WINS on its corner tower, the tallest (162 m with its spire) |
+  | Hearts | north-west | orange (1.0, 0.22, 0.02) | rose show hotels; two wedding chapels with steeples in the back block | a 60 m observation wheel by the east–west boulevard |
+  | Clubs | south-east | violet (0.5, 0.15, 1.0) | slate nightlife blocks, ticket booths, two car park decks | a pair of 20 m dice on the east hotel's roof, one tipped on its edge |
+  | Spades | south-west | cyan (0.0, 0.78, 1.0) | tan pawn shop, liquor store, a two-storey motel, the big car park, two car park decks | the Last Chance Motel sign (41 m: a pole, MOTEL, VACANCY, an arrow) in a forecourt on the north–south boulevard |
+
+  Why these colours: gold is the coins, green the bills and health orbs, deep blue the XP orbs, hot magenta the enemy
+  bolts and red the guards' glow, so the signs use ice white, orange, violet and cyan; the pavement symbols, which share
+  the ground with the pickups, are the same colours at about half the glow.
+- **Buildings** (no interiors; nothing can be entered):
+  - Towers go through the ceiling (112–162 m); 12 of them, three per quarter, each with an entrance canopy, a sign band, two
+    blade signs with the suit and a 12 m suit on its front (all without collision).
+  - **37 small buildings** (1-storey 4.5 m, 2-storey 7.5–8 m, decks 11 m) with flat roofs the player can jump onto; each
+    has a **ramp 4 m wide at 28°** from the ground to its roof edge, perpendicular to the wall (`SM_StripRamp`, a unit
+    wedge scaled to the height); tagged `StripLowRoof`.
+- **Cover:** limousines, taxis and House security SUVs (on the boulevards, in the forecourts and car parks), planters,
+  fountains, ticket booths, palm trunks (the fronds have no collision). Small decorations (pavement symbols, lane dashes,
+  signs, canopies) have no collision, so nothing small snags the player. **The gap rule:** the build script measures the
+  gap between every pair of solid things (286 footprints) and against the boundary: none is between 0.7 and 1.2 m.
+- **The pieces** (Blender, `Art/Blender/Strip.blend`, static, Unit Scale 1; exports in `Art/Export/City/`; Unreal
+  `/Game/Art/Placeholders/City/`, Nanite off): 39 meshes. Towers A / B / C (290–318 triangles), small buildings
+  `SM_StripLowrise_1S` / `_2S`, `SM_StripMotel`, `SM_StripChapel` + `SM_StripChapelSteeple`, `SM_StripDeck` (36–112),
+  `SM_StripRamp` (12), signs `SM_StripCanopy` / `SM_StripSignBand` / `SM_StripBladeSign` and the four suits `SM_Suit_*`
+  (12–168), `SM_RouletteWheel` (5,997, most of it the numbers) and `SM_RouletteHub`, landmarks `SM_LandmarkDiamond`,
+  `SM_LandmarkDie`, `SM_ObsWheel` + `SM_ObsWheelLegs`, `SM_MotelSignPole` + `SM_MotelSignBoard`, `SM_HouseSign`, cars
+  `SM_Limousine` / `SM_Taxi` / `SM_SecuritySUV` (260–304), props `SM_Planter`, `SM_PalmTrunk` + `SM_PalmFronds`,
+  `SM_Fountain`, `SM_TicketBooth`, and `SM_StripTile` / `SM_StripDecal` / `SM_StripDisc` (ground), `SM_StripMoon`,
+  `SM_StripSkyDome`. Slots are generic (Body, Trim, Neon, Glass, Window, …) so one mesh takes each quarter's colours.
+  - **Collision:** a box from the bounds for the buildings, towers, booths, planters, palm trunks and the motel pole; one
+    convex hull for the ramps, fountains, cars and the wheel; complex for the observation wheel's legs; none for signs,
+    decals, fronds and the sky pieces. Every solid piece has `bRasterizeAsFilledConvexVolume` and
+    `bFillCollisionUnderneathForNavmesh` (no NavMesh islands inside), the legs and the ground excepted.
+  - **Instancing:** decals (pavements, block ground, car parks, lane dashes, the plaza floor), signs, suits, cars, palms,
+    planters, booths and fountains are instanced static meshes in one actor per quarter group; buildings, ramps, towers and
+    landmarks are single actors (they carry tags and per-quarter materials).
+  - **Materials:** 49 `MI_Strip_*` instances of `M_LowPoly` in `/Game/Art/Placeholders/Materials/Strip/` (quarter Body /
+    Trim / Neon / Symbol, ground, glass, lit windows, wheel, cars, landmarks) and `M_StripNightSky` (unlit, a gradient from
+    a dusky purple horizon to a near-black zenith, `IsSky`).
+- **Light** (night, cheap, no light per sign): a **moon** (directional, 3.5 lux, pale blue, 60° up from the south-east,
+  the one shadow-casting light, forward-shading priority 1); a **fill** (directional, 1.6, violet-blue, from the other
+  side, no shadows); a sky light with real-time capture (3.0); the sky dome (3 km) and a moon disc; a thin height fog
+  (cut off past 2 km so the dome stays clean); an unbound post-process volume with **manual exposure** (bias −1.6, no
+  physical camera) and bloom 1.4. Neon is emissive in `M_LowPoly` only.
+  - **Reading the guards at night** (they wear black and dark grey): the ground is kept mid-tone (asphalt 0.16, pavement
+    0.30, plaza 0.36 linear); the exposure is fixed, so a dark sky doesn't push the street darker; the fill light lights
+    the sides the moon doesn't, so the guards' faces, the Bouncers' red ties, the Runners' waistcoats, the Heavy's grey
+    armour and every special's red glow read against the ground from the default camera, and the moon was raised to 60° so
+    tower shadows don't cover the plaza. Checked in PIE with 30 Bouncers, 10 Runners, 2 Armed Guards, a Heavy and health
+    orbs around the robber at the plaza (`Saved/Screenshots/Prompt67/Plaza_GuardsReadability.png`): all readable; the
+    aiming glow and the spawn markers stand out most.
+- **Event spots:** `AGSEventSpot` (`Core/GSEventSpot.*`, new): a hidden marker with `Quarter` (`EGSQuarter`: Plaza,
+  Diamonds, Hearts, Clubs, Spades); `GetAll` / `GetAllInQuarter` / `GetQuarterName` for the events to come;
+  **`gs.Map.ShowEventSpots 1`** (cheat cvar) draws each as a 3 m circle, a post and its name in the quarter's colour.
+  - 52 placed: **12 per quarter, 4 round the plaza** (on the ring between the wheel and the plaza edge, 26 m out on the
+    diagonals). The script takes every 3 m point of a quarter that is at least 3.3 m from anything solid (so no alley, no
+    ramp, no roof), off the plaza, not under the observation wheel, then picks the 12 farthest apart (farthest-point
+    sampling, every quarter against all spots already chosen). Closest pair: **36.8 m**. They spread over boulevards,
+    side streets, car parks and the service road.
+- **Moving the game:** `BP_GSHubGameMode.RunMap` → `L_Strip_Graybox` (the portal and `gs.Market.Return` open it). The
+  NavMesh: a `NavMeshBoundsVolume` over ±201 m from −5 m up to 170 m (above the tallest tower; see below); one connected
+  area over the ground, the ramps and the 37 roofs. **16 EnemySpawn fallback points** on the service road (7 m from the
+  wall, 4 per quarter).
+- **The tests stay in the town:** `AGSHubGameMode::SetRunMapOverrideForTests(Path)` / `GetRunMapToOpen()` (new): while
+  automation tests run (`GIsAutomationTesting`), Start Run opens the override. `BeginPIE` sets it to the town, so every
+  test that goes hub → run (`Map.Town`, `Run.NewRunResets`, `Weapons.PistolStart`) still lands in `L_Town_Graybox`;
+  `Map.StartRunPortal` and `Map.Strip` clear it and use the real portal. Outside tests the override is ignored.
+- **The build script is in the repo:** `Tools/Strip/strip_assets.py` (materials, collision, default slots) and
+  `Tools/Strip/build_strip.py` (the whole level, the gap check, the spots); both run in the editor with `py "<path>"`.
+  The pieces come from `Art/Blender/Strip.blend`.
+- **Test** `Map.Strip` (four checks, see the test table): 2,023 ground samples on the 8 m grid, 0 unreachable, the 4
+  corners, the plaza and the 37 roofs reached; 52 spots, closest 36.8 m; the run starts at (−25, 0). Map tests: all 6
+  pass (`Boundary`, `Hub`, `StartRunPortal`, `Strip`, `Town`, `TownLayout`). The full suite wasn't run (light testing).
+  - Changed: `Map.StartRunPortal`: the portal now opens the Strip (it expected `L_Town_Graybox` as RunMap and travelled
+    there), so it checks RunMap = `L_Strip_Graybox`, waits for the Strip and runs its round-1 crowd checks there.
+- **Found while building:** the first NavMesh had a floor inside every tower: the bounds stopped at 20 m and Recast
+  clipped the towers, so their filled volumes were cut open (the Prompt 26b trap). `Map.Strip` caught it (256 of 2,247
+  samples unreachable, all inside towers); the bounds now reach 170 m and the samples inside the towers are gone.
+- **PIE check** (from the Strip's PIE and from the hub; god mode for the walk):
+  - **3 rounds** with Barbed Wire and `gs.KillAll` while walking the quarters: rounds 1–3 cleared in 30.5 / 29.8 / 24.5 s
+    (50 / 102 / 153 guards), fast clear each time, 0 fallback spawns.
+  - **The crowd on the Strip (its code unchanged):** the grid builds over the countdown (400 × 400 cells, 117,430 = 73%
+    walkable, 226–242 ms). In each quarter (Diamonds' back-block car park, Hearts under the observation wheel, a Clubs
+    side street, Spades' big car park) `gs.Crowd.Test 200` placed 200 guards 20–60 m out, and after about 30 s all had
+    streamed in round the robber (163–180 of 200 in view; the rest were the tails of the streams just outside the frame,
+    none left out at 20–60 m). Nothing looked broken. Roofs and ramps are blocked cells to the crowd, so a roof is safe
+    from the light guards (67b).
+  - **Spawn rings:** at the plaza, on a boulevard and in a back street, `gs.Spawn ArmedGuard 6` (12–25 m ring) and
+    `gs.Spawn Sniper 2` (30–45 m) all found ring points, 0 fallbacks.
+  - **Edges:** running into each wall and each corner stops the robber at ±199.57 m (the wall minus the capsule radius),
+    on the ground. Up a ramp: from the Diamonds back-block car park onto a 4.5 m roof.
+  - **Landmarks:** each seen from its quarter's boulevard; the observation wheel and THE HOUSE ALWAYS WINS read from the
+    plaza, the dice and the motel sign from their boulevards. The giant diamond reads as a glowing white shape above its
+    tower rather than a cut gem (bloom on a low-poly glass).
+  - **Frame rate:** 120 fps (the editor's cap) with 200 guards; nothing looked slow. The renderer logs one warning at the
+    start of PIE: "[VSM] Non-Nanite Marking Job Queue overflow" (many non-Nanite meshes cover large parts of the virtual
+    shadow map; the towers are the likely cause). Not tuned (as asked).
+  - **Screenshots** (`Saved/Screenshots/Prompt67/`): `Plaza_HouseSign_Diamond.png`, `Diamonds_GiantDiamond.png`,
+    `Hearts_ObservationWheel.png`, `Clubs_Dice.png`, `Spades_MotelSign.png`; also `Plaza_GuardsReadability.png` and the
+    four crowd shots `Crowd_*.png`.
+- **Decided here, to confirm:**
+  - North is +X and east +Y (the Unreal axes), so Diamonds is +X +Y, Hearts +X −Y, Clubs −X +Y, Spades −X −Y.
+  - One block template for all four quarters (mirrored), with the buildings, colours, cover and landmark chosen per quarter.
+  - Sign colours: Diamonds ice white, Hearts orange, Clubs violet, Spades cyan (above). The House's own sign is House red.
+  - The plaza is 70 m across (35 m radius); the wheel 40 m (pockets 8–19.5 m out); the hub a 0.5 m dome you can run over.
+  - The PlayerStart at (−25, 0) facing north, beside the wheel.
+  - Ramps run perpendicular to the wall at 28°, 4 m wide, from the back or side of the building into a car park or yard;
+    the decks' ramps are about 21 m long.
+  - Towers are 112–162 m (through the 100 m ceiling); the ceiling is above every low roof (max 11 m + a 7 m steeple).
+  - Landmarks on roofs above the ceiling (the diamond, the dice) and the signs have no collision; the observation wheel's
+    rim and cabins have none either (its lowest cabin hangs 0.7 m off the ground, by the boulevard).
+  - The event spots: 3.3 m clear (3 m and a margin), farthest-point picking; the plaza's four on the diagonals.
+  - 16 EnemySpawn fallback points on the service road (the town had 4).
+  - A soft fill light without shadows is added to the moon (the prompt asked for the moon as the one shadow-casting light).
+  - Manual exposure (fixed) instead of auto exposure, so the night stays the same brightness everywhere.
+  - Tests reach the town through a test-only override on the hub GameMode rather than a second hub or a changed portal.
+  - The level is built by a script kept in `Tools/Strip/`.
+
 ---
 
 ## Console commands and CVars
@@ -6044,6 +6190,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Debug.Round 1` (cvar) | On-screen round, phase, time left, area, wave counts (alive in every round, the newest round's remaining / total), enemy HP/DMG multipliers, and since Prompt 59 the open rounds (each with its enemies left / alive and "ready"), the roll-over point, the breather rule, the safety guard and "PAUSED". |
 | `gs.Debug.Spawns 1` (cvar) | Draw the spawn ring and chosen points (green ring, yellow fallback) for 8 s. |
 | `gs.Debug.Boundary 1` (cvar) | Draw the map boundary's play area (walls + ceiling) every frame. |
+| `gs.Map.ShowEventSpots 1` (cvar) | Prompt 67: draw the map's event spots (`AGSEventSpot`): a 3 m circle, a 6 m post and "<Quarter> spot", in the quarter's colour (Diamonds ice white, Hearts orange, Clubs violet, Spades cyan, the plaza gold). |
 | `gs.Debug.Weapons 1` (cvar) | Debug-draw shots and log enemy shots (`[shot]`). |
 | `gs.Debug.DamageLog 1` (cvar) | Log every health loss (`[dmg] victim took N from X (health) at t=`). |
 | `gs.Debug.NoFXPool 1` (cvar) | Prompt 60: spawn one-shot hit, impact and blast effects without Niagara's component pool (for measuring the pool's gain). |
@@ -6167,7 +6314,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (90; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (91 since Prompt 67; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6190,7 +6337,8 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Map.Hub` | PIE in L_Hub_Graybox: AGSHubGameMode (no AGSGameMode), area MarketDistrict, round 0 / WaitingToStart; Casino, 4 stalls, MarketArrival, MarketExitPortalSpot; player starts at MarketArrival; no NavMesh; AGSMapBoundary contains the player and the Casino; gs.Spawn refused, no enemies; State.SafeZone (GE_SafeZone) on the player, GE_Damage blocked, the fire input fires nothing (no State.Firing, ammo unchanged); HUD in the safe area hides every combat element and shows the cash (= profile); still no round half a second later; since Prompt 61d no dash in the hub (0 charges, the dash input does nothing, the dash icon hidden). |
 | `Map.Town` | PIE in L_Town_Graybox: AGSGameMode (no hub GameMode), area Town, run started; no sublevels; no TownReturn / MarketPortalSpot / MarketArrival / MarketExitPortalSpot / Casino / MarketStall / Market actors; EnemySpawn points on the NavMesh; NavMesh under the player; boundary; no State.SafeZone; HUD not in a safe area; gs.Market.Teleport opens the hub (AGSHubGameMode, MarketDistrict); gs.Market.Return starts a run and opens the town again (round 1). |
 | `Map.TownLayout` | Town 300 × 300 m: boundary PlayAreaSize 30000 × 30000, centered, ceiling 7500; ground with its top at Z 0 at the center, the edge midpoints and the corners; Kill Z below the ground; NavMesh bounds cover the ground; a tagged landmark on each side, more than 110 m out and at least 15 m tall; PlayerStart at the center; 4 EnemySpawn points at least 130 m out, inside the boundary, on the NavMesh; no ground NavMesh islands (5 m grid, at least 2800 ground samples, every one with a path from the PlayerStart); a path to every edge and corner; launched into the wall at each edge and corner, the player stays inside and on the ground; a spawn ring of 6 rolled at each corner: every point inside the boundary, on the NavMesh, in the ring or a fallback. |
-| `Map.StartRunPortal` | PIE in the hub: a portal at MarketExitPortalSpot ("START RUN"), RunMap = L_Town_Graybox; gs.Run.Seed 4242 in the hub sets the next seed; walking into the trigger starts the run (fade to black, a second start refused); the town loads with seed 4242 (GameMode + GameState), round 1, fresh run stats, area Town, same cash, no safe zone; round 1's first spawns: no fallback points, closest ≥ ring min, farthest ≤ ring max, every enemy on the NavMesh and inside the boundary. |
+| `Map.StartRunPortal` | PIE in the hub (the tests' town override cleared, Prompt 67): a portal at MarketExitPortalSpot ("START RUN"), RunMap = L_Strip_Graybox (L_Town_Graybox before Prompt 67); gs.Run.Seed 4242 in the hub sets the next seed; walking into the trigger starts the run (fade to black, a second start refused); the town loads with seed 4242 (GameMode + GameState), round 1, fresh run stats, area Town, same cash, no safe zone; round 1's first spawns: no fallback points, closest ≥ ring min, farthest ≤ ring max, every enemy on the NavMesh and inside the boundary. |
+| `Map.Strip` | Prompt 67, from the hub through the real portal (the tests' town override cleared): 1) the Strip is 400 × 400 m with a 100 m ceiling, the boundary matches (PlayAreaSize 40000 × 40000, CeilingHeight 10000, centred), the ground's top is at Z 0 at the corners, the edge midpoints and the plaza, kill Z is below it, the NavMesh bounds cover it; 2) the NavMesh is one connected area: every ground sample on an 8 m grid (at least 1,000), the four corners, four points in the plaza and the roof of every low building (tagged `StripLowRoof`, over its ramp) have a path from where the run starts; 3) 12 event spots in each quarter and 4 in the plaza (52), each on the NavMesh and at least 25 m from the next; 4) the run begins on the Strip (the run GameMode, round 1, area Town) with the player in the plaza (within 35 m of the centre). |
 | `Map.Boundary` | AGSMapBoundary in the town (ceiling 7500), player inside, cvar exists; 5 boxes: MapBoundary object type, block Pawn, ignore Visibility/Camera/WorldStatic/WorldDynamic/PhysicsBody, no NavMesh effect; player and enemy capsules block MapBoundary; Visibility / Camera / enemy-shot / pickup traces pass through a wall and the ceiling, a pawn sweep doesn't; spawn points near a corner are inside; player and a frozen enemy launched at a wall stay inside; dash and slide into the wall stop inside; a launch up stops at the ceiling (no damage, same XY); gs.Upgrade.Grant ExtraJump 3; an air jump under the ceiling works and is stopped by it. |
 | `Round.PhaseLoop` | PreRound on start, timer → Combat; no market phases and no RoundClear in the enum, a Breather phase; Combat is untimed and round 1's wave runs; a skip clears round 1 and round 2 starts in Combat (no countdown), again → round 3; gs.Round.Set 10 → PreRound, open rounds stopped; round 10's clear → Breather (still round 10) for BreatherDuration; its timer → round 11 in Combat; gs.Round.Set 5; death → GameOver (no end time, a skip doesn't leave it), still GameOver in round 5 after the PreRound time. |
 | `Player.ReturnToHubRestoresInput` | Die → run summary with UI input and the cursor → R once the input lock is over (the widget's key path) → returning → the hub map (AGSHubGameMode, no run) → game input back, no cursor, no summary, pawn not dead. |
@@ -6497,6 +6645,24 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- The Strip (Prompt 67):
+  - The crowd treats roofs and ramps as blocked cells, so a roof is safe from the light guards until 67b (as designed for
+    this prompt); the NavMesh, which the special enemies use, reaches every roof over its ramp.
+  - The renderer logs "[VSM] Non-Nanite Marking Job Queue overflow" once at the start of each PIE (many non-Nanite meshes
+    over large parts of the moon's virtual shadow map; the 12 towers are the likely cause). Not tuned; Nanite on the
+    towers, or fewer shadow casters, would be the first things to try.
+  - The giant diamond reads as a glowing white shape, not a cut gem (bloom on a low-poly glass); the dice and the motel
+    sign read clearly.
+  - Box collision is taken from each mesh's bounds, so the walls' proud window and neon panels make the collision 6–14 cm
+    bigger than the walls; the observation wheel's lowest cabin hangs 0.7 m off the ground without collision.
+  - Small buildings are scaled to their footprints, so some (the chapels most) are stretched.
+  - Hearts' orange comes out amber at a distance; it is on walls and on the pavement symbols, the gold coins are small 3D
+    pieces on the ground. Worth a look once real play has coins on a Hearts pavement.
+  - The NavMesh bounds reach 170 m (above the towers) so Recast doesn't build a floor inside them; a taller tower needs
+    taller bounds (see Prompt 67, "Found while building").
+  - `BugItGo` (the engine's teleport) leaves the player in ghost mode: send `Walk` after it before any check that needs
+    collision.
+  - The map is built by `Tools/Strip/build_strip.py`; hand edits to `L_Strip_Graybox` are lost if it is run again.
 - The House (Prompt 66e):
   - None of the gambling events, the items or the Strip is built yet (67 onwards); the run is still in the daylit town,
     so the glowing House-red parts were only seen in daylight.
@@ -7143,11 +7309,11 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     named in 66b; not planned here yet.
 66g. ~~**Pistol animations.**~~ Done (see Prompt 66g; run after 66b).
 66e. ~~**The House: names and colours.**~~ Done (see Prompt 66e and **Design update — the House and the Strip**).
-67. **The Strip:** the run map, a neon casino boulevard at night, 400 × 400 m, four quarters named after the card suits
-    (Diamonds, Hearts, Clubs, Spades) and a roulette wheel in the central plaza; it replaces the town (NavMesh, boundary,
-    spawns, tests). It replaces the 500 × 500 m city that was planned here.
+67. ~~**The Strip.**~~ Done (see Prompt 67): the run map; the tests stay in the town.
 67b. **The crowd on the Strip:** the light guards' grid, flow field and placement on the new map (see Prompt 61i's notes on
-    bounding the flow-field rebuild for a bigger map).
+    bounding the flow-field rebuild for a bigger map). From Prompt 67: the crowd already runs there unchanged (its grid
+    builds in about 230 ms over the countdown, 73% of the 160,000 cells walkable), but the roofs and ramps are blocked
+    cells to it, so a roof is safe from the light guards; that is what 67b fits.
 - **Then the items and the events** (each its own prompt; not planned in detail): the run's items (events pay mostly in
   items), slot machines everywhere, blackjack tables in Diamonds, bookies (side bets on yourself) in Clubs, a poker hand
   collected across the map and handed in in Hearts, the roulette plaza.
