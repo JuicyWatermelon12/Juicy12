@@ -226,6 +226,12 @@ void UGSCrowdSubsystem::Deinitialize()
 		GSFrameProfile::SetEnabled(false);
 	}
 	ClearCrowd();
+	// gs.Crowd.KeepLook is a measuring aid: it must never outlive the session it was set in. A console variable keeps its
+	// value across PIE sessions in the editor, and one left on locks the player's camera pitch in the next play.
+	if (GSCrowdLocal::CVarCrowdKeepLook.GetValueOnGameThread() != 0.f)
+	{
+		GSCrowdLocal::CVarCrowdKeepLook->Set(0.f, ECVF_SetByConsole);
+	}
 	Super::Deinitialize();
 }
 

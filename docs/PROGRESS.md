@@ -6258,6 +6258,17 @@ the prompt) a crowd that closes in as a swarm instead of single file. Then one m
   - The flank share and sidestep side come from the cop's id (no random draw), so they don't touch the run stream.
   - `gs.Crowd.RunRoute` added as a measuring aid.
 
+### Fix — the camera pitch stayed locked after measuring
+User report after 67b: when shooting, the camera locked looking down at about 45° and could only turn side to side.
+- The cause was `gs.Crowd.KeepLook` (Prompt 61i), the measuring aid that sets the camera's pitch every frame while the
+  crowd runs. It was left at −25 after 67b's roof check, and a console variable keeps its value across PIE sessions in
+  the editor. It acted once the round's guards were alive (shortly after the shooting started), so it looked tied to
+  shooting. No gameplay code was at fault.
+- Fix: `UGSCrowdSubsystem::Deinitialize` puts `gs.Crowd.KeepLook` back to 0, so it never outlives the session (or map) it
+  was set in. Measuring is unchanged: it is set inside the session it measures.
+- Checked in PIE on the Strip: set to −25, PIE stopped, the cvar read 0; a new session in Combat after firing, the camera
+  turned up to 50.6°.
+
 ---
 
 ## Console commands and CVars
@@ -6315,7 +6326,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Crowd.Shadows -1\|0\|1`, `gs.Crowd.Draw 0\|1` (cvars) | Crowd test: light cops' shadows (-1 = DA_CrowdSettings); 0 hides the instances while the crowd keeps moving (to measure the drawing cost). |
 | `gs.Crowd.Hold <N> [Round=1]` | Prompt 61i, measuring: keep N light cops alive, 30% Rushers (`HoldRusherShare`), at that round's health and touch; each one that dies is replaced by the round placement rule (35–60 m, off camera first; at most 400 a frame). Round-0 cops (in no round's enemies left). A lower count or a new round removes the extra / old held cops; 0 turns it off and removes them; a new run and `gs.Crowd.Test` turn it off. |
 | `gs.Debug.AutoFire 0\|1` (cvar) | Prompt 61i, measuring: press fire every frame (the weapon still fires at its own rate, with its reloads). |
-| `gs.Crowd.KeepLook <Pitch>` (cvar) | Prompt 61i, measuring: every frame set the camera's pitch to this (e.g. -35; the yaw is left alone), against `gs.Debug.AutoFire`'s recoil. 0 = off. |
+| `gs.Crowd.KeepLook <Pitch>` (cvar) | Prompt 61i, measuring: every frame set the camera's pitch to this (e.g. -35; the yaw is left alone), against `gs.Debug.AutoFire`'s recoil. 0 = off. Since the fix after Prompt 67b it switches itself off when the play session (or map) ends. |
 | `gs.Crowd.RunRoute <Seconds> X1 Y1 X2 Y2 ...` | Prompt 67b, measuring: the player runs to each point (metres, world) in turn and loops, turning toward the run, for that long (0 stops). |
 
 Launch arg: `-GSSeed=N` fixes the run seed.
