@@ -200,6 +200,7 @@
       shadow.rotateX(-Math.PI / 2);
       K.mesh(shadow, new THREE.MeshBasicMaterial({ color: 0x05070c, transparent: true, opacity: 0.35, depthWrite: false }), 0, 0.05, 0, carM.g);
       if (!track || (theme && theme.light)) {   // headlights on the street (dusk or night), and on a track at night
+        carM.setLamps(true);
         const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0b8, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
         for (const sd of [-1, 1]) {   // one beam from each headlight, toed out a little so the two read apart
           const beam = K.mesh(K.headlightBeam(17, 0.35, 2.7), beamMat, carM.len / 2, 0.09, sd * (carM.wid / 2 - 0.32), carM.g);

@@ -337,6 +337,31 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
   | Body kits | Street +12% (rank 5, $11M): Street, Rally, Track Day, Clean · Amateur +22% (rank 8, $165M): Drift, Twin Turbo, Boosted · Pro +35% (rank 12, $7.7B): Pro, Widebody · Top +70% (rank 17, $1.1T): Time Attack, Kaido Racer |
   | Underglow | Underglow +12% (rank 11, $3B): cyan, pink, violet · Show +22% (rank 16, $44B): gold, rainbow |
 
+  - **Car models (being redone; the Kumo 180 is the sample).** A model with a shape in `src/carbody.js` is no longer
+    built from boxes. Its body is lofted from cross-sections along the car, so the bonnet and screens slope, the sides
+    tuck in towards the roof, the corners are chamfered, the wheel arches are cut out and the fenders rise over the
+    wheels. It is still low poly and flat shaded.
+    - **A shape is a few lines along the car** (`SHAPES`): the height of the centre line (bonnet, windscreen, roof,
+      rear screen, boot), the shoulder, the waist and the underside, the half width, and where the cab, the screens
+      and the doors are. `details()` adds what only that model has. The Kumo 180 is a wedge-nosed fastback coupe with
+      a glass hatch, a lamp band across the tail and pop-up headlamps: shut in daylight, raised with lit lenses at a
+      night venue and in Drift mode whenever the headlights are on (`setLamps` on the car's mesh).
+    - **On every shaped car:** side windows with pillars, door mirrors, door lines and handles, sills, a scuttle, a
+      number plate and an exhaust tip.
+    - **Wheels** (`carBody.wheel`): a tyre with rounded shoulders and a sidewall, a rim with a lip, a barrel set back
+      behind the face with a brake disc in it, then the rim design (spokes, deep dish, steel with holes). The rim
+      designs and colours are the ones on sale.
+    - **Kits on a shaped car:** the lip follows the nose, the skirts run between the arches, the arch flares follow
+      the wheel arches (the wheels move out with them) and the intercooler sits in the bumper. These are built into
+      the body. The other kit parts are still the old boxes, placed from the new body's heights; refitting all 12
+      kits comes with the other seven models.
+    - **Fewer pieces to draw.** A shaped car is three meshes (paint, everything else coloured per face, and the lamps,
+      which glow) plus one mesh per wheel, and cars that look the same share their geometry. A stock Kumo on
+      five-spokes went from 44 meshes and about 1,050 triangles to 10 meshes and about 4,200 triangles. Frame rate on
+      a phone has not been measured.
+    - The other seven models still use the old box build (`makeCarMesh` in `world.js` picks by model). Car sizes,
+      paints and finishes, underglow, and how cars drive or earn are unchanged.
+
   - **Body kits by level:** each kit adds its own look to its tier's base: Street kits a front lip and side skirts,
     Amateur kits wide arches too, Pro and Top kits the Pro wide body.
     - Street: **Street** (a lip spoiler), **Rally** (mud flaps, four round spotlights on the bumper, a roof vent),
@@ -521,6 +546,7 @@ src/audio.js      sound, made in the browser with the Web Audio API (no audio fi
 src/music.js      the music: two code-made tracks (house for the venue, drift for Drift mode) and their scheduler
 src/carsound.js   car sounds: the profile from a car's build, the rev model, and the engine, turbo and tyre synth
 src/tracks.js     venue track layouts, drawn from straights and arcs. No DOM, no Three.js
+src/carbody.js    shaped car bodies and wheels, as flat-shaded triangles. No DOM, no Three.js
 src/tougecore.js  Drift mode rules: the endless street, lapped tracks, handling, scoring, payout. No DOM, no Three.js
 src/touge.js      Drift mode in 3D: the street built in chunks ahead of the car, a venue track built once,
                   chase camera, steering, HUD
