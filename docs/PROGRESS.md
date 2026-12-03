@@ -45,7 +45,8 @@ pay mostly in items, and the hub's gambling is where money is made. **Single-pla
   bonuses for the next playthrough based on the total cash earned. Only prestige rewards survive it.
 - **Per-run progression** (reset on death): XP, level, and level-up upgrades. Since M2c levels are endless: no
   level cap, and the XP needed per level grows by a fixed amount.
-  - Each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
+  - Each level-up adds 2 MaxHealth, heals 10% of MaxHealth (since Prompt 72; a full heal before) and offers 3 random
+    upgrade cards.
   - Upgrades are Stat Boosts, Abilities (with Legendary abilities as a sub-group) or Weapons (automatic attacks; at
     most 3 per run). Each card rolls its own rarity (Common, Rare, Epic, Legendary), and a higher rarity gives a
     bigger pick. Nothing has a pick cap.
@@ -86,10 +87,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); **next are faster levels (72), then rerolls and Banish, the new cards, items and slot machines (73–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); **levels come about ten times as fast (72); **next are rerolls and Banish (73), then the new cards, items and slot machines (74–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Slide-hop chains and ramp boost" (Prompt 71), not pushed. The build is clean; `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Faster levels" (Prompt 72), not pushed. The build is clean; the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -194,7 +195,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 67b | The crowd on the Strip: the flow field only within 110 m of the player (`FlowFieldRadius`; a rebuild 1.75 → 0.73 ms), a cop on a cell it doesn't reach is moved; one walkable height per cell, ramps and low roofs walkable, 80 cm steps, cops drawn and hit at their cell's height, touch and the attack loop on the player's level only, piles merge within 2.2 m up or down; the crowd closes in as a swarm (straight lines when clear, a flank offset per cop, a blended field direction, a sidestep round the cop ahead); `gs.Crowd.RunRoute`; round 30 on the Strip p95 9.8 ms standing, 11.6 ms running; `Crowd.Strip` | 804097a |
 | Fix | `gs.Crowd.KeepLook` switches itself off when the play session ends (the camera pitch stayed locked after measuring) | 370b837 |
 | M2d 70 | Design update: movement, fast levels and items (docs only): level-up cards are numbers (9 new cards; Reload Speed and Bigger Mags out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items), slide-hop and ramp boost from the start, 10 XP for level 2 and +5 per level, +2 max health and a 10% heal per level, a 6 m pull range, rerolls every 10 levels and Banish, items from slot machines, run cash and banked cash; Prompts 71–83 planned | d41f610 |
-| M2d 71 | Slide-hop chains and ramp boost: a hop out of a slide keeps its speed in the air (×1.1 per hop up to `MaxChainSpeed` 1,800 × the Move Speed ratio; a ramp speed above it kept); landing with the slide held or pressed up to 0.15 s before slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5° doesn't slow or time out and gains 1,700 × sin(slope) cm/s a second up to `MaxRampSpeed` 2,250 × the ratio; `GetLastInputPressTime` on the ASC; `Movement.SlideHop` | (this commit) |
+| M2d 71 | Slide-hop chains and ramp boost: a hop out of a slide keeps its speed in the air (×1.1 per hop up to `MaxChainSpeed` 1,800 × the Move Speed ratio; a ramp speed above it kept); landing with the slide held or pressed up to 0.15 s before slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5° doesn't slow or time out and gains 1,700 × sin(slope) cm/s a second up to `MaxRampSpeed` 2,250 × the ratio; `GetLastInputPressTime` on the ASC; `Movement.SlideHop` | 5e480dd |
+| M2d 72 | Faster levels: `DA_XPCurve` 10 XP for level 2, +5 per level (6,370 to level 50); +2 MaxHealth and a heal of 10% of MaxHealth per level (`DA_LevelRewards.LevelUpHealFraction`, replaces the full heal); starting pull range 6 m (`GE_InitPlayerStats`); the choice screen's "+N more" follows the queue (`OnQueuedOffersChangedNative`); `Progression.FastLevels`; 13 tests updated for the new numbers | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6423,6 +6425,54 @@ unchanged.
   portal) still opened the town: the tests' run-map override is honoured while `GIsAutomationTesting` is true, and it
   stayed true after the MCP test run. Opening the Strip with `open` worked. See Known issues.
 
+### Prompt 72 — Faster levels
+Numbers, plus how several level-ups in a row are picked. Enemies and weapons are not rebalanced (later).
+- **The curve:** `DA_XPCurve` (`UGSXPCurve` class defaults; the asset uses them) `BaseXP` 10, `XPIncreasePerLevel` 5: level
+  2 costs 10, level 3 15 more, level 4 20 more; 6,370 XP in total reaches level 50 (table in Tuning values). A light guard
+  still pays 1 XP.
+- **What a level gives:** `GE_LevelUp_MaxHealth` +2 MaxHealth per level (was +10; the class default, which the asset
+  inherits). The full heal is gone: `UGSLevelRewards::LevelUpHealFraction` 0.1 (new, `DA_LevelRewards`) heals 10% of
+  MaxHealth after each level's rewards, through `UGSHealEffect` (`LevelUpHealEffect` can replace it), never above
+  MaxHealth and not for a dead player; several levels at once heal 10% each (`UGSProgressionComponent::ApplyLevelUpRewards`).
+  `UGSLevelRewards::FullHealEffect` is removed; `GE_FullHeal` / `UGSFullHealEffect` stay, unused. Still three cards per
+  level and a pause for each pick.
+- **Several level-ups at once:** already so since Prompt 19 (a pick that opens the next queued offer keeps the game paused;
+  the screen says "+N more upgrades after this"). Fixed here: the line went stale when offers were queued behind an open one
+  (one gain worth three levels showed "+1 more" with two waiting) and before the cards were revealed.
+  `UGSUpgradeComponent::OnQueuedOffersChangedNative` (new) fires when an offer is queued behind the open one, and the
+  choice screen refreshes the line on every offer change (`UGSUpgradeChoiceWidget::GetQueuedLabel` for tests).
+- **Pull range:** `GE_InitPlayerStats` PickupRadius 300 → 600. A Magnet pick stays +15% of the starting range per Common
+  pick (now +90 cm).
+- **Test** `Progression.FastLevels` (five checks, see the test table).
+- **Tests changed** (one line each):
+  - `Progression.XPAndLevels`: held the old curve (100 / +30); now 10 / +5 (26 XP → level 3 with 1 over).
+  - `Progression.EndlessLevels`: totals and HUD texts for the old curve (155,430 to level 100, "3,070") and a full heal;
+    now 25,245, "505", and 98 heals of 10% that fill Health again.
+  - `Progression.LevelUpRewards`: +10 per stack and a full heal; now +2 and 10% per level. Its new-run clamp check now sets
+    Health full first (the 10% heals no longer fill it).
+  - `Progression.LevelUpFeedback`: "+20" / "+30 Max Health" → "+4" / "+6"; the kill's orb is collected at XPGain 0.5,
+    since its 10 XP is now a level-up of its own and the next step needs two level-ups from one gain.
+  - `Upgrades.Offers`, `UI.UpgradeChoice`, `Upgrades.WeaponSlots`, `Checkpoint.SevenWeapons`: awarded a flat 100 XP for "one
+    level-up" (now five); they award the curve's level-2 cost. `Upgrades.Offers` also expects +2 MaxHealth and a 10% heal.
+  - `Economy.KillCombo`, `UI.RoundHUD`: `gs.XP.Add 100` / `200` for one level-up; now the XP to the next level
+    (`XPToNextLevel()` helper).
+  - `Economy.XPOrbs`: its 15 XP orb now levels up and pauses the game; the test takes the offers.
+  - `Economy.CashPickups`: its kills' XP orbs now level up and pause the game mid-wait; XPGain 0 (it checks cash only).
+  - `Upgrades.FireRateAndMagnet`: the base radius is 600 (was 300); the drop is placed 900 cm away (was 520) to stay
+    beyond it and inside Magnet ×10 (1,500); the orb's level-up offer is taken while the drop flies in.
+- **Tests run:** the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests,
+  `Upgrades.FireRateAndMagnet` and the other three changed tests (`Upgrades.WeaponSlots`, `Checkpoint.SevenWeapons`,
+  `UI.RoundHUD`): all pass. Full suite not run: other areas' tests that collect enemy XP orbs may now level up and pause
+  mid-wait (Known issues).
+- **PIE check** (the Strip, god mode, `gs.Debug.AutoPickUpgrades 1`, `gs.KillAll` every 2 s, every pickup vacuumed at each
+  clear; the `[round]` lines): level 4 after round 1 (50 kills, 50 XP), 8 after round 2 (102 kills, 130 XP), 12 after
+  round 3 (153 kills, 195 XP). 17 offers were taken in the three rounds.
+- **Decided here, to confirm:**
+  - The 10% heal is measured after that level's +2 (so 10% of the new MaxHealth).
+  - The heal goes through the health orbs' heal effect (so a heal over MaxHealth is clamped, nothing is banked).
+  - The level-up banner still lists only the "+N Max Health" line (no heal line).
+  - The "+N more" line follows the queue at once, also while the "LEVEL UP!" banner plays before the cards.
+
 ---
 
 ## Console commands and CVars
@@ -6508,7 +6558,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | MoveSpeed | Drives MaxWalkSpeed. Player value comes from DA_PlayerMovementSettings (900); enemies from UGSEnemyData ± variance. |
 | Damage | Outgoing damage multiplier (player 1.0). Enemies: scales melee AttackDamage / weapon Damage; round-scaled. |
 | FireRate | Refire multiplier (1.0): GA_Fire's refire interval divides by it. Raised by the Fire Rate upgrade. |
-| PickupRadius | Magnet radius in cm for cash pieces and XP orbs (player 300). Raised by the Magnet upgrade. |
+| PickupRadius | Magnet radius in cm for cash pieces and XP orbs (player 600 since Prompt 72; 300 before). Raised by the Magnet upgrade. |
 | XPGain | XP multiplier on kill XP (player 1.0; constructor default 1.0). |
 | ReloadSpeed | Reload time divisor for GA_Reload (constructor default 1.0, min 0.1). Not replicated yet. |
 | ExtraJumps | Air jumps; AGSCharacter keeps JumpMaxCount = 1 + ExtraJumps (constructor default 0, min 0). Not replicated yet. |
@@ -6549,14 +6599,14 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 
 | GE | Class | What it does |
 |---|---|---|
-| `GE_InitPlayerStats` | UGameplayEffect | Instant overrides: MaxHealth 100, Health 100, Damage 1, FireRate 1, PickupRadius 300, XPGain 1. Granted through DA_PlayerAbilitySet. |
+| `GE_InitPlayerStats` | UGameplayEffect | Instant overrides: MaxHealth 100, Health 100, Damage 1, FireRate 1, PickupRadius 600 (300 before Prompt 72), XPGain 1. Granted through DA_PlayerAbilitySet. |
 | `GE_Damage` | `UGSDamageEffect` | SetByCaller `Data.Damage` → IncomingDamage. Blocked by `State.Invulnerable` / `State.Dead` / `State.SafeZone`. All damage uses it. |
 | `GE_SafeZone` | `UGSSafeZoneEffect` | Infinite; grants `State.SafeZone`. AGSHubGameMode applies it to every player in the hub. |
 | `GE_Cooldown_Slide` | `UGSCooldownEffect_Slide` | Duration from `Data.Cooldown`; grants `Cooldown.Slide`. |
 | `GE_Cooldown_Dash` | `UGSCooldownEffect_Dash` | One stack per spent charge; grants `Cooldown.Dash`. |
 | `GE_EnemyRoundScaling` | `UGSEnemyRoundScalingEffect` | Infinite; MultiplyCompound MaxHealth / Damage from `Data.HealthMultiplier` / `Data.DamageMultiplier`. |
-| `GE_LevelUp_MaxHealth` | `UGSLevelUpMaxHealthEffect` | Infinite, stacking (no limit); +10 MaxHealth per stack, one stack per level-up (DA_LevelRewards). |
-| `GE_FullHeal` | `UGSFullHealEffect` | Instant; Health = target's current MaxHealth (attribute-based). Applied after level-up rewards. |
+| `GE_LevelUp_MaxHealth` | `UGSLevelUpMaxHealthEffect` | Infinite, stacking (no limit); +2 MaxHealth per stack (+10 before Prompt 72), one stack per level-up (DA_LevelRewards). |
+| `GE_FullHeal` | `UGSFullHealEffect` | Instant; Health = target's current MaxHealth (attribute-based). Unused since Prompt 72 (level-ups heal 10% per level through `UGSHealEffect`). |
 | `GE_Upgrade_ReloadSpeed` | `UGSUpgradeEffect_ReloadSpeed` | Infinite, one per upgrade (SetByCaller totals, Prompt 41); Multiply (Additive) 1 + total on ReloadSpeed (Data.UpgradeMultiplier) → +10% of base per Common pick (BaseValue on the DA_Upgrade_*). |
 | `GE_Upgrade_Damage` | `UGSUpgradeEffect_Damage` | Infinite, one per upgrade (SetByCaller totals, Prompt 41); Multiply (Additive) 1 + total on Damage (Data.UpgradeMultiplier) → +10% of base per Common pick (BaseValue on the DA_Upgrade_*). |
 | `GE_Upgrade_MoveSpeed` | `UGSUpgradeEffect_MoveSpeed` | Infinite, one per upgrade (SetByCaller totals, Prompt 41); Multiply (Additive) 1 + total on MoveSpeed (Data.UpgradeMultiplier) → +8% of base per Common pick (BaseValue on the DA_Upgrade_*). |
@@ -6587,7 +6637,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (93 since Prompt 71; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (94 since Prompt 72; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6629,10 +6679,11 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Economy.KillCombo` | DA_ComboSettings on the GameMode (2.5 s, x1/x1.25/x1.5/x2 steps, end on damage, no XP); step lookup at each boundary; kills 1–10 in a row: count +1, multiplier, cash drop = round(CashValue × multiplier), XP orb unchanged, window restarted, HUD count / multiplier / shown from 2, "10 COMBO" / "x2 CASH", best combo; a target dummy kill doesn't count; the window drains with game time and the HUD bar follows; a kill inside the window continues; it times out one window after the last kill (HUD hidden); pickups collected after the combo ended pay the kill-time multipliers; a level-up pause freezes the window (1 s real time), picking resumes it; god mode keeps the combo, health lost ends it (DamageTaken); override bEndComboOnDamage off / bApplyComboToXP on: XP orbs multiplied, damage keeps the combo; a new run ends it (Reset) and clears the best combo; gs.Run.Stats shows it. |
 | `Economy.HealthOrbs` | DA_CashSettings: chance 20%, heal 15, no lifetime, M_HealthOrb look larger than the XP orb, a sound; the Magnet card mentions health orbs; chance 0: 10 player kills drop none; chance 1: 5 kills drop 5; an orb worth 15 with no expiry and the orb look; at full health, standing on it: not attracted or collected (1.5 s); hurt to 60: collected, Health 75 (+15), run stats 1 orb / 15 healed, green popup; `gs.HealthOrb.Spawn 2` at 75: both collected, Health = MaxHealth (only 25 healed, 40 in total); a spawned orb at full health waits; the RoundClear vacuum collects it anyway, nothing healed over MaxHealth; a kill that isn't the player's drops none; a shot kill + its Powder Keg blast kill drop 2; a new run clears orbs and the stats; a dead player collects nothing. Game time ×4. |
 | `Economy.XPOrbs` | XPOrbLifetime 0; kill → no XP, one orb worth XPValue with the orb mesh / material, no expiry; cash expires (gs.Cash.Lifetime 1.5) but the orb stays, no blink; walking in collects it → XP = XPValue × XPGain 1.5, run stats XPEarned, "+N XP" popup at the collection point; out-of-reach orb waits, RoundClear vacuums it; gs.XP.Add is instant; a new run clears orbs on the ground; a dead player collects nothing. |
-| `Progression.XPAndLevels` | DA_XPCurve BaseXP 100 / XPIncreasePerLevel 30: L2 = 100, L3 = 130, L10 = 340, L51 = 1,570, L1000 = 30,040, every step +30 and the totals equal the per-level sums to level 300 (logs the table for L2–10, 25, 50, 100); partial XP; 260 XP → level 3 with 30 carried over (HUD level, bar, "LV 3", "30 / 160 XP"), one offer open + one queued; kill gives no XP but one orb; collected orb XP = XPValue × XPGain (×1, ×2); run stats XP/level; SetLevel 10 → 0 XP; level 10 → 60 + 7 XP in one gain (past the old cap of 50) queues one offer per level (50), the remainder carries over, a next level is always there; new run resets. |
-| `Progression.EndlessLevels` | Total XP to level 100 = 155,430; `gs.XP.Add` 100 → level 2 (measures the MaxHealth per level), then the rest in one `gs.XP.Add` → level 100, 0 XP, 3,070 for 101, total XP, run stats level 100; MaxHealth = base + 99 rewards and a full heal; HUD "LV 100", "0 / 3,070 XP", empty bar, MaxHealth; 99 offers (one open, 98 queued, paused; the first has a weapon card), taken one by one: each has 3 different cards and the queue goes down by one, 99 picks, no reroll used, unpaused; 1,535 XP → "1,535 / 3,070 XP", bar half; another 1,535 → level 101 ("LV 101", "0 / 3,100 XP"), one offer; `gs.XP.SetLevel 250` → level 250, 7,570 for 251, "LV 250"; a new run → level 1, "LV 1", "0 / 100 XP", base MaxHealth. |
-| `Progression.LevelUpRewards` | DA_LevelRewards wiring; +10 per stack; damaged → two level-ups → MaxHealth +20, Health full, 2 stacks, HUD health/level/XP follow; same in RoundClear; new run removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
-| `Progression.LevelUpFeedback` | DescribeRewards "+10" / "+20 Max Health"; kill → no popup, collected orb → "+XPValue XP" at the collection point; double level-up → banner "Level 3" + "+20 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+30"); 3 upgrade offers taken; banner/pulse/glow end. |
+| `Progression.XPAndLevels` | DA_XPCurve BaseXP 10 / XPIncreasePerLevel 5 (Prompt 72): L2 = 10, L3 = 15, L10 = 50, L51 = 255, L1000 = 5,000, every step +5 and the totals equal the per-level sums to level 300 (logs the table for L2–10, 25, 50, 100); partial XP; 26 XP → level 3 with 1 carried over (HUD level, bar, "LV 3", "1 / 20 XP"), one offer open + one queued; kill gives no XP but one orb; collected orb XP = XPValue × XPGain (×1, ×2); run stats XP/level; SetLevel 10 → 0 XP; level 10 → 60 + 7 XP in one gain (past the old cap of 50) queues one offer per level (50), the remainder carries over, a next level is always there; new run resets. |
+| `Progression.EndlessLevels` | Total XP to level 100 = 25,245 (Prompt 72); `gs.XP.Add` 10 → level 2 (measures the MaxHealth per level), then the rest in one `gs.XP.Add` → level 100, 0 XP, 505 for 101, total XP, run stats level 100; MaxHealth = base + 99 rewards and 98 heals of 10% bring Health back to full; HUD "LV 100", "0 / 505 XP", empty bar, MaxHealth; 99 offers (one open, 98 queued, paused; the first has a weapon card), taken one by one: each has 3 different cards and the queue goes down by one, 99 picks, no reroll used, unpaused; 250 XP → "250 / 505 XP", bar 250/505; another 255 → level 101 ("LV 101", "0 / 510 XP"), one offer; `gs.XP.SetLevel 250` → level 250, 1,255 for 251, "LV 250"; a new run → level 1, "LV 1", "0 / 10 XP", base MaxHealth. |
+| `Progression.FastLevels` | Prompt 72: 1) level 2 costs 10 XP (9 isn't enough) and level 3 15 more (14 isn't); 2) 6,370 XP in total gives exactly level 50 with 0 XP into it; 3) a level-up adds 2 MaxHealth and heals 10% of the new MaxHealth (Health set 50 under), not to full; 4) one XP gain worth three levels gives three offers in a row, the game paused before and after each pick until the last, the choice screen's line reading "+2 more", "+1 more", then hidden; 5) the starting pull range is 600 cm. About 0.5 s. |
+| `Progression.LevelUpRewards` | DA_LevelRewards wiring; a 10% heal per level; +2 per stack (Prompt 72); damaged → two level-ups → MaxHealth +4, Health 70 → 90.6 (two 10% heals, not full), 2 stacks, HUD health/level/XP follow; same in RoundClear; new run (from full Health) removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
+| `Progression.LevelUpFeedback` | DescribeRewards "+2" / "+4 Max Health" (Prompt 72); kill → no popup, collected orb (XPGain 0.5, so it stays under level 2) → "+5 XP" at the collection point; double level-up → banner "Level 3" + "+4 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+6"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
 | `UI.RoundHUD` | PreRound: "ROUND 1", "PRE-ROUND", countdown "Round 1 in 3…" → "… 2…" a second later, no enemy count, ROUND 1 banner, no icons; gs.Round.Set 2 restarts text + countdown and shows ROUND 2; a level-up hides it and queues it again (LEVEL UP!, offer open, paused); 3.5 s with the cards up: still waiting; the pick replays ROUND 2; icons: picked upgrade x1 → same again x2 (one icon) → another upgrade (two icons); Combat: "COMBAT", no countdown, "N guards · N specials" ("cops" before Prompt 66e), a light cop's kill lowers "enemies left" by one (since Prompt 66; was any kill); round 3 rolls in during round 2 (still COMBAT, no countdown); round 2's clear shows the pop-up, never a ROUND CLEAR banner; a level-up during the pop-up, then two skips start round 5 with the cards up → the stale ROUND 4 is dropped, pop-ups 2–4 and ROUND 5 show one at a time after LEVEL UP!; no frame with a banner or pop-up over LEVEL UP! or an open offer; a new run clears the icons. |
 | `Profile.PermanentCash` | Test slot; reset deletes the save; pickup → profile + HUD + CashEarned; spend / no overspend; no save on change; a round's clear pays its bonus into the profile and saves at the clear (one more round-clear save, bonus included, version, no owned items); new run resets CashEarned but keeps the balance; death saves; balance survives death + return to the hub (the hub's HUD shows it); quitting saves it and the next PIE session (new GameInstance) loads it (HUD too); `gs.Profile.Reset` through the console → 0 and no save file. |
@@ -6803,21 +6854,22 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - Health orbs: 20% chance per player kill (run stream), heal 15 (never over MaxHealth), same toss / magnet /
     vacuum, ignored at full health (except by the vacuum), no lifetime, sphere ×0.42 with M_HealthOrb, pulse ±12%
     at 1 Hz. On average one in five kills drops one: a round 5 wave (13 enemies) drops about 2.6 orbs, ~39 health.
-- **XP** (DA_XPCurve, since Prompt 45; no level cap): `BaseXP` 100 for level 2, then `XPIncreasePerLevel` +30 more
-  for every level after that (XP from the previous level = 100 + 30 × (level − 2)):
+- **XP** (DA_XPCurve, since Prompt 72; no level cap): `BaseXP` 10 for level 2, then `XPIncreasePerLevel` +5 more for
+  every level after that (XP from the previous level = 10 + 5 × (level − 2)):
 
   | Level | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 25 | 50 | 100 |
   |---|---|---|---|---|---|---|---|---|---|---|---|---|
-  | XP from the previous level | 100 | 130 | 160 | 190 | 220 | 250 | 280 | 310 | 340 | 790 | 1,540 | 3,070 |
-  | Total from level 1 | 100 | 230 | 390 | 580 | 800 | 1,050 | 1,330 | 1,640 | 1,980 | 10,680 | 40,180 | 155,430 |
+  | XP from the previous level | 10 | 15 | 20 | 25 | 30 | 35 | 40 | 45 | 50 | 125 | 250 | 505 |
+  | Total from level 1 | 10 | 25 | 45 | 70 | 100 | 135 | 175 | 220 | 270 | 1,620 | 6,370 | 25,245 |
 
-  - The old curve (+25% per level, cap 50) needed 596 for level 10, ~16,900 for level 25 and 4.48 M for level 50.
-  - XP per enemy (orb value): BeatCop 10, PatrolOfficer 15. DT_Waves rounds 1–5 drop 40 / 65 / 90 / 115 / 150 XP;
-    generated waves about 8.3 XP per budget point (round 10: 19 enemies, 245 XP; round 20: 36–37 enemies, 455–460 XP).
-  - **Levels per cleared round** (every enemy killed and every orb collected, XPGain 1, clearing every round from 1):
-    round 1 0.4 (40 of the 100 for level 2), round 5 ~0.9 (150 XP at level 3–4, which needs 160–190), round 10 ~0.8
-    (245 XP at level 7–8, 280–310), round 20 ~0.85 (460 XP at level 16, 550). Because both the XP per round and the XP
-    per level grow linearly, a cleared round stays worth a little under one level all the way up.
+  - Prompt 45 to 71 the curve was 100 for level 2, then +30 per level (1,980 for level 10, 40,180 for level 50); before
+    that +25% per level with a cap of 50.
+  - XP per enemy (orb value, flat): a light guard 1, the full Bouncer 10, the Armed Guard 15, Runner 5 (see the enemy
+    table for the specials). Each level-up: +2 MaxHealth and a heal of 10% of MaxHealth (`DA_LevelRewards`
+    `LevelUpHealFraction` 0.1), one card offer.
+  - **Levels at the end of rounds 1–3** (PIE, the Strip, `gs.KillAll` every 2 s, every pickup collected, Prompt 72): level
+    4 after round 1 (50 XP), 8 after round 2 (130 XP), 12 after round 3 (195 XP). Enemies aren't retuned to this pace yet
+    (the rebalance).
 - **Kill combo** (DA_ComboSettings): 2.5 s window, restarted by every kill. Cash x1 from 1 kill, x1.25 from 3,
   x1.5 from 6 and x2 from 10. Damage ends it; XP isn't multiplied.
   - Beat Cop drops: $10 / $13 / $15 / $20.
@@ -6928,6 +6980,13 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Faster levels (Prompt 72):
+  - A full enemy's XP orb (10–40 XP) is now a level-up or more on its own early in a run, and a level-up pauses the game.
+    Tests outside the areas run in Prompt 72 (Round, Enemies, Crowd, Upgrades, Weapons, Map, …) that collect XP orbs and
+    then wait on game time may stall; the full suite at the end of the block will show which. The fix is the one used
+    here: XPGain 0 in a test that doesn't check XP, or take the offers (`PickAllUpgradeOffers`).
+  - `GE_FullHeal` / `UGSFullHealEffect` are unused (kept).
+  - Enemies aren't retuned to the new pace (the rebalance).
 - Slide-hop chains (Prompt 71):
   - After automation tests in the same editor session, `gs.Market.Return` and the Start Run portal still open the town:
     the tests' run-map override is honoured while `GIsAutomationTesting` is true, and it stayed true after an MCP test run.
@@ -7614,8 +7673,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 70. ~~**Design update — movement, fast levels and items.**~~ Done (docs only; see **Design update — movement, fast levels
     and items (2026-12-02)**). It replaces the old plan for 68 onwards.
 71. ~~**Slide-hop and ramp boost.**~~ Done (see Prompt 71).
-72. **Faster levels:** 10 XP for level 2, +5 per level; +2 max health and a 10% heal per level; level-ups earned together
-    picked back to back; starting pull range 6 m.
+72. ~~**Faster levels.**~~ Done (see Prompt 72).
 73. **Rerolls and Banish:** 3 rerolls plus one every 10 levels; 3 banishes per run.
 74. **The number cards:** the nine new cards, the falling chance for Move Speed, Magnet and XP Gain; Reload Speed, Bigger
     Mags and the seven future items leave the cards.

@@ -468,7 +468,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")
 	TObjectPtr<UGSXPCurve> XPCurve;
 
-	/** Gameplay Effects granted on level-up + the full heal after them (DA_LevelRewards). */
+	/** Gameplay Effects granted on level-up and the 10% heal per level (DA_LevelRewards). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")
 	TObjectPtr<UGSLevelRewards> LevelRewards;
 

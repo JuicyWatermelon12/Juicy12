@@ -248,6 +248,11 @@ void UGSUpgradeComponent::QueueOffer(const TCHAR* Source)
 	{
 		OpenNextOffer();
 	}
+	else
+	{
+		// Queued behind the open offer: the choice screen's "+N more" line follows.
+		OnQueuedOffersChangedNative.Broadcast();
+	}
 }
 
 void UGSUpgradeComponent::OpenNextOffer()

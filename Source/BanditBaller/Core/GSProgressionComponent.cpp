@@ -6,6 +6,7 @@
 #include "GSXPCurve.h"
 #include "GSLevelRewards.h"
 #include "GSAttributeSet.h"
+#include "GSGameplayEffects.h"
 #include "GSGameplayTags.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -138,6 +139,8 @@ void UGSProgressionComponent::ApplyLevelUpRewards(int32 FirstLevel, int32 LastLe
 	}
 
 	TArray<TSubclassOf<UGameplayEffect>> Effects;
+	const TSubclassOf<UGameplayEffect> HealEffect = Rewards->LevelUpHealEffect
+		? Rewards->LevelUpHealEffect : TSubclassOf<UGameplayEffect>(UGSHealEffect::StaticClass());
 	for (int32 Level = FirstLevel; Level <= LastLevel; ++Level)
 	{
 		Effects.Reset();
@@ -155,15 +158,18 @@ void UGSProgressionComponent::ApplyLevelUpRewards(int32 FirstLevel, int32 LastLe
 				RewardEffectHandles.AddUnique(Handle); // stacking effects return the same handle
 			}
 		}
-	}
 
-	// Full heal to the new MaxHealth through a GE (not for a dead player).
-	if (Rewards->FullHealEffect && !ASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
-	{
-		const FGameplayEffectSpecHandle Heal = ASC->MakeOutgoingSpec(Rewards->FullHealEffect, 1.f, ASC->MakeEffectContext());
-		if (Heal.IsValid())
+		// Each level heals a share of MaxHealth (after this level's rewards), through GE (not for a dead player). The
+		// attribute set keeps Health at or below MaxHealth.
+		if (Rewards->LevelUpHealFraction > 0.f && HealEffect && !ASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
 		{
-			ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
+			const float Amount = Rewards->LevelUpHealFraction * ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute());
+			const FGameplayEffectSpecHandle Heal = ASC->MakeOutgoingSpec(HealEffect, 1.f, ASC->MakeEffectContext());
+			if (Heal.IsValid() && Amount > 0.f)
+			{
+				Heal.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Heal, Amount);
+				ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
+			}
 		}
 	}
 

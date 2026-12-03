@@ -219,6 +219,8 @@ public:
 	/** Native versions of the two events above, for C++ listeners (UI bases, tests); fired at the same time. */
 	FGSOnUpgradeOfferChangedNative OnUpgradeOfferChangedNative;
 	FGSOnRerollsLeftChangedNative OnRerollsLeftChangedNative;
+	/** The number of offers waiting behind the open one changed (Prompt 72: the choice screen's "+N more" line). */
+	FSimpleMulticastDelegate OnQueuedOffersChangedNative;
 
 private:
 	UFUNCTION()

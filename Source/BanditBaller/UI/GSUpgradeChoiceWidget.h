@@ -51,6 +51,8 @@ public:
 	int32 GetSelectedIndex() const { return SelectedIndex; }
 	FText GetRerollLabel() const;
 	bool IsRerollEnabled() const;
+	/** "+N more upgrades after this", or empty while it is hidden (nothing queued). */
+	FString GetQueuedLabel() const;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -130,6 +132,7 @@ private:
 	void LockInput();
 	void UpdateRerollButton();
 	void UpdateQueuedText();
+	FDelegateHandle QueuedOffersChangedHandle;
 	void SetSelectedIndex(int32 NewIndex);
 	double GetRealTime() const;
 

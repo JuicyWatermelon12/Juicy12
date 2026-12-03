@@ -9,7 +9,8 @@
 /**
  * Player level curve (DA_XPCurve, set on BP_GSGameMode). Read on the server by UGSProgressionComponent.
  * Levels are endless (no cap). The XP needed from level L-1 to level L grows by a fixed amount each level:
- * BaseXP for level 2, then + XPIncreasePerLevel for every level after that (100, 130, 160, ...).
+ * BaseXP for level 2, then + XPIncreasePerLevel for every level after that (10, 15, 20, ... since Prompt 72; 6,370 XP
+ * in total reaches level 50).
  */
 UCLASS(BlueprintType, Const)
 class BANDITBALLER_API UGSXPCurve : public UPrimaryDataAsset
@@ -45,9 +46,9 @@ public:
 
 	/** XP needed for the first level-up (level 1 -> 2). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "XP", meta = (ClampMin = "1"))
-	int32 BaseXP = 100;
+	int32 BaseXP = 10;
 
 	/** How much more XP each level after level 2 needs than the one before it. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "XP", meta = (ClampMin = "0"))
-	int32 XPIncreasePerLevel = 30;
+	int32 XPIncreasePerLevel = 5;
 };

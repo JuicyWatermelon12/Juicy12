@@ -128,7 +128,7 @@ MCP `spawn_enemies`) keep the code names.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
-    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71 done); until each is built the code follows the
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71 and 72 done); until each is built the code follows the
     lines after this list.
     - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
       slot machines (and later the other gambling games).
@@ -147,13 +147,14 @@ MCP `spawn_enemies`) keep the code names.
       Each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely, never below a fifth of its start.
     - **Offers:** three cards, only the first offer's weapon card guaranteed; 3 rerolls plus one every 10 levels; 3
       banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back.
-    - **Levels:** 10 XP for level 2, then +5 per level; a standard run ends at level 50–200. Each level +2 MaxHealth and a
+    - **Levels** (built in Prompt 72): 10 XP for level 2, then +5 per level; a standard run ends at level 50–200. Each level +2 MaxHealth and a
       10% heal. Starting pull range 6 m. Enemies are retuned to this pace in the rebalance, not before.
     - **Items:** Dash (+1 charge, limit 12), Extra Jump (+1, limit 12), Wall Kick (limit 5), Wall Run, Momentum, Trample
       (Legendary only), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind (Legendary only), Spiked Jacket.
       An item at its limit stops dropping; the first item of a run is Dash or Extra Jump; about 15–20 items by round 15.
     - **Run cash** pays for the slot machines (on the Strip's event spots); what is left is banked.
-  - Today: each level-up fully heals, adds MaxHealth, and offers 3 random upgrade cards.
+  - Today: each level-up adds 2 MaxHealth, heals 10% of MaxHealth and offers 3 random upgrade cards (Prompt 72; 10 XP for
+    level 2, +5 per level; starting pull range 6 m).
   - Today every upgrade is in one of three categories:
     - **Stat Boosts:** Damage, Fire Rate, Reload Speed, Move Speed, Magnet, Bigger Mags, Loaded Dice.
     - **Abilities:** Extra Jump, Dash Charge, Floating Shield, Piercing Rounds, Leech, Powder Keg. **Legendary

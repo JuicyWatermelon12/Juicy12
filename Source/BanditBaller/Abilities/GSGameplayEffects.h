@@ -66,7 +66,7 @@ public:
 
 /**
  * Level-up reward (GE_LevelUp_MaxHealth derives from this). Infinite, stacks by target without limit; each stack adds
- * the modifier magnitude (default +10, edit it on the asset) to MaxHealth. UGSProgressionComponent adds one stack per
+ * the modifier magnitude (default +2 since Prompt 72, was +10; edit it on the asset) to MaxHealth. UGSProgressionComponent adds one stack per
  * level-up through UGSLevelRewards and removes all stacks when progression resets.
  */
 UCLASS()

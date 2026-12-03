@@ -49,6 +49,7 @@ bool UGSUpgradeChoiceWidget::TryBindUpgrades()
 	BoundUpgrades = Upgrades;
 	Upgrades->OnUpgradeOfferChanged.AddUniqueDynamic(this, &UGSUpgradeChoiceWidget::HandleOfferChanged);
 	Upgrades->OnRerollsLeftChanged.AddUniqueDynamic(this, &UGSUpgradeChoiceWidget::HandleRerollsLeftChanged);
+	QueuedOffersChangedHandle = Upgrades->OnQueuedOffersChangedNative.AddUObject(this, &UGSUpgradeChoiceWidget::UpdateQueuedText);
 
 	// Bound late with an offer already open (e.g. the PlayerState replicated after this widget was made).
 	if (Upgrades->HasOpenOffer())
@@ -64,6 +65,7 @@ void UGSUpgradeChoiceWidget::UnbindUpgrades()
 	{
 		Upgrades->OnUpgradeOfferChanged.RemoveDynamic(this, &UGSUpgradeChoiceWidget::HandleOfferChanged);
 		Upgrades->OnRerollsLeftChanged.RemoveDynamic(this, &UGSUpgradeChoiceWidget::HandleRerollsLeftChanged);
+		Upgrades->OnQueuedOffersChangedNative.Remove(QueuedOffersChangedHandle);
 	}
 	BoundUpgrades.Reset();
 }
@@ -117,6 +119,8 @@ void UGSUpgradeChoiceWidget::LockInput()
 void UGSUpgradeChoiceWidget::HandleOfferChanged(EGSUpgradeOfferChange Change)
 {
 	APlayerController* PC = GetOwningPlayer();
+	// "+N more" follows every change, also before the cards are revealed.
+	UpdateQueuedText();
 	switch (Change)
 	{
 	case EGSUpgradeOfferChange::Opened:
@@ -302,6 +306,11 @@ FText UGSUpgradeChoiceWidget::GetRerollLabel() const
 bool UGSUpgradeChoiceWidget::IsRerollEnabled() const
 {
 	return RerollButton && RerollButton->GetIsEnabled();
+}
+
+FString UGSUpgradeChoiceWidget::GetQueuedLabel() const
+{
+	return QueuedText && QueuedText->GetVisibility() != ESlateVisibility::Collapsed ? QueuedText->GetText().ToString() : FString();
 }
 
 // ---------------------------------------------------------------------------

@@ -257,6 +257,14 @@ namespace GSTests
 		return Picked;
 	}
 
+	/** The raw XP (gs.XP.Add) that takes the local player exactly to the next level (Prompt 72: tests no longer use 100). */
+	FString XPToNextLevel()
+	{
+		const AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		const UGSProgressionComponent* Progression = PS ? PS->GetProgressionComponent() : nullptr;
+		return FString::FromInt(Progression ? FMath::Max(Progression->GetXPForNextLevel() - Progression->GetCurrentXP(), 1) : 1);
+	}
+
 	/** Spawns one enemy near the player (server) for target-side tests. */
 	AGSEnemyCharacter* SpawnTestEnemy()
 	{
@@ -2245,6 +2253,8 @@ bool FGSCashPickupsTest::RunTest(const FString& Parameters)
 		}
 		GameMode->SetRound(1);
 		GameMode->SetRoundTimerPaused(true);
+		// Since Prompt 72 the kills' XP orbs (10 XP each) level up and pause the game; this test checks cash only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		GetPlayer()->TeleportTo(State->PlayerHome, FRotator::ZeroRotator);
@@ -2484,6 +2494,9 @@ bool FGSXPOrbsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("+N XP popup shown"), HUD && HUD->GetActiveXPPopupTotal() >= S->ExpectedXP);
 		TestTrue(TEXT("Popup where the orb was collected"), HUD && HUD->GetLastXPPopupAnchor().Equals(GetCashSubsystem()->GetLastXPCollectLocation(), 1.f));
 
+		// Since Prompt 72 that orb (15 XP) is a level-up: take the offer so the world runs again.
+		PickAllUpgradeOffers();
+
 		GetPlayer()->TeleportTo(S->PlayerHome, FRotator::ZeroRotator);
 		S->TotalBefore = GetPlayerTotalXP();
 		KillEnemyForCash(this, S->EnemyAt, S->DropOrigin, S->CashValue);
@@ -2501,6 +2514,7 @@ bool FGSXPOrbsTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		TestEqual(TEXT("The vacuum paid the orb"), GetPlayerTotalXP() - S->TotalBefore, S->ExpectedXP);
+		PickAllUpgradeOffers(); // the vacuumed orb may level up too (Prompt 72)
 
 		const int32 Before = GetPlayerTotalXP();
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("5") });
@@ -2569,24 +2583,24 @@ bool FGSXPAndLevelsTest::RunTest(const FString& Parameters)
 			return;
 		}
 
-		// Curve (DA_XPCurve): level 2 = 100 XP, then +30 more for each level after that. No cap.
-		TestEqual(TEXT("DA_XPCurve BaseXP"), Curve->BaseXP, 100);
-		TestEqual(TEXT("DA_XPCurve XPIncreasePerLevel"), Curve->XPIncreasePerLevel, 30);
+		// Curve (DA_XPCurve): level 2 = 10 XP, then +5 more for each level after that (Prompt 72). No cap.
+		TestEqual(TEXT("DA_XPCurve BaseXP"), Curve->BaseXP, 10);
+		TestEqual(TEXT("DA_XPCurve XPIncreasePerLevel"), Curve->XPIncreasePerLevel, 5);
 		TestEqual(TEXT("XP to reach level 1"), Curve->GetXPToReachLevel(1), 0);
-		TestEqual(TEXT("XP to reach level 2"), Curve->GetXPToReachLevel(2), 100);
-		TestEqual(TEXT("XP to reach level 3 (+30)"), Curve->GetXPToReachLevel(3), 130);
-		TestEqual(TEXT("XP to reach level 10"), Curve->GetXPToReachLevel(10), 340);
-		TestEqual(TEXT("XP to reach level 51 (past the old cap)"), Curve->GetXPToReachLevel(51), 1570);
-		TestEqual(TEXT("XP to reach level 1000"), Curve->GetXPToReachLevel(1000), 30040);
+		TestEqual(TEXT("XP to reach level 2"), Curve->GetXPToReachLevel(2), 10);
+		TestEqual(TEXT("XP to reach level 3 (+5)"), Curve->GetXPToReachLevel(3), 15);
+		TestEqual(TEXT("XP to reach level 10"), Curve->GetXPToReachLevel(10), 50);
+		TestEqual(TEXT("XP to reach level 51 (past the old cap)"), Curve->GetXPToReachLevel(51), 255);
+		TestEqual(TEXT("XP to reach level 1000"), Curve->GetXPToReachLevel(1000), 5000);
 		bool bStepsEqual = true;
 		int64 Sum = 0;
 		for (int32 Level = 2; Level <= 300; ++Level)
 		{
-			bStepsEqual &= Level == 2 || Curve->GetXPToReachLevel(Level) - Curve->GetXPToReachLevel(Level - 1) == 30;
+			bStepsEqual &= Level == 2 || Curve->GetXPToReachLevel(Level) - Curve->GetXPToReachLevel(Level - 1) == 5;
 			Sum += Curve->GetXPToReachLevel(Level);
 			bStepsEqual &= Curve->GetTotalXPToReachLevel(Level) == Sum;
 		}
-		TestTrue(TEXT("Each level needs exactly 30 more, and the totals match the per-level sum (to level 300)"), bStepsEqual);
+		TestTrue(TEXT("Each level needs exactly 5 more, and the totals match the per-level sum (to level 300)"), bStepsEqual);
 		FString Table;
 		for (const int32 Level : { 2, 3, 4, 5, 6, 7, 8, 9, 10, 25, 50, 100 })
 		{
@@ -2599,23 +2613,23 @@ bool FGSXPAndLevelsTest::RunTest(const FString& Parameters)
 		GameMode->RestartRunWithSeed(777);
 		TestEqual(TEXT("Start level"), Progression->GetLevel(), 1);
 		TestEqual(TEXT("Start XP"), Progression->GetCurrentXP(), 0);
-		TestEqual(TEXT("XP for level 2"), Progression->GetXPForNextLevel(), 100);
+		TestEqual(TEXT("XP for level 2"), Progression->GetXPForNextLevel(), 10);
 		TestEqual(TEXT("XPGain default"), ASC->GetNumericAttribute(UGSAttributeSet::GetXPGainAttribute()), 1.f, 0.001f);
 
 		// Partial XP, then one big gain: two level-ups in a row with the remainder carried over.
-		GameMode->AwardXP(PS, 60.f, false);
-		TestEqual(TEXT("60 XP stays in level 1"), Progression->GetLevel(), 1);
-		TestEqual(TEXT("60 XP into level 1"), Progression->GetCurrentXP(), 60);
-		GameMode->AwardXP(PS, 200.f, false);
-		TestEqual(TEXT("260 XP -> level 3"), Progression->GetLevel(), 3);
-		TestEqual(TEXT("Leftover carries over (260 - 100 - 130)"), Progression->GetCurrentXP(), 30);
+		GameMode->AwardXP(PS, 6.f, false);
+		TestEqual(TEXT("6 XP stays in level 1"), Progression->GetLevel(), 1);
+		TestEqual(TEXT("6 XP into level 1"), Progression->GetCurrentXP(), 6);
+		GameMode->AwardXP(PS, 20.f, false);
+		TestEqual(TEXT("26 XP -> level 3"), Progression->GetLevel(), 3);
+		TestEqual(TEXT("Leftover carries over (26 - 10 - 15)"), Progression->GetCurrentXP(), 1);
 		TestEqual(TEXT("XP for level 4"), Progression->GetXPForNextLevel(), Curve->GetXPToReachLevel(4));
 		if (const UGSHUDWidget* HUD = PC->GetGSHUD())
 		{
 			TestEqual(TEXT("HUD level follows OnLevelUp"), HUD->GetDisplayedLevel(), 3);
-			TestEqual(TEXT("HUD XP bar fill"), HUD->GetDisplayedXPPercent(), 30.f / Curve->GetXPToReachLevel(4), 0.001f);
+			TestEqual(TEXT("HUD XP bar fill"), HUD->GetDisplayedXPPercent(), 1.f / Curve->GetXPToReachLevel(4), 0.001f);
 			TestEqual(TEXT("HUD level label"), HUD->GetLevelLabelText(), FString(TEXT("LV 3")));
-			TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("30 / 160 XP")));
+			TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("1 / 20 XP")));
 		}
 		else
 		{
@@ -2664,7 +2678,7 @@ bool FGSXPAndLevelsTest::RunTest(const FString& Parameters)
 
 		// Run stats.
 		const int32 MeleeXP = S->MeleeXP;
-		TestEqual(TEXT("Run stats XP earned"), Stats->GetXPEarned(), 260 + MeleeXP * 3);
+		TestEqual(TEXT("Run stats XP earned"), Stats->GetXPEarned(), 26 + MeleeXP * 3);
 		TestEqual(TEXT("Run stats level reached"), Stats->GetLevelReached(), Progression->GetLevel());
 
 		// Debug set level: exactly level N with 0 XP into it.
@@ -2734,7 +2748,7 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		return C;
 	};
 
-	// Damage, level up once (XP for exactly the next level), check +1 stack and full health (and the HUD).
+	// Damage, level up once (XP for exactly the next level), check +1 stack and a 10% heal, not to full (and the HUD; Prompt 72).
 	auto LevelUpOnceDamaged = [this, State, GetContext](const TCHAR* Where, float Damage, int32 ExpectedStacks)
 	{
 		const FContext C = GetContext();
@@ -2746,10 +2760,12 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		ApplyDamage(C.ASC, Damage);
 		TestTrue(FString::Printf(TEXT("%s: damaged before the level-up"), Where), GetHealth(C.ASC) < GetMaxHealth(C.ASC));
 		const int32 LevelBefore = C.Progression->GetLevel();
+		const float HealthBefore = GetHealth(C.ASC);
 		C.GameMode->AwardXP(C.PS, static_cast<float>(C.Progression->GetXPForNextLevel()), false);
 		TestEqual(FString::Printf(TEXT("%s: one level gained"), Where), C.Progression->GetLevel(), LevelBefore + 1);
 		TestEqual(FString::Printf(TEXT("%s: MaxHealth +%d stacks"), Where, ExpectedStacks), GetMaxHealth(C.ASC), State->BaseMaxHealth + ExpectedStacks * State->PerStack, 0.01f);
-		TestEqual(FString::Printf(TEXT("%s: fully healed"), Where), GetHealth(C.ASC), GetMaxHealth(C.ASC), 0.01f);
+		const float ExpectedHealth = FMath::Min(HealthBefore + 0.1f * GetMaxHealth(C.ASC), GetMaxHealth(C.ASC));
+		TestEqual(FString::Printf(TEXT("%s: healed 10%% of MaxHealth (%.1f -> %.1f)"), Where, HealthBefore, GetHealth(C.ASC)), GetHealth(C.ASC), ExpectedHealth, 0.01f);
 		if (C.HUD)
 		{
 			TestEqual(FString::Printf(TEXT("%s: HUD MaxHealth"), Where), C.HUD->GetDisplayedMaxHealth(), GetMaxHealth(C.ASC), 0.01f);
@@ -2767,7 +2783,7 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		const UGSXPCurve* Curve = C.GameMode ? C.GameMode->GetXPCurve() : nullptr;
 		if (!TestTrue(TEXT("Context"), C.IsValid()) || !TestNotNull(TEXT("LevelRewards on the GameMode (DA_LevelRewards)"), Rewards)
 			|| !TestNotNull(TEXT("XP curve"), Curve) || !TestTrue(TEXT("At least one every-level reward"), Rewards->EveryLevelEffects.Num() > 0)
-			|| !TestNotNull(TEXT("Full heal effect"), Rewards->FullHealEffect.Get()))
+			|| !TestEqual(TEXT("A 10% heal per level (DA_LevelRewards)"), Rewards->LevelUpHealFraction, 0.1f, 0.0001f))
 		{
 			return;
 		}
@@ -2784,21 +2800,21 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		{
 			StackCDO->Modifiers[0].ModifierMagnitude.GetStaticMagnitudeIfPossible(1.f, State->PerStack);
 		}
-		TestEqual(TEXT("+10 MaxHealth per stack"), State->PerStack, 10.f, 0.001f);
+		TestEqual(TEXT("+2 MaxHealth per stack (Prompt 72)"), State->PerStack, 2.f, 0.001f);
 		State->BaseMaxHealth = GetMaxHealth(C.ASC);
 
-		// Damaged, then two level-ups from one XP gain: +20 MaxHealth, full health.
+		// Damaged, then two level-ups from one XP gain: +4 MaxHealth, and 10% of MaxHealth healed per level (70 -> 80.2 -> 90.6).
 		ApplyDamage(C.ASC, 30.f);
 		TestEqual(TEXT("Took 30 damage"), GetHealth(C.ASC), State->BaseMaxHealth - 30.f, 0.01f);
 		C.GameMode->AwardXP(C.PS, static_cast<float>(Curve->GetTotalXPToReachLevel(3)), false);
 		TestEqual(TEXT("Two level-ups -> level 3"), C.Progression->GetLevel(), 3);
-		TestEqual(TEXT("MaxHealth +20 after two level-ups"), GetMaxHealth(C.ASC), State->BaseMaxHealth + 20.f, 0.01f);
-		TestEqual(TEXT("Health full after level-ups"), GetHealth(C.ASC), GetMaxHealth(C.ASC), 0.01f);
+		TestEqual(TEXT("MaxHealth +4 after two level-ups"), GetMaxHealth(C.ASC), State->BaseMaxHealth + 4.f, 0.01f);
+		TestEqual(TEXT("Two 10% heals, not to full"), GetHealth(C.ASC), State->BaseMaxHealth - 30.f + 0.1f * (State->BaseMaxHealth + 2.f) + 0.1f * (State->BaseMaxHealth + 4.f), 0.01f);
 		TestEqual(TEXT("Two MaxHealth stacks"), C.ASC->GetGameplayEffectCount(State->StackEffect, nullptr), 2);
 		if (TestNotNull(TEXT("HUD"), C.HUD))
 		{
-			TestEqual(TEXT("HUD MaxHealth follows"), C.HUD->GetDisplayedMaxHealth(), State->BaseMaxHealth + 20.f, 0.01f);
-			TestEqual(TEXT("HUD Health follows"), C.HUD->GetDisplayedHealth(), State->BaseMaxHealth + 20.f, 0.01f);
+			TestEqual(TEXT("HUD MaxHealth follows"), C.HUD->GetDisplayedMaxHealth(), State->BaseMaxHealth + 4.f, 0.01f);
+			TestEqual(TEXT("HUD Health follows"), C.HUD->GetDisplayedHealth(), GetHealth(C.ASC), 0.01f);
 			TestEqual(TEXT("HUD level still follows"), C.HUD->GetDisplayedLevel(), 3);
 			TestEqual(TEXT("HUD XP bar still follows (0 XP into level 3)"), C.HUD->GetDisplayedXPPercent(), 0.f, 0.001f);
 		}
@@ -2821,7 +2837,9 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		// A new run removes the stacks; Health is clamped to the lower MaxHealth.
+		// A new run removes the stacks; Health is clamped to the lower MaxHealth. Health is set full first: since Prompt 72 the
+		// level-ups heal 10% each and no longer fill it, so it would already be under the base MaxHealth.
+		C.ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetMaxHealth(C.ASC));
 		C.GameMode->RestartRunWithSeed(902);
 		TestEqual(TEXT("New run: level 1"), C.Progression->GetLevel(), 1);
 		TestEqual(TEXT("New run: no MaxHealth stacks"), C.ASC->GetGameplayEffectCount(State->StackEffect, nullptr), 0);
@@ -2868,15 +2886,17 @@ bool FGSLevelUpFeedbackTest::RunTest(const FString& Parameters)
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->RestartRunWithSeed(903);
 
-		// Reward text comes from the reward effects (no second copy of the +10).
-		TestEqual(TEXT("Describe one level"), Rewards->DescribeRewards(2, 2).ToString(), FString(TEXT("+10 Max Health")));
-		TestEqual(TEXT("Describe two levels"), Rewards->DescribeRewards(2, 3).ToString(), FString(TEXT("+20 Max Health")));
+		// Reward text comes from the reward effects (no second copy of the +2).
+		TestEqual(TEXT("Describe one level"), Rewards->DescribeRewards(2, 2).ToString(), FString(TEXT("+2 Max Health")));
+		TestEqual(TEXT("Describe two levels"), Rewards->DescribeRewards(2, 3).ToString(), FString(TEXT("+4 Max Health")));
 		TestFalse(TEXT("Banner hidden before any level-up"), HUD->IsLevelUpBannerShowing());
 
-		// Kill: no "+N XP" yet (no XP on the kill); the orb's XP pops where the orb is collected.
+		// Kill: no "+N XP" yet (no XP on the kill); the orb's XP pops where the orb is collected. XPGain 0.5 for it (Prompt 72):
+		// its 10 XP would otherwise be a level-up on its own, and the next step needs two level-ups from one gain.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.5f);
 		*PopupsBefore = HUD->GetActiveXPPopupTotal();
 		const AGSEnemyCharacter* Enemy = KillTestEnemyAsPlayer(this);
-		*KillXP = Enemy && Enemy->GetEnemyData() ? Enemy->GetEnemyData()->XPValue : 0;
+		*KillXP = Enemy && Enemy->GetEnemyData() ? FMath::RoundToInt(Enemy->GetEnemyData()->XPValue * 0.5f) : 0;
 		TestEqual(TEXT("Kill alone shows no XP popup"), HUD->GetActiveXPPopupTotal(), *PopupsBefore);
 		GetCashSubsystem()->VacuumAll();
 	});
@@ -2888,18 +2908,20 @@ bool FGSLevelUpFeedbackTest::RunTest(const FString& Parameters)
 		UGSProgressionComponent* Progression = PS->GetProgressionComponent();
 		const UGSHUDWidget* HUD = GetPC()->GetGSHUD();
 		const AGSCharacter* Player = GetPlayer();
-		TestEqual(TEXT("Collected orb shows +XPValue XP popup"), HUD->GetActiveXPPopupTotal() - *PopupsBefore, *KillXP);
+		TestEqual(TEXT("Collected orb shows +XP (XPValue x 0.5) popup"), HUD->GetActiveXPPopupTotal() - *PopupsBefore, *KillXP);
 		TestTrue(TEXT("Popup anchored where the orb was collected"),
 			HUD->GetLastXPPopupAnchor().Equals(GetCashSubsystem()->GetLastXPCollectLocation(), 1.f));
 
-		// Two level-ups from one gain: banner "Level 3" + "+20 Max Health", pulse, one sound, glow.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 1.f);
+
+		// Two level-ups from one gain: banner "Level 3" + "+4 Max Health", pulse, one sound, glow.
 		const int32 SoundsBefore = HUD->GetLevelUpSoundsPlayed();
 		*NonKillXP = static_cast<int32>(GameMode->GetXPCurve()->GetTotalXPToReachLevel(3)) - Progression->GetTotalXP();
 		GameMode->AwardXP(PS, static_cast<float>(*NonKillXP), false);
 		TestEqual(TEXT("Level 3"), Progression->GetLevel(), 3);
 		TestTrue(TEXT("Banner showing"), HUD->IsLevelUpBannerShowing());
 		TestEqual(TEXT("Banner shows the new level"), HUD->GetLevelUpBannerLevel(), 3);
-		TestEqual(TEXT("Banner rewards for both levels"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+20 Max Health")));
+		TestEqual(TEXT("Banner rewards for both levels"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+4 Max Health")));
 		TestEqual(TEXT("Level label follows"), HUD->GetDisplayedLevel(), 3);
 		TestTrue(TEXT("XP bar pulses"), HUD->IsXPBarPulsing());
 		TestEqual(TEXT("One level-up sound for both levels"), HUD->GetLevelUpSoundsPlayed() - SoundsBefore, 1);
@@ -2922,7 +2944,7 @@ bool FGSLevelUpFeedbackTest::RunTest(const FString& Parameters)
 		const UGSHUDWidget* HUD = PC->GetGSHUD();
 		GetGameMode()->AwardXP(PS, static_cast<float>(Progression->GetXPForNextLevel()), false);
 		TestEqual(TEXT("Merged banner: level 4"), HUD->GetLevelUpBannerLevel(), 4);
-		TestEqual(TEXT("Merged banner: rewards for levels 2-4"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+30 Max Health")));
+		TestEqual(TEXT("Merged banner: rewards for levels 2-4"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+6 Max Health")));
 
 		// The three level-ups opened upgrade offers (game paused); take them so the glow can play out.
 		TestEqual(TEXT("Three upgrade offers"), PickAllUpgradeOffers(), 3);
@@ -3291,7 +3313,7 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 
 		TestEqual(TEXT("FireRate starts at 1"), GetAttr(UGSAttributeSet::GetFireRateAttribute()), 1.f, 0.001f);
 		S->BaseRadius = GetAttr(UGSAttributeSet::GetPickupRadiusAttribute());
-		TestEqual(TEXT("PickupRadius starts at 300 (GE_InitPlayerStats)"), S->BaseRadius, 300.f, 0.5f);
+		TestEqual(TEXT("PickupRadius starts at 600 (GE_InitPlayerStats; 300 before Prompt 72)"), S->BaseRadius, 600.f, 0.5f);
 
 		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
@@ -3345,7 +3367,7 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 		KillEnemyForCash(this, FVector(1000.f, 0.f, 0.f), S->DropOrigin, S->CashValue);
 	});
 	WaitWorldSeconds(this, 1.0);
-	Step([S]() { GetPlayer()->TeleportTo(S->DropOrigin - FVector(520.f, 0.f, 0.f), FRotator::ZeroRotator); });
+	Step([S]() { GetPlayer()->TeleportTo(S->DropOrigin - FVector(900.f, 0.f, 0.f), FRotator::ZeroRotator); });
 	WaitWorldSeconds(this, 1.0);
 	Step([this, S]()
 	{
@@ -3372,6 +3394,7 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 	});
 	WaitUntil(this, TEXT("the cash and the XP orb to fly in"), []()
 	{
+		PickAllUpgradeOffers(); // since Prompt 72 the 10 XP orb is a level-up (offer, pause); take it so the cash can land
 		const UGSCashPickupSubsystem* Cash = GetCashSubsystem();
 		return Cash->GetNumActiveOfKind(EGSPickupKind::Cash) == 0 && Cash->GetNumActiveOfKind(EGSPickupKind::XP) == 0;
 	}, 10.0);
@@ -5229,14 +5252,14 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 	// One level-up opens one offer, after the MaxHealth reward and heal.
 	Step([this, S]()
 	{
-		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), 100.f, /*bApplyXPGain*/ false);
+		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), /*bApplyXPGain*/ false);
 		const UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
 		TestTrue(TEXT("Level-up opened an offer"), Upgrades->HasOpenOffer());
 		TestEqual(TEXT("3 choices"), Upgrades->GetCurrentChoices().Num(), 3);
 		TestTrue(TEXT("Choices different"), AllDifferent(Upgrades->GetCurrentChoices()));
 		TestTrue(TEXT("Opened event"), S->Changes.Num() == 1 && S->Changes[0] == EGSUpgradeOfferChange::Opened);
-		TestEqual(TEXT("Offer opened after the MaxHealth reward"), S->MaxHealthAtOpen, S->BaseMaxHealth + 10.f, 0.01f);
-		TestEqual(TEXT("Offer opened after the heal"), S->HealthAtOpen, S->MaxHealthAtOpen, 0.01f);
+		TestEqual(TEXT("Offer opened after the MaxHealth reward"), S->MaxHealthAtOpen, S->BaseMaxHealth + 2.f, 0.01f);
+		TestEqual(TEXT("Offer opened after the 10% heal"), S->HealthAtOpen, S->BaseMaxHealth - 30.f + 0.1f * S->MaxHealthAtOpen, 0.01f);
 
 		// Two more level-ups at once queue two offers behind the open one.
 		const UGSXPCurve* Curve = GetGameMode()->GetXPCurve();
@@ -5300,10 +5323,10 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Refused reroll costs nothing"), Upgrades->GetRerollsLeft(), 3);
 
 		// Same run seed -> same first offer (the roll uses the run stream).
-		GetGameMode()->AwardXP(PS, 100.f, false);
+		GetGameMode()->AwardXP(PS, static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), false);
 		S->FirstOffer = Upgrades->GetCurrentOffer();
 		GetGameMode()->RestartRunWithSeed(31);
-		GetGameMode()->AwardXP(PS, 100.f, false);
+		GetGameMode()->AwardXP(PS, static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), false);
 		TestTrue(TEXT("Same seed -> same first offer (upgrades and rarities)"), Upgrades->GetCurrentOffer() == S->FirstOffer);
 
 		// The simulator uses its own stream: same result for the same seed, run stream untouched.
@@ -5423,7 +5446,7 @@ bool FGSUpgradeChoiceUITest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("No cards at start"), Widget->AreCardsShowing());
 		TestFalse(TEXT("Not paused at start"), IsWorldPaused());
 
-		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), 100.f, false);
+		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), false);
 		TestTrue(TEXT("Offer pauses the game"), IsWorldPaused());
 		TestTrue(TEXT("GameMode owns the pause"), GetGameMode()->IsPausedForUpgradeChoice());
 		TestTrue(TEXT("Cards wait for the banner"), Widget->IsRevealPending() && !Widget->AreCardsShowing());
@@ -5969,7 +5992,7 @@ bool FGSKillComboTest::RunTest(const FString& Parameters)
 		KillForCombo(this);
 		const UGSComboComponent* Combo = GetPlayerCombo();
 		TestEqual(TEXT("New combo"), Combo->GetComboCount(), 1);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("100") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { XPToNextLevel() });
 		TestTrue(TEXT("Level-up opened an upgrade offer and paused the game"), GameMode->IsPausedForUpgradeChoice() && GetPIEWorld()->IsPaused());
 		S->PausedRemaining = Combo->GetTimeRemaining();
 		TestTrue(TEXT("Window running when the pause starts"), S->PausedRemaining > 0.f);
@@ -6374,7 +6397,7 @@ bool FGSRoundHUDTest::RunTest(const FString& Parameters)
 	{
 		UGSHUDWidget* HUD = GetHUD();
 		S->ShownBefore = HUD->GetRoundBannersShown();
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("100") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { XPToNextLevel() });
 		TestTrue(TEXT("LEVEL UP! shows"), HUD->IsLevelUpBannerShowing());
 		TestTrue(TEXT("Upgrade offer open (game paused)"), GetPlayerUpgrades()->HasOpenOffer() && GetPIEWorld()->IsPaused());
 		TestFalse(TEXT("The level-up hides the round banner"), HUD->IsRoundBannerShowing());
@@ -6492,7 +6515,7 @@ bool FGSRoundHUDTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		UGSHUDWidget* HUD = GetHUD();
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("200") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { XPToNextLevel() });
 		TestFalse(TEXT("Level-up hides the pop-up"), HUD->IsAnyBannerShowing());
 		const int32 QueuedBefore = HUD->GetQueuedRoundBannerCount();
 		GetGameMode()->AdvancePhase(); // skip: round 3 cleared, round 4 starts (a direct call works while paused)
@@ -9516,7 +9539,7 @@ bool FGSWeaponSlotsTest::RunTest(const FString& Parameters)
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
 		GameMode->RestartRunWithSeed(4301);
 		TestTrue(TEXT("A new run: the first offer is pending"), Upgrades->IsFirstOfferPending());
-		GameMode->AwardXP(PS, 100.f, false);
+		GameMode->AwardXP(PS, static_cast<float>(GameMode->GetXPCurve()->GetXPToReachLevel(2)), false);
 		TestTrue(TEXT("First offer has a weapon card (any of the three weapons)"), OfferHasWeapon(Upgrades->GetCurrentOffer()));
 		bool bRerollsKeepIt = true;
 		for (int32 i = 0; i < 3; ++i)
@@ -10268,13 +10291,13 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		GameMode->SetRoundTimerPaused(true);
 		const float BaseMaxHealth = GetAttr(UGSAttributeSet::GetMaxHealthAttribute());
 
-		// Level 100 needs 99 level-ups: 99 x 100 + 30 x (0 + 1 + ... + 98) = 155,430 XP in total.
+		// Level 100 needs 99 level-ups: 99 x 10 + 5 x (0 + 1 + ... + 98) = 25,245 XP in total (Prompt 72).
 		const int64 Total100 = Curve->GetTotalXPToReachLevel(100);
-		TestEqual(TEXT("Total XP to level 100"), Total100, static_cast<int64>(155430));
+		TestEqual(TEXT("Total XP to level 100"), Total100, static_cast<int64>(25245));
 
 		// One level first, to measure the MaxHealth reward per level.
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { FString::FromInt(Curve->GetXPToReachLevel(2)) });
-		TestEqual(TEXT("gs.XP.Add 100: level 2"), Progression->GetLevel(), 2);
+		TestEqual(TEXT("gs.XP.Add 10: level 2"), Progression->GetLevel(), 2);
 		const float PerLevel = GetAttr(UGSAttributeSet::GetMaxHealthAttribute()) - BaseMaxHealth;
 		TestTrue(FString::Printf(TEXT("A level-up adds MaxHealth (%.0f)"), PerLevel), PerLevel > 0.f);
 
@@ -10283,18 +10306,18 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { FString::Printf(TEXT("%lld"), Total100 - Curve->GetXPToReachLevel(2)) });
 		TestEqual(TEXT("Level 100"), Progression->GetLevel(), 100);
 		TestEqual(TEXT("0 XP into level 100"), Progression->GetCurrentXP(), 0);
-		TestEqual(TEXT("Level 101 needs 100 + 30 x 99 = 3,070"), Progression->GetXPForNextLevel(), 3070);
+		TestEqual(TEXT("Level 101 needs 10 + 5 x 99 = 505"), Progression->GetXPForNextLevel(), 505);
 		TestEqual(TEXT("Total XP"), static_cast<int64>(Progression->GetTotalXP()), Total100);
 		TestEqual(TEXT("Run stats: level reached 100"), Stats->GetLevelReached(), 100);
 
-		// Rewards at every level: +MaxHealth per level gained, and a full heal.
+		// Rewards at every level: +MaxHealth per level gained, and a 10% heal each (98 of them after 50 damage: full again).
 		TestEqual(TEXT("MaxHealth = base + 99 rewards"), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), BaseMaxHealth + 99.f * PerLevel, 0.01f);
-		TestEqual(TEXT("Full heal at the new MaxHealth"), GetAttr(UGSAttributeSet::GetHealthAttribute()), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), 0.01f);
+		TestEqual(TEXT("98 heals of 10% bring Health back to the new MaxHealth"), GetAttr(UGSAttributeSet::GetHealthAttribute()), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), 0.01f);
 
 		// HUD with a 3-digit level.
 		TestEqual(TEXT("HUD level 100"), HUD->GetDisplayedLevel(), 100);
 		TestEqual(TEXT("HUD level label"), HUD->GetLevelLabelText(), FString(TEXT("LV 100")));
-		TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 3,070 XP")));
+		TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 505 XP")));
 		TestEqual(TEXT("HUD XP bar empty"), HUD->GetDisplayedXPPercent(), 0.f, 0.0001f);
 		TestEqual(TEXT("HUD health follows MaxHealth"), HUD->GetDisplayedMaxHealth(), BaseMaxHealth + 99.f * PerLevel, 0.01f);
 
@@ -10325,17 +10348,17 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("No offer left"), Upgrades->HasOpenOffer());
 		TestFalse(TEXT("Unpaused after the last pick"), IsWorldPaused());
 
-		// Half way to 101: the bar is half full.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("1535") });
+		// About half way to 101: 250 of 505.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("250") });
 		TestEqual(TEXT("Still level 100"), Progression->GetLevel(), 100);
-		TestEqual(TEXT("HUD XP text half way"), HUD->GetXPLabelText(), FString(TEXT("1,535 / 3,070 XP")));
-		TestEqual(TEXT("HUD XP bar half"), HUD->GetDisplayedXPPercent(), 0.5f, 0.0001f);
+		TestEqual(TEXT("HUD XP text half way"), HUD->GetXPLabelText(), FString(TEXT("250 / 505 XP")));
+		TestEqual(TEXT("HUD XP bar about half"), HUD->GetDisplayedXPPercent(), 250.f / 505.f, 0.0001f);
 
 		// One more level: 101, one offer.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("1535") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("255") });
 		TestEqual(TEXT("Level 101"), Progression->GetLevel(), 101);
 		TestEqual(TEXT("HUD level label 101"), HUD->GetLevelLabelText(), FString(TEXT("LV 101")));
-		TestEqual(TEXT("HUD XP text at 101"), HUD->GetXPLabelText(), FString(TEXT("0 / 3,100 XP")));
+		TestEqual(TEXT("HUD XP text at 101"), HUD->GetXPLabelText(), FString(TEXT("0 / 510 XP")));
 		TestTrue(TEXT("Level 101: an offer"), Upgrades->HasOpenOffer());
 		TestEqual(TEXT("Level 101: nothing queued"), Upgrades->GetQueuedOffers(), 0);
 		PickAllUpgradeOffers();
@@ -10344,7 +10367,7 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPSetLevel"), { TEXT("250") });
 		TestEqual(TEXT("SetLevel 250"), Progression->GetLevel(), 250);
 		TestEqual(TEXT("SetLevel: 0 XP into it"), Progression->GetCurrentXP(), 0);
-		TestEqual(TEXT("Level 251 needs 100 + 30 x 249"), Progression->GetXPForNextLevel(), 7570);
+		TestEqual(TEXT("Level 251 needs 10 + 5 x 249"), Progression->GetXPForNextLevel(), 1255);
 		TestEqual(TEXT("HUD label LV 250"), HUD->GetLevelLabelText(), FString(TEXT("LV 250")));
 		PickAllUpgradeOffers();
 
@@ -10352,7 +10375,7 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		GameMode->RestartRunWithSeed(4502);
 		TestEqual(TEXT("New run: level 1"), Progression->GetLevel(), 1);
 		TestEqual(TEXT("New run: HUD label"), HUD->GetLevelLabelText(), FString(TEXT("LV 1")));
-		TestEqual(TEXT("New run: HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 100 XP")));
+		TestEqual(TEXT("New run: HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 10 XP")));
 		TestEqual(TEXT("New run: base MaxHealth"), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), BaseMaxHealth, 0.01f);
 	});
 	EndPIE();
@@ -13643,7 +13666,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		{
 			GameMode->RestartRunWithSeed(5400 + Run);
 			GameMode->SetRoundTimerPaused(true);
-			GameMode->AwardXP(PS, 100.f, false);
+			GameMode->AwardXP(PS, static_cast<float>(GameMode->GetXPCurve()->GetXPToReachLevel(2)), false);
 			for (int32 Reroll = 0; Reroll <= 3; ++Reroll)
 			{
 				if (Reroll > 0 && !GameMode->RerollUpgradeOffer(PS))
@@ -21906,6 +21929,98 @@ bool FGSSlideHopTest::RunTest(const FString& Parameters)
 		if (AStaticMeshActor* Floor = S->Floor.Get()) { Floor->Destroy(); }
 		if (AStaticMeshActor* Ramp = S->Ramp.Get()) { Ramp->Destroy(); }
 		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 72: faster levels
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSFastLevelsTest, "BanditBaller.Progression.FastLevels", GSTests::TestFlags)
+bool FGSFastLevelsTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		UGSProgressionComponent* Progression = PS ? PS->GetProgressionComponent() : nullptr;
+		UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+		UAbilitySystemComponent* ASC = GetPlayerASC();
+		if (!TestNotNull(TEXT("Progression"), Progression) || !TestNotNull(TEXT("Upgrades"), Upgrades) || !TestNotNull(TEXT("ASC"), ASC))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->RestartRunWithSeed(7201);
+		GameMode->SetRoundTimerPaused(true);
+
+		// 5) The starting pull range is 6 m.
+		const float Radius = ASC->GetNumericAttribute(UGSAttributeSet::GetPickupRadiusAttribute());
+		TestEqual(FString::Printf(TEXT("5) The starting pull range is 6 m (%.0f cm)"), Radius), Radius, 600.f, 0.5f);
+
+		// 1) Level 2 costs 10 XP, level 3 costs 15 more.
+		GameMode->AwardXP(PS, 9.f, false);
+		const bool bNotYet = Progression->GetLevel() == 1;
+		GameMode->AwardXP(PS, 1.f, false);
+		const bool bLevel2At10 = Progression->GetLevel() == 2 && Progression->GetCurrentXP() == 0;
+		GameMode->AwardXP(PS, 14.f, false);
+		const bool bStill2 = Progression->GetLevel() == 2;
+		GameMode->AwardXP(PS, 1.f, false);
+		const bool bLevel3At25 = Progression->GetLevel() == 3 && Progression->GetCurrentXP() == 0;
+		TestTrue(TEXT("1) Level 2 costs 10 XP (not 9) and level 3 costs 15 more (not 14)"), bNotYet && bLevel2At10 && bStill2 && bLevel3At25);
+		PickAllUpgradeOffers();
+
+		// 3) A level-up adds 2 MaxHealth and heals 10% of MaxHealth, not to full.
+		// Straight on Health: a Floating Shield picked above would block a damage hit.
+		ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetHealth(ASC) - 50.f);
+		const float MaxBefore = GetMaxHealth(ASC);
+		const float HealthBefore = GetHealth(ASC);
+		GameMode->AwardXP(PS, static_cast<float>(Progression->GetXPForNextLevel()), false);
+		const float MaxAfter = GetMaxHealth(ASC);
+		const float HealthAfter = GetHealth(ASC);
+		AddInfo(FString::Printf(TEXT("Level-up: MaxHealth %.1f -> %.1f, Health %.1f -> %.1f"), MaxBefore, MaxAfter, HealthBefore, HealthAfter));
+		TestTrue(FString::Printf(TEXT("3) A level-up adds 2 MaxHealth (%.1f -> %.1f) and heals 10%% of it (%.1f -> %.1f), not to full"),
+			MaxBefore, MaxAfter, HealthBefore, HealthAfter),
+			FMath::IsNearlyEqual(MaxAfter, MaxBefore + 2.f, 0.01f) && FMath::IsNearlyEqual(HealthAfter, HealthBefore + 0.1f * MaxAfter, 0.01f)
+			&& HealthAfter < MaxAfter - 1.f);
+		PickAllUpgradeOffers();
+
+		// 4) One XP gain worth three levels: three offers in a row, the game paused throughout, the screen counting down.
+		const UGSXPCurve* Curve = GameMode->GetXPCurve();
+		const int32 Level = Progression->GetLevel();
+		GameMode->AwardXP(PS, static_cast<float>(Curve->GetTotalXPToReachLevel(Level + 3) - Curve->GetTotalXPToReachLevel(Level)), false);
+		const UGSUpgradeChoiceWidget* Widget = GetChoiceWidget();
+		bool bChain = Progression->GetLevel() == Level + 3 && Widget != nullptr;
+		FString Labels;
+		int32 Offers = 0;
+		while (bChain && Upgrades->HasOpenOffer() && Offers < 5)
+		{
+			const int32 Queued = Upgrades->GetQueuedOffers();
+			bChain &= IsWorldPaused() && GameMode->IsPausedForUpgradeChoice() && Queued == 2 - Offers;
+			const FString Label = Widget->GetQueuedLabel();
+			Labels += FString::Printf(TEXT("[%s] "), *Label);
+			bChain &= Queued > 0 ? Label.StartsWith(FString::Printf(TEXT("+%d more"), Queued)) : Label.IsEmpty();
+			bChain &= GameMode->ChooseUpgrade(PS, 0);
+			++Offers;
+			if (Upgrades->HasOpenOffer())
+			{
+				bChain &= IsWorldPaused(); // the next offer opens with the game still paused
+			}
+		}
+		AddInfo(FString::Printf(TEXT("Three levels at once: %d offers, queued labels %s"), Offers, *Labels));
+		TestTrue(TEXT("4) One XP gain worth three levels gives three offers in a row, paused throughout, the screen saying how many wait"),
+			bChain && Offers == 3 && !IsWorldPaused());
+
+		// 2) 6,370 XP in total gives exactly level 50.
+		GameMode->RestartRunWithSeed(7202);
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->AwardXP(PS, 6370.f, false);
+		TestTrue(FString::Printf(TEXT("2) 6,370 XP in total gives exactly level 50 (level %d, %d XP into it)"), Progression->GetLevel(), Progression->GetCurrentXP()),
+			Progression->GetLevel() == 50 && Progression->GetCurrentXP() == 0 && Curve->GetTotalXPToReachLevel(50) == 6370);
+		PickAllUpgradeOffers();
 	});
 	EndPIE();
 	return true;

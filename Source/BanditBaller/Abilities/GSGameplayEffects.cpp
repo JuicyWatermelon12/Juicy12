@@ -77,7 +77,7 @@ UGSLevelUpMaxHealthEffect::UGSLevelUpMaxHealthEffect(const FObjectInitializer& O
 	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
 	Modifier.Attribute = UGSAttributeSet::GetMaxHealthAttribute();
 	Modifier.ModifierOp = EGameplayModOp::Additive;
-	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(10.f));
+	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(2.f)); // +2 per level since Prompt 72 (was +10)
 }
 
 UGSUpgradeEffect::UGSUpgradeEffect(const FObjectInitializer& ObjectInitializer)
