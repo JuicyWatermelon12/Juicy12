@@ -181,6 +181,18 @@ public:
 	/** The auto-pick policy for one offer: the card index to take, or INDEX_NONE to reroll (bCanReroll). */
 	static int32 ChooseUpgradeForAutoPick(const TArray<FGSUpgradeChoice>& Offer, const UGSUpgradeComponent* Upgrades, int32 MaxWeapons, bool bCanReroll);
 
+	/**
+	 * Prompt 66e: the enemy gs.Spawn names. Its on-screen name without spaces ("ArmedGuard", "Shield"), case-insensitive,
+	 * or a full asset name ("DA_Enemy_PatrolOfficer"). The code names alone ("PatrolOfficer") don't count here.
+	 */
+	static UGSEnemyData* FindEnemyDataBySpawnName(const FString& Name);
+
+	/** An enemy's or a crowd type's gs.Spawn name: its on-screen name without spaces ("Armed Guard" -> "ArmedGuard"). */
+	static FString ToSpawnName(const FText& DisplayName);
+
+	/** Every gs.Spawn name: the crowd's types (light) and the full enemies (for help text and errors). */
+	static TArray<FString> GetSpawnNames(const UObject* WorldContextObject);
+
 	/** Names of all enemy / weapon data assets (for help text and errors). */
 	static TArray<FString> GetEnemyDataNames();
 	static TArray<FString> GetWeaponDataNames();

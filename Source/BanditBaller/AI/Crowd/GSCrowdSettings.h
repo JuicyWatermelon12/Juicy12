@@ -124,8 +124,14 @@ public:
 
 	const FGSCrowdCopType* GetType(int32 Index) const { return Types.IsValidIndex(Index) ? &Types[Index] : nullptr; }
 
-	/** The type named Name (case-insensitive), or INDEX_NONE. */
+	/** The type named Name (case-insensitive), or INDEX_NONE. Name is the code name ("BeatCop", "Rusher"). */
 	int32 FindType(FName Name) const;
+
+	/**
+	 * Prompt 66e: the type whose on-screen name, without spaces, is SpawnName (case-insensitive; "Bouncer", "Runner"),
+	 * or INDEX_NONE. gs.Spawn uses it.
+	 */
+	int32 FindTypeBySpawnName(const FString& SpawnName) const;
 
 	// --- Types (Prompt 61h) ---
 

@@ -2,15 +2,38 @@
 
 Read @docs/PROGRESS.md at the start of every session. After finishing any prompt, add a short entry to docs/PROGRESS.md (what was built, new assets/commands, known issues) and update 'Next up'.
 
-Third-person roguelike shooter, **cops and robbers**: the player is the robber, out to get all the cash, and the
-enemies are law enforcement (since M2d, Prompt 54; this replaced "bandits in a bandit town"). The project and code
-names (BanditBaller, `GS`) stay. **Single-player first**; 2–4 player listen-server co-op is planned for **M6**, after
+Third-person roguelike shooter built around gambling: **the House** (since Prompt 66e; it replaced "cops and robbers",
+which had replaced "bandits in a bandit town"). The motto is **"The House always wins"**. The player is the robber, out to
+get all the cash; the enemies are **the House: casino security** (there are no police any more). It still plays as built
+(rounds, the crowd, automatic weapons); **gambling events in the run are the highlight**. The project and code names
+(BanditBaller, `GS`) stay. **Single-player first**; 2–4 player listen-server co-op is planned for **M6**, after
 single-player is finished or nearly finished.
-- **Hub:** the game starts in the safe **Market District**, the black market and casino (shop + casino), its own
+- **Hub:** the game starts in the safe **Market District**, the Black Market (shop + casino), its own
   map `L_Hub_Graybox` (`AGSHubGameMode`; the startup map). The "Start Run" portal (`AGSStartRunPortal`) opens the run
-  map, and the run starts when it loads.
-- **Run map:** today the 300 × 300 m town `L_Town_Graybox` (75 m ceiling). In M2d (Prompt 67) a **city graybox of
-  500 × 500 m with a 100 m ceiling** replaces it.
+  map, and the run starts when it loads. The hub's gambling is where money is made.
+- **Run map:** today the 300 × 300 m town `L_Town_Graybox` (75 m ceiling). In Prompt 67 **the Strip** replaces it: a neon
+  casino boulevard at night, **400 × 400 m**, in four quarters named after the card suits (Diamonds, Hearts, Clubs,
+  Spades), with a roulette wheel in the central plaza. (It replaces the planned 500 × 500 m city.)
+- **Events in a run** (planned, none built): they pay mostly in items. Slot machines everywhere; blackjack tables in
+  Diamonds; bookies (side bets on yourself) in Clubs; a poker hand collected across the map and handed in in Hearts; the
+  roulette plaza.
+
+**Names in code and on screen** (Prompt 66e). Code, asset, log and test names stay; the docs use the on-screen names from
+Prompt 66e on (entries before it keep the names of their time).
+
+| In code and assets | On screen |
+|---|---|
+| `BeatCop` (`DA_Enemy_BeatCop`, `SM_CrowdBeatCop`, crowd type 0) | Bouncer |
+| `Rusher` (`DA_Enemy_Rusher`, `SM_CrowdRusher`, crowd type 1) | Runner |
+| `PatrolOfficer` (`DA_Enemy_PatrolOfficer`, `ST_PatrolOfficer`), `DA_PatrolCarbine` | Armed Guard, Guard Carbine |
+| `Shield`, `Heavy`, `Grenadier`, `Sniper`, `Drone` | the same |
+| light cop(s), `LightCop`, `…Cop…` functions (`DamageCop`, `GetNumCops`) | guard(s) of the crowd ("1,500 guards · 24 specials") |
+| test names (`Enemies.CopLooks`, `Enemies.Rusher`, `Crowd.*`) | unchanged |
+
+`gs.Spawn` takes the on-screen name without spaces (`Bouncer`, `Runner` = light; `ArmedGuard`, `Shield`, `Heavy`,
+`Grenadier`, `Sniper`, `Drone` = full) or a full asset name (`DA_Enemy_BeatCop` = the full Bouncer); the code names alone
+(`BeatCop`, `PatrolOfficer`, `Rusher`) are refused. Code helpers (`UGSDebugLibrary::FindEnemyData`, crowd `FindType`, the
+MCP `spawn_enemies`) keep the code names.
 - **Run:** PreRound (round 1's 3 s countdown) → Combat, where rounds roll over (Breather after every 10th) … until the
   player dies (GameOver). There is no RoundClear phase since Prompt 59. There are no market visits during a
   run. Enemies drop cash and XP as pickups: a **flat amount per enemy type, the same in every round**. Income grows
@@ -24,11 +47,16 @@ single-player is finished or nearly finished.
     killed later pays and counts for its own round (its drops come in at the next clear). After every 10th round there is
     no roll-over: at 10% or 45 s a 10-second breather starts (nothing spawns, leftover light cops and specials keep
     chasing; a boss goes there later). Level-ups still pause for the card pick.
-- **Enemies** (law enforcement): eight types that unlock as the rounds go on (no wanted level, no agency tiers).
-  - **Light cops** (since Prompt 61h): every round's Beat Cops and Rushers are light cops of the crowd (see **Crowd**):
-    50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Rushers (from round 4) are 20–30% of a round.
+- **Enemies** (the House's casino security): eight types that unlock as the rounds go on (no wanted level, no agency
+  tiers). **Looks** (Prompt 66e; placeholders): every type carries the House's red and a bright (glowing) part that shows
+  at night: the Bouncer a black suit, white shirt and glowing red tie, empty hands; the Runner a white shirt and red
+  waistcoat with a glowing band; the Armed Guard dark grey with a security cap (red badge) and a glowing red armband, the
+  carbine; Shield, Heavy, Grenadier and Sniper keep their shapes in House black / dark grey with glowing red trim (the
+  Grenadier lost its police cap); the Drone black with its red light. Details: `docs/PROGRESS.md`, **Prompt 66e**.
+  - **Light guards** (the crowd; "light cops" in code; since Prompt 61h): every round's Bouncers and Runners are the
+    crowd's (see **Crowd**): 50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Runners (from round 4) are 20–30%.
   - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 25 (÷ 50 before
-    Prompt 64b): the Patrol Officer (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since
+    Prompt 64b): the Armed Guard (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since
     Prompt 63 the Heavy (round 10; drawn at 160%, at most 3 alive), since Prompt 64 the Grenadier (round 8; drawn at 115%,
     at most 4 alive), since Prompt 65 the Sniper (round 12; drawn at 115%, at most 2 alive), since Prompt 66 the Drone
     (round 14; flies; drawn at 150%, at most 4 alive). At most 60 alive. At most half of a round's specials are ranged
@@ -54,12 +82,13 @@ single-player is finished or nearly finished.
   - **The Shield's riot shield** (`UGSEnemyShieldComponent`, `UGSEnemyData` "Shield" fields): inside its front 120° it
     stops the rifle and pistol, the Floating Gun, Razor Cards, the Lucky Coin and the Tomahawk (they damage the shield,
     grey numbers); area damage, a shot with Pierce left (`Damage.PiercesTarget`) and hits from outside the arc reach the
-    body. At 0 it drops off and the enemy fights like `ShieldBrokenData` (the full Beat Cop; `GetCombatData`).
-  - The full Beat Cop and Rusher (`DA_Enemy_BeatCop`, `DA_Enemy_Rusher`) are in no round; `gs.Spawn BeatCop|Rusher`
-    places light cops, `gs.Spawn DA_Enemy_BeatCop` the full one.
+    body. At 0 it drops off and the enemy fights like `ShieldBrokenData` (the full Bouncer; `GetCombatData`).
+  - The full Bouncer and Runner (`DA_Enemy_BeatCop`, `DA_Enemy_Rusher`) are in no round; `gs.Spawn Bouncer|Runner`
+    places light ones, `gs.Spawn DA_Enemy_BeatCop` the full one.
   - Ranged enemies fire visible, dodgeable projectiles (no hit-scan). `MaxRangedShare` 0.5 counts a round's specials only
-    (Prompt 64b), while a non-ranged special is unlocked (rounds 2–5 have only the Patrol Officer).
-  - Code names: `BeatCop` / `PatrolOfficer` / `Rusher` (renamed from MeleeBandit / RangedBandit in Prompt 57).
+    (Prompt 64b), while a non-ranged special is unlocked (rounds 2–5 have only the Armed Guard).
+  - Code names: `BeatCop` / `PatrolOfficer` / `Rusher` (renamed from MeleeBandit / RangedBandit in Prompt 57; on screen
+    Bouncer / Armed Guard / Runner since Prompt 66e, see the table above).
 - **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.**
   - A full enemy character can't get there: 100 cost about 8.4 ms.
   - The crowd (Prompt 61f; see **Crowd** below) ran 3,000 light cops at 112–122 fps on this PC (p95 under 10 ms).
@@ -107,10 +136,11 @@ single-player is finished or nearly finished.
     weapons (21 upgrades); the weapons checkpoint (Prompt 53) is done. The design and its rules are in
     `docs/PROGRESS.md` (**Design update — upgrade rework (M2c)**; the original list is under **Design update — M2b
     upgrades**).
-- **Current block: M2d** (Prompts 54–69, after the weapons checkpoint and before the market, M3): the cops theme,
-  Blender placeholders, dodgeable shots, roll-over rounds, 100 enemies, six new enemy types and the city map. Its
-  checkpoint (Prompt 69) gives the income numbers that set the M3 prices. The design is in `docs/PROGRESS.md`
-  (**Design update — cops, city and round flow (M2d)**).
+- **Current block: M2d** (Prompts 54–69, after the weapons checkpoint and before the market, M3): the theme (cops, then
+  the House since 66e), Blender placeholders, dodgeable shots, roll-over rounds, 100 enemies, six new enemy types and the
+  run map (the Strip, Prompt 67, with 67b the crowd on it). Its checkpoint (Prompt 69) gives the income numbers that set
+  the M3 prices. The design is in `docs/PROGRESS.md` (**Design update — cops, city and round flow (M2d)** and **Design
+  update — the House and the Strip**).
   - The player must take one (no skip), but can reroll the 3 choices a limited number of times per run (3 to start).
   - The game pauses while the player chooses (the co-op party pause is M6).
 
@@ -232,13 +262,13 @@ docs/PROGRESS.md  progress log and reference
     look.
   - **Placeholder models are made in Blender** (from Prompts 55–56 on), not from engine cubes, cones and cylinders.
     That includes the player (the robber) and every enemy: very basic low poly that gives the idea of the theme and
-    the final look, with props such as a cap, a baton, a carbine and a shield. Older engine-shape placeholders are
+    the final look, with props such as a security cap, a tie, a carbine and a shield. Older engine-shape placeholders are
     remade in Blender in Prompt 68.
   - No new animations yet: the models use the skeleton and the animations the game has today. The engine's mannequin sets
     on that skeleton (Pistol, Rifle) can be played: a gun's `UGSWeaponAnimSet` (Prompt 66g) is the pattern. Animation
     blueprints can't be built by tool (no anim-graph editing from Python), so weapon animation is evaluated in C++.
 - **Combat only in the run map.** Enemies spawn, path and fight only in `L_Town_Graybox` (NavMesh covers the town
-  only; the city map replaces it in Prompt 67). The Market District hub map is safe: no spawns, no NavMesh, no round loop, and players there have
+  only; the Strip replaces it in Prompt 67). The Market District hub map is safe: no spawns, no NavMesh, no round loop, and players there have
   `State.SafeZone` (GE_SafeZone: no firing, no damage). Shop and casino actors live only in the hub.
 - **Every map has a boundary**: invisible walls around the play area and a ceiling (`AGSMapBoundary`, object type
   `GSCollision::MapBoundary`). It blocks pawns only (players and enemies); shots, traces, pickups and the camera pass
@@ -313,7 +343,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
   `docs/PROGRESS.md` (Tuning values).
 
 ## Crowd
-Built as a test (Prompt 61f), made fightable in Prompt 61g, and since Prompt 61h the rounds' Beat Cops and Rushers.
+Built as a test (Prompt 61f), made fightable in Prompt 61g, and since Prompt 61h the rounds' Bouncers and Runners (code: Beat Cops and Rushers, "light cops").
 Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, **Prompt 61h**).
 - **Rounds (61h):**
   - **Types** in `DA_CrowdSettings.Types` (0 = Beat Cop: 30 health, touch 12, 85%; 1 = Rusher: 15, touch 5, 780 cm/s,
@@ -363,8 +393,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
     camera's pitch every frame, against the pistol's recoil; 0 = off), `gs.Crowd.Shadows` and
     `gs.Crowd.Draw`.
 - Tests `Crowd.Test`, `Crowd.Combat`, `Crowd.Rounds` and `Crowd.Hold`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
-- **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the body with the cap and baton merged, each vertex
-  on one bone) → AnimToTexture.
+- **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the Bouncer, the body with the white shirt front and
+  tie merged (no cap or baton since Prompt 66e), each vertex on one bone) → AnimToTexture.
   - `ConvertSkeletalMeshToStaticMesh` gives `SM_CrowdBeatCop`.
   - `DA_CrowdBeatCop_VAT` holds the bake: bone mode, one influence, `MF_Unarmed_Jog_Fwd`, frames 0–53.
   - `M_CrowdVAT` and one `MI_CrowdBeatCop_*` per colour (`UpdateMaterialInstanceFromDataAsset` fills their VAT
@@ -374,8 +404,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 ## Conventions
 - C++ classes use the `GS` prefix (`AGSGameMode`, `UGSWaveDirector`); asset prefixes `BP_`, `DA_`, `DT_`, `GA_`,
   `GE_`, `ST_`, `WBP_`, `M_`, `MI_`, `IA_`, `IMC_`.
-- Enemy names: Beat Cop (`BeatCop`), Patrol Officer (`PatrolOfficer`) and Rusher (`Rusher`) in code, assets,
-  commands, logs and tests (`DA_Enemy_BeatCop`, `ST_PatrolOfficer`, `DA_PatrolCarbine`, `DA_Enemy_Rusher`, …). Before Prompt 57 they were MeleeBandit /
+- Enemy names: `BeatCop`, `PatrolOfficer` and `Rusher` in code, assets, logs and tests (on screen and in `gs.Spawn`:
+  Bouncer, Armed Guard, Runner; the table under the game summary) (`DA_Enemy_BeatCop`, `ST_PatrolOfficer`, `DA_PatrolCarbine`, `DA_Enemy_Rusher`, …). Before Prompt 57 they were MeleeBandit /
   RangedBandit / BanditCarbine; older PROGRESS.md entries keep those names. Only the project name (BanditBaller, the
   module, `LogBanditBaller`, the `BanditBaller.` test prefix) keeps "Bandit".
 - An enemy's look lives in its `UGSEnemyData`: `Mesh` (`SK_LowPolyBody`), `SlotMaterials` (one `MI_` per body slot,
@@ -482,7 +512,7 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 ## Placeholder models
 "Make it in Blender" means this section. Set up in Prompt 56; details and the reasons in `docs/PROGRESS.md`
 (**Prompt 56**).
-- **Style:** very basic low poly that gives the idea of the theme (cops and robbers) and of the final look. Flat shaded
+- **Style:** very basic low poly that gives the idea of the theme (the House: the robber against casino security) and of the final look. Flat shaded
   (every face `use_smooth = False`, FBX smoothing "Face"), clean blocks of colour from a few plain materials, no
   textures, no UVs needed.
 - **Budget:** props up to about 300 triangles; characters and vehicles up to about 2,000.
@@ -495,7 +525,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - **Folders:** Blender sources `Art/Blender/<Group>.blend` (`Props.blend`, `LowPolyBody.blend`, `CrowdBeatCop.blend`
   for the crowd test's merged cop, `ShieldCop.blend` for the Shield's helmet and riot shield, `HeavyCop.blend` for
   the Heavy's armour, `GrenadierCop.blend` for the Grenadier's vest and grenade, `SniperCop.blend` for the Sniper's
-  rifle, boonie hat and shot tracer, `Drone.blend` for the Drone (a static prop file, Unit Scale 1); one file per group);
+  rifle, boonie hat and shot tracer, `Drone.blend` for the Drone (a static prop file, Unit Scale 1), `HouseSecurity.blend` for the Bouncer's shirt and
+  tie, the Armed Guard's security cap and armband (made from `LowPolyBody.blend`); one file per group);
   exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props,
   Enemies, Weapons or City, and `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.
 - **Units (important):**

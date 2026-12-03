@@ -2580,7 +2580,7 @@ UGSCrowdSettings::UGSCrowdSettings()
 
 	FGSCrowdCopType& BeatCop = Types.AddDefaulted_GetRef();
 	BeatCop.Name = TEXT("BeatCop");
-	BeatCop.DisplayName = NSLOCTEXT("GSCrowd", "BeatCop", "Beat Cop");
+	BeatCop.DisplayName = NSLOCTEXT("GSCrowd", "BeatCop", "Bouncer"); // on screen since Prompt 66e (the House)
 	BeatCop.Health = 30.f;
 	BeatCop.Speed = 520.f;
 	BeatCop.SpeedVariance = 0.15f;
@@ -2590,7 +2590,7 @@ UGSCrowdSettings::UGSCrowdSettings()
 
 	FGSCrowdCopType& Rusher = Types.AddDefaulted_GetRef();
 	Rusher.Name = TEXT("Rusher");
-	Rusher.DisplayName = NSLOCTEXT("GSCrowd", "Rusher", "Rusher");
+	Rusher.DisplayName = NSLOCTEXT("GSCrowd", "Rusher", "Runner");
 	Rusher.Health = 15.f;
 	Rusher.Speed = 780.f;
 	Rusher.SpeedVariance = 0.1f;
@@ -2618,6 +2618,19 @@ int32 UGSCrowdSettings::FindType(FName Name) const
 	for (int32 T = 0; T < Types.Num(); ++T)
 	{
 		if (Types[T].Name.IsEqual(Name, ENameCase::IgnoreCase))
+		{
+			return T;
+		}
+	}
+	return INDEX_NONE;
+}
+
+int32 UGSCrowdSettings::FindTypeBySpawnName(const FString& SpawnName) const
+{
+	const FString Wanted = SpawnName.TrimStartAndEnd().Replace(TEXT(" "), TEXT(""));
+	for (int32 T = 0; T < Types.Num(); ++T)
+	{
+		if (!Wanted.IsEmpty() && Types[T].DisplayName.ToString().Replace(TEXT(" "), TEXT("")).Equals(Wanted, ESearchCase::IgnoreCase))
 		{
 			return T;
 		}

@@ -1323,11 +1323,11 @@ FString AGSGameMode::DescribeRoundLoop() const
 	for (const FGSRoundWave& Wave : WaveDirector->GetActiveRounds())
 	{
 		// Prompt 64c: a round's "enemies left" is its light cops; its specials are shown apart and don't hold its clear.
-		Open += FString::Printf(TEXT("%s%d (%d of %d light cops left, %d specials left; %.0f s%s%s)"), Open.IsEmpty() ? TEXT("") : TEXT(", "), Wave.Round,
+		Open += FString::Printf(TEXT("%s%d (%d of %d guards left, %d specials left; %.0f s%s%s)"), Open.IsEmpty() ? TEXT("") : TEXT(", "), Wave.Round,
 			Wave.GetRemaining(), Wave.GetRuleTotal(), Wave.GetSpecialsRemaining(), GetWorld()->GetTimeSeconds() - Wave.StartTime,
 			WaveDirector->IsRollOverReady(Wave.Round) ? TEXT(", ready") : TEXT(""), Wave.bCleared ? TEXT(", cleared") : TEXT(""));
 	}
-	return FString::Printf(TEXT("open rounds: %s | light cops alive %d (cap %d), specials alive %d (cap %d) | roll-over at %.0f%% of the light cops left or %.0f s | breather after every %d (%.0f s), by the same rule%s"),
+	return FString::Printf(TEXT("open rounds: %s | guards alive %d (cap %d), specials alive %d (cap %d) | roll-over at %.0f%% of the guards left or %.0f s | breather after every %d (%.0f s), by the same rule%s"),
 		Open.IsEmpty() ? TEXT("none") : *Open, WaveDirector->GetCrowdAlive(), WaveDirector->GetCrowdCap(), WaveDirector->GetAlive(), WaveDirector->GetMaxAlive(),
 		Settings.RollOverShare * 100.f, Settings.RoundTimeLimit, Settings.BreatherEveryRounds, Settings.BreatherDuration,
 		bRoundTimerPaused ? TEXT(" | PAUSED (gs.Round.Pause)") : TEXT(""));

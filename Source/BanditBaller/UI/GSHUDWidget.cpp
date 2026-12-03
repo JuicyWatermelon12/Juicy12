@@ -376,10 +376,11 @@ bool UGSHUDWidget::IsEnemiesShowing() const
 
 FText UGSHUDWidget::GetEnemiesText() const
 {
-	// Prompt 61h: the light cops alive and the special enemies alive (every open round, leftovers included).
+	// Prompt 61h: the light cops alive and the special enemies alive (every open round, leftovers included). On screen the
+	// light cops are "guards" since Prompt 66e (the House).
 	const AGSGameState* GS = BoundGameState.Get();
 	return IsEnemiesShowing()
-		? FText::Format(NSLOCTEXT("GSHUD", "CopsAlive", "{0} {0}|plural(one=cop,other=cops) · {1} {1}|plural(one=special,other=specials)"),
+		? FText::Format(NSLOCTEXT("GSHUD", "CopsAlive", "{0} {0}|plural(one=guard,other=guards) · {1} {1}|plural(one=special,other=specials)"),
 			GS->GetWaveCrowdAlive(), GS->GetWaveEnemiesAlive())
 		: FText::GetEmpty();
 }

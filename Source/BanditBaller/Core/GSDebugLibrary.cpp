@@ -729,6 +729,59 @@ FGSUpgradeOfferSimulation UGSDebugLibrary::SimulateUpgradeOffersOwning(int32 Cou
 	return Result;
 }
 
+FString UGSDebugLibrary::ToSpawnName(const FText& DisplayName)
+{
+	return DisplayName.ToString().Replace(TEXT(" "), TEXT(""));
+}
+
+UGSEnemyData* UGSDebugLibrary::FindEnemyDataBySpawnName(const FString& Name)
+{
+	const FString Wanted = Name.TrimStartAndEnd();
+	if (Wanted.StartsWith(TEXT("DA_"), ESearchCase::IgnoreCase))
+	{
+		return FindEnemyData(Wanted); // a full asset name still works
+	}
+	const FString WantedSpawnName = Wanted.Replace(TEXT(" "), TEXT(""));
+	for (const FAssetData& Asset : GSDebug::GetAssetsOfClass(UGSEnemyData::StaticClass()))
+	{
+		UGSEnemyData* Data = Cast<UGSEnemyData>(Asset.GetAsset());
+		if (Data && !WantedSpawnName.IsEmpty() && ToSpawnName(Data->DisplayName).Equals(WantedSpawnName, ESearchCase::IgnoreCase))
+		{
+			return Data;
+		}
+	}
+	return nullptr;
+}
+
+TArray<FString> UGSDebugLibrary::GetSpawnNames(const UObject* WorldContextObject)
+{
+	TArray<FString> Names;
+	TSet<FString> CrowdNames;
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr;
+	if (const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr)
+	{
+		for (const FGSCrowdCopType& Type : Crowd->Types)
+		{
+			CrowdNames.Add(ToSpawnName(Type.DisplayName));
+			Names.Add(ToSpawnName(Type.DisplayName) + TEXT(" (light)"));
+		}
+	}
+	// A full enemy whose name a crowd type has (the full Bouncer and Runner) is spawned by its asset name.
+	TArray<FString> Full;
+	for (const FAssetData& Asset : GSDebug::GetAssetsOfClass(UGSEnemyData::StaticClass()))
+	{
+		if (const UGSEnemyData* Data = Cast<UGSEnemyData>(Asset.GetAsset()))
+		{
+			const FString SpawnName = ToSpawnName(Data->DisplayName);
+			Full.Add(CrowdNames.Contains(SpawnName) ? Asset.AssetName.ToString() : SpawnName);
+		}
+	}
+	Full.Sort();
+	Names.Append(Full);
+	return Names;
+}
+
 TArray<FString> UGSDebugLibrary::GetEnemyDataNames()
 {
 	return GSDebug::GetAssetNames(UGSEnemyData::StaticClass());
@@ -985,15 +1038,15 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Spawn <EnemyDataName> [Count=1] (locations from UGSSpawnLocationFinder). Types: %s"), *FString::Join(GetEnemyDataNames(), TEXT(", ")));
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Spawn <Name> [Count=1] (locations from UGSSpawnLocationFinder). Names: %s"), *FString::Join(GetSpawnNames(PC), TEXT(", ")));
 			return;
 		}
 		const int32 Count = Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1;
-		// Prompt 61h: the short names of the crowd's types (BeatCop, Rusher) spawn light cops; the full enemy assets are
-		// still spawned by their asset name (gs.Spawn DA_Enemy_BeatCop).
+		// Prompt 61h / 66e: the on-screen names of the crowd's types (Bouncer, Runner) spawn light ones; a full enemy comes by
+		// its on-screen name (ArmedGuard, Shield) or its asset name (gs.Spawn DA_Enemy_BeatCop for the full Bouncer).
 		const AGSGameMode* CrowdGameMode = PC->GetWorld()->GetAuthGameMode<AGSGameMode>();
 		const UGSCrowdSettings* CrowdSettings = CrowdGameMode ? CrowdGameMode->GetCrowdSettings() : nullptr;
-		const int32 CrowdType = CrowdSettings ? CrowdSettings->FindType(FName(*Args[0])) : INDEX_NONE;
+		const int32 CrowdType = CrowdSettings ? CrowdSettings->FindTypeBySpawnName(Args[0]) : INDEX_NONE;
 		if (CrowdType != INDEX_NONE)
 		{
 			if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC))
@@ -1002,10 +1055,10 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 			}
 			return;
 		}
-		UGSEnemyData* Data = FindEnemyData(Args[0]);
+		UGSEnemyData* Data = FindEnemyDataBySpawnName(Args[0]);
 		if (!Data)
 		{
-			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Spawn: unknown enemy '%s'. Types: %s"), *Args[0], *FString::Join(GetEnemyDataNames(), TEXT(", ")));
+			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Spawn: unknown enemy '%s'. Names: %s"), *Args[0], *FString::Join(GetSpawnNames(PC), TEXT(", ")));
 			return;
 		}
 		SpawnEnemiesAround(PC, Data, Count);

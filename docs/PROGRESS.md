@@ -5,23 +5,29 @@ milestone section (what was built, new assets/commands, known issues) and update
 
 ## The game
 
-Third-person roguelike shooter, cops and robbers (UE 5.8, C++ + GAS): the player is the robber, out to get all the
-cash, and the enemies are law enforcement (since M2d; it was "bandits in a bandit town"). **Single-player first**;
+Third-person roguelike shooter built around gambling, **the House** (UE 5.8, C++ + GAS; since Prompt 66e, see **Design
+update — the House and the Strip**; before it cops and robbers, before that "bandits in a bandit town"): "The House always
+wins". The player is the robber, out to get all the cash, and the enemies are the House's casino security. Gambling
+events in the run (planned: slot machines, blackjack, bookies, a poker hand, the roulette plaza) are the highlight; they
+pay mostly in items, and the hub's gambling is where money is made. **Single-player first**;
 2–4 player listen-server co-op is planned for **M6** (see **Later — co-op (M6)**).
 - **Hub:** the game starts in the safe **Market District** hub, the black market and casino (shop + casino), its own
-  map. A "Start Run" portal takes the player to the run map (`OpenLevel`): today the 300 × 300 m town, from Prompt 67 a
-  500 × 500 m city with a 100 m ceiling.
+  map. A "Start Run" portal takes the player to the run map (`OpenLevel`): today the 300 × 300 m town, from Prompt 67 the
+  Strip (a neon casino boulevard at night, 400 × 400 m, four quarters named after the card suits, a roulette plaza in the
+  middle; it replaces the planned 500 × 500 m city).
 - **Run:** a 3 s countdown, then rounds that roll over into each other (since Prompt 59): the next round's cops start
   arriving when only 3 of the current round are left, in a steady stream, and each round's clear pays a small pop-up
   bonus while play goes on; after every 10th round a 10 s breather. Harder rounds, until the player dies. Cops drop cash
   and XP as pickups, collected during the run. Cash and XP per enemy are flat (the same every round); income grows
   through more enemies and faster kills.
-- **Enemies:** eight law-enforcement types that unlock round by round (Beat Cop and Patrol Officer built, `BeatCop` /
+- **Enemies:** eight casino-security types (cops until Prompt 66e) that unlock round by round (Beat Cop and Patrol Officer built, `BeatCop` /
   `PatrolOfficer` in code since Prompt 57; Rusher, Shield, Grenadier, Heavy, Sniper and Drone in M2d). Dodgeable
   projectile shots, at most 40% ranged per generated wave, up to 100 alive.
 - **Top priority (user, Prompt 61f): 3,000 enemies on screen at once.** The crowd test (Prompt 61f) ran 3,000 light
   cops at 112–122 fps on this PC. Since Prompt 61g they can be fought (every weapon, kills, drops in piles). They aren't
   in the game yet: they don't come from rounds or waves (61h).
+- **On-screen names** (Prompt 66e): Beat Cop = **Bouncer**, Rusher = **Runner**, Patrol Officer = **Armed Guard**, light cops =
+  guards; code names are unchanged (table in CLAUDE.md). Entries from 66e on use the on-screen names.
 - **Old enemy names:** entries before Prompt 57 use the old code names. MeleeBandit = Beat Cop (`BeatCop`),
   RangedBandit = Patrol Officer (`PatrolOfficer`), BanditCarbine = `PatrolCarbine`, and "bandit(s)" = cop(s).
 - **Look:** low poly with high-quality shaders and lighting (reference: RevenBlade); placeholders made in Blender
@@ -79,10 +85,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); **next is Prompt 66c**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); **next is Prompt 67, the Strip**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Pistol animations" (Prompt 66g), not pushed. The build is clean; the full suite ran in Prompt 66: 88 of 88 (two tests fixed there). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "The House: names and colours" (Prompt 66e), not pushed. The build is clean; the full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -181,7 +187,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 66 | Drone (round 14, a special, the first flying enemy): 20 health, at most 4 alive, a flying movement mode on `AGSEnemyCharacter` (no NavMesh), 3 m over the ground, 10–15 m from the player and drifting round, over low cover and round tall buildings; a 0.7 s beep with its red light flashing, then 3 dodgeable shots 0.2 s apart (5 each), then 2.5 s; shot down it explodes (20 to every enemy and light cop within 2.5 m, the player's kills); `ST_Drone` (`GS Drone Fly`), `DA_DroneGun`, quadcopter from Blender (`Drone.blend`); `Damage.Source.DroneBlast`; `Enemies.Drone`; full suite 88 of 88 (`UI.RoundHUD`, `Round.BiggerWaves` fixed) | a8f184b |
 | M2d 66f | Fix: the Molotov and the Tomahawk don't aim at Drones (`bCanTargetFlyingEnemies` on every targeting weapon's settings, off for those two; they pick among the enemies that don't fly and don't throw with only flyers in range); `Enemies.Drone` check 5 | 1656a30 |
 | M2d 66b | Start with the pistol: `StartingWeapons` on `BP_GSCharacter` = the pistol only (slot 2 empty), the hub too; `gs.GiveWeapon Rifle` fills slot 2; a placeholder pistol from Blender (`SM_Pistol`, 160 triangles) seated in the right hand, muzzle at the barrel's end; `Weapons.PistolStart`; five tests give the rifle first | 41d76e7 |
-| M2d 66g | Pistol animations: `UGSWeaponAnimInstance` (C++, evaluates the pose in code, no anim graph) plays `DA_PistolAnims` (`UGSWeaponAnimSet`, on `DA_Pistol.AnimSet`) while the pistol is active, in a run and the hub: idle, walk and jog in eight directions, jump / fall / land, the steady aim pose while aiming or firing, a fire kick per shot, the reload fitted to its 1.2 s, the pitch aim offset and a small chest turn to the crosshair; the pistol re-seated for the pose; the rifle keeps `ABP_Unarmed`; `Art.PlayerPistolAnims` | (this commit) |
+| M2d 66g | Pistol animations: `UGSWeaponAnimInstance` (C++, evaluates the pose in code, no anim graph) plays `DA_PistolAnims` (`UGSWeaponAnimSet`, on `DA_Pistol.AnimSet`) while the pistol is active, in a run and the hub: idle, walk and jog in eight directions, jump / fall / land, the steady aim pose while aiming or firing, a fire kick per shot, the reload fitted to its 1.2 s, the pitch aim offset and a small chest turn to the crosshair; the pistol re-seated for the pose; the rifle keeps `ABP_Unarmed`; `Art.PlayerPistolAnims` | 8902f69 |
+| M2d 66e | The House: the theme is gambling and casino security (design update: the Strip, 400 × 400 m, four suit quarters and a roulette plaza, replaces the city; events pay in items). On screen Beat Cop → Bouncer, Rusher → Runner, Patrol Officer → Armed Guard, "cops" → "guards" (HUD, `gs.Debug.Round`); `gs.Spawn` by on-screen name (`FindTypeBySpawnName`, `FindEnemyDataBySpawnName`), old short names refused; every enemy recoloured in House black, grey and glowing red; Bouncer shirt and tie, Armed Guard security cap and armband from Blender (`HouseSecurity.blend`); crowd Bouncer without cap and baton, re-baked; Grenadier without its cap; the Sniper's boonie gets its materials; four tests' strings updated | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -5877,6 +5884,127 @@ hub. Player only; nothing about how shooting works changed (where shots go, dama
   - The reload animation blends out before the reload ends, so it never runs past it.
   - Root motion in the clips is ignored.
 
+### Design update — the House and the Strip
+
+Prompt 66e (with the names and colours below). From here on these docs use the on-screen names (Bouncer, Runner, Armed
+Guard); entries before it keep the names of their time.
+
+**Decisions (user)**
+1. **The game is a roguelike built around gambling.** It still plays as it does now (rounds, the crowd, automatic
+   weapons); **gambling events in the run are the highlight**. The motto is **"The House always wins"**.
+2. **The enemies are the House: casino security.** There are no police any more.
+3. **The player is still the robber**, as built.
+4. **A run takes place on the Strip:** a neon casino boulevard at night, **400 × 400 m**, in four quarters named after
+   the card suits (**Diamonds, Hearts, Clubs, Spades**), with a **roulette wheel in the central plaza**. It is built in
+   Prompt 67 and **replaces the planned 500 × 500 m city**.
+5. **Events in a run pay mostly in items; the hub's gambling is where money is made.** Planned events (none built yet):
+   - slot machines everywhere;
+   - blackjack tables in Diamonds;
+   - bookies (side bets on yourself) in Clubs;
+   - a poker hand collected across the map and handed in in Hearts;
+   - the roulette plaza.
+6. **The hub stays the Black Market.**
+7. **Names on screen** (code, asset and test names stay): Beat Cop → **Bouncer**, Rusher → **Runner**, Patrol Officer →
+   **Armed Guard**; Shield, Heavy, Grenadier, Sniper and Drone keep their names. "cops" → **"guards"** wherever the HUD
+   or a message counts the crowd. `gs.Spawn` takes the new names; the old ones stop working. The table that maps code
+   names to on-screen names is in CLAUDE.md, under the game summary.
+8. **Looks:** every House enemy reads as casino security, carries the House's red and has a bright part that shows at
+   night from the default camera (details under Prompt 66e).
+
+**What this changes later**
+- Prompt 67 builds the Strip instead of the city; 67b puts the crowd on it (flow field, grid and spawns on the new map).
+- The items, the slot machines, blackjack and the other events come after that, then the rebalance.
+
+### Prompt 66e — The House: names and colours
+What the player sees changes from cops to the House's casino security: names, colours, the crowd counter and the docs.
+No behaviour, stats, code names, asset names or test names changed.
+- **Names on screen** (`UGSEnemyData::DisplayName` and `DA_CrowdSettings.Types[].DisplayName`; the crowd type's class
+  defaults too): `DA_Enemy_BeatCop` and crowd type 0 "Bouncer", `DA_Enemy_Rusher` and crowd type 1 "Runner",
+  `DA_Enemy_PatrolOfficer` "Armed Guard", `DA_PatrolCarbine` "Guard Carbine". The others keep theirs.
+- **"guards" for the crowd:** the HUD's round line ("1,500 guards · 24 specials", `UGSHUDWidget::GetEnemiesText`), the
+  `gs.Debug.Round` line ("Guards alive") and `AGSGameMode::DescribeRoundLoop` ("N of M guards left", "guards alive",
+  "roll-over at 10% of the guards left"). Log lines (`[wave]`, `[crowd]`, …) keep "light cops": they are code-side, not
+  shown to the player.
+- **`gs.Spawn` by on-screen name:** `UGSCrowdSettings::FindTypeBySpawnName` (the type's on-screen name without spaces,
+  case-insensitive) and `UGSDebugLibrary::FindEnemyDataBySpawnName` (an enemy's on-screen name without spaces, or a full
+  `DA_*` asset name). `gs.Spawn Bouncer|Runner` places light ones, `ArmedGuard`, `Shield`, `Heavy`, `Grenadier`, `Sniper`,
+  `Drone` spawn full enemies, `DA_Enemy_BeatCop` / `DA_Enemy_Rusher` the full Bouncer and Runner. `BeatCop`,
+  `PatrolOfficer` and `Rusher` are refused with the list (`UGSDebugLibrary::GetSpawnNames`). The help text says so. Code
+  helpers keep the code names: `FindEnemyData`, crowd `FindType`, the MCP tool `spawn_enemies` (its docstring says so).
+- **Looks** (placeholders; the House palette: black 0.010–0.015, dark grey 0.065, mid grey 0.11, House red 0.55, and a
+  glowing House red: colour (0.8, 0.02, 0.02), emissive (1, 0.03, 0.02) × 3 on `M_LowPoly`). Per-type MIs recoloured in
+  place (their names stay); new ones are `MI_House_Shirt`, `MI_House_Tie`, `MI_SecurityCap_Crown / _Brim / _Badge`,
+  `MI_GuardArmband` and, for the crowd, `MI_CrowdBeatCop_Shirt / _Tie` (+ `_Dying`).
+
+  | Type | Colours | Props | Its glowing part |
+  |---|---|---|---|
+  | Bouncer (crowd and the full `DA_Enemy_BeatCop`) | black suit (top 0.012, trousers 0.010), skin hands, dark brown hair | `SM_BouncerShirtTie` on `spine_04` (white shirt front, red tie); no police cap, no baton: empty hands | the tie |
+  | Runner (crowd and the full one) | white shirt (top 0.8), black trousers and shoes, black headband | the vest is now a red waistcoat (`MI_Rusher_Vest` 0.55 red) | the waistcoat's band |
+  | Armed Guard | dark grey uniform (top 0.065, trousers 0.03) | `SM_SecurityCap` on `head` (mid-grey crown, black brim, red badge), `SM_GuardArmband` on `upperarm_l`; the carbine | the badge and the armband |
+  | Shield | black top, dark grey trousers, dark grey helmet, smoked visor | shield face dark grey, rim black | the shield's band |
+  | Heavy | black under-suit, mid-grey armour, dark visor | as built | the armour trim |
+  | Grenadier | dark grey top, black trousers, black chest rig, dark grey straps and grenades | the police cap removed (bare head); vest as built | the six grenade bands |
+  | Sniper | near-black top, dark grey trousers; boonie dark grey | as built | the boonie's band (and the scope's red lens, as built) |
+  | Drone | as built (black, red light) | as built | its light |
+
+- **Told apart at 25 m from the default camera** (checked in PIE): Bouncers are black with a white-and-red chest and bare
+  heads; Runners are white with red waistcoats (the brightest thing in a crowd); the Armed Guard is dark grey with a cap,
+  a glowing armband and a carbine; the Shield has the tall shield with a glowing band; the Heavy is 160% with mid-grey
+  armour; the Grenadier has a row of glowing grenade bands on a black rig and no cap; the Sniper stands 30–45 m out in a
+  boonie with a long rifle; the Drone flies. **The robber** (charcoal with a black ski mask and the tan loot bag) is the
+  only figure with a masked head and the bag; no House type has either.
+- **Blender:**
+  - `Art/Blender/CrowdBeatCop.blend` (the crowd Bouncer): the cap and baton faces and their six slots deleted, a white
+    shirt front and a red tie added (on `spine_04`, weight 1.0): 1,636 triangles (was 1,772), slots Skin, Top, Trousers,
+    Shoes, Gloves, Headwear, Shirt, Tie. Re-exported to `Art/Export/Enemies/SK_CrowdBeatCop.fbx`.
+  - `Art/Blender/HouseSecurity.blend` (new, made by opening `LowPolyBody.blend` and saving it as a new file before any
+    change; the other worn props removed from the copy; `LowPolyBody.blend` untouched): `SM_BouncerShirtTie` (112
+    triangles, slots Shirt / Tie), `SM_SecurityCap` (68, CapCrown / CapBrim / CapBadge), `SM_GuardArmband` (80, Armband),
+    each modelled around the body with its origin on its bone's joint, exported to `Art/Export/Enemies/` and imported
+    to `/Game/Art/Placeholders/Enemies/` (Nanite off), worn with `bModeledInMeshSpace`.
+- **The crowd Bouncer re-baked:** `SK_CrowdBeatCop` re-imported in place (`import_mesh_file`), `SM_CrowdBeatCop`
+  updated in place (`ConvertSkeletalMeshToStaticMesh`), `DA_CrowdBeatCop_VAT` re-baked (frames unchanged: run 0–53,
+  attack 54–84), every Bouncer MI (and `_Dying`) refreshed from the bake, `DA_CrowdSettings.Types[0].Materials /
+  DyingMaterials` set to the eight slots. The 12 unused police MIs of the crowd (`MI_CrowdBeatCop_BatonBlack`,
+  `_Rubber`, `_Steel`, `_CopNavy`, `_VisorBlack`, `_BadgeGold` and their `_Dying`) were deleted. **The Runner wasn't
+  re-baked**: its colours are per-slot MIs, not in the mesh, so only `MI_CrowdRusher_*` (and `_Dying`) were recoloured.
+- **Fixed along the way:** `SM_SniperBoonie`'s two slots had no material (they rendered as the engine's grid); they now
+  use `MI_SniperBoonie_Cloth` / `_Band`. The setting `DA_CrowdSettings.Types` can't be written from editor Python (its
+  fields are `EditDefaultsOnly` on a struct); it was set with `unreal.ToolsetLibrary.set_object_properties` in two steps
+  (shorten the arrays, then change the elements: the toolset refuses an array whose size and elements change at once).
+- **Tests changed** (no new test, as asked):
+  - `Enemies.CopLooks`: display names "Bouncer" / "Armed Guard" (were "Beat Cop" / "Patrol Officer"); the Bouncer's prop
+    is the shirt and tie on `spine_04` (was cap + baton), the Armed Guard's the security cap on `head` and the armband
+    on `upperarm_l` (was the police cap).
+  - `Enemies.Rusher`: display name "Runner"; `gs.Spawn Runner 3` (was `Rusher`, which no longer works).
+  - `Crowd.Rounds`: `gs.Spawn Bouncer 5` and `gs.Spawn ArmedGuard 1` (were `BeatCop` / `PatrolOfficer`); the HUD line
+    "50 guards · 0 specials" (was cops).
+  - `UI.RoundHUD`: its expected HUD line says "guard(s)" (was "cop(s)").
+- **Full suite:** 90 tests, 89 passed in 384 s. `Run.GameOver` failed once ("No new enemies": the one Armed Guard alive
+  at the death was gone 3 s later) and passed 4 of 4 runs alone; nothing in this prompt changes enemy behaviour, so it is
+  listed as a flake under Known issues, and the test is unchanged.
+- **PIE check** (hub → `gs.Market.Return`, god mode, round paused): `gs.Spawn Bouncer 40`, `Runner 40`, `ArmedGuard 2`,
+  `Shield 2`, `Heavy`, `Grenadier 2`, `Sniper`, `Drone 2` all spawned (the log names them by code: "light BeatCop",
+  `DA_Enemy_PatrolOfficer`); `gs.Spawn PatrolOfficer` and `gs.Spawn BeatCop` were refused with the new list. The HUD
+  read "130 guards · 0 specials" (`gs.Spawn` specials are in no round, so not counted, as before). Screenshots in
+  `Saved/Screenshots/Prompt66e/` (`Round1_EveryType_Crowd.png`, `Robber_Specials_Close.png`).
+- **Decided here, to confirm:**
+  - The security cap is a new baseball-style cap (`SM_SecurityCap`), not the police cap recoloured; `SM_PoliceCap` and
+    `SM_PoliceBaton` stay in the project, unused by any enemy.
+  - The red armband is a new Blender prop (the prompt limits Blender to the caps and baton, but an armband needs
+    geometry); on the left upper arm, glowing.
+  - The Bouncer's shirt and tie are a worn prop on the full Bouncer and merged into the crowd mesh; the tie glows.
+  - The Grenadier lost its police cap and goes bare-headed (so it isn't a second capped grey guard next to the Armed
+    Guard).
+  - The Runner's hi-vis vest mesh is reused as the red waistcoat (only recoloured); its band glows red.
+  - "Bright part at night" is a glowing House-red part on every type (emissive × 3); checked in the town's daylight only,
+    since there is no night map yet.
+  - Logs and code-facing text keep "light cops" and the code names; only what the player sees (HUD, `gs.Debug.Round`,
+    help text, `gs.Spawn` names) changed.
+  - `gs.Spawn` matches on-screen names without spaces; full asset names still work; old short code names don't.
+  - The robber's charcoal is close to the Bouncer's black: the mask and the tan bag tell them apart (the player wasn't
+    to be touched).
+
 ---
 
 ## Console commands and CVars
@@ -5885,7 +6013,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 
 | Command / CVar | What it does |
 |---|---|
-| `gs.Spawn <Enemy> [Count=1]` | Spawn enemies around the player. Since Prompt 61h `BeatCop` and `Rusher` place light cops of that type 35–60 m out (round 0); `PatrolOfficer` or a full `DA_Enemy_*` name (`DA_Enemy_BeatCop`) spawns full enemies via the spawn finder. |
+| `gs.Spawn <Name> [Count=1]` | Spawn enemies around the player by their on-screen names (since Prompt 66e). `Bouncer` and `Runner` place light ones of that type 35–60 m out (round 0); `ArmedGuard`, `Shield`, `Heavy`, `Grenadier`, `Sniper`, `Drone` or a full `DA_Enemy_*` name (`DA_Enemy_BeatCop` = the full Bouncer) spawn full enemies via the spawn finder. The code names alone (`BeatCop`, `PatrolOfficer`, `Rusher`) are refused with the list of names. |
 | `gs.KillAll` | Kill every living enemy through GE_Damage, credited to the player (they drop cash and XP orbs; no XP until the orbs are collected). Since Prompt 61g also every light cop of the crowd test, as the player's kills. |
 | `gs.God [0\|1]` | Toggle/set damage immunity (one `State.Invulnerable` count). |
 | `gs.GiveWeapon <Weapon>` | Equip `Rifle` / `Pistol` / `PatrolCarbine` with a full mag (replaces the equipped one if both slots are full). |
@@ -6039,7 +6167,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (89; the last full run, Prompt 66, passed all 88 then in about 380 s)
+## Automation tests (90; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6085,7 +6213,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Progression.LevelUpRewards` | DA_LevelRewards wiring; +10 per stack; damaged → two level-ups → MaxHealth +20, Health full, 2 stacks, HUD health/level/XP follow; same in RoundClear; new run removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
 | `Progression.LevelUpFeedback` | DescribeRewards "+10" / "+20 Max Health"; kill → no popup, collected orb → "+XPValue XP" at the collection point; double level-up → banner "Level 3" + "+20 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+30"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
-| `UI.RoundHUD` | PreRound: "ROUND 1", "PRE-ROUND", countdown "Round 1 in 3…" → "… 2…" a second later, no enemy count, ROUND 1 banner, no icons; gs.Round.Set 2 restarts text + countdown and shows ROUND 2; a level-up hides it and queues it again (LEVEL UP!, offer open, paused); 3.5 s with the cards up: still waiting; the pick replays ROUND 2; icons: picked upgrade x1 → same again x2 (one icon) → another upgrade (two icons); Combat: "COMBAT", no countdown, "N cops · N specials", a light cop's kill lowers "enemies left" by one (since Prompt 66; was any kill); round 3 rolls in during round 2 (still COMBAT, no countdown); round 2's clear shows the pop-up, never a ROUND CLEAR banner; a level-up during the pop-up, then two skips start round 5 with the cards up → the stale ROUND 4 is dropped, pop-ups 2–4 and ROUND 5 show one at a time after LEVEL UP!; no frame with a banner or pop-up over LEVEL UP! or an open offer; a new run clears the icons. |
+| `UI.RoundHUD` | PreRound: "ROUND 1", "PRE-ROUND", countdown "Round 1 in 3…" → "… 2…" a second later, no enemy count, ROUND 1 banner, no icons; gs.Round.Set 2 restarts text + countdown and shows ROUND 2; a level-up hides it and queues it again (LEVEL UP!, offer open, paused); 3.5 s with the cards up: still waiting; the pick replays ROUND 2; icons: picked upgrade x1 → same again x2 (one icon) → another upgrade (two icons); Combat: "COMBAT", no countdown, "N guards · N specials" ("cops" before Prompt 66e), a light cop's kill lowers "enemies left" by one (since Prompt 66; was any kill); round 3 rolls in during round 2 (still COMBAT, no countdown); round 2's clear shows the pop-up, never a ROUND CLEAR banner; a level-up during the pop-up, then two skips start round 5 with the cards up → the stale ROUND 4 is dropped, pop-ups 2–4 and ROUND 5 show one at a time after LEVEL UP!; no frame with a banner or pop-up over LEVEL UP! or an open offer; a new run clears the icons. |
 | `Profile.PermanentCash` | Test slot; reset deletes the save; pickup → profile + HUD + CashEarned; spend / no overspend; no save on change; a round's clear pays its bonus into the profile and saves at the clear (one more round-clear save, bonus included, version, no owned items); new run resets CashEarned but keeps the balance; death saves; balance survives death + return to the hub (the hub's HUD shows it); quitting saves it and the next PIE session (new GameInstance) loads it (HUD too); `gs.Profile.Reset` through the console → 0 and no save file. |
 | `Round.ClearBonus` | DA_RoundClearSettings ($20 / $15 / $15, 8 s + 1.5 s per enemy); one round at a time (RollOverRemaining 0); PreRound opens round 1's record (no payout, no pop-up); Combat records its start and wave size; round 1 killed fast with no damage → base + no damage + fast clear, kept in its record, kills = wave size, profile += bonus + cash collected, round 2 starts with no countdown; the HUD pop-up "Round 1 clear  +$50" with its three lines (not the big banner); after the vacuum round 1's cash ≥ kills × CashValue, XP = kills × XPValue, profile and CashEarned += cash + bonus; round 2's record from zero, 5 damage → round 2 only (round 1 already cleared), an impossible time limit → base only, pop-up "missed" lines; gs.Round.Set stops the open round 3 with no bonus or cash; round 9 (skip) pays the same as round 1; gs.Run.Stats shows the last bonus; a new run clears payout and records. |
 | `Upgrades.StatUpgrades` | The 3 DA_Upgrade_* assets (Common, no cap, description shows +10% / +8%); ReloadSpeed ×5 via `gs.Upgrade.Grant` → 1.5, 5 GE stacks, real reload shorter (≥ ReloadTime / 1.5); Damage ×3 → 1.3; MoveSpeed ×2 → base × 1.16 and MaxWalkSpeed follows; MaxStacks 1 refuses a second pick; unknown name refused; new run removes all upgrades and restores the stats. |
@@ -6116,7 +6244,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Checkpoint.SevenWeapons` | Real DA_UpgradePool (Prompt 53): 21 upgrades, each once and in its category (7 Stat Boosts, 7 Abilities with Second Wind the only Legendary ability, 7 Weapons), every DA_Upgrade_* asset in the pool, MaxWeapons 3, three HUD slots; the roll for each of the 35 sets of three owned weapons (200 offers each, half of them first offers with the weapon card): the other four never rolled, each owned one still rolled; 8 real runs of 40 offers, taking weapon cards and keeping the rerolls for when the slots are full: never more than three weapons, every run fills its slots, no unowned weapon in the 293 offers and 24 rerolls after that; 48 new runs: every first offer and its 3 rerolls has a weapon card, and all seven weapons come up as first-offer weapons. |
 | `Upgrades.PowderKegChainEnds` | Exactly 100% (one stack on a settings copy with ChancePerStack 1; 34 stacks until Prompt 61g), 8 frozen 10 HP cops in a line 2.5 m apart. One kill starts a chain that stops after 3 links (Prompt 61g; it ran down the whole line before): the first cop and the next three die, the 5th lives, exactly 3 blasts, nothing pending. The player (no god mode, 6 m from the first) is never hurt. Run stats record the Powder Keg damage. Game time ×4. |
 | `Art.PlayerMesh` | Prompt 56, in the town and then the hub: the player's mesh is `SK_LowPolyBody` on the same skeleton as before (`SK_Mannequin`), with `PA_Mannequin`, `ABP_Unarmed` as the default anim class and (since Prompt 66g) the pistol animations running with the pistol active; six colour slots; bones `hand_r`, `head`, `spine_04`, `foot_l`; in the animated pose the head is 140–175 cm above the foot and `root` has scale 1 in the reference pose (the FBX unit-scale trap); two worn props (`SM_SkiMask` on `head`, `SM_LootBag` on `spine_04`), attached to the body, no collision, visible, the mask at the head and the bag more than 10 cm behind the chest. |
-| `Enemies.CopLooks` | Prompt 57: a still Beat Cop and Patrol Officer 6 m in front of the player. Each has its display name ("Beat Cop", "Patrol Officer"), wears `SK_LowPolyBody` with `ABP_Unarmed`, and has a dynamic material on each of the 6 slots made from that slot's `SlotMaterials` entry, with `TelegraphAmount` 0 at rest. Props: the cap on `head` (above the head) for both, the baton on `hand_r` for the Beat Cop; each attached to the body, no collision, visible, near its bone. Gun: none for the Beat Cop, `SM_PatrolCarbine` in the weapon's socket for the Patrol Officer, with the muzzle near it. Neither wears the robber's top or trousers, and the two tops differ. The Beat Cop's melee wind-up and the Patrol Officer's aim set `TelegraphAmount` 1 on every slot, and the glow goes back to 0 when they end. Since Prompt 59b: `DA_Enemy_PatrolOfficer` has no AimLaserMaterial; no laser shows at rest or in any frame of its aim and its burst (which fires its 4 bolts), and its body glows during the aim. |
+| `Enemies.CopLooks` | Prompt 57: a still Beat Cop and Patrol Officer 6 m in front of the player. Each has its display name ("Bouncer", "Armed Guard" since Prompt 66e), wears `SK_LowPolyBody` with `ABP_Unarmed`, and has a dynamic material on each of the 6 slots made from that slot's `SlotMaterials` entry, with `TelegraphAmount` 0 at rest. Props (since Prompt 66e): the shirt and tie on `spine_04` for the Bouncer, the security cap on `head` (above the head) and the armband on `upperarm_l` for the Armed Guard; each attached to the body, no collision, visible, near its bone. Gun: none for the Beat Cop, `SM_PatrolCarbine` in the weapon's socket for the Patrol Officer, with the muzzle near it. Neither wears the robber's top or trousers, and the two tops differ. The Beat Cop's melee wind-up and the Patrol Officer's aim set `TelegraphAmount` 1 on every slot, and the glow goes back to 0 when they end. Since Prompt 59b: `DA_Enemy_PatrolOfficer` has no AimLaserMaterial; no laser shows at rest or in any frame of its aim and its burst (which fires its 4 bolts), and its body glows during the aim. |
 | `Enemies.DodgeableShots` | Prompt 58, 45 m up over the town centre (no cover in the way unless placed), the player held still (flying) and Patrol Officers with their brains stopped: `DA_PatrolCarbine` 2,800 cm/s with a bolt mesh, material and impact effect; damage 7, burst 4 and the 0.4 s aim unchanged; the Patrol Officer `bRanged`, the Beat Cop not. With a spreadless copy of the Patrol Officer at 15, 20 and 25 m: no damage on the frame the shot is fired, the shot is one visible bolt at 2,800 cm/s, the first hit lands (distance − 80 cm) / 2,800 s later (±0.08 s; logs each flight time and how far a walking player moves meanwhile), and all 4 shots hit for 28. With the real carbine (spread) at 20 m and the player moved sideways at 900 cm/s every frame: 4 shots fired, none hit, no Health lost. A wall at 10 m stops all 4 (hit world), none reach the player. A Beat Cop at 10 m on the line: all 4 fly through it and hit the player, the cop untouched. `State.Invulnerable` (the dash's i-frames) with 2 shields: no Health lost and no shield used. 2 shields: two shots blocked, one shield each, the other two take 14. Second Wind at 5 Health: the player survives at 30% with it used up (the later shots hit the invulnerability). Paused with a shot in flight: it doesn't move or hit for 0.3 s real time, then lands after the unpause. A new run with a shot in flight: no enemy shot left. Game time ×2 (×1 before Prompt 60). |
 | `Round.RangedCap` | Prompt 58, rewritten in Prompt 64b: `DA_WaveSettings` MaxRangedShare 0.5 and CrowdPerBudgetPoint 25, the Grenadier's MaxAliveOfType 4; the purchase rule on the old pool (Beat Cop, Patrol Officer; 5 + 5 × round), rounds 6–30 for 10 seeds: never above the share, the budget spent, ranged still bought in over 200; a ranged-only pool spends its whole budget; the real rounds 6–30 for 10 seeds (Patrol Officer, Shield, Heavy, Grenadier): at most half of the specials ranged, never more of a type than its alive limit, budget = light cops ÷ 25 and spent (nothing left a free non-ranged type could buy), ranged specials in over 200; rounds 1–35 under MaxGeneratedEnemies; the same seed gives the same round 20; round 7's real specials (queued + telegraphing) at most half ranged; logs the specials by type for rounds 5 / 10 / 20 / 30 (seed 5801). |
 | `Round.RollOver` | Prompt 59: DA_RoundSettings RollOverRemaining 3, window 20 s, gap 0.25–2 s (4 enemies 2 s, 13 enemies 20/13 s, 200 enemies 0.25 s). Round 5 killed as it arrives: round 6 starts exactly when round 5 is down to 3 (not before, not later), still Combat, round 5 still open; round 5's spawns one gap apart (±0.15 s). A hit while 5 and 6 are open counts to both; both pay their bonus once, at their own clear, without the no-damage part, with clear time from their own start and fast clear iff within their own limit; each round's kills = its wave and its cash = the sum of its enemies' CashValue (combo off); a save at each clear holding the balance. RollOverRemaining 0: rounds 3 and 4 never open together, round 4 starts at round 3's full clear. The alive cap (6) holds for two open rounds together and is reached. Death: GameOver, the open round closed without a clear, killing the leftovers pays nothing. Game time ×4; since Prompt 60 the rounds run on a settings copy with a 5 s spawn window (max gap 0.5 s) after the asset's values are checked. |
@@ -6127,14 +6255,14 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Round.AliveCap100` | Prompt 60: `DA_WaveSettings` MaxAliveEnemies 100 and the cap in effect is 100. From round 21 on a settings copy (any kill rolls over; enemies arrive fast), one kill in each new round (a light cop since Prompt 64c) opens the next until three rounds are open, then nothing dies: alive + telegraphing never above 100 in any frame, three rounds open at once, exactly 100 alive (GameState too) for 2 s of game time, and the open rounds still have enemies waiting (logged: 250 in three rounds, 148 waiting). Game time ×4. |
 | `Round.BiggerWaves` | Prompt 60: `DA_WaveSettings` BudgetBase 5, BudgetPerRound 5, no curve, MaxAliveEnemies 100; DT_Waves rounds 1–5 still 4 / 6 / 8 / 10 / 13. Rounds 6–30 for 5 seeds: budget 5 + 5 × round, spent (nothing a Beat Cop could still buy left, or the size cap), at most 40% ranged, and bigger than the old budget's wave from the same round stream. Logs rounds 6–30 before / after: enemies, budget, ranged share and the most one round brings alive (capped). |
 | `Enemies.CorpseLimit` | Prompt 60: `DA_WaveSettings` MaxCorpses 20. 30 still cops; while alive: no body-mesh collision, its bones skip the physics update, no pose off screen, animation rate optimization on, no capsule overlap events, the capsule blocks Visibility. Killed one a frame: the first corpse simulates with collision again and its pelvis body starts within 1 m of where the cop stood; never more than 20 corpses, 20 at the end, the limit removed 10, and those are exactly the 10 oldest; the rest go after CorpseLifetime. Game time ×4. |
-| `Enemies.Rusher` | Prompt 61: `DA_Enemy_Rusher` stats (30 HP, 780 ±10%, MinRound 4, $5, 5 XP, 0.5 budget, packs 4–6, hit 5 / 0.25 s / 0.4 s, not ranged), the Beat Cop's StateTree, ability set, mesh and animations, a lean body, its own top, the vest and headband and no cap, the Prompt 60 switches, in the pool. Generated waves: no Rushers in rounds 1–3; rounds 4–30 for 10 seeds: Rushers only in packs of 4–6, all of one type, all three sizes seen, a pack in most waves. DT_Waves: one Rusher pack in rounds 4 and 5, none in 1–3. Logs enemies by type for rounds 1–10, three seeds. `gs.Spawn Rusher 3`: three, speed within ±10%, 30 HP, the lean body, two props, the Beat Cop's capsule, no body-mesh collision. A still Rusher's hit: the wind-up glows, 5 damage after 0.25–0.4 s; dash i-frames take nothing; a Floating Shield blocks it; Second Wind saves a killing hit; its kill pays $5 and 5 XP. Round 4's pack telegraphs together: 4 at the same moment, at most 4 m apart. Round 5's pack of 6 under an alive cap of 3: the cap holds, the pack is cut short, all 6 come. MaxAliveOfType 3 (this test only): never more than 3, the 4th comes when there is room. Report: a pack of 5 on a player who stands still for 10 s. Game time ×4 from the pack steps. |
+| `Enemies.Rusher` | Prompt 61: `DA_Enemy_Rusher` stats (30 HP, 780 ±10%, MinRound 4, $5, 5 XP, 0.5 budget, packs 4–6, hit 5 / 0.25 s / 0.4 s, not ranged), the Beat Cop's StateTree, ability set, mesh and animations, a lean body, its own top, the vest and headband and no cap, the Prompt 60 switches, in the pool. Generated waves: no Rushers in rounds 1–3; rounds 4–30 for 10 seeds: Rushers only in packs of 4–6, all of one type, all three sizes seen, a pack in most waves. DT_Waves: one Rusher pack in rounds 4 and 5, none in 1–3. Logs enemies by type for rounds 1–10, three seeds. `gs.Spawn DA_Enemy_Rusher 3` (and `gs.Spawn Runner 3` three light ones, since Prompt 66e): three, speed within ±10%, 30 HP, the lean body, two props, the Beat Cop's capsule, no body-mesh collision. A still Rusher's hit: the wind-up glows, 5 damage after 0.25–0.4 s; dash i-frames take nothing; a Floating Shield blocks it; Second Wind saves a killing hit; its kill pays $5 and 5 XP. Round 4's pack telegraphs together: 4 at the same moment, at most 4 m apart. Round 5's pack of 6 under an alive cap of 3: the cap holds, the pack is cut short, all 6 come. MaxAliveOfType 3 (this test only): never more than 3, the 4th comes when there is room. Report: a pack of 5 on a player who stands still for 10 s. Game time ×4 from the pack steps. |
 | `Round.TypeShareCap` | Prompt 61c: `DA_Enemy_Rusher` MaxWaveShare 0.3, the Beat Cop and the Patrol Officer 0, MaxRangedShare 0.5 (0.4 before Prompt 64b). Rounds 6–30 for 10 seeds (250 purchases): never above 30% Rushers or the ranged share, Rusher packs of 4–6, the budget spent (nothing a Beat Cop could still buy left), Rushers in over 225 waves, the highest share above 25%. The same waves with the Rusher's share at 0: over 200 above 30% and one above 50% (a type with share 0 is not limited). A Beat-Cop-only pool buys 40 with 40; a pool of only capped Rushers buys none (room for fewer than PackMin). Beat Cops and capped Rushers at budget 15, 200 seeds: at every arrival the wave so far is at most 30% Rushers, the first pack after at least 10 others. DT_Waves rounds 1–5 unchanged (round 5's 6 of 16 Rushers not limited). Seeds 6101–6103, rounds 6–20: the same seed gives the same wave, the director's wave is at most 30% Rushers; logs enemies by type before (share 0) and after. |
 | `Camera.Presets` | Prompt 61b: four presets in `DA_PlayerMovementSettings` with the prompt's numbers (0 = arm 350, pivot 0, shoulder (0, 60, 60), FOV 90, aim 180 / 65 / 0 exactly; 1–3 = 525 / 700 / 875, pivot 50 / 100 / 150, aim 300 / 80 at half the height), default preset 3 (since Prompt 61e), `gs.Camera.Preset` -1 by default. On a clear ring-road lane, for every preset via `gs.Camera.Preset`: the boom's arm, pivot height, shoulder offset and the camera's FOV, the camera where the arm puts it (within 2 cm); aiming in and out: every frame moves only toward the target and no further than the blend allows, several frames, then exactly the aim view and back. `gs.Camera.AimArm` 400 / `AimFOV` 70 override the aim view (preset 2 and 0), 0 = the preset's again. A preset change applies on the next frame. A cop 2 m behind the player (preset 0) and its corpse ignore the camera channel and don't push the camera in. A wall 4 m behind (preset 2): the camera eases in and stops in front of it; the wall gone: no jump, every frame within the ease, back to the full arm. Backing into a wall at 6 m/s: under 60 cm of pull-in per frame, never through the wall. Four narrow spots next to the town's centre cover, a full turn at 120°/s in presets 3 and 0: pushed in on some frames, never inside geometry, never steps out beyond the ease (logs the pull-ins). The hub: preset 3 by default (arm 875, pivot 150), `gs.Camera.Preset` 2 and 0 switch there too; since Prompt 61e also the hub in preset 3: a full turn at a corner, mid-wall and beside the portal, and a walk 1.5 m inside every wall then round the portal (over 150 m, the portal not entered), plus the same walk round the town's biggest centre cover (most of the loop): never inside geometry, always eases back out (logs the frames pushed in and the pull-ins). Game time ×2, ×3 for the turns and walks. |
 | `Camera.ShotsHitCrosshair` | Prompt 61b, a zero-spread rifle on a clear lane: every preset, hip and aiming, a cop at 10 m and at 30 m: the crosshair is on the cop and the shot hits it (16 of 16). Every preset, hip and aiming, both shoulders, pitch −60 / −30 / 0 / +30: the crosshair's ray clears the player's capsule (logs the closest). Presets 2 and 3: low cover 2.5 m ahead that blocks the gun's line but not the crosshair's ray: the shot hits the cop, along the crosshair's ray; the cover raised over the crosshair too: the cop is untouched and the shot isn't moved. Game time ×4 (×2 before Prompt 61e). |
 | `Camera.TiltShift` | Prompt 61b: `M_TiltShift` is a post-process material on the movement settings, its bands stop well clear of the crosshair; `gs.Camera.TiltShift` is 0 by default: strength 0, no pass, no blendables on the camera; 0.15: strength 0.15, the pass is on, the bottom band starts below the player's feet on screen; aiming fades it (between 0 and 0.15 after 0.1 s) and removes the pass once aimed; releasing brings it back; 0 again removes it. Game time ×2. |
 | `Crowd.Test` | Prompt 61f: DA_CrowdSettings on the GameMode (mesh, GE_Damage, touch 12 every 0.5 s, ring 20–60 m); `gs.Crowd.Test 200` gives 200 light cops and 200 instances and no AGSEnemyCharacter, every one on a walkable cell the flow field reaches, 20–60 m out, none inside geometry; the nearest gets within 3 m in under 20 s of game time; 8 s later none has been inside geometry in any frame, no pair is closer than 70 − 10 cm and at least 15 are within 5 m; god mode off for 2 s: at least one touch hit, each 12, at most 5, at least 0.5 s apart; god mode on for 2 s: no Health lost while touching; 7 cops placed behind the plaza building (the building on the straight line to the player) all go round it to within 3 m, never inside geometry, and keep their spacing; `gs.Crowd.Test 0` removes every cop and instance. Game time ×4, god mode on except the touch window. |
 | `Crowd.Combat` | Prompt 61g, on the ring road with frozen light cops placed by the test (settings copies where a value is changed): DA_CrowdSettings (health 30, $1 / 1 XP, 2% orbs, Leech per 10, 85%, piles 2 m / 300 / 300, 60 numbers, dying materials) and MaxChainLinks 3; the hit capsule is the drawn body's height (about 154 cm) and the instances are drawn at 0.85; TraceShot hits the nearest cop on its line and not the one behind, with one Pierce both in order, nothing over their heads, and a wall in between blocks it; a real zero-spread pistol shot kills the near cop (one round), the cop behind keeps 30, combo 1, round kills +1, 30 gun damage; $1 and 1 XP lie in piles and are gained only at the pickup; Barbed Wire at Damage 1.5 with crit chance 0 / 100% / 200%: the full enemy loses 7.5 / 15 / 22.5 a tick and the light cop exactly as much, both counted as Barbed Wire; Floating Gun, Razor Cards, Lucky Coin (bouncing cop to cop), Tomahawk (three cops on its line), Dynamite and Molotov (a full enemy and two cops in one attack) each hurt every cop placed, under their own source; one Powder Keg blast hits a full enemy and two cops for 30 each; 10 kills pay $1 × the combo multiplier at each kill (more than $10) and 10 XP, count 10 combo and 10 round kills as LightCop; 50 kills inside 2 m leave 1–5 piles of each kind holding $50 and 50 XP, a big pile drawn bigger; with the cap at 2 (1 cm merge) 2 piles of each kind still hold $50 and 50 XP; orb chance 0 / 1: 0 / 10 orbs for 10 kills; Leech 1: 9 crowd kills heal 0, the 10th 1, 20 kills 2, a full enemy 1; Powder Keg at exactly 100% on 10 cops 2.5 m apart: 3 blasts, 4 dead, the 5th alive; a cop touching the player is killed: one cop left at once, gone (no dying instance) within 1.5 s, no touch hit after its death; 100 single hits ask for 100 numbers and 60 are on screen, an area scope over 30 hits adds one; gs.KillAll kills the light cops as 3 player kills; gs.Crowd.Test 50 places 50 and spawns no AGSEnemyCharacter. Game time ×2. |
-| `Crowd.Rounds` | Prompt 61h: DA_CrowdSettings types (Beat Cop 30 / 12 / 85%, Rusher 15 / 5 / 780 cm/s / 80%, from round 4, share 0.2–0.3), `CopsByRound` 50 / 500 / 1,500 / 3,000 / 3,000 at rounds 1 / 10 / 20 / 30 / 35, 35–60 m, 90 m, `RollOverShare` 0.1, `RoundTimeLimit` 45, MaxAliveEnemies 60, CrowdPerBudgetPoint 25 (since Prompt 64b); rounds 1–30 over 10 seeds: no Rusher before round 4, then 20–30%, specials spend crowd ÷ 25 (since Prompt 64b), the same seed the same rounds (logs the rounds 1–30 table); round 1 has 50 light cops and no specials; placed 35–60 m out on reachable cells inside the boundary; health and touch follow the round's multipliers, Rushers faster; the touch hit uses the nearest cop's damage; `gs.Spawn BeatCop 5` places 5 light cops and no AGSEnemyCharacter, both full assets still exist and are in no round; the Patrol Officer drawn and its capsule at 110%; the light cops alive never pass the newest round's count with rounds overlapping, and the stream waits at it; a kill counts for its own round while a later one runs; a cop moved 100 m away comes back 35–60 m out with the same health and round; fast clear paid inside 45 s and not after it; round 10 goes to the breather by the time limit (short copy) with no roll-over. Game time ×4. |
+| `Crowd.Rounds` | Prompt 61h: DA_CrowdSettings types (Beat Cop 30 / 12 / 85%, Rusher 15 / 5 / 780 cm/s / 80%, from round 4, share 0.2–0.3), `CopsByRound` 50 / 500 / 1,500 / 3,000 / 3,000 at rounds 1 / 10 / 20 / 30 / 35, 35–60 m, 90 m, `RollOverShare` 0.1, `RoundTimeLimit` 45, MaxAliveEnemies 60, CrowdPerBudgetPoint 25 (since Prompt 64b); rounds 1–30 over 10 seeds: no Rusher before round 4, then 20–30%, specials spend crowd ÷ 25 (since Prompt 64b), the same seed the same rounds (logs the rounds 1–30 table); round 1 has 50 light cops and no specials; placed 35–60 m out on reachable cells inside the boundary; health and touch follow the round's multipliers, Rushers faster; the touch hit uses the nearest cop's damage; `gs.Spawn Bouncer 5` (`BeatCop` before Prompt 66e) places 5 light cops and no AGSEnemyCharacter, both full assets still exist and are in no round; the Patrol Officer drawn and its capsule at 110%; the light cops alive never pass the newest round's count with rounds overlapping, and the stream waits at it; a kill counts for its own round while a later one runs; a cop moved 100 m away comes back 35–60 m out with the same health and round; fast clear paid inside 45 s and not after it; round 10 goes to the breather by the time limit (short copy) with no roll-over. Game time ×4. |
 | `Crowd.Hold` | Prompt 61i, round timer paused in PreRound, god mode: `gs.Crowd.Hold 300` gives 300 light cops, 89–91 Rushers, all round 0 (no round's cops), at round 1's health and touch, 35–60 m out on reachable cells; 100 killed as the player → back at 300 within 2 s of game time, the new ones 35–60 m out; `Hold 100` → 100 (removed, not killed); `Hold 300 30` replaces them at round 30's health and touch; once round 1 runs, its enemies left doesn't include the held cops; `Hold 0` → none, and none for 1 s; a new run → not holding, none for 1 s. Game time ×4. |
 | `Enemies.Shield` | Prompt 62, four still Shields on the ring road (no brain, no turning), round 1, a zero-spread pistol: 1) a pistol shot from the front takes its damage off the shield and none off the body; 2) the same shot into a Shield's back takes it off the body and none off the shield; 3) a Dynamite blast 1 m in front of one takes its damage off the body, none off the shield; 4) gun damage from the front equal to the shield's health breaks it (none off the body) and its MaxWalkSpeed becomes the full Beat Cop's speed x its own rolled factor. |
 | `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
@@ -6369,6 +6497,19 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- The House (Prompt 66e):
+  - None of the gambling events, the items or the Strip is built yet (67 onwards); the run is still in the daylit town,
+    so the glowing House-red parts were only seen in daylight.
+  - The Bouncer's black suit is close to the robber's charcoal; the ski mask and the tan loot bag tell the robber apart,
+    but in a thick crowd standing on the player the robber is hard to find (it was with the navy Beat Cops too, less so).
+    A rim light or outline on the robber (or a lighter robber top) would help; the player wasn't to be changed here.
+  - The Shield's and Heavy's wind-up glow (`TelegraphColor`, yellow-white) is unchanged and very bright against the House
+    black.
+  - Log lines and code-facing text still say "light cops" and use the code names (`[crowd] 40 light BeatCop placed`).
+  - `Run.GameOver` failed once in the full suite (the one Armed Guard alive at the death was gone 3 s later) and passed
+    4 of 4 runs alone. The run's seed is random, so it is probably a rare case of that special falling or being removed;
+    not looked into.
+  - `SM_PoliceCap` and `SM_PoliceBaton` are no longer worn by any enemy (kept in the project).
 - Pistol animations (Prompt 66g):
   - No hand IK: the left hand is where the animation puts it, round the right fist; the gun was seated for the aim pose,
     so in the jog and reload poses the grip and the hands can drift a little apart (the one-bone body parts leave gaps
@@ -7001,10 +7142,16 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 66b. ~~**A run starts with the pistol only.**~~ Done (see Prompt 66b; run after 66f). Prompt 66e (it runs the full suite) is
     named in 66b; not planned here yet.
 66g. ~~**Pistol animations.**~~ Done (see Prompt 66g; run after 66b).
-66c. **Balance report.**
-66d. **Damage rebalance.**
-67. **The city map:** a 500 × 500 m city graybox with a 100 m ceiling replaces the town (NavMesh, boundary, spawns,
-    tests).
+66e. ~~**The House: names and colours.**~~ Done (see Prompt 66e and **Design update — the House and the Strip**).
+67. **The Strip:** the run map, a neon casino boulevard at night, 400 × 400 m, four quarters named after the card suits
+    (Diamonds, Hearts, Clubs, Spades) and a roulette wheel in the central plaza; it replaces the town (NavMesh, boundary,
+    spawns, tests). It replaces the 500 × 500 m city that was planned here.
+67b. **The crowd on the Strip:** the light guards' grid, flow field and placement on the new map (see Prompt 61i's notes on
+    bounding the flow-field rebuild for a bigger map).
+- **Then the items and the events** (each its own prompt; not planned in detail): the run's items (events pay mostly in
+  items), slot machines everywhere, blackjack tables in Diamonds, bookies (side bets on yourself) in Clubs, a poker hand
+  collected across the map and handed in in Hearts, the roulette plaza.
+- **Then the rebalance:** the balance report and damage rebalance that were planned as 66c and 66d.
 68. **Remake the older placeholders in Blender:** the engine-shape placeholders (weapons, pickups, portal, cover) in
     the low-poly look.
 69. **M2d tests + checkpoint:** tests for the M2d rules and a PIE checkpoint, like Prompt 53; its income numbers set
@@ -7134,6 +7281,18 @@ Decided (user):
   - The crowd test came first, as a test that changes nothing in the game. It is done: 3,000 at 112–122 fps.
   - Turning the light cops into the real Beat Cops and Rushers is suggested next, not scheduled (see Prompt 61f).
   - Measuring at 2,000 straight after 500 (skipping 1,000) and then 3,000 was the user's call.
+- **The House and the Strip (Prompt 66e).** It replaces the cops theme and the planned city (see **Design update — the
+  House and the Strip**).
+  - A roguelike built around gambling; it plays as before, and gambling events in the run are the highlight. Motto: "The
+    House always wins".
+  - The enemies are the House's casino security (no police); the player is still the robber; the hub stays the Black
+    Market.
+  - The run map is the Strip: a neon casino boulevard at night, 400 × 400 m, four quarters named after the card suits,
+    a roulette wheel in the central plaza (Prompt 67).
+  - Events pay mostly in items; the hub's gambling is where money is made. Planned: slot machines everywhere, blackjack
+    in Diamonds, bookies in Clubs, a poker hand collected across the map and handed in in Hearts, the roulette plaza.
+  - On screen: Bouncer, Runner, Armed Guard (Shield, Heavy, Grenadier, Sniper, Drone unchanged), "guards" for the crowd;
+    code, asset and test names stay. Every House enemy carries the House's red and a part that shows at night.
 
 Still open from M2: more DA_LevelRewards entries.
 

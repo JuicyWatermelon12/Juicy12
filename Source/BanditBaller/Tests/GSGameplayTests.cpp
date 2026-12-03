@@ -6292,12 +6292,12 @@ namespace GSTests
 		}, Timeout);
 	}
 
-	/** Prompt 61h: what the HUD's round line says now ("N cops · N specials"). */
+	/** Prompt 61h: what the HUD's round line says now ("N guards · N specials" since Prompt 66e). */
 	FString CopsLine()
 	{
 		const int32 Cops = GetGameState()->GetWaveCrowdAlive();
 		const int32 Specials = GetGameState()->GetWaveEnemiesAlive();
-		return FString::Printf(TEXT("%d %s · %d %s"), Cops, Cops == 1 ? TEXT("cop") : TEXT("cops"), Specials, Specials == 1 ? TEXT("special") : TEXT("specials"));
+		return FString::Printf(TEXT("%d %s · %d %s"), Cops, Cops == 1 ? TEXT("guard") : TEXT("guards"), Specials, Specials == 1 ? TEXT("special") : TEXT("specials"));
 	}
 
 	FString Ellipsis(const FString& Text)
@@ -13949,8 +13949,10 @@ bool FGSEnemiesCopLooksTest::RunTest(const FString& Parameters)
 	WaitUntil(this, TEXT("both cops"), [S]() { return S->BeatCop.IsValid() && S->PatrolOfficer.IsValid(); }, 5.0);
 	Step([this, S]()
 	{
-		FCopExpectation Beat{ TEXT("BeatCop"), TEXT("Beat Cop"), { { TEXT("SM_PoliceCap"), FName("head") }, { TEXT("SM_PoliceBaton"), FName("hand_r") } }, FString() };
-		FCopExpectation Patrol{ TEXT("PatrolOfficer"), TEXT("Patrol Officer"), { { TEXT("SM_PoliceCap"), FName("head") } }, TEXT("SM_PatrolCarbine") };
+		// Prompt 66e (the House): the Beat Cop is the Bouncer (shirt and tie, empty hands), the Patrol Officer the Armed Guard
+		// (security cap, red armband, the carbine).
+		FCopExpectation Beat{ TEXT("BeatCop"), TEXT("Bouncer"), { { TEXT("SM_BouncerShirtTie"), FName("spine_04") } }, FString() };
+		FCopExpectation Patrol{ TEXT("PatrolOfficer"), TEXT("Armed Guard"), { { TEXT("SM_SecurityCap"), FName("head") }, { TEXT("SM_GuardArmband"), FName("upperarm_l") } }, TEXT("SM_PatrolCarbine") };
 		CheckCop(this, S->BeatCop.Get(), Beat);
 		CheckCop(this, S->PatrolOfficer.Get(), Patrol);
 
@@ -15936,7 +15938,7 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 			return;
 		}
 		GameMode->SetRoundTimerPaused(true);
-		TestEqual(TEXT("Display name"), Data->DisplayName.ToString(), FString(TEXT("Rusher")));
+		TestEqual(TEXT("Display name (the Runner since Prompt 66e)"), Data->DisplayName.ToString(), FString(TEXT("Runner")));
 		TestEqual(TEXT("30 health"), Data->MaxHealth, 30.f);
 		TestEqual(TEXT("780 cm/s"), Data->MoveSpeed, 780.f);
 		TestEqual(TEXT("±10% speed"), Data->MoveSpeedVariance, 0.1f, 0.0001f);
@@ -16075,13 +16077,13 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 	{
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
-		// Prompt 61h: "gs.Spawn Rusher" spawns light Rushers; the full one is spawned by its asset name.
+		// Prompt 61h: "gs.Spawn Runner" (its on-screen name since Prompt 66e) spawns light Rushers; the full one comes by its asset name.
 		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
 		const int32 LightRusher = GetGameMode()->GetCrowdSettings() ? GetGameMode()->GetCrowdSettings()->FindType(TEXT("Rusher")) : INDEX_NONE;
 		const int32 LightBefore = Crowd ? Crowd->GetNumCopsOfType(LightRusher) : 0;
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("Rusher"), TEXT("3") });
-		TestEqual(TEXT("gs.Spawn Rusher 3: three light Rushers"), Crowd ? Crowd->GetNumCopsOfType(LightRusher) - LightBefore : -1, 3);
-		TestEqual(TEXT("gs.Spawn Rusher 3: no full enemy"), CountLivingEnemies(), 0);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("Runner"), TEXT("3") });
+		TestEqual(TEXT("gs.Spawn Runner 3: three light Rushers"), Crowd ? Crowd->GetNumCopsOfType(LightRusher) - LightBefore : -1, 3);
+		TestEqual(TEXT("gs.Spawn Runner 3: no full enemy"), CountLivingEnemies(), 0);
 		if (Crowd)
 		{
 			Crowd->RemoveCopsOfRound(0);
@@ -18900,7 +18902,7 @@ bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("All 50 alive in round 1"), Crowd ? Crowd->GetAliveInRound(1) : -1, 50);
 		TestEqual(TEXT("No full enemy in round 1"), CountLivingEnemies() + Director->GetPending(), 0);
 		TestEqual(TEXT("No Rusher in round 1"), CopsOf(1, 1).Num(), 0);
-		TestEqual(TEXT("The HUD round line: cops and specials"), GetHUD()->GetEnemiesText().ToString(), FString(TEXT("50 cops · 0 specials")));
+		TestEqual(TEXT("The HUD round line: guards and specials"), GetHUD()->GetEnemiesText().ToString(), FString(TEXT("50 guards · 0 specials")));
 		GetGameMode()->GetWaveDirector()->StopAll(true);
 
 		// Placement: 200 cops of round 1 placed at once and frozen, checked where they appear.
@@ -18983,16 +18985,16 @@ bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
 		Crowd->RemoveCopsOfRound(1);
 		Crowd->SetFrozenForTest(false);
 
-		// gs.Spawn BeatCop 5: five light cops, no AGSEnemyCharacter.
+		// gs.Spawn Bouncer 5 (the on-screen name since Prompt 66e): five light cops, no AGSEnemyCharacter.
 		RemoveAllEnemies(GetPIEWorld());
 		const int32 Before = Crowd->GetNumCopsOfType(0);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("BeatCop"), TEXT("5") });
-		TestEqual(TEXT("gs.Spawn BeatCop 5: five light Beat Cops"), Crowd->GetNumCopsOfType(0) - Before, 5);
-		TestEqual(TEXT("gs.Spawn BeatCop 5: no AGSEnemyCharacter"), CountLivingEnemies(), 0);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("Bouncer"), TEXT("5") });
+		TestEqual(TEXT("gs.Spawn Bouncer 5: five light Beat Cops"), Crowd->GetNumCopsOfType(0) - Before, 5);
+		TestEqual(TEXT("gs.Spawn Bouncer 5: no AGSEnemyCharacter"), CountLivingEnemies(), 0);
 		Crowd->RemoveCopsOfRound(0);
 
 		// The Patrol Officer, the one special today, is drawn at 110% with its capsule to match.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("PatrolOfficer"), TEXT("1") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("ArmedGuard"), TEXT("1") });
 		int32 Found = 0;
 		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
 		{
@@ -19011,7 +19013,7 @@ bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Patrol Officer: the body still stands on the capsule's bottom"), static_cast<float>(It->GetMesh()->GetRelativeLocation().Z),
 				static_cast<float>(Defaults->GetMesh()->GetRelativeLocation().Z) * 1.1f, 0.01f);
 		}
-		TestEqual(TEXT("gs.Spawn PatrolOfficer 1"), Found, 1);
+		TestEqual(TEXT("gs.Spawn ArmedGuard 1"), Found, 1);
 		RemoveAllEnemies(GetPIEWorld());
 	});
 

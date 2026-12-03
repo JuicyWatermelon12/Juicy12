@@ -112,7 +112,7 @@ FString AGSGameState::GetRoundDebugString() const
 	const FString Time = PhaseEndTime > 0.0 ? FString::Printf(TEXT("%.1f s"), GetPhaseTimeRemaining()) : TEXT("--");
 	const AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
 	const FString Loop = GameMode ? FString(TEXT(" | ")) + GameMode->DescribeRoundLoop() : FString();
-	return FString::Printf(TEXT("Round %d | %s | %s | Light cops alive %d, specials alive %d, newest round remaining %d/%d | Enemy HP x%.2f DMG x%.2f%s"), RoundNumber, *Phase, *Time,
+	return FString::Printf(TEXT("Round %d | %s | %s | Guards alive %d, specials alive %d, newest round remaining %d/%d | Enemy HP x%.2f DMG x%.2f%s"), RoundNumber, *Phase, *Time,
 		WaveCrowdAlive, WaveEnemiesAlive, WaveEnemiesRemaining, WaveEnemiesTotal, EnemyHealthMultiplier, EnemyDamageMultiplier, *Loop);
 }
 
