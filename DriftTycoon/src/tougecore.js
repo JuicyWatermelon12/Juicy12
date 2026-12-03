@@ -135,6 +135,8 @@
       grip: T.GRIP * (1 + T.GRIP_PER_TIRES * tires) * (1 + T.STEADY_GRIP * Math.max(0, -m.agile)),
       response: T.STEER_RESPONSE * (1 + T.RESPONSE_PER_SUSP * susp) * (1 + T.AGILE_RESPONSE * m.agile),
       maxSlip: T.MAX_SLIP + T.SLIP_PER_ANGLE * angle,
+      gain: 1 + T.GAIN_PER_ANGLE * angle + T.GAIN_PER_POWER * (engine + parts.turbo),
+      swing: T.SWING_PER_ANGLE * angle + T.SWING_PER_POWER * (engine + parts.turbo),
       hitKeep: Math.min(0.85, T.HIT_KEEP + T.HIT_KEEP_PER_SUSP * handling(parts.suspension)),
       bonus: (1 + T.BONUS_PER_STANCE * parts.stance + T.BONUS_PER_TIRES * parts.tires) * (1 + s.skill / T.SKILL_DIV) * (1 + s.flair / T.FLAIR_DIV),
     };
@@ -166,7 +168,7 @@
   function newRun(road, setup) {
     extendRoad(road, T.START_OFFSET + 300);
     const p = road.pts[T.START_OFFSET];
-    return { road, setup, x: p.x, z: p.z, h: p.h, va: p.h, speed: T.START_SPEED, steer: 0, idx: T.START_OFFSET, slip: 0, lateral: 0,
+    return { road, setup, x: p.x, z: p.z, h: p.h, va: p.h, nose: p.h, speed: T.START_SPEED, steer: 0, idx: T.START_OFFSET, slip: 0, lag: 0, lateral: 0,
       accel: 0, comboT: 0, grace: 0, mult: 1, bestMult: 1, score: 0, hits: 0, hitT: 0, t: 0, hold: T.COUNTDOWN,
       dist: 0, km: 0, kmMarks: [], drifting: false, done: false };
   }
@@ -177,7 +179,7 @@
     const idx = T.START_OFFSET + Math.round(km * 1000 / run.road.ds);
     extendRoad(run.road, idx + 400);
     const p = run.road.pts[idx];
-    Object.assign(run, { idx, x: p.x, z: p.z, h: p.h, va: p.h, dist: (idx - T.START_OFFSET) * run.road.ds, km: Math.floor(km), kmMarks: new Array(Math.floor(km)).fill(0) });
+    Object.assign(run, { idx, x: p.x, z: p.z, h: p.h, va: p.h, nose: p.h, dist: (idx - T.START_OFFSET) * run.road.ds, km: Math.floor(km), kmMarks: new Array(Math.floor(km)).fill(0) });
     return run;
   }
   const hitsLeft = (run) => Math.max(0, T.MAX_HITS - run.hits);
@@ -207,21 +209,30 @@
     const s = run.setup;
     extendRoad(run.road, run.idx + 320);
     run.t += dt;
+    const was = run.steer;
     run.steer += (clamp(input || 0, -1, 1) - run.steer) * (1 - Math.exp(-(s.response || T.STEER_RESPONSE) * dt));
-    // the nose turns with the wheel; steering right swings the heading towards -x
-    run.h -= run.steer * s.lock * run.speed * dt;
+    // run.h is where the steering points the car: it turns with the wheel (steering right swings it towards -x).
+    // Turning the wheel quickly also throws it round (swing: extra rotation in step with the change in steering),
+    // so a hard turn-in swings the tail out, and a quick turn back catches it
+    run.h -= (run.steer * dt + (s.swing || 0) * (run.steer - was)) * s.lock * run.speed;
     let p = run.road.pts[run.idx];
     run.h = p.h + clamp(wrapPi(run.h - p.h), -1.75, 1.75);   // no spinning round to face uphill
-    // the direction of travel chases the nose; the gap between them is the drift angle
-    let slip = wrapPi(run.h - run.va);
-    run.va += slip * (1 - Math.exp(-s.grip * dt));
-    slip = wrapPi(run.h - run.va);
-    if (Math.abs(slip) > s.maxSlip) { slip = Math.sign(slip) * s.maxSlip; run.va = run.h - slip; }
+    // the direction of travel chases the steering heading; the gap between them (lag) is what turns the car
+    // and what scrubs its speed
+    let lag = wrapPi(run.h - run.va);
+    run.va += lag * (1 - Math.exp(-s.grip * dt));
+    lag = wrapPi(run.h - run.va);
+    if (Math.abs(lag) > s.maxSlip) { lag = Math.sign(lag) * s.maxSlip; run.va = run.h - lag; }
+    run.lag = lag;
+    // the drift angle: how far the nose really is from the direction of travel. A stock car's is the lag itself; a
+    // built car sits at a bigger angle on the same line (gain), fully once it is properly sliding (ANGLE_KNEE)
+    const al = Math.abs(lag), slip = Math.sign(lag) * Math.min(s.maxSlip, al * (1 + ((s.gain || 1) - 1) * al / (al + T.ANGLE_KNEE)));
     run.slip = slip;
+    run.nose = run.va + slip;
     // speed: the engine pushes, fading out near top speed; sliding tyres scrub speed off and spin some push away
     // the car gets quicker the further along the road it is
     const pace = paceAt(run.road, run.dist);
-    const sn = Math.abs(Math.sin(slip)), fade = 1 - Math.pow(run.speed / (s.top * pace), T.PUSH_FADE);
+    const sn = Math.abs(Math.sin(lag)), fade = 1 - Math.pow(run.speed / (s.top * pace), T.PUSH_FADE);
     run.accel = s.push * pace * fade * (fade > 0 ? 1 - s.spin * sn : 1) - T.SCRUB * sn * run.speed * Math.pow(run.speed / T.SCRUB_REF, T.SCRUB_POW);
     run.speed = Math.max(0, run.speed + run.accel * dt);
     run.x += Math.sin(run.va) * run.speed * dt;

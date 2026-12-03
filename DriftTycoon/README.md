@@ -221,10 +221,26 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
       ones (Kaze, Shogun, Kaiju) hold their line a little better.
     - **Upgrades make runs easier.** A faster car is harder to keep on the road, so control has to outrun power.
       Measured with three test drivers (`human`, a slower `human` with `LATE`, and `drifter`; `human` aims like a
-      careful driver but reacts late and wanders): a stock Kumo gets 5.8 / 3.1 / 2.7 km, half built 8.9 / 2.9 /
-      6.1, fully built 10.2 / 3.4 / 6.5 (1.7 times as far on the geometric mean), and a stock Kaiju X 6.8 / 3.7 /
-      3.0. On the old model a built car got about 20% less far than a stock one. **Power without control is
+      careful driver but reacts late and wanders): a stock Kumo gets 5.8 / 3.1 / 2.7 km, half built 13.1 / 4.7 /
+      6.1, fully built 13.5 / 4.9 / 5.8 (twice as far on the geometric mean), and a stock Kaiju X 7.4 / 3.6 /
+      3.2. On the old model a built car got about 20% less far than a stock one. **Power without control is
       harder:** Engine and Turbo at stage 4 with everything else stock gets about half as far as stock.
+    - **Angle on a built car** (`gain` and `swing` in `carSetup`; a stock car has neither, they grow with the Angle
+      kit and with power). With grip from the Tires, a maxed car held no more angle through a bend than a stock one
+      (about 16°) while its top angle had nearly doubled (41° to 77°), so it felt flat.
+      - **Gain:** the car sits at a bigger angle on the same line. `run.h` is where the steering points the car and
+        `run.lag` the gap to the direction of travel; the line, the speed and the scrub come from that gap, as
+        before. The drift angle (`run.slip`, and the nose, `run.nose`) is the gap times up to `gain`, in full once
+        the car is properly sliding (`ANGLE_KNEE`), so small corrections near straight are not exaggerated. The
+        score, the angle readout, the smoke and the picture all use the real angle. The test drivers' average
+        angle in a fully built car went from 14–18° to 29–40°, with 55–77° on the big moments, and they get just as
+        far. (Tried first and dropped: making the car follow its nose more slowly the further sideways it is.
+        That gave only a few degrees and a fully built car got a tenth as far.)
+      - **Swing:** turning the wheel quickly throws the nose round a little further (`SWING_PER_ANGLE`,
+        `SWING_PER_POWER`: 0.03 s of extra turning for a full change of steering on a maxed car, about 15° of
+        angle), so a hard turn-in swings the tail out and a quick turn back catches it.
+      - More angle is more points: the drifter test driver scores about 1,900 points a second in a Works car,
+        against 790 before this and 190 in a stock car. Pay is not re-tuned for it yet.
     - **Feel:** the body squats under power and dips as a slide scrubs speed off, and the camera falls back and
       widens a little under power and at speed (`pull`, `camBack`, `camFov` in `touge.js`).
   The menu has two kinds of map:

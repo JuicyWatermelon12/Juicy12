@@ -742,7 +742,7 @@
 
     /* ---------- Frame ---------- */
     function pose(dt) {
-      const k = slope, fx = Math.sin(run.h), fz = Math.cos(run.h), y = gy(run.z);
+      const k = slope, fx = Math.sin(run.nose), fz = Math.cos(run.nose), y = gy(run.z);   // the nose: the direction of travel plus the drift angle
       f.set(fx, -k * fz, fz).normalize();
       up.set(0, 1, k).normalize();
       side.crossVectors(f, up).normalize();

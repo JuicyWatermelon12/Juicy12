@@ -344,6 +344,14 @@
       MODEL_TIRES: 0.3, MODEL_SUSP: 0.8, AGILE_LOCK: 0.03, AGILE_RESPONSE: 0.05, STEADY_GRIP: 0.03,
       LOCK: 0.105, LOCK_PER_ANGLE: 0.005,     // tightest turn at full lock, as 1 / radius in metres: the nose turns faster the faster the car goes, so quick cars can still make the bends
       MAX_SLIP: 0.72, SLIP_PER_ANGLE: 0.1,    // biggest drift angle; the angle kit adds to it
+      // Angle on a built car. A stock car has neither of these; they grow with the Angle kit and with power.
+      // gain: the car sits at a bigger angle on the same line. Its drift angle is the gap between the steering
+      //   heading and the direction of travel, times up to `gain` (1 + GAIN_PER_ANGLE for each Angle kit stage and
+      //   GAIN_PER_POWER for each Engine and Turbo stage), in full once that gap is well past ANGLE_KNEE. The line,
+      //   the speed and the scrub come from the gap itself, so the car is no harder to place.
+      // swing: turning the wheel quickly throws the nose round (seconds of extra turning for a full change of
+      //   steering), so a hard turn-in swings the tail out and a quick turn back catches it.
+      GAIN_PER_ANGLE: 0.2, GAIN_PER_POWER: 0.02, ANGLE_KNEE: 0.15, SWING_PER_ANGLE: 0.003, SWING_PER_POWER: 0.00075,
       HIT_KEEP: 0.5, HIT_KEEP_PER_SUSP: 0.06, // share of speed kept after touching a barrier
       BOUNCE: 0.35,
       DRIFT_MIN: 0.17, MIN_SPEED: 7,          // a slide counts as a drift past this angle and speed
