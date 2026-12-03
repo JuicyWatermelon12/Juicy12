@@ -832,6 +832,7 @@
       if (shipUpdate) shipUpdate(performance.now() / 1000);
       pose(dt);
       hud(dt);
+      if (DT.carSound) DT.carSound.update(dt, run, 30);   // the engine, turbo and tyres follow the car
       world.renderer.render(scene, camera);
     }
 
@@ -866,6 +867,7 @@
       build();
       streamRoad();
       music('mode', 'drift', run.hold);   // the build-up fills the countdown and the drop lands on GO
+      if (DT.carSound) DT.carSound.start(car);
       active = true;
       el.root.hidden = false;
       el.app.classList.add('in-touge');
@@ -875,6 +877,7 @@
     function stop() {
       active = false;
       music('mode', 'house');
+      if (DT.carSound) DT.carSound.stop();
       clear();
       el.root.hidden = true;
       el.app.classList.remove('in-touge');

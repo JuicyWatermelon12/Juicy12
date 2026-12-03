@@ -405,8 +405,34 @@ Planned next: more venues. Not built yet: sound.
       before anything repeats exactly. Leaving the venue track and coming back carries on from the next section.
     - Nothing is played while muted or with the Music slider at zero. `DT.music.render(style, seconds, { bar })`
       renders a track offline for checks (a section at a time: long offline renders are slow).
-  - Parts 3 and 4 (not built yet): Drift mode car sounds from each car's build (model, Engine and Turbo parts,
-    kit), then the venue's blended car sound and a rev in the Garage.
+  - **Part 3 (built): Drift mode car sounds** (`carsound.js`). The car you drive has a voice built from what is
+    fitted to it:
+
+    | What the car has | What you hear |
+    |---|---|
+    | Model | Its engine: Kumo four-cylinder, Hachi high-revving four, Kaze straight six, Rotor Seven rotary, Skyward twin-cam six, Shogun V8, Raijin high-revving V10, Kaiju monster V8. |
+    | Engine part | Deeper and louder at each stage (about 3 dB by the top). |
+    | Turbo part | Stock: no turbo. Street: a faint spool. From Race: a loud whistle and a blow-off. From Prototype: a fluttering blow-off; pops from Works. |
+    | Boosted kit | A supercharger whine tied to the revs instead of the turbo, louder with each Turbo stage; never a blow-off. Faint on a stock Turbo part. |
+    | Twin Turbo kit | Two whistles, a quick spool, a double blow-off (fluttering from Pro) and pops. Faint on a stock Turbo part. |
+    | Drift kit | A bigger turbo whoosh. |
+    | Kaido Racer | Straight pipes: a harsher, brighter exhaust with crackles on lift-off. |
+    | Time Attack | Anti-lag bangs for as long as the throttle is shut. |
+    | Pro kit, Widebody | More intake roar. |
+    | Tires, Angle kit | Louder, longer tyre squeal. |
+
+    - **The rev model** (`driver`): the game has no gearbox, so revs come from speed and angle. Virtual gears; the
+      wheels spin up toward the redline in a slide, where the limiter chops the throttle; the throttle lifts for a
+      moment on a gear change, on a flick the other way, and now and then in a long slide. Each lift is where the
+      blow-off, flutter and pops come from. On the line the engine blips with each count; when the run ends it
+      drops to idle and fades.
+    - **The synth** (`voice`): the engine is a looped buffer of eight engine cycles, one pulse per cylinder (a V8's
+      banks pulse unevenly), played faster as revs rise, clipped, shaped by three resonances and a filter that
+      opens with the throttle. On top: the whistle or whine, intake roar, blow-off and pops, tyre squeal by drift
+      angle and speed, and wind. Stock cars are levelled by measurement so no model is much louder than another.
+    - `DT.carSound.profile(car)` and the rev model are plain data and are covered by tests;
+      `DT.carSound.render(car)` renders a scripted drive offline for checks.
+  - Part 4 (not built yet): the venue's blended car sound and a rev in the Garage.
 
 ## Layout
 
@@ -416,6 +442,7 @@ src/data.js       every tuning number (parts, cars, rarities, costs, crash and r
 src/game.js       rules: income, costs, purchases, drivers, save and load. No DOM, no Three.js
 src/audio.js      sound, made in the browser with the Web Audio API (no audio files): the mixer and the game sounds
 src/music.js      the music: two code-made tracks (house for the venue, drift for Drift mode) and their scheduler
+src/carsound.js   car sounds: the profile from a car's build, the rev model, and the engine, turbo and tyre synth
 src/tracks.js     venue track layouts, drawn from straights and arcs. No DOM, no Three.js
 src/tougecore.js  Drift mode rules: the endless street, lapped tracks, handling, scoring, payout. No DOM, no Three.js
 src/touge.js      Drift mode in 3D: the street built in chunks ahead of the car, a venue track built once,

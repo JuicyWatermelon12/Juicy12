@@ -1785,3 +1785,87 @@ test('sound settings: mute and the two volumes are saved, kept in range, and def
   delete old.settings.mute; delete old.settings.music; delete old.settings.sfx;
   assert.deepEqual(G.audioSettings(G.load(JSON.stringify(old), 0)), { mute: false, music: D.AUDIO.music, sfx: D.AUDIO.sfx });
 });
+
+/* ---------- Car sounds: the profile from a car's build, and the rev model (no audio here) ---------- */
+require('../src/carsound.js');
+const CS = globalThis.DT.carSound;
+const sounds = (model, parts, kit) => CS.profile({ model, parts: Object.assign({ engine: 0, turbo: 0, tires: 0, suspension: 0, stance: 0, angle: 0 }, parts), kit: kit || 'stock' });
+
+test('car sound: the profile follows the model, the Engine and Turbo parts and the body kit', () => {
+  // every model has an engine of its own
+  for (const m of D.MODELS) assert.ok(CS.ENGINES[m.id], m.id + ' has an engine sound');
+  assert.equal(new Set(D.MODELS.map((m) => JSON.stringify(CS.ENGINES[m.id]))).size, D.MODELS.length, 'no two alike');
+  assert.equal(sounds('raijin').induction, null, 'the Raijin is a normal engine, not an electric whine');
+  // a stock car has no turbo to hear; the Turbo part brings it in, stage by stage
+  const stock = sounds('kumo');
+  assert.equal(stock.induction, null);
+  assert.equal(stock.pops, 0);
+  const street = sounds('kumo', { turbo: 1 }), race = sounds('kumo', { turbo: 3 }), top = sounds('kumo', { turbo: 8 });
+  assert.equal(street.induction, 'turbo');
+  assert.ok(!street.blowOff && !street.flutter, 'Street: a faint spool, no blow-off');
+  assert.ok(race.blowOff && !race.flutter, 'Race: a blow-off');
+  assert.ok(top.flutter && top.pops > 0, 'the top stages flutter and pop');
+  assert.ok(street.boost < race.boost && race.boost < top.boost);
+  assert.ok(top.spoolUp < street.spoolUp, 'a bigger turbo spools more slowly');
+  // the Engine part: deeper and louder
+  const built = sounds('kumo', { engine: 6 });
+  assert.ok(built.level > stock.level && built.drive > stock.drive && built.deep > stock.deep);
+  // the Boosted kit is a supercharger: a whine, and no blow-off whatever the Turbo stage
+  for (const turbo of [0, 3, 8]) {
+    const b = sounds('kaze', { turbo }, 'boosted');
+    assert.equal(b.induction, 'super');
+    assert.ok(!b.blowOff && !b.flutter);
+  }
+  assert.ok(sounds('kaze', {}, 'boosted').boost < sounds('kaze', { turbo: 1 }, 'boosted').boost, 'faint on a stock Turbo part');
+  // the Twin Turbo kit: two turbos, faint on a stock part, quick to spool, with pops
+  const twin0 = sounds('kaze', {}, 'twinturbo'), twin4 = sounds('kaze', { turbo: 4 }, 'twinturbo');
+  assert.deepEqual([twin0.induction, twin0.turbos], ['turbo', 2]);
+  assert.ok(twin0.boost > 0 && twin0.boost < street.boost);
+  assert.ok(twin4.flutter && twin4.pops > 0 && twin4.spoolUp > race.spoolUp);
+  assert.equal(sounds('kaze', { turbo: 4 }).turbos, 1);
+  // the other kits
+  assert.ok(sounds('kumo', { turbo: 3 }, 'drift').whoosh > race.whoosh, 'Drift kit: more whoosh');
+  const kaido = sounds('kumo', {}, 'kaido');
+  assert.ok(kaido.straightPipe && kaido.pops > 0 && kaido.drive > stock.drive, 'Kaido Racer: straight pipes and crackles');
+  assert.ok(sounds('kumo', {}, 'timeattack').antilag && !stock.antilag, 'Time Attack: anti-lag');
+  for (const kit of ['pro', 'widebody']) assert.ok(sounds('kumo', {}, kit).intake > stock.intake, kit + ': intake roar');
+  for (const kit of ['street', 'rally', 'trackday', 'clean']) assert.deepEqual(sounds('kumo', {}, kit), stock, kit + ' is body parts only');
+  // tyres squeal more with Tires and the Angle kit
+  assert.ok(sounds('kumo', { tires: 4 }).tyre > stock.tyre && sounds('kumo', { angle: 4 }).tyre > stock.tyre);
+  // every kit in the game is known
+  for (const k of D.KITS) assert.ok(CS.describe(sounds('kumo', { turbo: 5 }, k.id)).length > 0);
+});
+
+test('car sound: the rev model blips on the line, climbs through the gears, spins up in a slide and lifts on a flick', () => {
+  const P = sounds('kumo', { turbo: 6 }), d = CS.driver(P, G.seeded(3)), dt = 1 / 60;
+  const drive = (secs, inp) => { const out = { events: [], max: 0, min: 1e9, spool: 0, last: null }; for (let t = 0; t < secs; t += dt) { const o = d.step(dt, Object.assign({ maxSlip: 0.9, count: 2.4 }, typeof inp === 'function' ? inp(t) : inp)); out.events.push(...o.events); out.max = Math.max(out.max, o.rpm); out.min = Math.min(out.min, o.rpm); out.spool = Math.max(out.spool, o.spool); out.last = o; } return out; };
+  // the countdown: three blips, no blow-off events
+  const line = drive(2.4, (t) => ({ hold: 2.4 - t, speed: 0, slip: 0, drifting: false }));
+  assert.ok(line.max > P.redline * 0.45 && line.max < P.redline * 0.8, 'blips');
+  assert.equal(line.events.length, 0);
+  // away: through the gears, each change a lift
+  const pull = drive(5, (t) => ({ speed: 8 + t * 4, slip: 0, drifting: false }));
+  assert.ok(pull.events.filter((e) => e.type === 'lift').length >= 2, 'gear changes');
+  assert.ok(pull.spool > 0.5, 'on boost');
+  assert.ok(pull.max <= P.redline * 1.01);
+  // a long slide: the wheels spin up to the limiter, which chops the throttle
+  let chopped = 0;
+  const slide = drive(2, () => ({ speed: 24, slip: 0.85, drifting: true }));
+  for (let t = 0; t < 1; t += dt) if (d.step(dt, { speed: 24, slip: 0.85, drifting: true, maxSlip: 0.9 }).throttle < 0.5) chopped++;
+  assert.ok(slide.max > P.redline * 0.95, 'near the redline');
+  assert.ok(chopped > 5 && chopped < 55, 'the limiter chops, it does not hold the throttle shut');
+  // a flick the other way: a lift, with boost to blow off
+  while (d.state.lift > 0 || !d.state.thr) d.step(dt, { speed: 24, slip: 0.85, drifting: true, maxSlip: 0.9 });   // not in the middle of a feathered lift
+  const flick = drive(0.3, () => ({ speed: 24, slip: -0.85, drifting: true }));
+  const lift = flick.events.find((e) => e.type === 'lift');
+  assert.ok(lift && lift.spool > 0.25 && lift.rev > 0.55);
+  // the run is over: back to idle, off the throttle
+  const end = drive(3, () => ({ speed: 5, slip: 0, drifting: false, done: true }));
+  assert.ok(end.last.rpm < P.idle * 1.2 && end.last.throttle === 0 && end.last.spool < 0.05);
+  // anti-lag bangs only for the Time Attack kit, and only off the throttle
+  const ta = CS.driver(sounds('kumo', { turbo: 3 }, 'timeattack'), G.seeded(5));
+  let bangs = 0;
+  for (let t = 0; t < 2; t += dt) bangs += ta.step(dt, { speed: 24, slip: t < 1 ? 0.8 : -0.8, drifting: true, maxSlip: 0.9 }).events.filter((e) => e.type === 'bang').length;
+  assert.ok(bangs >= 1);
+  assert.equal(slide.events.filter((e) => e.type === 'bang').length, 0);
+});
