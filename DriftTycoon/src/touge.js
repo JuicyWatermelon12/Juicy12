@@ -9,6 +9,7 @@
   const DT = root.DT, THREE = root.THREE, D = DT.data, G = DT.game, C = DT.touge, K = DT.kit, T = D.TOUGE;
   const V3 = THREE.Vector3;
   const sfx = (name, opts) => (DT.audio ? DT.audio.play(name, opts) : false);
+  const music = (fn, a, b) => { if (DT.music) DT.music[fn](a, b); };
   const SKY = 0x262c5c, FOG = 0x3a4180, GROUND = 0x2e5a4d;
   const CHUNK = 120, AHEAD = 3, CLEAR = 450;   // metres of road per chunk, chunks kept ahead, how far along the road trees check for tarmac
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -734,6 +735,7 @@
       } else if (!went) { went = true; say('GO!', 'good', 0.8); sfx('go'); }
       if (Math.floor(run.mult) > Math.floor(lastMult) && run.mult >= 2) { say('x' + Math.floor(run.mult) + '!', 'good', 0.7); sfx('mult', { n: Math.floor(run.mult) }); }
       lastMult = run.mult;
+      music('intensity', (run.mult - 1) / 4);   // extra layers come in up to x5
       msgT -= dt;
       if (msgT <= 0 && el.msg.innerHTML) el.msg.innerHTML = '';
     }
@@ -789,6 +791,7 @@
       if (result) return;
       run.done = true;
       result = C.collect(state, car, run);
+      music('muffle', true);
       drag = null; keyL = keyR = false;
       el.root.classList.remove('hot');
       el.msg.innerHTML = '';
@@ -811,6 +814,8 @@
         }
         if (ev.includes('hit')) {
           sfx('hit');
+          music('muffle', true);   // the music goes dull on a crash; it stays so under the result card
+          if (C.hitsLeft(run) > 0) setTimeout(() => { if (active && !result) music('muffle', false); }, 900);
           shake = 0.5;
           const left = C.hitsLeft(run);
           say(left ? 'Barrier!' : 'Barrier! Run over', 'bad', left ? 0.8 : 3, left ? left + (left === 1 ? ' touch left' : ' touches left') : '');
@@ -860,6 +865,7 @@
       camAng = run.va; shake = 0; lastMult = 1; markD = 0; went = false; shown = {}; endT = 0; lapShown = 0; incomeT = 0; payFlash = 0;
       build();
       streamRoad();
+      music('mode', 'drift', run.hold);   // the build-up fills the countdown and the drop lands on GO
       active = true;
       el.root.hidden = false;
       el.app.classList.add('in-touge');
@@ -868,6 +874,7 @@
     }
     function stop() {
       active = false;
+      music('mode', 'house');
       clear();
       el.root.hidden = true;
       el.app.classList.remove('in-touge');

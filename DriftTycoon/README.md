@@ -391,9 +391,22 @@ Planned next: more venues. Not built yet: sound.
     car swap; in Drift mode the countdown, GO, each kilometre, each whole multiplier step (rising in pitch), the
     barrier hit, the result's coins and a new street cred rank. `DT.audio.render(name)` renders a sound offline
     for checks.
-  - Parts 2 to 4 (not built yet): the music (phonk house at the venue, a harder drift phonk beat in Drift mode,
-    no cowbells), Drift mode car sounds from each car's build (model, Engine and Turbo parts, kit), then the venue's
-    blended car sound and a rev in the Garage.
+  - **Part 2 (built): the music** (`music.js`), original and made in code, in F minor, with no cowbells. Two tracks
+    share their chords and melodies:
+    - **House** (venue and menus): phonk house at 126 BPM. A four-on-the-floor kick, a bouncing 808 bass that ducks
+      under it, filtered chord stabs, plucks and a dark synth lead; gentle breakdowns, no big drop.
+    - **Drift** (Drift mode): a drift phonk beat at 146 BPM in half time. A broken kick with a sliding, distorted
+      808 under it, a clap on the 3, rolling hats and a loud lead; breakdowns, build-ups and drops. A build-up fills
+      the countdown and the drop lands on GO; every run opens on a different drop. Extra layers (the lead an octave
+      up, more hats) come in with the multiplier, full at x5. A barrier hit makes the music dull and quiet, and it
+      stays so under the result card.
+    - A track is a function of the step number, so sections rotate chord progressions (6), bass lines, kick
+      patterns, plucks and lead melodies (7) on different cycle lengths: about 7 minutes of house and 10 of drift
+      before anything repeats exactly. Leaving the venue track and coming back carries on from the next section.
+    - Nothing is played while muted or with the Music slider at zero. `DT.music.render(style, seconds, { bar })`
+      renders a track offline for checks (a section at a time: long offline renders are slow).
+  - Parts 3 and 4 (not built yet): Drift mode car sounds from each car's build (model, Engine and Turbo parts,
+    kit), then the venue's blended car sound and a rev in the Garage.
 
 ## Layout
 
@@ -402,6 +415,7 @@ index.html        page shell; loads Three.js r128 from cdnjs and the files below
 src/data.js       every tuning number (parts, cars, rarities, costs, crash and repair times)
 src/game.js       rules: income, costs, purchases, drivers, save and load. No DOM, no Three.js
 src/audio.js      sound, made in the browser with the Web Audio API (no audio files): the mixer and the game sounds
+src/music.js      the music: two code-made tracks (house for the venue, drift for Drift mode) and their scheduler
 src/tracks.js     venue track layouts, drawn from straights and arcs. No DOM, no Three.js
 src/tougecore.js  Drift mode rules: the endless street, lapped tracks, handling, scoring, payout. No DOM, no Three.js
 src/touge.js      Drift mode in 3D: the street built in chunks ahead of the car, a venue track built once,

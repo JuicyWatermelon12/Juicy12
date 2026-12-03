@@ -212,7 +212,8 @@
 
   DT.audio = {
     attach: (s) => { state = s; apply(true); },
-    apply, play, render, wake,
+    apply, play, render, wake, settings,
+    kit: { envelope, tone, hiss, noiseBuffer },   // the building blocks, shared with the music
     names: () => Object.keys(SOUNDS),
     context: () => ctx,
     nodes: () => nodes,
