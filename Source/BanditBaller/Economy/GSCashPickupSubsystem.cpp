@@ -427,7 +427,8 @@ int32 UGSCashPickupSubsystem::GetNumForcedInFlight() const
 	return Count;
 }
 
-AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale)
+AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale,
+	float MaxMergeHeight)
 {
 	UWorld* World = GetWorld();
 	if (!Settings || Value <= 0 || !World || World->GetNetMode() == NM_Client)
@@ -463,7 +464,9 @@ AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings
 			NearestOfRoundDistSq = DistSq;
 			NearestOfRound = Pickup;
 		}
-		if (DistSq <= NearbyDistSq && !Pickup->IsMagnetized() && Pickup->GetSourceRound() == DropRound)
+		// Prompt 67b: on the same level only (a kill on a roof doesn't join a pile on the ground under its edge).
+		if (DistSq <= NearbyDistSq && !Pickup->IsMagnetized() && Pickup->GetSourceRound() == DropRound
+			&& FMath::Abs(Pickup->GetActorLocation().Z - Origin.Z) <= MaxMergeHeight)
 		{
 			NearbyDistSq = DistSq;
 			NearbyPile = Pickup;

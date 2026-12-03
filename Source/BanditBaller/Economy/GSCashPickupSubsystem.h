@@ -45,7 +45,8 @@ public:
 	 * with MaxPiles of that kind already out, add it to the nearest pile of that kind whatever its distance or state.
 	 * Nothing is lost. Returns the pile.
 	 */
-	AGSCashPickup* AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale);
+	AGSCashPickup* AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale,
+		float MaxMergeHeight = 220.f);
 
 	/** Piles of Kind on the ground or flying in (tests). */
 	int32 GetNumPiles(EGSPickupKind Kind) const;

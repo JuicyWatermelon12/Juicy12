@@ -86,10 +86,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); **next is Prompt 67b, the crowd on the Strip**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); **next are the items and the events**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "The Strip" (Prompt 67), not pushed. The build is clean; the Map tests pass (Prompt 67); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "The crowd on the Strip" (Prompt 67b), not pushed. The build is clean; the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -190,7 +190,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 66b | Start with the pistol: `StartingWeapons` on `BP_GSCharacter` = the pistol only (slot 2 empty), the hub too; `gs.GiveWeapon Rifle` fills slot 2; a placeholder pistol from Blender (`SM_Pistol`, 160 triangles) seated in the right hand, muzzle at the barrel's end; `Weapons.PistolStart`; five tests give the rifle first | 41d76e7 |
 | M2d 66g | Pistol animations: `UGSWeaponAnimInstance` (C++, evaluates the pose in code, no anim graph) plays `DA_PistolAnims` (`UGSWeaponAnimSet`, on `DA_Pistol.AnimSet`) while the pistol is active, in a run and the hub: idle, walk and jog in eight directions, jump / fall / land, the steady aim pose while aiming or firing, a fire kick per shot, the reload fitted to its 1.2 s, the pitch aim offset and a small chest turn to the crosshair; the pistol re-seated for the pose; the rifle keeps `ABP_Unarmed`; `Art.PlayerPistolAnims` | 8902f69 |
 | M2d 66e | The House: the theme is gambling and casino security (design update: the Strip, 400 × 400 m, four suit quarters and a roulette plaza, replaces the city; events pay in items). On screen Beat Cop → Bouncer, Rusher → Runner, Patrol Officer → Armed Guard, "cops" → "guards" (HUD, `gs.Debug.Round`); `gs.Spawn` by on-screen name (`FindTypeBySpawnName`, `FindEnemyDataBySpawnName`), old short names refused; every enemy recoloured in House black, grey and glowing red; Bouncer shirt and tie, Armed Guard security cap and armband from Blender (`HouseSecurity.blend`); crowd Bouncer without cap and baton, re-baked; Grenadier without its cap; the Sniper's boonie gets its materials; four tests' strings updated | a45c665 |
-| M2d 67 | The Strip: the run map `L_Strip_Graybox`, 400 × 400 m with a 100 m ceiling, night with neon; two 24 m boulevards crossing at a 70 m round plaza with a 40 m roulette wheel (37 numbered wedges) set into its floor; four quarters with their own sign colour and suit (Diamonds ice white, Hearts orange, Clubs violet, Spades cyan); casino towers through the ceiling, 37 low buildings with 4 m ramps to their roofs; landmarks (a giant diamond, an observation wheel, a pair of dice, an old motel sign) and THE HOUSE ALWAYS WINS on the tallest tower; 39 pieces from Blender (`Strip.blend`), instanced street props; moon, fill light, night sky dome; `AGSEventSpot` (52 spots) and `gs.Map.ShowEventSpots`; the portal opens the Strip, tests stay in the town (`SetRunMapOverrideForTests`); `Map.Strip`; `Map.StartRunPortal` now checks the Strip | (this commit) |
+| M2d 67 | The Strip: the run map `L_Strip_Graybox`, 400 × 400 m with a 100 m ceiling, night with neon; two 24 m boulevards crossing at a 70 m round plaza with a 40 m roulette wheel (37 numbered wedges) set into its floor; four quarters with their own sign colour and suit (Diamonds ice white, Hearts orange, Clubs violet, Spades cyan); casino towers through the ceiling, 37 low buildings with 4 m ramps to their roofs; landmarks (a giant diamond, an observation wheel, a pair of dice, an old motel sign) and THE HOUSE ALWAYS WINS on the tallest tower; 39 pieces from Blender (`Strip.blend`), instanced street props; moon, fill light, night sky dome; `AGSEventSpot` (52 spots) and `gs.Map.ShowEventSpots`; the portal opens the Strip, tests stay in the town (`SetRunMapOverrideForTests`); `Map.Strip`; `Map.StartRunPortal` now checks the Strip | 8fa83f6 |
+| M2d 67b | The crowd on the Strip: the flow field only within 110 m of the player (`FlowFieldRadius`; a rebuild 1.75 → 0.73 ms), a cop on a cell it doesn't reach is moved; one walkable height per cell, ramps and low roofs walkable, 80 cm steps, cops drawn and hit at their cell's height, touch and the attack loop on the player's level only, piles merge within 2.2 m up or down; the crowd closes in as a swarm (straight lines when clear, a flank offset per cop, a blended field direction, a sidestep round the cop ahead); `gs.Crowd.RunRoute`; round 30 on the Strip p95 9.8 ms standing, 11.6 ms running; `Crowd.Strip` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6151,6 +6152,112 @@ built. The town stays for the automation tests.
   - Tests reach the town through a test-only override on the hub GameMode rather than a second hub or a changed portal.
   - The level is built by a script kept in `Tools/Strip/`.
 
+### Prompt 67b — The crowd on the Strip
+The light guards fitted to the Strip: a flow field near the player only, walkable roofs with heights, and (asked for during
+the prompt) a crowd that closes in as a swarm instead of single file. Then one measurement of a real round 30 on the Strip.
+- **Flow field near the player only** (`DA_CrowdSettings.FlowFieldRadius` 11,000 cm, new; 0 = the whole grid):
+  - A rebuild runs Dial's search only over the cells inside the radius (its bounding box, then the circle) and resets only
+    the cells the last rebuild touched. A cell outside holds no direction (`FlowCost` MAX).
+  - A cop on a cell the field doesn't reach (past the radius or cut off) counts as left behind and is moved by the round
+    placement rule (35–60 m out, off camera first), like one past `LeftBehindDistance` 90 m (`RelocateLeftBehind`).
+  - Inside the radius the costs are exactly the whole-grid ones (`Crowd.Strip` compares 19,362 cells within 80 m).
+  - **One rebuild on the Strip** (200 cops, `gs.Crowd.RunCircle` on a 20 m circle, the same setup before and after): whole
+    grid 1.75 ms on average, 2.38 ms at worst; bounded **0.73 ms on average, 1.15 ms at worst**. In the round-30 readings
+    below 0.41–0.74 ms each (2 a second standing, 9 a second running).
+  - **Kept on the game thread:** the average is under the ~1 ms the prompt allowed, and the worst rebuild is 1.15 ms at
+    most 9 times a second (about 0.05 ms a frame on average). A worker thread would need a second cost buffer and a frame
+    of lag for nothing that shows in the frame times.
+- **Heights and roofs** (`DA_CrowdSettings` new "Grid" values: `MaxSurfaceHeight` 1,300, `MaxStepHeight` 80,
+  `MaxSlopeAngle` 40°, `SameLevelHeight` 220):
+  - Each cell has one walkable height. The grid traces down from `MaxSurfaceHeight` above the ground to the top surface
+    (a roof, a ramp, the ground), and from 2.5 m for the ground under anything higher. A surface steeper than 40° or with
+    geometry in the 30–170 cm band above it (raised on slopes) is blocked.
+  - Two cells connect only when their heights differ by at most `MaxStepHeight` (`CanStep`). The flow field, the field
+    direction, the move step and both slide axes all use it, so a cop never walks off a roof's edge or up a wall: it
+    takes the ramp.
+  - After the build the main connected area (4-neighbour, with the step rule) is kept. A raised area not joined to it (a
+    roof with no ramp, a car, a planter, a crate top) falls back to the ground under it, or is blocked if that is blocked.
+    Towers are blocked cells (their walls fill the band from the ground).
+  - Strip: 124,570 cells walkable (78%, was 73%), 7,016 of them raised (roofs and ramps), built in 298 ms over the
+    countdown (8 rows a frame). Town: 83,263 walkable, none raised (no ramps there).
+  - Cops are placed, drawn and hit-tested at their cell's height (`SurfaceZAt`: bilinear over the step-compatible cell
+    centres, so a cop goes smoothly up a ramp and doesn't sink into a roof's edge).
+  - **Same level:** a cop touches the player, steers straight at them within 3 m, stops by them and plays the attack loop
+    only with its feet within `SameLevelHeight` of the player's. A cop under the roof edge doesn't hit the player on
+    the roof; it takes the ramp.
+  - Weapons and blasts already gathered cops by their 3D centre, so a blast on a roof hits the cops there
+    (`Crowd.Strip` check 4). **Drops:** a crowd kill's cash or XP merges only into a pile within `SameLevelHeight` up or
+    down (`UGSCashPickupSubsystem::AddToPile`'s new `MaxMergeHeight`), so a roof kill doesn't feed a pile on the street.
+- **No more single-file lines** (asked for by the user during this prompt: "It looks like they are all getting in a line
+  to come get me"). Two things made the lines: every cop stepped to its single cheapest neighbour cell (8 directions, so
+  all cops from one area followed the same chain of cells), and a cop about to walk into the one ahead only stopped,
+  so it queued behind it. Now:
+  - **Straight lines when clear** (`DirectLineRange` 6,000, `DirectLineCheckInterval` 0.2 s): within 60 m a cop runs
+    straight at its aim point whenever the grid line there is clear (`IsGridLineClear`: every cell on it free and each
+    step within `MaxStepHeight`, so not through a wall or off a roof; checked in turns, one cop in N each frame). Otherwise
+    it follows the field.
+  - **Flank offsets** (`FlankSpread` 900, `FlankFadeDistance` 1,500): each cop's aim point is beside the player by its own
+    fixed share (−1..1, from its id, no random stream) of 9 m, fading to nothing over the last 15 m. The crowd arrives as a
+    wide front and closes round the player.
+  - **A smoother field:** the direction is a blend of every lower neighbour (weighted by the drop per cm, squared), kept
+    only while within 45° of the best single step. On a ridge (two equal ways round a building) the blend can point at the
+    wall; the 45° rule falls back to the best step there.
+  - **Sidestep** (`SidestepStrength` 0.8): a cop about to walk into the one ahead steps to its own side (the sign of its
+    share) round it. The sidestep is added after the neighbour pass and then may not walk into any close cop either, and
+    it never makes a cop faster than its speed.
+  - Screenshots (`Saved/Screenshots/Prompt67b/`): `Spread_Arriving.png` and `Spread_Gathered.png`, 300 guards closing on
+    the player in a Spades car park, from above: broad bands from every side, merging round the player.
+  - Measured with it on: the crowd's own game-thread time is unchanged (0.70 ms running at about 2,900 cops, as before);
+    with guards from every side the area weapons kill faster (51 kills a second in the plaza reading against 37).
+- **`gs.Crowd.RunRoute <Seconds> X1 Y1 X2 Y2 …`** (new measuring aid, metres): the player runs to each point in turn,
+  looping, turning toward the run.
+- **Round 30 on the Strip** (Prompt 66's setup: editor maximized, PIE in the F11 immersive viewport at 2560 × 1392, screen
+  percentage 100, frame cap lifted, throttling off, camera preset 3 held at pitch −35, `gs.God 1`, XPGain 0, Barbed Wire,
+  Dynamite and Molotov at power 5, Powder Keg 10 picks, the pistol on `gs.Debug.AutoFire`, seed 6301, `gs.Round.Set 30`
+  and `gs.Crowd.Stats 60` from the start of Combat). Standing: beside the wheel in the plaza (−25, 0). Running:
+  `gs.Crowd.RunRoute 75` from the plaza up the north–south boulevard, east along the Diamonds side street, up the R1a ramp,
+  across its roof and off the front edge, west along the side street across the boulevard into Hearts, and back.
+
+  | Reading | fps | Frame avg / p95 / worst | Game thread avg / p95 | One flow rebuild | Most light cops alive | Most full enemies alive | Frames over 33 ms |
+  |---|---|---|---|---|---|---|---|
+  | Plaza, standing | 134.4 | 7.44 / 9.76 / 25.66 ms | 5.00 / 7.68 ms | 0.41 ms (1.9 a s) | 2,127 (20 s) | 37 (20 s, 60 s) | 0 |
+  | Loop, running | 132.8 | 7.53 / 11.59 / 31.24 ms | 5.49 / 9.53 ms | 0.74 ms (8.9 a s) | 3,000 (60 s; 2,941 at 20 s) | 54 (25–30 s) | 0 |
+
+  - **The bar (p95 ≤ 16.7 ms) is met in both.** The most alive are from the 5 s samples. Round 30 is a breather round,
+    so round 31 starts at 55 s (the 60 s sample).
+  - Before the sidestep and flank change (the same setup, same session): plaza 132.1 fps, 7.57 / 10.13 / 26.85 ms, game
+    5.71 ms, 2,398 light cops and 37 specials at most, 36.8 kills a second; running 143–145 fps, 6.9–7.0 / 10.7–10.9 ms.
+    The flow rebuild in those was 0.47 / 0.74–0.75 ms.
+  - **One-off hitches:** the first running reading in a fresh session had 5 frames over 33 ms (711, 243, 173, 43 and
+    35 ms, at 42 s and 55–57 s, game thread, as the player first crossed into Hearts). The profiled parts (crowd step, kill
+    path, weapons, placement) were under 7 ms in each. The same run repeated in that session had none (worst 28.4 ms),
+    and the reading above (a later session) had none either: first-use loading (shaders or assets), not a recurring cost.
+- **Test** `Crowd.Strip` (four checks, see the test table): a 10 × 6 m block with a 4.5 m roof and its 28° ramp spawned
+  on the town's south ring road. Measured: the field within 80 m is the whole-grid one (19,362 cells) and 30 of 30 cops
+  reach the player; 16 of 20 cops on the roof within the wait, each seen on the ramp, none through the wall, no step over
+  80 cm; a blast on the roof hit 7 of 7 cops inside it; the cop 70 m out past a 50 m field was moved to 47 m.
+  - While building it: the grid was first rebuilt before the two meshes had finished loading (no collision yet), so the
+    test now waits until a trace hits the roof and the ramp; and a Powder Keg blast needs a stack, so the test grants one.
+- **Crowd tests:** all five pass (`Combat`, `Hold`, `Rounds`, `Strip`, `Test`). No existing test needed a change.
+  `Crowd.Test`'s spacing check (no pair closer than 60 cm) caught the first sidestep (58.2 cm) and its building check
+  caught the ridge stall; both were fixed in the code. `Crowd.Test` also logs any cop that hasn't come round its building.
+- **PIE check** (the Strip, `gs.God 1`, seed 6302): round 3 with the player standing on the R1a roof in Diamonds, then
+  round 4 from the roof's side: the guards came across the car park, gathered at the foot of the ramp, went up it and
+  spread over the roof round the player; none came up a wall. Screenshots `Roof_CrowdOnRoof.png` and
+  `Roof_RampClimb.png` in `Saved/Screenshots/Prompt67b/`.
+- **Decided here, to confirm:**
+  - The flow field rebuild stays on the game thread (above).
+  - A cop on a cell the field doesn't reach is moved by the placement rule, like a left-behind one.
+  - Small props (cars, planters, crate tops) are blocked cells, not walkable tops: only a raised area joined to the ground
+    by a ramp is walkable.
+  - The same-level tolerance is 2.2 m (`SameLevelHeight`), the step 80 cm, the steepest walkable slope 40°.
+  - Piles merge only within 2.2 m up or down.
+  - The swarm (asked for mid-prompt): straight lines within 60 m when the grid line is clear, a flank offset of up to 9 m
+    each side fading over the last 15 m, the blended field direction, a sidestep of 0.8. All are in `DA_CrowdSettings`
+    (class defaults); `DirectLineRange`, `FlankSpread` and `SidestepStrength` at 0 give the old steering except the blend.
+  - The flank share and sidestep side come from the cop's id (no random draw), so they don't touch the run stream.
+  - `gs.Crowd.RunRoute` added as a measuring aid.
+
 ---
 
 ## Console commands and CVars
@@ -6209,6 +6316,7 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Crowd.Hold <N> [Round=1]` | Prompt 61i, measuring: keep N light cops alive, 30% Rushers (`HoldRusherShare`), at that round's health and touch; each one that dies is replaced by the round placement rule (35–60 m, off camera first; at most 400 a frame). Round-0 cops (in no round's enemies left). A lower count or a new round removes the extra / old held cops; 0 turns it off and removes them; a new run and `gs.Crowd.Test` turn it off. |
 | `gs.Debug.AutoFire 0\|1` (cvar) | Prompt 61i, measuring: press fire every frame (the weapon still fires at its own rate, with its reloads). |
 | `gs.Crowd.KeepLook <Pitch>` (cvar) | Prompt 61i, measuring: every frame set the camera's pitch to this (e.g. -35; the yaw is left alone), against `gs.Debug.AutoFire`'s recoil. 0 = off. |
+| `gs.Crowd.RunRoute <Seconds> X1 Y1 X2 Y2 ...` | Prompt 67b, measuring: the player runs to each point (metres, world) in turn and loops, turning toward the run, for that long (0 stops). |
 
 Launch arg: `-GSSeed=N` fixes the run seed.
 
@@ -6314,7 +6422,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (91 since Prompt 67; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (92 since Prompt 67b; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6412,6 +6520,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Crowd.Combat` | Prompt 61g, on the ring road with frozen light cops placed by the test (settings copies where a value is changed): DA_CrowdSettings (health 30, $1 / 1 XP, 2% orbs, Leech per 10, 85%, piles 2 m / 300 / 300, 60 numbers, dying materials) and MaxChainLinks 3; the hit capsule is the drawn body's height (about 154 cm) and the instances are drawn at 0.85; TraceShot hits the nearest cop on its line and not the one behind, with one Pierce both in order, nothing over their heads, and a wall in between blocks it; a real zero-spread pistol shot kills the near cop (one round), the cop behind keeps 30, combo 1, round kills +1, 30 gun damage; $1 and 1 XP lie in piles and are gained only at the pickup; Barbed Wire at Damage 1.5 with crit chance 0 / 100% / 200%: the full enemy loses 7.5 / 15 / 22.5 a tick and the light cop exactly as much, both counted as Barbed Wire; Floating Gun, Razor Cards, Lucky Coin (bouncing cop to cop), Tomahawk (three cops on its line), Dynamite and Molotov (a full enemy and two cops in one attack) each hurt every cop placed, under their own source; one Powder Keg blast hits a full enemy and two cops for 30 each; 10 kills pay $1 × the combo multiplier at each kill (more than $10) and 10 XP, count 10 combo and 10 round kills as LightCop; 50 kills inside 2 m leave 1–5 piles of each kind holding $50 and 50 XP, a big pile drawn bigger; with the cap at 2 (1 cm merge) 2 piles of each kind still hold $50 and 50 XP; orb chance 0 / 1: 0 / 10 orbs for 10 kills; Leech 1: 9 crowd kills heal 0, the 10th 1, 20 kills 2, a full enemy 1; Powder Keg at exactly 100% on 10 cops 2.5 m apart: 3 blasts, 4 dead, the 5th alive; a cop touching the player is killed: one cop left at once, gone (no dying instance) within 1.5 s, no touch hit after its death; 100 single hits ask for 100 numbers and 60 are on screen, an area scope over 30 hits adds one; gs.KillAll kills the light cops as 3 player kills; gs.Crowd.Test 50 places 50 and spawns no AGSEnemyCharacter. Game time ×2. |
 | `Crowd.Rounds` | Prompt 61h: DA_CrowdSettings types (Beat Cop 30 / 12 / 85%, Rusher 15 / 5 / 780 cm/s / 80%, from round 4, share 0.2–0.3), `CopsByRound` 50 / 500 / 1,500 / 3,000 / 3,000 at rounds 1 / 10 / 20 / 30 / 35, 35–60 m, 90 m, `RollOverShare` 0.1, `RoundTimeLimit` 45, MaxAliveEnemies 60, CrowdPerBudgetPoint 25 (since Prompt 64b); rounds 1–30 over 10 seeds: no Rusher before round 4, then 20–30%, specials spend crowd ÷ 25 (since Prompt 64b), the same seed the same rounds (logs the rounds 1–30 table); round 1 has 50 light cops and no specials; placed 35–60 m out on reachable cells inside the boundary; health and touch follow the round's multipliers, Rushers faster; the touch hit uses the nearest cop's damage; `gs.Spawn Bouncer 5` (`BeatCop` before Prompt 66e) places 5 light cops and no AGSEnemyCharacter, both full assets still exist and are in no round; the Patrol Officer drawn and its capsule at 110%; the light cops alive never pass the newest round's count with rounds overlapping, and the stream waits at it; a kill counts for its own round while a later one runs; a cop moved 100 m away comes back 35–60 m out with the same health and round; fast clear paid inside 45 s and not after it; round 10 goes to the breather by the time limit (short copy) with no roll-over. Game time ×4. |
 | `Crowd.Hold` | Prompt 61i, round timer paused in PreRound, god mode: `gs.Crowd.Hold 300` gives 300 light cops, 89–91 Rushers, all round 0 (no round's cops), at round 1's health and touch, 35–60 m out on reachable cells; 100 killed as the player → back at 300 within 2 s of game time, the new ones 35–60 m out; `Hold 100` → 100 (removed, not killed); `Hold 300 30` replaces them at round 30's health and touch; once round 1 runs, its enemies left doesn't include the held cops; `Hold 0` → none, and none for 1 s; a new run → not holding, none for 1 s. Game time ×4. |
+| `Crowd.Strip` | Prompt 67b, a 10 × 6 m block with a 4.5 m roof and a 4 m wide 28° ramp spawned on the town's south ring road (the test waits until they have collision, then rebuilds the grid), god mode, XPGain 0, game time ×2: 1) the live flow field within 80 m of the player equals a whole-grid one cell for cell (over 10,000 cells), and 30 cops placed beyond the block all reach within 5 m of the player in 30 s; 3) with the player on the roof, 20 cops placed west of the block follow by the ramp: at least 16 reach the roof in 40 s, each seen on the ramp, none ever inside the block below roof height, no height jump over `MaxStepHeight` + 10 cm; 4) a Powder Keg blast (one stack granted) beside the player on the roof hits every cop on the roof inside its radius (at least 3); 2) on a settings copy with a 50 m field, a cop 70 m away has no flow cost and is moved within the spawn ring onto a cell the field reaches. About 11 s. |
 | `Enemies.Shield` | Prompt 62, four still Shields on the ring road (no brain, no turning), round 1, a zero-spread pistol: 1) a pistol shot from the front takes its damage off the shield and none off the body; 2) the same shot into a Shield's back takes it off the body and none off the shield; 3) a Dynamite blast 1 m in front of one takes its damage off the body, none off the shield; 4) gun damage from the front equal to the shield's health breaks it (none off the body) and its MaxWalkSpeed becomes the full Beat Cop's speed x its own rolled factor. |
 | `Enemies.Heavy` | Prompt 63: 1) a test pool of only Heavies and a bigger specials budget on a settings copy, round 10 at game time ×4: never more than 3 Heavies alive or arriving, the limit reached, and a fourth comes once one dies; 2) a still Heavy 3 m from the player (god mode off, 1000 health), round 1: the slam takes exactly 30, and a second slam with the player moved 5 m back during the wind-up takes nothing; 1b) since Prompt 63b, with 3 Heavies alive and Heavies still queued, a Patrol Officer put at the back of the same round's line arrives while the 3 are alive; 3) with the health orb chance at 0, a dead Heavy drops exactly one health orb. |
 | `Enemies.Grenadier` | Prompt 64, the player on the ring road (round 1, god mode off, 1000 health), a still Grenadier 15 m away throwing by hand (`ThrowGrenade`): 1) the circle (3 m) shows every frame from the throw to the blast, the blast comes 1.5 s after the throw (±0.1) and the circle goes with it; 2) a player inside takes exactly 25, a player moved 6 m away during the fuse takes none; 3) a wall between the grenade (2.2 m away) and the player blocks it (no damage, one player counted behind cover); 4) a frozen light cop and a still Beat Cop inside the circle lose no health, nor the player 6 m away. Real time (no dilation), about 7 s. |
@@ -6458,7 +6567,15 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
 - **Crowd** (DA_CrowdSettings; the light cops, since Prompt 61h the Beat Cops and Rushers of every round):
   - grid cells 100 cm, cop radius 35 cm, obstacle band 30–170 cm above the ground; since 61h built 8 rows a frame from
     the start of the run (about 2 s of the round 1 countdown);
-  - flow field rebuilt on a player cell change (at most every 0.1 s) and every 0.5 s;
+  - flow field rebuilt on a player cell change (at most every 0.1 s) and every 0.5 s; since Prompt 67b only within
+    `FlowFieldRadius` 110 m of the player (0.4–0.75 ms a rebuild on the Strip); a cop on a cell it doesn't reach is moved;
+  - heights (Prompt 67b): one walkable height per cell, traced from `MaxSurfaceHeight` 13 m; cells connect within
+    `MaxStepHeight` 80 cm; surfaces up to `MaxSlopeAngle` 40°; touch, stopping and the attack loop only within
+    `SameLevelHeight` 2.2 m of the player's feet; piles merge within 2.2 m up or down;
+  - the swarm (Prompt 67b): straight at the aim point within `DirectLineRange` 60 m when the grid line is clear (checked
+    every `DirectLineCheckInterval` 0.2 s), the aim point up to `FlankSpread` 9 m beside the player (a fixed share per
+    cop, fading over `FlankFadeDistance` 15 m), the field direction a blend of the lower neighbours (within 45° of the
+    best), `SidestepStrength` 0.8 round the cop ahead;
   - turning 3,000 cm/s² and 720°/s; cops kept 70 cm apart, 70 cm from the player, and stop inside 90 cm;
   - `gs.Crowd.Test` ring 20–60 m, at most 10,000 cops;
   - one touch hit for the whole crowd at most every 0.5 s within 100 cm, the nearest touching cop's damage (GE_Damage);
@@ -6646,8 +6763,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
 - The Strip (Prompt 67):
-  - The crowd treats roofs and ramps as blocked cells, so a roof is safe from the light guards until 67b (as designed for
-    this prompt); the NavMesh, which the special enemies use, reaches every roof over its ramp.
+  - ~~The crowd treats roofs and ramps as blocked cells.~~ Fixed in Prompt 67b: ramps and low roofs are walkable.
   - The renderer logs "[VSM] Non-Nanite Marking Job Queue overflow" once at the start of each PIE (many non-Nanite meshes
     over large parts of the moon's virtual shadow map; the 12 towers are the likely cause). Not tuned; Nanite on the
     towers, or fewer shadow casters, would be the first things to try.
@@ -6663,6 +6779,16 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - `BugItGo` (the engine's teleport) leaves the player in ghost mode: send `Walk` after it before any check that needs
     collision.
   - The map is built by `Tools/Strip/build_strip.py`; hand edits to `L_Strip_Graybox` are lost if it is run again.
+- The crowd on the Strip (Prompt 67b):
+  - A ramp is 4 m wide, so guards following the player onto a roof still bunch at its foot and go up it a few abreast
+    (the swarm spreads them only where the ground is open). In `Crowd.Strip` 16 of 20 were on the roof within the wait.
+  - The first time the player runs into a part of the Strip in a session, a few game-thread hitches of 0.2–0.7 s can
+    happen (seen once, entering Hearts; not again in the same run repeated, nor in a later session). Probably first-use
+    loading; not profiled further.
+  - A cop's straight-line check is refreshed every 0.2 s, so for up to that long a cop can run at a wall that has just
+    come between it and the player; the move step stops it at the wall (it never goes through).
+  - A cop whose aim point beside the player falls in a wall or past a roof edge follows the field instead (no flank
+    offset): next to a building the crowd closes in from the open side.
 - The House (Prompt 66e):
   - None of the gambling events, the items or the Strip is built yet (67 onwards); the run is still in the daylit town,
     so the glowing House-red parts were only seen in daylight.
@@ -7310,10 +7436,8 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 66g. ~~**Pistol animations.**~~ Done (see Prompt 66g; run after 66b).
 66e. ~~**The House: names and colours.**~~ Done (see Prompt 66e and **Design update — the House and the Strip**).
 67. ~~**The Strip.**~~ Done (see Prompt 67): the run map; the tests stay in the town.
-67b. **The crowd on the Strip:** the light guards' grid, flow field and placement on the new map (see Prompt 61i's notes on
-    bounding the flow-field rebuild for a bigger map). From Prompt 67: the crowd already runs there unchanged (its grid
-    builds in about 230 ms over the countdown, 73% of the 160,000 cells walkable), but the roofs and ramps are blocked
-    cells to it, so a roof is safe from the light guards; that is what 67b fits.
+67b. ~~**The crowd on the Strip.**~~ Done (see Prompt 67b): a flow field near the player only, walkable roofs, and a crowd
+    that closes in as a swarm instead of single file (asked for during the prompt).
 - **Then the items and the events** (each its own prompt; not planned in detail): the run's items (events pay mostly in
   items), slot machines everywhere, blackjack tables in Diamonds, bookies (side bets on yourself) in Clubs, a poker hand
   collected across the map and handed in in Hearts, the roulette plaza.

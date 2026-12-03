@@ -195,6 +195,35 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Grid", meta = (ClampMin = "0.05", Units = "s"))
 	float FlowRebuildInterval = 0.5f;
 
+	/**
+	 * Prompt 67b: the flow field reaches only this far (flat) from the player's cell; 0 = the whole grid. A cop on a cell
+	 * it doesn't reach holds no direction and is left behind (moved near the player), like one past LeftBehindDistance.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Grid", meta = (ClampMin = "0", Units = "cm"))
+	float FlowFieldRadius = 11000.f;
+
+	/**
+	 * Prompt 67b: the highest walkable surface looked for above the ground (low roofs and their ramps). One walkable height
+	 * per cell: the top one, unless it can't be reached from the ground, then the ground under it.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Grid", meta = (ClampMin = "100", Units = "cm"))
+	float MaxSurfaceHeight = 1300.f;
+
+	/** Prompt 67b: the most a cop climbs or drops between neighbouring cells (a 28 degree ramp rises 53 cm a cell). */
+	UPROPERTY(EditDefaultsOnly, Category = "Grid", meta = (ClampMin = "10", Units = "cm"))
+	float MaxStepHeight = 80.f;
+
+	/** Prompt 67b: a walkable surface may be at most this steep (degrees). */
+	UPROPERTY(EditDefaultsOnly, Category = "Grid", meta = (ClampMin = "0", ClampMax = "80", Units = "deg"))
+	float MaxSlopeAngle = 40.f;
+
+	/**
+	 * Prompt 67b: a cop and the player are on the same level when their feet are within this up or down. Only then does
+	 * the cop touch the player, steer straight at them and stop by them (a cop under a roof edge takes the ramp instead).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Grid", meta = (ClampMin = "50", Units = "cm"))
+	float SameLevelHeight = 220.f;
+
 	// --- Steering ---
 
 	/** Two cops' centres are kept at least this far apart. */
@@ -208,6 +237,37 @@ public:
 	/** Inside this distance from the player a cop stops moving toward it. */
 	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (Units = "cm"))
 	float StopDistance = 90.f;
+
+	/**
+	 * Prompt 67b (spread): a cop within this of the player runs straight at its own aim point (beside the player, below)
+	 * whenever nothing on the grid blocks the line, instead of following the flow field's cell chain. 0 = always the
+	 * field. The flow field alone makes every cop from one area follow the same cells, so they come in single file.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ClampMin = "0", Units = "cm"))
+	float DirectLineRange = 6000.f;
+
+	/** How often each cop checks its straight line to the player (seconds; spread over the frames). */
+	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ClampMin = "0.02", Units = "s"))
+	float DirectLineCheckInterval = 0.2f;
+
+	/**
+	 * Prompt 67b (spread): each cop aims up to this far to one side of the player (its own fixed share, from its id), so
+	 * the crowd arrives as a wide front and closes round the player instead of converging on one line. The offset shrinks
+	 * to nothing over FlankFadeDistance as it closes in.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ClampMin = "0", Units = "cm"))
+	float FlankSpread = 900.f;
+
+	/** Within this of the player a cop's flank offset fades to nothing (it then runs at the player itself). */
+	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ClampMin = "1", Units = "cm"))
+	float FlankFadeDistance = 1500.f;
+
+	/**
+	 * Prompt 67b (spread): a cop about to walk into the one ahead steps to its own side (this share of the blocked speed)
+	 * instead of only stopping, so a crowd flows round itself instead of queueing. 0 = the old behaviour.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Steering", meta = (ClampMin = "0", ClampMax = "2"))
+	float SidestepStrength = 0.8f;
 
 	/** How fast a cop's velocity turns toward the flow direction (cm/s per second). */
 	UPROPERTY(EditDefaultsOnly, Category = "Steering")

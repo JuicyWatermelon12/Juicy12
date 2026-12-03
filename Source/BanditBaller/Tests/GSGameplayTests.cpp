@@ -18005,6 +18005,15 @@ bool FGSCrowdTest::RunTest(const FString& Parameters)
 		const UGSCrowdSubsystem* Crowd = GetCrowd();
 		AddInfo(FString::Printf(TEXT("[crowd] %d cops went round %s (%.0f x %.0f m) in %.1f s of game time"), S->BehindPlaced, *S->BuildingName,
 			S->BuildingExtent.X / 50.f, S->BuildingExtent.Y / 50.f, GetPIEWorld()->GetTimeSeconds() - S->WindowStart));
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			const float D = FVector::Dist2D(P, GetPlayer()->GetActorLocation());
+			if (D > 300.f)
+			{
+				AddInfo(FString::Printf(TEXT("[crowd] a cop not round yet: at %s, %.1f m from the player, flow cost %d (building centre %s)"),
+					*P.ToCompactString(), D / 100.f, Crowd->GetFlowCost(P), *S->BuildingCenter.ToCompactString()));
+			}
+		}
 		TestEqual(FString::Printf(TEXT("no cop inside geometry going round the building (first at %s)"), *S->FirstInside.ToCompactString()), S->InsideFrames, 0);
 		const float Closest = ClosestCopPair(Crowd);
 		TestTrue(FString::Printf(TEXT("no two cops closer than the separation distance - 10 cm round the player (%.1f cm)"), Closest),
@@ -21319,6 +21328,268 @@ bool FGSMapStripTest::RunTest(const FString& Parameters)
 			Spots.Num() == 52 && Bad.Num() == 0 && Closest >= 2500.f);
 
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 67b: the crowd on the Strip: the flow field near the player only (FlowFieldRadius), and roofs reached by ramps
+// ---------------------------------------------------------------------------
+
+namespace GSCrowdStripTests
+{
+	/** The test block on the town's clear south ring road: 10 x 6 m, 4.5 m tall, its ramp (4 m wide, 28 degrees) on the east wall. */
+	const FVector StripTestPlayerSpot(0.f, -8300.f, 0.f);
+	const FBox2D StripTestBlock(FVector2D(1000.f, -8600.f), FVector2D(2000.f, -8000.f));
+	const FBox2D StripTestRamp(FVector2D(2000.f, -8500.f), FVector2D(2846.f, -8100.f));
+	constexpr float StripTestRoofZ = 450.f;
+
+	struct FCrowdStripState
+	{
+		TArray<TWeakObjectPtr<AActor>> Pieces;
+		TMap<int32, float> LastZ;
+		TSet<int32> OnRamp;
+		int32 ThroughWall = 0;
+		int32 Jumps = 0;
+		int32 FarCop = INDEX_NONE;
+		int32 RelocationsBefore = 0;
+		bool bRouteSame = false;
+		int32 CellsCompared = 0;
+	};
+
+	AStaticMeshActor* SpawnStripPiece(const TCHAR* MeshPath, const FVector& Location, const FRotator& Rotation, const FVector& Scale)
+	{
+		AStaticMeshActor* Piece = GetPIEWorld()->SpawnActor<AStaticMeshActor>(Location, Rotation);
+		if (Piece)
+		{
+			Piece->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+			Piece->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, MeshPath));
+			Piece->GetStaticMeshComponent()->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Piece->SetActorScale3D(Scale);
+		}
+		return Piece;
+	}
+
+	/** Living cops' ids and positions. */
+	TArray<TPair<int32, FVector>> LivingCops(UGSCrowdSubsystem* Crowd)
+	{
+		TArray<TPair<int32, FVector>> Out;
+		for (int32 i = 0; Crowd && i < Crowd->GetPositions().Num(); ++i)
+		{
+			const int32 Id = Crowd->GetCopId(i);
+			if (Crowd->IsCopAlive(Id))
+			{
+				Out.Emplace(Id, Crowd->GetPositions()[i]);
+			}
+		}
+		return Out;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdStripTest, "BanditBaller.Crowd.Strip", GSTests::TestFlags)
+bool FGSCrowdStripTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdStripTests;
+	TSharedRef<FCrowdStripState> S = MakeShared<FCrowdStripState>();
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true); // PreRound: no real cops
+		SpeedUpWorld(2.f);
+		CrowdConsole(TEXT("gs.God 1"));
+		CrowdConsole(TEXT("gs.SetAttr XPGain 0")); // the blast's kills drop XP: no level-up pause mid-test
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(StripTestPlayerSpot + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		// The block (SM_StripLowrise_1S is 14 x 20 x 4.5 m) and its ramp (a unit wedge rising toward +X; turned to rise west).
+		S->Pieces.Add(SpawnStripPiece(TEXT("/Game/Art/Placeholders/City/SM_StripLowrise_1S.SM_StripLowrise_1S"),
+			FVector(1500.f, -8300.f, 0.f), FRotator::ZeroRotator, FVector(10.f / 14.f, 6.f / 20.f, 1.f)));
+		S->Pieces.Add(SpawnStripPiece(TEXT("/Game/Art/Placeholders/City/SM_StripRamp.SM_StripRamp"),
+			FVector(2846.f, -8300.f, 0.f), FRotator(0.f, 180.f, 0.f), FVector(8.46f, 4.f, 4.5f)));
+	});
+	// The meshes may still be loading when they are spawned: wait until the roof and the ramp have collision.
+	WaitUntil(this, TEXT("the test block and its ramp to have collision"), []()
+	{
+		auto TopAt = [](float X) { FHitResult Hit; FCollisionQueryParams Params; Params.AddIgnoredActor(GetPlayer());
+			return GetPIEWorld()->LineTraceSingleByObjectType(Hit, FVector(X, -8300.f, 1000.f), FVector(X, -8300.f, -100.f),
+				FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), Params) ? Hit.ImpactPoint.Z : -1.f; };
+		return TopAt(1500.f) > StripTestRoofZ - 20.f && TopAt(2423.f) > 150.f;
+	}, 20.0);
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!TestNotNull(TEXT("Crowd subsystem"), Crowd))
+		{
+			return;
+		}
+		Crowd->RebuildGridForTest();
+		float RoofZ = 0.f, RampZ = 0.f;
+		const bool bRoof = Crowd->GetCellHeight(FVector(1500.f, -8300.f, 0.f), RoofZ);
+		const bool bRamp = Crowd->GetCellHeight(FVector(2423.f, -8300.f, 0.f), RampZ);
+		AddInfo(FString::Printf(TEXT("Test block: roof cell %s at %.0f cm, mid-ramp cell %s at %.0f cm; %d raised cells in the town"),
+			bRoof ? TEXT("walkable") : TEXT("blocked"), RoofZ, bRamp ? TEXT("walkable") : TEXT("blocked"), RampZ, Crowd->GetRaisedCells()));
+
+		// 1) Cops east of the block find the player by the same route as with a whole-grid field.
+		TArray<FVector> East;
+		for (int32 i = 0; i < 30; ++i)
+		{
+			East.Add(FVector(3600.f + (i % 6) * 250.f, -8700.f + (i / 6) * 180.f, 0.f));
+		}
+		const int32 Placed = Crowd->SpawnCrowdAt(GetPC(), East);
+		TArray<int32> Whole;
+		Crowd->ComputeFlowCostsForTest(GetPlayer()->GetActorLocation(), 0.f, Whole);
+		const TConstArrayView<int32> Live = Crowd->GetFlowCosts();
+		bool bSame = Placed == 30 && Live.Num() == Whole.Num();
+		for (const TPair<int32, FVector>& Cop : LivingCops(Crowd))
+		{
+			bSame &= Crowd->GetFlowCost(Cop.Value) > 0; // every cop on a cell the field reaches
+		}
+		const FVector P = GetPlayer()->GetActorLocation();
+		for (float X = -8000.f; X <= 8000.f && bSame; X += 100.f)
+		{
+			for (float Y = -8000.f; Y <= 8000.f; Y += 100.f)
+			{
+				const FVector At = P + FVector(X, Y, 0.f);
+				const int32 C = Crowd->GetCellIndexAt(At);
+				if (C != INDEX_NONE && FVector2D(X, Y).Size() <= 8000.f)
+				{
+					++S->CellsCompared;
+					bSame &= Live[C] == Whole[C];
+				}
+			}
+		}
+		S->bRouteSame = bSame;
+	});
+	WaitUntil(this, TEXT("the cops from beyond the block to reach the player"), []()
+	{
+		const FVector P = GetPlayer()->GetActorLocation();
+		const TArray<TPair<int32, FVector>> Cops = LivingCops(GetCrowd());
+		return Cops.Num() == 30 && Cops.FilterByPredicate([&P](const TPair<int32, FVector>& C) { return FVector::Dist2D(C.Value, P) <= 500.f; }).Num() == 30;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const FVector P = GetPlayer()->GetActorLocation();
+		const TArray<TPair<int32, FVector>> Cops = LivingCops(GetCrowd());
+		const int32 Reached = Cops.FilterByPredicate([&P](const TPair<int32, FVector>& C) { return FVector::Dist2D(C.Value, P) <= 500.f; }).Num();
+		AddInfo(FString::Printf(TEXT("1) %d cells within 80 m compared, %d of 30 cops within 5 m of the player"), S->CellsCompared, Reached));
+		for (const TPair<int32, FVector>& Cop : Cops)
+		{
+			if (FVector::Dist2D(Cop.Value, P) > 500.f)
+			{
+				AddInfo(FString::Printf(TEXT("1) cop %d not there: at %s, %.0f m away"), Cop.Key, *Cop.Value.ToString(), FVector::Dist2D(Cop.Value, P) / 100.f));
+			}
+		}
+		TestTrue(TEXT("1) within the radius the flow field is the whole-grid one (every cell within 80 m has the same cost, so the same route round the block) and the 30 cops from beyond the block all reach the player"),
+			S->bRouteSame && S->CellsCompared > 10000 && Reached == 30);
+
+		// 3) Onto the roof: the player on the roof, 20 cops on the ground west of the block.
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(FVector(1300.f, -8300.f, StripTestRoofZ + HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		TArray<FVector> West;
+		for (int32 i = 0; i < 20; ++i)
+		{
+			West.Add(FVector(-1200.f + (i % 5) * 200.f, -8700.f + (i / 5) * 200.f, 0.f));
+		}
+		GetCrowd()->SpawnCrowdAt(GetPC(), West);
+		for (const TPair<int32, FVector>& Cop : LivingCops(GetCrowd()))
+		{
+			S->LastZ.Add(Cop.Key, Cop.Value.Z);
+		}
+	});
+	WaitUntil(this, TEXT("the cops to follow the player onto the roof"), [S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		const float MaxStep = Crowd->GetSettings()->MaxStepHeight;
+		int32 OnRoof = 0;
+		for (const TPair<int32, FVector>& Cop : LivingCops(Crowd))
+		{
+			const FVector& L = Cop.Value;
+			if (float* Last = S->LastZ.Find(Cop.Key))
+			{
+				S->Jumps += FMath::Abs(L.Z - *Last) > MaxStep + 10.f ? 1 : 0; // never a drop off the edge or a jump up a wall
+				*Last = L.Z;
+			}
+			S->ThroughWall += (StripTestBlock.ExpandBy(-20.f).IsInside(FVector2D(L)) && L.Z < StripTestRoofZ - 60.f) ? 1 : 0;
+			if (StripTestRamp.IsInside(FVector2D(L)) && L.Z > 30.f && L.Z < StripTestRoofZ - 30.f)
+			{
+				S->OnRamp.Add(Cop.Key);
+			}
+			OnRoof += L.Z > StripTestRoofZ - 30.f ? 1 : 0;
+		}
+		return OnRoof >= 16;
+	}, 40.0);
+	Step([this, S]()
+	{
+		int32 OnRoof = 0, ViaRamp = 0;
+		for (const TPair<int32, FVector>& Cop : LivingCops(GetCrowd()))
+		{
+			if (Cop.Value.Z > StripTestRoofZ - 30.f)
+			{
+				++OnRoof;
+				ViaRamp += S->OnRamp.Contains(Cop.Key) ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("3) %d of 20 cops on the roof, %d of them seen on the ramp; %d through the wall, %d steps over %.0f cm"),
+			OnRoof, ViaRamp, S->ThroughWall, S->Jumps, GetCrowd()->GetSettings()->MaxStepHeight));
+		TestTrue(TEXT("3) the cops follow the player onto the roof (at least 16 of 20) by the ramp (each seen on it), none goes through the wall or off the edge"),
+			OnRoof >= 16 && ViaRamp == OnRoof && S->ThroughWall == 0 && S->Jumps == 0);
+
+		// 4) A Powder Keg blast on the roof, among the cops standing there.
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		CrowdConsole(TEXT("gs.Upgrade.Grant PowderKeg")); // the blast needs a stack (its chance doesn't matter here: it is set off by hand)
+		Crowd->SetFrozenForTest(true);
+		const FVector Center = GetPlayer()->GetActorLocation() + FVector(150.f, 0.f, 0.f);
+		const float Radius = GetGameMode()->GetCombatSettings()->BlastRadius;
+		TArray<int32> Inside;
+		for (const TPair<int32, FVector>& Cop : LivingCops(Crowd))
+		{
+			FVector CopCenter;
+			if (Crowd->GetCopCenter(Cop.Key, CopCenter) && FVector::Dist(CopCenter, Center) < Radius - 20.f)
+			{
+				Inside.Add(Cop.Key);
+			}
+		}
+		GetGameMode()->ExplodePowderKeg(Center, GetPC()->GetPlayerState<AGSPlayerState>());
+		int32 Hit = 0;
+		for (const int32 Id : Inside)
+		{
+			Hit += (!Crowd->IsCopAlive(Id) || Crowd->GetCopHealth(Id) < 30.f) ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("4) %d cops on the roof inside the blast, %d hit"), Inside.Num(), Hit));
+		TestTrue(TEXT("4) a Powder Keg blast on the roof hits every cop standing there inside it"), Inside.Num() >= 3 && Hit == Inside.Num());
+		Crowd->SetFrozenForTest(false);
+
+		// 2) Beyond the radius (a 50 m field on a settings copy): a cop 70 m away holds no direction and is moved near the player.
+		UseCrowdSettingsCopy([](UGSCrowdSettings& Copy) { Copy.FlowFieldRadius = 5000.f; });
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(StripTestPlayerSpot + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Crowd->SpawnCrowdAt(GetPC(), { StripTestPlayerSpot + FVector(-7000.f, 0.f, 0.f) });
+		const TArray<TPair<int32, FVector>> Cops = LivingCops(Crowd);
+		S->FarCop = Cops.Num() == 1 ? Cops[0].Key : INDEX_NONE;
+		S->RelocationsBefore = Crowd->GetRelocations();
+		TestTrue(TEXT("2) (setup) the far cop's cell is past the radius: no flow cost"), Cops.Num() == 1 && Crowd->GetFlowCost(Cops[0].Value) < 0);
+	});
+	WaitUntil(this, TEXT("the cop beyond the radius to be moved"), [S]() { return GetCrowd()->GetRelocations() > S->RelocationsBefore; }, 10.0);
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		FVector Where = FVector::ZeroVector;
+		const bool bAlive = Crowd->GetCopCenter(S->FarCop, Where);
+		const float Dist = FVector::Dist2D(Where, GetPlayer()->GetActorLocation());
+		AddInfo(FString::Printf(TEXT("2) the cop 70 m out (past the 50 m field) was moved to %.0f m from the player"), Dist / 100.f));
+		TestTrue(TEXT("2) a cop beyond the flow field's radius (and inside LeftBehindDistance) is moved near the player, onto a cell the field reaches"),
+			bAlive && Dist <= Crowd->GetSettings()->RoundSpawnRingMax + 100.f && Crowd->GetFlowCost(Where) >= 0);
+
+		GetGameMode()->SetCrowdSettingsOverride(nullptr);
+		for (const TWeakObjectPtr<AActor>& Piece : S->Pieces)
+		{
+			if (Piece.IsValid())
+			{
+				Piece->Destroy();
+			}
+		}
+		CrowdConsole(TEXT("gs.God 0"));
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;

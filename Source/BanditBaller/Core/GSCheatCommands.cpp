@@ -25,6 +25,7 @@
 //   gs.Profile.AddCash <N> / Reset / Save / Print       permanent cash (UGSProfileSubsystem; local, not forwarded)
 //   gs.Crowd.Test <N> / gs.Crowd.Stats [Seconds]        crowd test: light cops (UGSCrowdSubsystem, Prompt 61f);
 //   gs.Crowd.RunCircle <S> [R] / gs.Crowd.Look          measuring aids; cvars gs.Crowd.Shadows, gs.Crowd.Draw
+//   gs.Crowd.RunRoute <S> X1 Y1 X2 Y2 ...               measuring aid: run a looped route (Prompt 67b)
 //   gs.Crowd.Hold <N> [Round]                           keep N light cops alive (Prompt 61i, measuring); cvar gs.Debug.AutoFire
 
 #include "BanditBaller.h"
@@ -120,6 +121,12 @@ namespace GSCheats
 		TEXT("gs.Crowd.RunCircle"),
 		TEXT("Crowd test measuring aid: the player runs a circle (through where they stand, centre to the camera's right) for <Seconds> while the camera stays on the crowd. Usage: gs.Crowd.RunCircle <Seconds=20> [RadiusM=15]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdRunCircle"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs CrowdRunRouteCommand(
+		TEXT("gs.Crowd.RunRoute"),
+		TEXT("Measuring aid (Prompt 67b): the player runs straight to each point in turn, looping, for <Seconds>; the camera turns with the run. Usage: gs.Crowd.RunRoute <Seconds> X1 Y1 X2 Y2 ... (world metres)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("CrowdRunRoute"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs CrowdLookCommand(

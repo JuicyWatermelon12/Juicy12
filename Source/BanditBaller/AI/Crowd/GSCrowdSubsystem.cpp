@@ -66,6 +66,13 @@ namespace GSCrowdLocal
 	/** Cops closer than this to the player steer straight at it instead of following the grid (smooth last metres). */
 	constexpr float CrowdDirectSteerDistance = 300.f;
 
+	/** Prompt 67b (spread): a cop's fixed share of the flank offset, -1..1, from its id (no random stream used). */
+	FORCEINLINE float CrowdFlankShare(int32 Id)
+	{
+		const uint32 H = uint32(Id) * 2654435761u;
+		return float((H >> 8) & 0xFFFF) / 32767.5f - 1.f;
+	}
+
 	double ToMs(uint64 Cycles) { return FPlatformTime::ToMilliseconds64(Cycles); }
 
 	double Percentile95(TArray<double>& Values)
@@ -168,9 +175,9 @@ FString FGSCrowdStatsWindow::ToString() const
 {
 	return FString::Printf(
 		TEXT("%d frames in %.1f s | fps %.1f | frame avg %.2f p95 %.2f max %.2f ms | game avg %.2f p95 %.2f | render avg %.2f p95 %.2f | gpu avg %.2f p95 %.2f | ")
-		TEXT("cops %.0f, in view ~%.0f | crowd game-thread %.3f ms: flow %.3f (max %.2f, %.1f rebuilds/s), separation %.3f, move %.3f, instances %.3f | memory %.2f MB"),
+		TEXT("cops %.0f, in view ~%.0f | crowd game-thread %.3f ms: flow %.3f (max %.2f, %.1f rebuilds/s, %.2f ms each), separation %.3f, move %.3f, instances %.3f | memory %.2f MB"),
 		Frames, Seconds, FrameAvg > 0.0 ? 1000.0 / FrameAvg : 0.0, FrameAvg, FrameP95, FrameMax, GameAvg, GameP95, RenderAvg, RenderP95, GPUAvg, GPUP95,
-		AliveAvg, InViewAvg, TotalAvg, FlowAvg, FlowMax, FlowRebuildsPerSecond, SeparationAvg, MoveAvg, InstancesAvg, MemoryBytes / (1024.0 * 1024.0));
+		AliveAvg, InViewAvg, TotalAvg, FlowAvg, FlowMax, FlowRebuildsPerSecond, FlowPerRebuild, SeparationAvg, MoveAvg, InstancesAvg, MemoryBytes / (1024.0 * 1024.0));
 }
 
 FString FGSCrowdStatsWindow::DescribeCombat() const
@@ -229,7 +236,7 @@ TStatId UGSCrowdSubsystem::GetStatId() const
 
 bool UGSCrowdSubsystem::IsTickable() const
 {
-	return Positions.Num() > 0 || Dying.Num() > 0 || bSampling || CirclePlayer.IsValid() || HoldCount > 0 || (GridW > 0 && GridBuildRow < GridH);
+	return Positions.Num() > 0 || Dying.Num() > 0 || bSampling || CirclePlayer.IsValid() || RoutePlayer.IsValid() || HoldCount > 0 || (GridW > 0 && GridBuildRow < GridH);
 }
 
 // ---------------------------------------------------------------------------
@@ -364,9 +371,15 @@ bool UGSCrowdSubsystem::BeginGridBuild()
 	const int32 NumCells = GridW * GridH;
 	Walkable.SetNumZeroed(NumCells);
 	GroundZ.SetNumZeroed(NumCells);
+	TopZ.SetNumZeroed(NumCells);
+	LowZ.SetNumZeroed(NumCells);
+	SurfaceFree.SetNumZeroed(NumCells);
 	FlowCost.Init(MAX_int32, NumCells);
+	FlowTouched.Reset();
 	HashStart.SetNumZeroed(NumCells + 1);
 	FlowTargetCell = INDEX_NONE;
+	StepHeight = Settings->MaxStepHeight;
+	RaisedCells = 0;
 	GridBuildRow = 0;
 	GridBuildMs = 0.0;
 	GridWalkable = 0;
@@ -385,11 +398,25 @@ void UGSCrowdSubsystem::BuildGridRows(int32 MaxRows)
 	const float BandMin = Settings->ObstacleCheckMinHeight;
 	const float BandMax = FMath::Max(Settings->ObstacleCheckMaxHeight, BandMin + 10.f);
 	const FCollisionShape Box = FCollisionShape::MakeBox(FVector(Inflate, Inflate, (BandMax - BandMin) * 0.5f));
+	const float MinNormalZ = FMath::Cos(FMath::DegreesToRadians(Settings->MaxSlopeAngle));
 	FCollisionObjectQueryParams Solid;
 	Solid.AddObjectTypesToQuery(ECC_WorldStatic);
 	Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
 	const FCollisionObjectQueryParams Floor(ECC_WorldStatic);
 	const FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdGrid), false);
+	// A surface is free when nothing solid is in the band above it. On a slope the band starts higher by what the slope
+	// rises across the box (Prompt 67b), so a ramp doesn't block its own cells.
+	auto IsSurfaceFree = [&](const FHitResult& Hit, float CX, float CY) -> bool
+	{
+		const float Nz = Hit.ImpactNormal.Z;
+		if (Nz < MinNormalZ)
+		{
+			return false;
+		}
+		const float Rise = FMath::Sqrt(FMath::Max(1.f - Nz * Nz, 0.f)) / FMath::Max(Nz, 0.1f) * Inflate;
+		const FVector BoxCenter(CX, CY, Hit.ImpactPoint.Z + Rise + (BandMin + BandMax) * 0.5f);
+		return !World->OverlapAnyTestByObjectType(BoxCenter, FQuat::Identity, Solid, Box, Params);
+	};
 	const int32 EndRow = FMath::Min(GridH, GridBuildRow + FMath::Max(MaxRows, 1));
 	for (int32 Y = GridBuildRow; Y < EndRow; ++Y)
 	{
@@ -403,29 +430,201 @@ void UGSCrowdSubsystem::BuildGridRows(int32 MaxRows)
 			{
 				continue;
 			}
-			FHitResult Hit;
-			if (!World->LineTraceSingleByObjectType(Hit, FVector(CX, CY, GridGroundBase + 250.f), FVector(CX, CY, GridGroundBase - 500.f), Floor, Params))
+			// Prompt 67b: the top surface up to MaxSurfaceHeight (a low roof, a ramp, a car's roof)...
+			FHitResult Top;
+			if (!World->LineTraceSingleByObjectType(Top, FVector(CX, CY, GridGroundBase + Settings->MaxSurfaceHeight), FVector(CX, CY, GridGroundBase - 500.f), Floor, Params))
 			{
 				continue;
 			}
-			GroundZ[Index] = Hit.ImpactPoint.Z;
-			const FVector BoxCenter(CX, CY, Hit.ImpactPoint.Z + (BandMin + BandMax) * 0.5f);
-			if (World->OverlapAnyTestByObjectType(BoxCenter, FQuat::Identity, Solid, Box, Params))
+			TopZ[Index] = Top.ImpactPoint.Z;
+			SurfaceFree[Index] |= IsSurfaceFree(Top, CX, CY) ? 1 : 0;
+			// ...and the ground as before (traced from 2.5 m): the same surface unless something higher is on top of it.
+			if (Top.ImpactPoint.Z <= GridGroundBase + 250.f)
 			{
-				continue;
+				LowZ[Index] = TopZ[Index];
+				SurfaceFree[Index] |= (SurfaceFree[Index] & 1) ? 2 : 0;
 			}
-			Walkable[Index] = 1;
-			++GridWalkable;
+			else
+			{
+				FHitResult Low;
+				if (World->LineTraceSingleByObjectType(Low, FVector(CX, CY, GridGroundBase + 250.f), FVector(CX, CY, GridGroundBase - 500.f), Floor, Params))
+				{
+					LowZ[Index] = Low.ImpactPoint.Z;
+					SurfaceFree[Index] |= IsSurfaceFree(Low, CX, CY) ? 2 : 0;
+				}
+			}
 		}
 	}
 	GridBuildRow = EndRow;
+	if (GridBuildRow >= GridH)
+	{
+		FinishGrid();
+	}
 	GridBuildMs += (FPlatformTime::Seconds() - StartTime) * 1000.0;
 	if (GridBuildRow >= GridH)
 	{
 		const int32 NumCells = GridW * GridH;
-		UE_LOG(LogBanditBaller, Log, TEXT("[crowd] Grid %d x %d (%.0f cm cells, %d cells), %d walkable (%.0f%%), built in %.0f ms"),
-			GridW, GridH, Cell, NumCells, GridWalkable, 100.0 * GridWalkable / FMath::Max(NumCells, 1), GridBuildMs);
+		UE_LOG(LogBanditBaller, Log, TEXT("[crowd] Grid %d x %d (%.0f cm cells, %d cells), %d walkable (%.0f%%), %d of them raised (roofs, ramps), built in %.0f ms"),
+			GridW, GridH, Cell, NumCells, GridWalkable, 100.0 * GridWalkable / FMath::Max(NumCells, 1), RaisedCells, GridBuildMs);
 	}
+}
+
+int32 UGSCrowdSubsystem::LabelComponents(TArray<int32>& Labels) const
+{
+	const int32 NumCells = Walkable.Num();
+	Labels.Init(INDEX_NONE, NumCells);
+	TArray<int32> Stack;
+	int32 Best = INDEX_NONE;
+	int32 BestSize = 0;
+	int32 Next = 0;
+	for (int32 Seed = 0; Seed < NumCells; ++Seed)
+	{
+		if (!Walkable[Seed] || Labels[Seed] != INDEX_NONE)
+		{
+			continue;
+		}
+		const int32 Label = Next++;
+		int32 Size = 0;
+		Labels[Seed] = Label;
+		Stack.Reset();
+		Stack.Add(Seed);
+		while (Stack.Num() > 0)
+		{
+			const int32 C = Stack.Pop(EAllowShrinking::No);
+			++Size;
+			const int32 X = C % GridW;
+			const int32 Y = C / GridW;
+			for (int32 n = 0; n < 4; ++n) // straight steps are enough to join a component
+			{
+				const int32 NX = X + CrowdNeighbourDX[n];
+				const int32 NY = Y + CrowdNeighbourDY[n];
+				if (NX < 0 || NY < 0 || NX >= GridW || NY >= GridH)
+				{
+					continue;
+				}
+				const int32 N = NY * GridW + NX;
+				if (Labels[N] == INDEX_NONE && Walkable[N] && FMath::Abs(GroundZ[N] - GroundZ[C]) <= StepHeight)
+				{
+					Labels[N] = Label;
+					Stack.Add(N);
+				}
+			}
+		}
+		if (Size > BestSize)
+		{
+			BestSize = Size;
+			Best = Label;
+		}
+	}
+	return Best;
+}
+
+void UGSCrowdSubsystem::FinishGrid()
+{
+	// Prompt 67b: one walkable height per cell. First every free top surface (a roof, a ramp, a car's roof, a planter...).
+	const int32 NumCells = Walkable.Num();
+	for (int32 i = 0; i < NumCells; ++i)
+	{
+		const uint8 Free = SurfaceFree[i];
+		Walkable[i] = (Free & 3) ? 1 : 0;
+		GroundZ[i] = (Free & 1) ? TopZ[i] : LowZ[i];
+	}
+	// A top that doesn't join the ground by steps (a car's or a planter's roof, a palm, a roof with no ramp) gives way to the
+	// ground under it, which is blocked if the thing stands on it (as before Prompt 67b).
+	TArray<int32> Labels;
+	int32 Main = LabelComponents(Labels);
+	bool bChanged = false;
+	for (int32 i = 0; i < NumCells; ++i)
+	{
+		if (Walkable[i] && Labels[i] != Main && (SurfaceFree[i] & 1) && TopZ[i] - LowZ[i] > StepHeight)
+		{
+			GroundZ[i] = LowZ[i];
+			Walkable[i] = (SurfaceFree[i] & 2) ? 1 : 0;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		Main = LabelComponents(Labels);
+	}
+	// What still doesn't join the ground can't be reached by anyone walking: blocked.
+	GridWalkable = 0;
+	RaisedCells = 0;
+	for (int32 i = 0; i < NumCells; ++i)
+	{
+		if (Walkable[i] && Labels[i] != Main)
+		{
+			Walkable[i] = 0;
+		}
+		if (Walkable[i])
+		{
+			++GridWalkable;
+			RaisedCells += GroundZ[i] > GridGroundBase + StepHeight ? 1 : 0;
+		}
+	}
+	TopZ.Empty();
+	LowZ.Empty();
+	SurfaceFree.Empty();
+}
+
+bool UGSCrowdSubsystem::GetCellHeight(const FVector& Location, float& OutZ) const
+{
+	int32 X, Y;
+	if (!IsGridBuilt() || !CellOf(Location, X, Y) || !IsCellFree(X, Y))
+	{
+		return false;
+	}
+	OutZ = GroundZ[CellIndex(X, Y)];
+	return true;
+}
+
+float UGSCrowdSubsystem::SurfaceZAt(const FVector2D& P, int32 C) const
+{
+	// Bilinear between the four nearest cell centres, each taken only if a cop could step there from C (so a roof edge
+	// never blends with the ground below it); a ramp comes out as a slope instead of 53 cm steps.
+	const float Here = GroundZ[C];
+	const float FX = (P.X - GridOrigin.X) / Cell - 0.5f;
+	const float FY = (P.Y - GridOrigin.Y) / Cell - 0.5f;
+	const int32 X0 = FMath::FloorToInt32(FX);
+	const int32 Y0 = FMath::FloorToInt32(FY);
+	const float TX = FX - X0;
+	const float TY = FY - Y0;
+	auto ZAt = [&](int32 X, int32 Y) -> float
+	{
+		if (X < 0 || Y < 0 || X >= GridW || Y >= GridH)
+		{
+			return Here;
+		}
+		const int32 N = CellIndex(X, Y);
+		return (Walkable[N] && FMath::Abs(GroundZ[N] - Here) <= StepHeight) ? GroundZ[N] : Here;
+	};
+	const float Z0 = FMath::Lerp(ZAt(X0, Y0), ZAt(X0 + 1, Y0), TX);
+	const float Z1 = FMath::Lerp(ZAt(X0, Y0 + 1), ZAt(X0 + 1, Y0 + 1), TX);
+	return FMath::Lerp(Z0, Z1, TY);
+}
+
+void UGSCrowdSubsystem::RebuildGridForTest()
+{
+	if (!Settings)
+	{
+		return;
+	}
+	BuildGrid();
+	FlowTargetCell = INDEX_NONE;
+	LastFlowBuildTime = -1000.0;
+	bHashValid = false;
+}
+
+void UGSCrowdSubsystem::ComputeFlowCostsForTest(const FVector& Target, float RadiusCm, TArray<int32>& OutCosts)
+{
+	OutCosts.Init(MAX_int32, Walkable.Num());
+	int32 X, Y;
+	if (!CellOf(Target, X, Y))
+	{
+		return;
+	}
+	TArray<int32> Touched;
+	ComputeFlow(CellIndex(X, Y), RadiusCm > 0.f ? FMath::CeilToInt32(RadiusCm / Cell) : 0, OutCosts.GetData(), Touched);
 }
 
 namespace GSCrowdLocal
@@ -1033,21 +1232,44 @@ void UGSCrowdSubsystem::RebuildFlowField(int32 TargetCell)
 	{
 		return;
 	}
+	const uint64 Start = FPlatformTime::Cycles64();
+	// Prompt 67b: only the cells the last rebuild set hold a cost, so only they are reset (not the whole grid).
 	int32* Cost = FlowCost.GetData();
-	for (int32 i = 0; i < NumCells; ++i)
+	for (const int32 C : FlowTouched)
 	{
-		Cost[i] = MAX_int32;
+		Cost[C] = MAX_int32;
 	}
+	FlowTouched.Reset();
+	const float Radius = Settings ? Settings->FlowFieldRadius : 0.f;
+	ComputeFlow(TargetCell, Radius > 0.f ? FMath::CeilToInt32(Radius / Cell) : 0, Cost, FlowTouched);
+	FlowTargetCell = TargetCell;
+	++FlowRebuilds;
+	LastFlowBuildMs = ToMs(FPlatformTime::Cycles64() - Start);
+}
+
+void UGSCrowdSubsystem::ComputeFlow(int32 TargetCell, int32 RadiusCells, int32* Cost, TArray<int32>& Touched)
+{
 	for (TArray<int32>& Bucket : BucketQueue)
 	{
 		Bucket.Reset();
 	}
+	const int32 TX = TargetCell % GridW;
+	const int32 TY = TargetCell / GridW;
+	const int32 RadiusSq = RadiusCells > 0 ? RadiusCells * RadiusCells : MAX_int32;
+	// The bounding box of the radius (whole grid without one): cells outside it are never looked at.
+	const int32 MinX = RadiusCells > 0 ? FMath::Max(TX - RadiusCells, 0) : 0;
+	const int32 MaxX = RadiusCells > 0 ? FMath::Min(TX + RadiusCells, GridW - 1) : GridW - 1;
+	const int32 MinY = RadiusCells > 0 ? FMath::Max(TY - RadiusCells, 0) : 0;
+	const int32 MaxY = RadiusCells > 0 ? FMath::Min(TY + RadiusCells, GridH - 1) : GridH - 1;
 
 	// Dial's algorithm: integer edge costs of at most 14, so 16 rotating buckets hold every pending cost.
 	Cost[TargetCell] = 0;
+	Touched.Add(TargetCell);
 	BucketQueue[0].Add(TargetCell);
 	int32 Pending = 1;
 	const uint8* Free = Walkable.GetData();
+	const float* Z = GroundZ.GetData();
+	const float Step = StepHeight;
 	for (int32 Current = 0; Pending > 0; ++Current)
 	{
 		TArray<int32>& Bucket = BucketQueue[Current & 15];
@@ -1061,27 +1283,43 @@ void UGSCrowdSubsystem::RebuildFlowField(int32 TargetCell)
 			}
 			const int32 X = C % GridW;
 			const int32 Y = C / GridW;
+			// The player on something a cop can't stand on (a car, a planter): the crowd still gathers round it, at any height.
+			const bool bAnyHeight = !Free[C];
+			const float ZC = Z[C];
 			for (int32 n = 0; n < 8; ++n)
 			{
 				const int32 NX = X + CrowdNeighbourDX[n];
 				const int32 NY = Y + CrowdNeighbourDY[n];
-				if (NX < 0 || NY < 0 || NX >= GridW || NY >= GridH)
+				if (NX < MinX || NY < MinY || NX > MaxX || NY > MaxY)
 				{
 					continue;
+				}
+				if (RadiusCells > 0 && (NX - TX) * (NX - TX) + (NY - TY) * (NY - TY) > RadiusSq)
+				{
+					continue; // Prompt 67b: outside the radius
 				}
 				const int32 N = NY * GridW + NX;
-				if (!Free[N])
+				if (!Free[N] || (!bAnyHeight && FMath::Abs(Z[N] - ZC) > Step))
 				{
-					continue;
+					continue; // blocked, or a step up or down a cop can't take (a roof edge): the ramp is the way
 				}
-				// No corner cutting: a diagonal step needs both straight neighbours free.
-				if (n >= 4 && (!Free[Y * GridW + NX] || !Free[NY * GridW + X]))
+				// No corner cutting: a diagonal step needs both straight neighbours free (and within a step).
+				if (n >= 4)
 				{
-					continue;
+					const int32 A = Y * GridW + NX;
+					const int32 B = NY * GridW + X;
+					if (!Free[A] || !Free[B] || (!bAnyHeight && (FMath::Abs(Z[A] - ZC) > Step || FMath::Abs(Z[B] - ZC) > Step)))
+					{
+						continue;
+					}
 				}
 				const int32 NewCost = Current + CrowdNeighbourCost[n];
 				if (NewCost < Cost[N])
 				{
+					if (Cost[N] == MAX_int32)
+					{
+						Touched.Add(N);
+					}
 					Cost[N] = NewCost;
 					BucketQueue[NewCost & 15].Add(N);
 					++Pending;
@@ -1090,19 +1328,19 @@ void UGSCrowdSubsystem::RebuildFlowField(int32 TargetCell)
 		}
 		Bucket.Reset();
 	}
-	FlowTargetCell = TargetCell;
-	++FlowRebuilds;
 }
 
 FVector2D UGSCrowdSubsystem::FlowDirection(int32 X, int32 Y) const
 {
-	const int32 Here = FlowCost[CellIndex(X, Y)];
+	const int32 HereCell = CellIndex(X, Y);
+	const int32 Here = FlowCost[HereCell];
 	if (Here == 0 || Here == MAX_int32)
 	{
 		return FVector2D::ZeroVector;
 	}
 	int32 Best = Here;
 	int32 BestN = -1;
+	FVector2D Sum = FVector2D::ZeroVector;
 	for (int32 n = 0; n < 8; ++n)
 	{
 		const int32 NX = X + CrowdNeighbourDX[n];
@@ -1111,11 +1349,24 @@ FVector2D UGSCrowdSubsystem::FlowDirection(int32 X, int32 Y) const
 		{
 			continue;
 		}
-		if (n >= 4 && (FlowCost[CellIndex(NX, Y)] == MAX_int32 || FlowCost[CellIndex(X, NY)] == MAX_int32))
+		if (n >= 4 && (FlowCost[CellIndex(NX, Y)] == MAX_int32 || FlowCost[CellIndex(X, NY)] == MAX_int32
+			|| !CanStep(HereCell, CellIndex(NX, Y)) || !CanStep(HereCell, CellIndex(X, NY))))
 		{
 			continue;
 		}
+		if (!CanStep(HereCell, CellIndex(NX, NY)) && FlowCost[CellIndex(NX, NY)] != 0)
+		{
+			continue; // Prompt 67b: never toward a cell up or down a wall (the player's own cell excepted: a car, a planter)
+		}
 		const int32 C = FlowCost[CellIndex(NX, NY)];
+		if (C < Here)
+		{
+			// Prompt 67b (spread): a blend of every lower neighbour, weighted by how much lower it is per cm, instead of
+			// the single cheapest one: the field then points in any direction, not only the 8 cell steps, so cops from
+			// one area don't all lock onto the same chain of cells.
+			const float Drop = float(Here - C) / float(CrowdNeighbourCost[n]);
+			Sum += FVector2D(CrowdNeighbourDX[n], CrowdNeighbourDY[n]).GetSafeNormal() * (Drop * Drop);
+		}
 		if (C < Best)
 		{
 			Best = C;
@@ -1126,7 +1377,65 @@ FVector2D UGSCrowdSubsystem::FlowDirection(int32 X, int32 Y) const
 	{
 		return FVector2D::ZeroVector;
 	}
-	return FVector2D(CrowdNeighbourDX[BestN], CrowdNeighbourDY[BestN]).GetSafeNormal();
+	// The blend only while it stays within 45 degrees of the best step: on a ridge (two equal ways round a building) the
+	// two ways cancel and what is left can point straight at the wall, where a cop would stand still.
+	const FVector2D BestDir = FVector2D(CrowdNeighbourDX[BestN], CrowdNeighbourDY[BestN]).GetSafeNormal();
+	const FVector2D Blend = Sum.GetSafeNormal();
+	return (Blend | BestDir) >= 0.7071f ? Blend : BestDir;
+}
+
+bool UGSCrowdSubsystem::IsGridLineClear(const FVector& From, const FVector2D& To) const
+{
+	// Prompt 67b (spread): a walk along the grid cells the line crosses (Amanatides-Woo), each free and reachable from the
+	// last by a step (no walls, no roof edges); a diagonal crossing also needs one of its two side cells free.
+	int32 X, Y, EX, EY;
+	if (!CellOf(From, X, Y) || !CellOf(FVector(To.X, To.Y, 0.f), EX, EY))
+	{
+		return false;
+	}
+	const FVector2D A((From.X - GridOrigin.X) / Cell, (From.Y - GridOrigin.Y) / Cell);
+	const FVector2D B((To.X - GridOrigin.X) / Cell, (To.Y - GridOrigin.Y) / Cell);
+	const FVector2D D = B - A;
+	const int32 SX = D.X > 0.f ? 1 : -1;
+	const int32 SY = D.Y > 0.f ? 1 : -1;
+	const float TDX = FMath::Abs(D.X) > KINDA_SMALL_NUMBER ? FMath::Abs(1.f / D.X) : BIG_NUMBER;
+	const float TDY = FMath::Abs(D.Y) > KINDA_SMALL_NUMBER ? FMath::Abs(1.f / D.Y) : BIG_NUMBER;
+	float TX = FMath::Abs(D.X) > KINDA_SMALL_NUMBER ? ((SX > 0 ? (X + 1 - A.X) : (A.X - X)) * TDX) : BIG_NUMBER;
+	float TY = FMath::Abs(D.Y) > KINDA_SMALL_NUMBER ? ((SY > 0 ? (Y + 1 - A.Y) : (A.Y - Y)) * TDY) : BIG_NUMBER;
+	int32 Prev = CellIndex(X, Y);
+	for (int32 Guard = 0; Guard < 4 * (GridW + GridH) && (X != EX || Y != EY); ++Guard)
+	{
+		if (FMath::IsNearlyEqual(TX, TY, 1e-4f))
+		{
+			// Through a corner: one of the side cells must be passable too.
+			const bool bSideX = IsCellFree(X + SX, Y) && CanStep(Prev, CellIndex(X + SX, Y));
+			const bool bSideY = IsCellFree(X, Y + SY) && CanStep(Prev, CellIndex(X, Y + SY));
+			if (!bSideX && !bSideY)
+			{
+				return false;
+			}
+			X += SX; Y += SY; TX += TDX; TY += TDY;
+		}
+		else if (TX < TY)
+		{
+			X += SX; TX += TDX;
+		}
+		else
+		{
+			Y += SY; TY += TDY;
+		}
+		if (X < 0 || Y < 0 || X >= GridW || Y >= GridH || !IsCellFree(X, Y))
+		{
+			return false;
+		}
+		const int32 Here = CellIndex(X, Y);
+		if (!CanStep(Prev, Here))
+		{
+			return false;
+		}
+		Prev = Here;
+	}
+	return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -1184,6 +1493,9 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 	const float TouchSq = FMath::Square(Settings->TouchRange);
 	const float MaxDeltaV = Settings->Acceleration * Dt;
 	const float MaxTurn = Settings->TurnRate * Dt;
+	// Prompt 67b: a cop on another level than the player (under a roof edge) follows the field instead of the player.
+	const float FeetZ = PlayerFeetZ;
+	const float SameLevel = Settings->SameLevelHeight;
 
 	// 1) Desired velocity from the flow field (movement).
 	uint64 T0 = FPlatformTime::Cycles64();
@@ -1191,26 +1503,61 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 	TArray<FVector2D>& Desired = Corrections; // desired velocity; the separation pass replaces it with this step's velocity
 	TArray<FVector2D>& Push = PushScratch;   // separation push
 	Push.SetNumUninitialized(Num);
+	// Prompt 67b (spread): straight lines and flank offsets (see the settings).
+	const float LineRange = Settings->DirectLineRange;
+	const float FlankSpread = Settings->FlankSpread;
+	const float FlankFade = FMath::Max(Settings->FlankFadeDistance, 1.f);
+	const float Sidestep = Settings->SidestepStrength;
+	const uint32 CheckEvery = uint32(FMath::Clamp(FMath::RoundToInt(Settings->DirectLineCheckInterval / Dt), 1, 60));
+	++LineCheckFrame;
+	ClearLine.SetNumZeroed(Num);
 	for (int32 i = 0; i < Num; ++i)
 	{
 		const FVector2D P(Positions[i].X, Positions[i].Y);
 		const FVector2D ToPlayer = Player2 - P;
 		const float Dist = ToPlayer.Size();
+		const bool bSameLevel = FMath::Abs(Positions[i].Z - FeetZ) <= SameLevel;
 		FVector2D Dir = FVector2D::ZeroVector;
-		if (Dead[i] || Dist < StopDist)
+		if (Dead[i] || (Dist < StopDist && bSameLevel))
 		{
 			Dir = FVector2D::ZeroVector;
 		}
-		else if (Dist < CrowdDirectSteerDistance)
+		else if (Dist < CrowdDirectSteerDistance && bSameLevel)
 		{
 			Dir = ToPlayer / Dist;
 		}
 		else
 		{
-			int32 X, Y;
-			if (CellOf(Positions[i], X, Y))
+			// Prompt 67b (spread): the cop's own aim point beside the player (its fixed share of FlankSpread, fading in
+			// close); straight at it while the grid line there is clear, else the flow field.
+			FVector2D Aim = Player2;
+			if (Dist > KINDA_SMALL_NUMBER && FlankSpread > 0.f)
 			{
-				Dir = FlowDirection(X, Y);
+				const float Fade = FMath::Clamp((Dist - CrowdDirectSteerDistance) / FlankFade, 0.f, 1.f);
+				Aim += FVector2D(-ToPlayer.Y, ToPlayer.X) / Dist * (CrowdFlankShare(Ids[i]) * FlankSpread * Fade);
+			}
+			if (Dist <= LineRange)
+			{
+				if (((uint32(i) + LineCheckFrame) % CheckEvery) == 0)
+				{
+					ClearLine[i] = IsGridLineClear(Positions[i], Aim) ? 1 : 0;
+				}
+			}
+			else
+			{
+				ClearLine[i] = 0;
+			}
+			if (ClearLine[i])
+			{
+				Dir = (Aim - P).GetSafeNormal();
+			}
+			else
+			{
+				int32 X, Y;
+				if (CellOf(Positions[i], X, Y))
+				{
+					Dir = FlowDirection(X, Y);
+				}
 			}
 		}
 		Desired[i] = Dir * Speeds[i];
@@ -1242,6 +1589,10 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 			V = DeltaSize <= MaxDeltaV ? Desired[i] : V + DeltaV * (MaxDeltaV / DeltaSize);
 		}
 		FVector2D Correction = FVector2D::ZeroVector;
+		const float Side = CrowdFlankShare(Ids[i]) >= 0.f ? 1.f : -1.f;
+		FVector2D SideAdd = FVector2D::ZeroVector;
+		FVector2D CloseAway[12];
+		int32 NumClose = 0;
 		for (int32 dy = -1; dy <= 1; ++dy)
 		{
 			const int32 NY = CY + dy;
@@ -1277,6 +1628,13 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 					if (Into > 0.f)
 					{
 						V += Away * Into;
+						// Prompt 67b (spread): and step to its own side round it (added after this loop, below), so a
+						// crowd flows round itself instead of queueing behind the cop in front.
+						SideAdd += FVector2D(-Away.Y, Away.X) * (Side * Into * Sidestep);
+					}
+					if (NumClose < int32(UE_ARRAY_COUNT(CloseAway)))
+					{
+						CloseAway[NumClose++] = Away;
 					}
 					if (DistSq < SepSq)
 					{
@@ -1288,7 +1646,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 		// The player is an obstacle too (they walk through the crowd; the crowd keeps off them).
 		const FVector2D FromPlayer = P - Player2;
 		const float PlayerDist = FromPlayer.Size();
-		if (PlayerDist < KeepAway)
+		if (PlayerDist < KeepAway && FMath::Abs(Positions[i].Z - FeetZ) <= SameLevel)
 		{
 			const FVector2D Away = PlayerDist > KINDA_SMALL_NUMBER ? FromPlayer / PlayerDist : FVector2D(1.f, 0.f);
 			Correction += Away * (KeepAway - PlayerDist);
@@ -1297,6 +1655,23 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 			{
 				V += Away * Into;
 			}
+		}
+		if (!SideAdd.IsNearlyZero())
+		{
+			// The sidestep may not walk into any close cop either (one more pass over the ones already found).
+			V += SideAdd;
+			for (int32 k = 0; k < NumClose; ++k)
+			{
+				const float Into = -FVector2D::DotProduct(V, CloseAway[k]);
+				if (Into > 0.f)
+				{
+					V += CloseAway[k] * Into;
+				}
+			}
+		}
+		if (V.SizeSquared() > FMath::Square(Speeds[i]))
+		{
+			V = V.GetSafeNormal() * Speeds[i]; // a sidestep never makes a cop faster
 		}
 		const float MaxCorrection = Sep * 0.5f;
 		if (Correction.SizeSquared() > MaxCorrection * MaxCorrection)
@@ -1308,7 +1683,8 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 	}
 	uint64 T2 = FPlatformTime::Cycles64();
 
-	// 3) Move: step with the constrained velocity, never into a blocked cell, ground height, facing.
+	// 3) Move: step with the constrained velocity, never into a blocked cell or up or down a wall (Prompt 67b), the surface's
+	// height, facing.
 	bool bTouching = false;
 	for (int32 i = 0; i < Num; ++i)
 	{
@@ -1318,16 +1694,22 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 		const FVector& Old = Positions[i];
 		const FVector2D Step = Vel * Dt + Push[i];
 		int32 OX, OY;
-		CellOf(Old, OX, OY);
+		const bool bOldInGrid = CellOf(Old, OX, OY);
+		const int32 OldCell = bOldInGrid ? CellIndex(OX, OY) : INDEX_NONE;
+		// A cell a cop may move into from where it is (free; within a step of its own cell's height).
+		auto CanEnter = [this, OldCell](int32 X, int32 Y) -> bool
+		{
+			return IsCellFree(X, Y) && (OldCell == INDEX_NONE || CanStep(OldCell, CellIndex(X, Y)));
+		};
 		FVector2D NewP(Old.X + Step.X, Old.Y + Step.Y);
 		int32 NX, NY;
 		const bool bInGrid = CellOf(FVector(NewP.X, NewP.Y, 0.f), NX, NY);
-		if (!bInGrid || !IsCellFree(NX, NY))
+		if (!bInGrid || !CanEnter(NX, NY))
 		{
 			// Slide: keep whichever axis stays on free ground.
 			int32 AX, AY, BX, BY;
-			const bool bXOk = CellOf(FVector(NewP.X, Old.Y, 0.f), AX, AY) && IsCellFree(AX, AY);
-			const bool bYOk = CellOf(FVector(Old.X, NewP.Y, 0.f), BX, BY) && IsCellFree(BX, BY);
+			const bool bXOk = CellOf(FVector(NewP.X, Old.Y, 0.f), AX, AY) && CanEnter(AX, AY);
+			const bool bYOk = CellOf(FVector(Old.X, NewP.Y, 0.f), BX, BY) && CanEnter(BX, BY);
 			if (bXOk)
 			{
 				NewP.Y = Old.Y; NX = AX; NY = AY;
@@ -1344,12 +1726,12 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 				Vel = FVector2D::ZeroVector;
 			}
 		}
-		const float Z = (NX >= 0 && NY >= 0 && NX < GridW && NY < GridH) ? GroundZ[CellIndex(NX, NY)] : Old.Z;
+		const float Z = (NX >= 0 && NY >= 0 && NX < GridW && NY < GridH) ? SurfaceZAt(NewP, CellIndex(NX, NY)) : Old.Z;
 		Positions[i] = FVector(NewP.X, NewP.Y, Z);
 
 		const FVector2D ToPlayer = Player2 - NewP;
 		const float PlayerDistSq = ToPlayer.SizeSquared();
-		if (!Dead[i] && PlayerDistSq <= TouchSq)
+		if (!Dead[i] && PlayerDistSq <= TouchSq && FMath::Abs(Z - FeetZ) <= SameLevel) // Prompt 67b: on the player's level only
 		{
 			bTouching = true;
 			if (PlayerDistSq < NearestTouchDistSq)
@@ -1403,7 +1785,9 @@ void UGSCrowdSubsystem::UpdateInstances(const FVector& PlayerLocation)
 		{
 			continue;
 		}
-		const float DistSq = FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y));
+		// Prompt 67b: on another level (under the player's roof) it's never within reach.
+		const float DistSq = FMath::Abs(Positions[i].Z - PlayerFeetZ) <= Settings->SameLevelHeight
+			? FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y)) : MAX_flt;
 		const float SpeedSq = Velocities[i].SizeSquared();
 		const uint8 Want = AnimStates[i] ? (DistSq <= LeaveSq && SpeedSq < FMath::Square(250.f) ? 1 : 0) : (DistSq <= EnterSq && SpeedSq < FMath::Square(150.f) ? 1 : 0);
 		if (Want != AnimStates[i])
@@ -1465,9 +1849,21 @@ void UGSCrowdSubsystem::RelocateLeftBehind(const FVector& PlayerLocation, double
 	LastLeftBehindCheck = Now;
 	const FVector2D Player2(PlayerLocation.X, PlayerLocation.Y);
 	const float FarSq = FMath::Square(Settings->LeftBehindDistance);
+	const bool bHaveField = FlowTargetCell != INDEX_NONE && FlowCost.Num() == Walkable.Num();
 	for (int32 i = 0; i < Positions.Num(); ++i)
 	{
-		if (Dead[i] || FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y)) <= FarSq)
+		if (Dead[i])
+		{
+			continue;
+		}
+		bool bLeftBehind = FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y)) > FarSq;
+		if (!bLeftBehind && bHaveField)
+		{
+			// Prompt 67b: a cell the flow field doesn't reach (past its radius, or cut off) holds no direction: left behind too.
+			int32 X, Y;
+			bLeftBehind = !CellOf(Positions[i], X, Y) || FlowCost[CellIndex(X, Y)] == MAX_int32;
+		}
+		if (!bLeftBehind)
 		{
 			continue;
 		}
@@ -1513,6 +1909,11 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	NearestTouchDistSq = MAX_flt;
 	NearestTouchDamage = 0.f;
+	if (Pawn)
+	{
+		// Prompt 67b: the player's feet, for the same-level checks (touch, steering, stopping).
+		PlayerFeetZ = Pawn->GetActorLocation().Z - Pawn->GetSimpleCollisionHalfHeight();
+	}
 	if (!World->IsPaused() && Pawn && Positions.Num() > 0 && Settings && IsGridBuilt() && bFrozenForTest)
 	{
 		// Tests: the cops stay where they were placed; touching and the touch damage go on.
@@ -1522,7 +1923,7 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 		for (int32 i = 0; i < Positions.Num(); ++i)
 		{
 			const float DistSq = FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y));
-			if (!Dead[i] && DistSq <= TouchSq)
+			if (!Dead[i] && DistSq <= TouchSq && FMath::Abs(Positions[i].Z - PlayerFeetZ) <= Settings->SameLevelHeight)
 			{
 				bAnyTouching = true;
 				if (DistSq < NearestTouchDistSq)
@@ -1550,9 +1951,8 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 			const double Since = Now - LastFlowBuildTime;
 			if ((TargetCell != FlowTargetCell && Since >= Settings->FlowRebuildMinInterval) || Since >= Settings->FlowRebuildInterval)
 			{
-				const uint64 F0 = FPlatformTime::Cycles64();
 				RebuildFlowField(TargetCell);
-				LastFlowMs = ToMs(FPlatformTime::Cycles64() - F0);
+				LastFlowMs = LastFlowBuildMs;
 				LastFlowBuildTime = Now;
 				bFlowRebuiltThisFrame = true;
 			}
@@ -1582,6 +1982,7 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 	if (!World->IsPaused())
 	{
 		UpdateRunCircle(DeltaTime);
+		UpdateRunRoute();
 		UpdateDying(World->GetTimeSeconds());
 		// Prompt 61i: hold the view on the crowd for measuring (recoil would otherwise tip it to the sky).
 		const float KeepLookPitch = GSCrowdLocal::CVarCrowdKeepLook.GetValueOnGameThread();
@@ -2232,6 +2633,42 @@ void UGSCrowdSubsystem::UpdateRunCircle(float DeltaTime)
 	LookAtCrowd(PC, PC->GetControlRotation().Pitch > 180.f ? PC->GetControlRotation().Pitch - 360.f : PC->GetControlRotation().Pitch);
 }
 
+void UGSCrowdSubsystem::StartRunRoute(APlayerController* Player, const TArray<FVector2D>& Points, float Seconds)
+{
+	if (!Player || !Player->GetPawn() || Points.Num() < 2 || Seconds <= 0.f)
+	{
+		RoutePlayer.Reset();
+		return;
+	}
+	RoutePlayer = Player;
+	RoutePoints = Points;
+	RouteIndex = 0;
+	RouteEndTime = GetWorld()->GetTimeSeconds() + Seconds;
+	UE_LOG(LogBanditBaller, Log, TEXT("[crowd] gs.Crowd.RunRoute: %d points, %.0f s."), Points.Num(), Seconds);
+}
+
+void UGSCrowdSubsystem::UpdateRunRoute()
+{
+	APlayerController* PC = RoutePlayer.Get();
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn || GetWorld()->GetTimeSeconds() >= RouteEndTime || RoutePoints.Num() < 2)
+	{
+		RoutePlayer.Reset();
+		return;
+	}
+	const FVector2D Here(Pawn->GetActorLocation().X, Pawn->GetActorLocation().Y);
+	if (FVector2D::Distance(Here, RoutePoints[RouteIndex]) < 200.f)
+	{
+		RouteIndex = (RouteIndex + 1) % RoutePoints.Num();
+	}
+	const FVector2D Dir = (RoutePoints[RouteIndex] - Here).GetSafeNormal();
+	Pawn->AddMovementInput(FVector(Dir.X, Dir.Y, 0.f), 1.f);
+	// The camera turns with the run (gs.Crowd.KeepLook holds the pitch).
+	const FRotator Control = PC->GetControlRotation();
+	const float TargetYaw = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+	PC->SetControlRotation(FRotator(Control.Pitch, FMath::FixedTurn(Control.Yaw, TargetYaw, 240.f * GetWorld()->GetDeltaSeconds()), 0.f));
+}
+
 // ---------------------------------------------------------------------------
 // Stats
 // ---------------------------------------------------------------------------
@@ -2525,6 +2962,7 @@ void UGSCrowdSubsystem::FinishStatsWindow()
 	W.InstancesAvg = SumInstances / N;
 	W.TotalAvg = SumTotal / N;
 	W.FlowRebuildsPerSecond = (FlowRebuilds - SampleRebuildsAtStart) / FMath::Max(W.Seconds, 0.001);
+	W.FlowPerRebuild = (FlowRebuilds - SampleRebuildsAtStart) > 0 ? SumFlow / (FlowRebuilds - SampleRebuildsAtStart) : 0.0;
 	W.AliveAvg = SumAlive / N;
 	W.InViewAvg = SumInView / N;
 	W.MemoryBytes = GetMemoryBytes();

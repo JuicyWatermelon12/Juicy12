@@ -354,7 +354,7 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 
 ## Crowd
 Built as a test (Prompt 61f), made fightable in Prompt 61g, and since Prompt 61h the rounds' Bouncers and Runners (code: Beat Cops and Rushers, "light cops").
-Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, **Prompt 61h**).
+Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, **Prompt 61h**, **Prompt 67b**).
 - **Rounds (61h):**
   - **Types** in `DA_CrowdSettings.Types` (0 = Beat Cop: 30 health, touch 12, 85%; 1 = Rusher: 15, touch 5, 780 cm/s,
     80% and lean, from round 4, 20–30% of a round). Health and touch × the round's `DA_DifficultyCurve` multipliers.
@@ -367,6 +367,18 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
   - **Looks:** one instanced mesh per type; a cop within 1.5 m of the player plays the attack loop (`MM_Attack_01`,
     frames 54–84) instead of the run loop.
   - The grid is built a few rows a frame from the start of the run; tests wait for it in `BeginPIE`.
+- **On the Strip (67b):**
+  - **Flow field near the player only:** `FlowFieldRadius` 110 m (a rebuild about 0.4–0.75 ms, on the game thread). A cop
+    on a cell the field doesn't reach is left behind and moved by the placement rule.
+  - **Heights:** one walkable height per cell (`MaxSurfaceHeight`, `MaxSlopeAngle`); cells connect within `MaxStepHeight`
+    80 cm, so cops take ramps onto low roofs and never walk off an edge or up a wall. Only raised areas joined to the ground
+    by a ramp are walkable (cars, planters and crate tops are blocked); towers are blocked. Cops are drawn and hit at their
+    cell's height. Touch, stopping and the attack loop only on the player's level (`SameLevelHeight` 2.2 m); piles merge
+    within 2.2 m up or down.
+  - **A swarm, not lines** (user, 67b): within `DirectLineRange` 60 m a cop runs straight at its aim point when the grid
+    line is clear (`IsGridLineClear`); the aim point is beside the player by its own share of `FlankSpread` 9 m (from its
+    id); the field direction blends the lower neighbours (within 45° of the best step); a cop sidesteps round the one
+    ahead (`SidestepStrength`). Keep these when changing the steering: the cheapest-cell field alone makes single-file lines.
 - **Combat (61g):**
   - **A light cop:** health in the crowd's arrays, drawn at its type's scale with a matching capsule, stable ids
     (`GetCopIndex` / `GetCopId`).
@@ -399,10 +411,10 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
     turns it off. `gs.Crowd.Stats` also reports kills / hits a second, piles, damage numbers, effects, per-weapon and
     kill-path times (`Core/GSFrameProfile`, only while sampling), every frame over 33 ms and the cops alive every 5 s.
     `gs.Debug.AutoFire 1` presses fire every frame (the weapon fires at its own rate).
-  - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.KeepLook <Pitch>` (holds the
+  - Measuring aids: `gs.Crowd.RunCircle <S> [R]`, `gs.Crowd.RunRoute <S> X1 Y1 X2 Y2 ...` (metres, looped; 67b), `gs.Crowd.Look [Pitch]`, and the cvars `gs.Crowd.KeepLook <Pitch>` (holds the
     camera's pitch every frame, against the pistol's recoil; 0 = off), `gs.Crowd.Shadows` and
     `gs.Crowd.Draw`.
-- Tests `Crowd.Test`, `Crowd.Combat`, `Crowd.Rounds` and `Crowd.Hold`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
+- Tests `Crowd.Test`, `Crowd.Combat`, `Crowd.Rounds`, `Crowd.Hold` and `Crowd.Strip`. `TODO(co-op)`: single-player only (damage numbers through a local, non-RPC notify; pile looks not replicated).
 - **The look:** `SK_CrowdBeatCop` (`Art/Blender/CrowdBeatCop.blend`: the Bouncer, the body with the white shirt front and
   tie merged (no cap or baton since Prompt 66e), each vertex on one bone) → AnimToTexture.
   - `ConvertSkeletalMeshToStaticMesh` gives `SM_CrowdBeatCop`.

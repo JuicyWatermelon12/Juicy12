@@ -50,6 +50,8 @@ struct FGSCrowdStatsWindow
 	double GameP95 = 0.0, RenderP95 = 0.0, GPUP95 = 0.0;
 	double FlowAvg = 0.0, FlowMax = 0.0, SeparationAvg = 0.0, MoveAvg = 0.0, InstancesAvg = 0.0, TotalAvg = 0.0;
 	double FlowRebuildsPerSecond = 0.0;
+	/** Prompt 67b: the average time of one flow-field rebuild in the window (ms). */
+	double FlowPerRebuild = 0.0;
 	double AliveAvg = 0.0, InViewAvg = 0.0;
 	int64 MemoryBytes = 0;
 
@@ -76,10 +78,13 @@ struct FGSCrowdStatsWindow
  * Since Prompt 61h every Beat Cop and Rusher of a round is one of them (the wave director sends them, SpawnRoundCops).
  *
  * - Walkable grid (built once per map on first use): a cell is blocked if anything solid (WorldStatic / WorldDynamic, not
- *   pawns) is within AgentRadius of it between ObstacleCheckMin/MaxHeight, or it is outside the map boundary.
- * - Flow field: a bucket-queue Dijkstra (costs 10 / 14, no corner cutting) from the player's cell, rebuilt when the player
- *   changes cell (at most every FlowRebuildMinInterval) and every FlowRebuildInterval. A cop steps toward its cheapest
- *   neighbour cell.
+ *   pawns) is within AgentRadius of it between ObstacleCheckMin/MaxHeight, or it is outside the map boundary. Since Prompt
+ *   67b every cell has one walkable height: its top surface up to MaxSurfaceHeight (a low roof, a ramp) if that joins the
+ *   ground by steps of at most MaxStepHeight, else the ground under it; anything that doesn't join the ground is blocked.
+ * - Flow field: a bucket-queue Dijkstra (costs 10 / 14, no corner cutting, steps of at most MaxStepHeight) from the
+ *   player's cell, out to FlowFieldRadius (Prompt 67b), rebuilt when the player changes cell (at most every
+ *   FlowRebuildMinInterval) and every FlowRebuildInterval. A cop steps toward its cheapest neighbour cell; a cop on a cell
+ *   the field doesn't reach is left behind and moved near the player.
  * - Each frame (one loop each, single-threaded): a spatial hash on the same grid, steering (no velocity into a cop or the
  *   player in front, a stop near the player), separation (overlaps pushed apart), movement that never enters a blocked
  *   cell, ground height from the grid, facing from the velocity.
@@ -172,6 +177,13 @@ public:
 	const FGSCrowdStatsWindow& GetLastStatsWindow() const { return LastWindow; }
 	FString DescribeSnapshot() const;
 
+	/**
+	 * gs.Crowd.RunRoute (Prompt 67b, measuring): hold Player's move input toward each point in turn (world, cm), looping, for
+	 * Seconds (game time); the camera faces the way they run. Straight lines: the points must see each other.
+	 */
+	void StartRunRoute(APlayerController* Player, const TArray<FVector2D>& Points, float Seconds);
+	bool IsRunningRoute() const { return RoutePlayer.IsValid(); }
+
 	/** gs.Crowd.RunCircle: hold Player's move input along a circle of RadiusCm for Seconds (game time); the camera keeps looking at the crowd. */
 	void StartRunCircle(APlayerController* Player, float Seconds, float RadiusCm);
 	/** Turn Player's camera toward the crowd's centre (gs.Crowd.Look). */
@@ -251,6 +263,23 @@ public:
 	double GetLastTouchHitTime() const { return LastTouchTime; }
 	float GetLastTouchDamage() const { return LastTouchDamage; }
 	const UGSCrowdSettings* GetSettings() const { return Settings; }
+
+	// --- Heights and the bounded flow field (Prompt 67b) ---
+
+	/** The walkable height of Location's cell (false if it is off the grid or blocked). */
+	bool GetCellHeight(const FVector& Location, float& OutZ) const;
+	/** Cells whose walkable height is above the ground (roofs and ramps). */
+	int32 GetRaisedCells() const { return RaisedCells; }
+	/** The live flow field's costs per cell (MAX_int32 = unreached). */
+	TConstArrayView<int32> GetFlowCosts() const { return FlowCost; }
+	/** Location's cell index, or INDEX_NONE. */
+	int32 GetCellIndexAt(const FVector& Location) const { int32 X, Y; return CellOf(Location, X, Y) ? CellIndex(X, Y) : INDEX_NONE; }
+	/** Time of the last flow-field rebuild (ms). */
+	double GetLastFlowBuildMs() const { return LastFlowBuildMs; }
+	/** Tests: build the walkable grid again now (geometry was added), and the flow field with it. */
+	void RebuildGridForTest();
+	/** Tests: the flow costs from Target's cell out to RadiusCm (0 = the whole grid) into OutCosts, without touching the live field. */
+	void ComputeFlowCostsForTest(const FVector& Target, float RadiusCm, TArray<int32>& OutCosts);
 	/** A type's living instances (default: the Beat Cop's). */
 	UInstancedStaticMeshComponent* GetInstances(int32 Type = 0) const;
 	int64 GetMemoryBytes() const;
@@ -278,6 +307,20 @@ private:
 	void RelocateLeftBehind(const FVector& PlayerLocation, double Now);
 
 	void RebuildFlowField(int32 TargetCell);
+	/** Dijkstra from TargetCell into Cost (which must hold MAX_int32 everywhere), out to RadiusCells (<= 0: everywhere); appends every cell it sets to Touched. */
+	void ComputeFlow(int32 TargetCell, int32 RadiusCells, int32* Cost, TArray<int32>& Touched);
+	/** Prompt 67b: every row is traced; pick each cell's walkable height and block what doesn't join the ground. */
+	void FinishGrid();
+	/** Label the cells joined to each other by steps (Labels: component per cell, INDEX_NONE = blocked); returns the largest component's label. */
+	int32 LabelComponents(TArray<int32>& Labels) const;
+	/** A cop may step from cell A to its neighbour B (B free, the height change at most MaxStepHeight; A blocked = any height). */
+	FORCEINLINE bool CanStep(int32 A, int32 B) const
+	{
+		return Walkable[B] != 0 && (Walkable[A] == 0 || FMath::Abs(GroundZ[A] - GroundZ[B]) <= StepHeight);
+	}
+	/** Feet height at P inside cell C, smoothed between the cell centres a cop can step between (ramps). */
+	float SurfaceZAt(const FVector2D& P, int32 C) const;
+	void UpdateRunRoute();
 	void BuildSpatialHash();
 	void StepSimulation(float Dt, const FVector& PlayerLocation);
 	void UpdateInstances(const FVector& PlayerLocation);
@@ -350,6 +393,15 @@ private:
 	TArray<uint8> Walkable;
 	TArray<float> GroundZ;
 	TArray<int32> FlowCost;          // INT32_MAX = unreachable
+	TArray<int32> FlowTouched;       // Prompt 67b: the cells the last rebuild set (reset next time instead of the whole grid)
+	double LastFlowBuildMs = 0.0;
+	float StepHeight = 80.f;         // DA_CrowdSettings MaxStepHeight
+	int32 RaisedCells = 0;
+	// Prompt 67b, while the grid is being built: per cell the top surface and the ground (heights, bit 1 = top free, 2 = ground free).
+	TArray<float> TopZ, LowZ;
+	TArray<uint8> SurfaceFree;
+	/** The player's feet height this frame (same-level checks). */
+	float PlayerFeetZ = 0.f;
 	TArray<int32> BucketQueue[16];   // Dial's buckets (max edge cost 14 + 1), reused
 	int32 FlowTargetCell = INDEX_NONE;
 	double LastFlowBuildTime = -1000.0;
@@ -416,6 +468,12 @@ private:
 
 	TArray<FVector2D> Corrections;   // scratch: desired velocities
 	TArray<FVector2D> PushScratch;   // scratch: separation pushes
+	/** Prompt 67b (spread): per cop, whether its straight line to its aim point was clear at its last check (refreshed in
+	 * turns; after a swap-remove a slot may hold another cop's answer for a few frames, which only steers). */
+	TArray<uint8> ClearLine;
+	uint32 LineCheckFrame = 0;
+	/** True if every grid cell on the straight line from A to B is free and each step stays within a step's height. */
+	bool IsGridLineClear(const FVector& From, const FVector2D& To) const;
 	TArray<FTransform> InstanceTransforms; // scratch
 
 	// Touch damage.
@@ -435,6 +493,12 @@ private:
 	double CircleEndTime = 0.0;
 	FVector CircleCenter = FVector::ZeroVector;
 	float CircleRadius = 1500.f;
+
+	// gs.Crowd.RunRoute (Prompt 67b).
+	TWeakObjectPtr<APlayerController> RoutePlayer;
+	TArray<FVector2D> RoutePoints;
+	int32 RouteIndex = 0;
+	double RouteEndTime = 0.0;
 
 	// Per-frame section times (ms) of the last simulated frame.
 	double LastFlowMs = 0.0, LastSeparationMs = 0.0, LastMoveMs = 0.0, LastInstancesMs = 0.0;

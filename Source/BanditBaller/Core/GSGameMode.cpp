@@ -225,13 +225,14 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 			const UGSCrowdSettings* Crowd = GetCrowdSettings();
 			const float MergeRadius = Crowd ? Crowd->PileMergeRadius : 200.f;
 			const float MaxScale = Crowd ? Crowd->MaxPileScale : 3.f;
+			const float MergeHeight = Crowd ? Crowd->SameLevelHeight : 220.f; // Prompt 67b: a roof's piles stay on the roof
 			if (Cash > 0)
 			{
-				Pickups->AddToPile(CashSettings, EGSPickupKind::Cash, Kill.Location, Cash, MergeRadius, Crowd ? Crowd->MaxCashPiles : 300, MaxScale);
+				Pickups->AddToPile(CashSettings, EGSPickupKind::Cash, Kill.Location, Cash, MergeRadius, Crowd ? Crowd->MaxCashPiles : 300, MaxScale, MergeHeight);
 			}
 			if (XP > 0)
 			{
-				Pickups->AddToPile(CashSettings, EGSPickupKind::XP, Kill.Location, XP, MergeRadius, Crowd ? Crowd->MaxXPPiles : 300, MaxScale);
+				Pickups->AddToPile(CashSettings, EGSPickupKind::XP, Kill.Location, XP, MergeRadius, Crowd ? Crowd->MaxXPPiles : 300, MaxScale, MergeHeight);
 			}
 		}
 		else

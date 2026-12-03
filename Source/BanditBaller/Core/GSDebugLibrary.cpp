@@ -1314,6 +1314,20 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 		{
 			Crowd->StartRunCircle(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 20.f, (Args.Num() > 1 ? FCString::Atof(*Args[1]) : 15.f) * 100.f);
 		}
+		else if (Command == TEXT("CrowdRunRoute"))
+		{
+			// Prompt 67b measuring aid: <Seconds> then X Y pairs in metres (world), run in turn and looped.
+			TArray<FVector2D> Points;
+			for (int32 i = 1; i + 1 < Args.Num(); i += 2)
+			{
+				Points.Add(FVector2D(FCString::Atof(*Args[i]), FCString::Atof(*Args[i + 1])) * 100.f);
+			}
+			if (Args.Num() < 1 || Points.Num() < 2)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Crowd.RunRoute <Seconds> X1 Y1 X2 Y2 ... (metres; 0 seconds stops)"));
+			}
+			Crowd->StartRunRoute(PC, Points, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f);
+		}
 		else if (Command == TEXT("CrowdLook"))
 		{
 			Crowd->LookAtCrowd(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : -35.f);
