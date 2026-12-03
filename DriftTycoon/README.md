@@ -238,14 +238,14 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
         gave only a few degrees and a fully built car got a tenth as far.)
       - **Swing:** turning the wheel quickly throws the nose round a little further (`SWING_PER_ANGLE`,
         `SWING_PER_POWER`), so a hard turn-in swings the tail out and a quick turn back catches it.
-      - **How much of each** is `TOUGE.FEEL` (now 45% of the gain and 25% of the swing). At 100% of both, with no
+      - **How much of each** is `TOUGE.FEEL` (40% of the gain and 30% of the swing, chosen by driving). At 100% of both, with no
         easing, built cars felt too loose and twitchy; at 0% a maxed car felt flat. The testing tools have an
         **Angle** and a **Tail swing** slider (kept in the save as `settings.feel`, applied from the next run) to
         find the sweet spot by driving. Test drivers in a fully built Kumo, average angle and the big moments:
-        14–18° and 26–35° at 0%; 19–26° and 36–49° now; 29–40° and 55–77° at 100%. They get 1.75 times as far as
-        in a stock car now (2.0 at 100%, from the swing).
+        14–18° and 26–35° at 0%; about 19–26° and 36–49° now; 29–40° and 55–77° at 100%. They get about 1.75 times
+        as far as in a stock car now (2.0 at 100%, from the swing).
       - More angle is more points: the drifter test driver scores about 1,700 points a second in a fully built
-        car, against 1,040 at 0% and 190 in a stock car. Pay is not re-tuned for it yet.
+        car, against 1,040 at 0% and 190 in a stock car. The pay table allows for it (see Payout).
     - **Feel:** the body squats under power and dips as a slide scrubs speed off, and the camera falls back and
       widens a little under power and at speed (`pull`, `camBack`, `camFov` in `touge.js`).
   The menu has two kinds of map:
@@ -280,18 +280,30 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
     drivers got 5.3 / 3.3 / 2.1 km in a stock car on the old model). A track keeps its layout, so it is made
     harder with pace alone: 14% a kilometre up to 10 km, and the Airfield track starts 15% faster (`TRACK_SPEED`).
   - **The end:** touching a barrier ends the run (`MAX_HITS` in `src/data.js`, now 1). "End run" banks it early. Either way you keep the score.
-  - **Payout: the money is far down the road.** Points pay in seconds of the team's income, and each
-    kilometre's points pay at that kilometre's rate (`PAY_PER_KM`): x1 in the first kilometre, then x5, x11, x15,
-    x21, x23, x25, x27, x29, and x31 from the tenth kilometre on (at x1, 330 points pay one second). Against the
-    flat pay runs had before (60 points a second, +20% per clean kilometre), a run that ends at 1 km pays about
-    15%, 2 km about half, 3 km the same, 5 km about twice and 8 km about three times as much. The run's cash and
-    the current rate show under "End run", each kilometre marker announces the new rate. **Pay after the driving
-    rework (first pass):** the pay table is unchanged. A stock car's run pays what it did (a good test driver
-    earns 4,350 seconds of income a run, 4,360 before). Built cars now get further, so they earn much more a run
-    than they did (a mid-skill test driver in a fully built car: about 60 times the venue's income while driving,
-    against about 8 before; the pacing sim has always assumed 15 at the last venue). The final pay and pacing
-    pass comes once the driving feel is settled. Runs are always in your own
-    cars, so they earn street cred (your driver level) rather than seat time.
+  - **Payout: the money is further down the road.** Points pay in seconds of the team's income, and each
+    kilometre's points pay at that kilometre's rate (`PAY_PER_KM`): x1 in the first kilometre, then x1.2, x1.4,
+    x1.6, x1.8, x2, x2.25, x2.5, x2.75, and x3 from the tenth kilometre on (at x1, 140 points pay one second;
+    `POINTS_PER_SECOND`). The run's cash and the current rate show under "End run", and each kilometre marker
+    announces the new rate. Runs are always in your own cars, so they earn street cred (your driver level) rather
+    than seat time.
+    - **Why the rates are gentle.** Before the driving rework they ran x1 to x31 at 330 points a second. Built cars
+      now get further and score several times as much (more speed, more angle, longer combos), so that table paid
+      an average test driver 19 times the venue's income at the Parking Lot and 56 times at the Aircraft Carrier,
+      against the 2.5 and 15.2 the venues are priced for. Later kilometres are still worth much more: the rate
+      rises, and so do the points (the multiplier cap rises every kilometre).
+    - **The pace each venue is priced for** is `drift` on the venue (`VENUES` in `src/data.js`): 2.5 times its
+      income while drifting at the Parking Lot, then 5.1, 7.5, 10.1, 12.1, 13.8 and 15.2 at the Aircraft Carrier.
+      The pacing sim plays at exactly these. The test "drift pay keeps the intended pace" drives the average
+      test driver (`drifter`) in each venue's finished car (its newest model, every part at the venue's cap) and
+      checks the pay: x5.6, x7.5, x8.6, x10.4, x12.2, x13.7 and x14.4, at 4–5 km a run. A stock Kumo's first runs
+      pay x1.4 at 2.6 km (they paid about x2.7 before), so the Parking Lot averages out near its x2.5. A good
+      test driver earns about three times these, a slow-reacting one about half.
+    - **The run to aim for** (`bar`, shown in the Drift menu) is about what that driver does: 3.5 km at the
+      Parking Lot, 4, 4.5, then 5 km from the Pro Circuit on. It no longer climbs to 8 km: upgrades now carry a
+      driver of the same skill further, and the rising pace holds runs to about that length.
+    - **Street cred from points** is 1 for every 4,000 points (`CRED_PER_1000_POINTS` 0.25; it was 1 for every
+      1,000), because built cars score several times as much. The average test driver earns about 0.25 cred a
+      second in a stock car and 0.6 in a finished Aircraft Carrier car; the sim's rank pace assumes 0.2 to 0.8.
   - **Result card:** only what matters: the cash, the distance and the points (with "New best" tags), then the
     street cred earned in large gold figures over the rank bar, which grows from where it was (the part this run
     added glows). Over a rank-up the bar fills, flashes and starts again for the new rank, and a gold "New rank" card
@@ -306,7 +318,7 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
     suspension keeps more speed after a touch, stance and tires raise the score, and so do the driver's skill and
     flair. Steering scales with speed, so fast cars can still make the bends.
 
-- **Street cred:** a rank earned only in Drift mode (Street or Track): 1 cred per 100 m, 1 per 1,000 points, and 10 for each
+- **Street cred:** a rank earned only in Drift mode (Street or Track): 1 cred per 100 m, 1 per 4,000 points, and 10 for each
   record a run sets (best score, best distance on that map). Twenty ranks, Unknown to The GOAT: the first twelve
   (to Myth, 3,600 cred) come during the hook venues, and the eight late ones (Icon 5,500 to The GOAT 46,000) run
   from about the end of the Pro Circuit to late on the Aircraft Carrier. It never goes down, is never spent, and
@@ -530,10 +542,11 @@ node --test tests/game.test.js
 
 Prices are set for a team that drifts in Drift mode. `node tools/sim.js [minutes] [seed] [--bar | --active=N]`
 plays a simple player and prints how many purchases they make in each five minutes. `--bar` is the reference:
-the player drifts with an average run of each venue's distance bar, and the sim works out what that is worth
-from the pay rates and a model of points per kilometre measured from the test drivers. With `--bar` the player also
+the player drifts, earning each venue's `drift` times its income on top of it (2.5 at the Parking Lot to 15.2 at
+the Aircraft Carrier; a test checks that an average test driver in each venue's own car earns about that). The
+whole game takes 24 h 9 min at that pace, as before the driving rework. With `--bar` the player also
 buys looks when they pay back fastest, like everything else, and earns street cred from a Drift run every 100
-seconds at the venue's bar distance (distance cred only). That pace puts Icon (rank 12) at about the end of the Pro
+seconds (2 km's worth at the Parking Lot rising to 8 km's worth at the Aircraft Carrier, distance cred only). That pace puts Icon (rank 12) at about the end of the Pro
 Circuit and The GOAT (rank 19) late on the Aircraft Carrier, as the rank table intends, and prints when each rank
 arrives. Before looks were in the sim (it never bought them) the same player took about 29 hours; buying looks
 under the old rules (paint, rims and underglow kept through trade-ups, flat prices) took about 19. `--active=N` instead adds

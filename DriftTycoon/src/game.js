@@ -519,7 +519,7 @@
   const rank = (state) => rankOf(state.street.cred);
   /* Cred for one run: distance, points, and a bonus for each record it set. */
   function credFor(dist, score, bests) {
-    return Math.floor(dist / 100) * D.CRED_PER_100M + Math.floor(score / 1000) * D.CRED_PER_1000_POINTS + (bests || 0) * D.CRED_NEW_BEST;
+    return Math.floor(dist / 100) * D.CRED_PER_100M + Math.floor(score / 1000 * D.CRED_PER_1000_POINTS) + (bests || 0) * D.CRED_NEW_BEST;
   }
   /* Add cred. Returns the rank before and after, and what the new ranks put on sale. */
   function addCred(state, amount) {

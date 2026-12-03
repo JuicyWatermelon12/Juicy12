@@ -10,28 +10,17 @@ const { data: D, game: G } = globalThis.DT;
 const minutes = +process.argv[2] || 60, seed = +process.argv[3] || 1;
 // --active=N: the player also goes Street Drifting, which pays N times the venue's income on top of it
 const fixedActive = +((process.argv.find((a) => a.startsWith('--active=')) || '=0').split('=')[1]);
-/* --bar: the player drifts, with an average run of each venue's `bar` kilometres. What such a run is worth next to
-   the old flat pay (where a run paid ACTIVE_REF times the venue's income) comes from the pay rates and a model of
-   points per kilometre measured from the test drivers (it grows as the multiplier cap rises). */
-const ACTIVE_REF = 5, POINTS_PER_KM = [1, 1.41, 1.91, 2.6, 3.2, 3.8, 4.4, 5, 5.6, 6.2];
-const OLD_PAY = 1 / 60, OLD_CLEAN_KM = 0.2;
-function payVsOld(km) {
-  let now = 0, old = 0;
-  for (let k = 0; k < km; k++) {
-    const w = POINTS_PER_KM[Math.min(k, POINTS_PER_KM.length - 1)];
-    now += w * D.TOUGE.PAY_PER_KM[Math.min(k, D.TOUGE.PAY_PER_KM.length - 1)] / D.TOUGE.POINTS_PER_SECOND;
-    old += w * (1 + OLD_CLEAN_KM) * OLD_PAY;
-  }
-  return now / old;
-}
+/* --bar: the player drifts, and earns each venue's `drift` times its income on top of it: the pace the venues are
+   priced for. Drift pay is set so an average test driver in the venue's own car earns about that (tests/game.test.js,
+   "drift pay keeps the intended pace"). */
 const useBar = process.argv.includes('--bar');
-const activeAt = (s) => (useBar ? ACTIVE_REF * payVsOld(G.place(s).bar || 3) : fixedActive);
-if (useBar) console.log('Drift pay at each venue\'s bar, as times venue income: ' + D.VENUES.map((v) => v.name + ' ' + v.bar + ' km x' + (ACTIVE_REF * payVsOld(v.bar)).toFixed(1)).join(', '));
+const activeAt = (s) => (useBar ? G.place(s).drift || 5 : fixedActive);
+if (useBar) console.log('Drift pay at each venue, as times venue income: ' + D.VENUES.map((v) => v.name + ' x' + v.drift).join(', '));
 const rng = G.seeded(seed);
 /* Street cred: a Drift run every RUN_EVERY seconds at the venue's bar distance, paid as the game pays a run's distance
    (points are left out). The pace is set so the late ranks arrive from about the end of the Pro Circuit to late on
    the Aircraft Carrier, as the rank table intends. Without --bar the player never drifts and never ranks up. */
-const RUN_EVERY = 100, rankAt = [];
+const RUN_EVERY = 100, CRED_KM = [2, 3, 4, 5, 6, 7, 8], rankAt = [];   // cred per run: this many km's worth at each venue
 const clone = (s) => JSON.parse(JSON.stringify(s));
 const potential = (d) => { const c = Object.assign({}, d, { level: G.levelCap(d) }); return G.driverMult(c); };
 
@@ -112,7 +101,7 @@ const note = (what) => { buys.push(now); buckets[Math.min(buckets.length - 1, Ma
 for (now = 0; now < minutes * 60; now++) {
   G.earn(s, G.expectedIncome(s) * (1 + activeAt(s)));
   if (useBar && now % RUN_EVERY === 0 && now) {
-    const r = G.addCred(s, G.credFor((G.place(s).bar || 3) * 1000, 0, 0));
+    const r = G.addCred(s, G.credFor((CRED_KM[s.place] || 3) * 1000, 0, 0));
     for (let i = r.before.index + 1; i <= r.after.index; i++) rankAt.push([i, now, G.place(s).name]);
   }
   G.awayXP(s, 1);

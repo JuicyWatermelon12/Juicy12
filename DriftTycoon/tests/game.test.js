@@ -811,25 +811,37 @@ test('drift pay rises with every kilometre: short runs pay little, long runs a l
   near(res.perKm.reduce((t, k) => t + k.cash, 0), res.cash);
   near(res.cash, res.seconds * inc);
   assert.equal(res.rate, C.payRate(2));
-  // against the old flat pay (60 points a second, +20% for every kilometre finished), on real runs by the test
-  // drivers: a run that ends at 1 km pays about 15%, at 2 km about half, at 3 km about the same, at 4 km more
-  const ratios = {};
-  for (const keen of [0.25, 0.4, 0.55]) {
-    for (let seed = 1; seed <= 8; seed++) {
-      const r = go(C.newRoad(G.seeded(seed)), setup);
-      for (const km of [1, 2, 3]) {
-        for (let i = 0; i < HZ * 400 && !r.done && r.dist < km * 1000; i++) C.step(r, C.drifter(r, keen), 1 / HZ);
-        if (r.done) break;
-        const old = (r.score + 0.2 * r.kmMarks[r.kmMarks.length - 1]) / 60;
-        (ratios[km] = ratios[km] || []).push(C.paySeconds(r) / old);
-      }
+});
+
+test('drift pay keeps the intended pace: an average test driver in each venue\'s own car earns about that venue\'s drift rate', () => {
+  // each venue is priced for a player who earns `drift` times its income while drifting (tools/sim.js --bar plays at
+  // exactly that). The driver's car is the venue's newest model with every part at the venue's cap.
+  const RANK = [1, 4, 7, 10, 13, 15, 18], OVERHEAD = 8;   // about the rank a player has there; seconds between runs
+  const earn = (model, stage, rank) => {
+    const s = richMine(), car = s.cars[0];
+    car.model = model;
+    for (const p of D.PARTS) car.parts[p.id] = stage;
+    s.street.cred = D.RANKS[rank].cred;
+    const setup = C.carSetup(s, car);
+    let seconds = 0, time = 0, km = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const run = go(C.newRoad(G.seeded(seed), seed % 2 ? 'pass' : 'city'), setup);
+      drive(run, (r) => C.drifter(r, 0.7), 1500);
+      seconds += C.paySeconds(run); time += run.t + OVERHEAD; km += run.dist / 12000;
     }
-  }
-  const median = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
-  console.log('   pay against the old flat pay, for runs ending at 1 / 2 / 3 km: ' + [1, 2, 3].map((k) => median(ratios[k]).toFixed(2) + ' (' + ratios[k].length + ' runs)').join(' / '));
-  near(median(ratios[1]), 0.15, 0.03);
-  near(median(ratios[2]), 0.5, 0.08);
-  near(median(ratios[3]), 1, 0.12);
+    return { rate: seconds / time, km };
+  };
+  const first = earn('kumo', 0, 0), out = [];
+  D.VENUES.forEach((v, i) => {
+    assert.ok(v.drift > 0 && (!i || v.drift > D.VENUES[i - 1].drift), v.id + ' is priced for more drift income than the venue before');
+    const got = earn(v.cars[v.cars.length - 1], v.stage, RANK[i]), next = D.VENUES[i + 1] ? D.VENUES[i + 1].drift : v.drift * 1.15;
+    out.push(`${v.name} x${got.rate.toFixed(1)} of x${v.drift} (${got.km.toFixed(1)} km)`);
+    // the finished car of a venue should earn between that venue's rate and a bit past the next one's
+    assert.ok(got.rate > v.drift * 0.65 && got.rate < next * 1.5, v.id + ': x' + got.rate.toFixed(1) + ' against x' + v.drift + ' to x' + next);
+    assert.ok(Math.abs(got.km / v.bar - 1) < 0.4, v.id + ': the run to aim for (' + v.bar + ' km) is about what this driver does (' + got.km.toFixed(1) + ' km)');
+  });
+  console.log(`   an average test driver's drift income: first runs in a stock Kumo x${first.rate.toFixed(1)} (${first.km.toFixed(1)} km); in each venue's finished car: ${out.join(', ')}`);
+  assert.ok(first.rate > D.VENUES[0].drift * 0.5 && first.rate < D.VENUES[0].drift, 'the first runs pay a little under the Parking Lot\'s rate');
 });
 
 test('street runs: test drivers get a good way down every road, and a built car scores faster than a stock one', () => {
@@ -1055,12 +1067,12 @@ test('street payout: points buy seconds of team income, the driver gets double s
   near(G.totalXP(d) - xp, 50 * T.XP_MULT);
   assert.equal(got.levels, d.level - 1);
   assert.ok(got.bestScore && got.bestDist);
-  assert.equal(got.cred, 12 * D.CRED_PER_100M + 7 * D.CRED_PER_1000_POINTS + 2 * D.CRED_NEW_BEST, 'distance + points + two records');
+  assert.equal(got.cred, 12 * D.CRED_PER_100M + Math.floor(7 * D.CRED_PER_1000_POINTS) + 2 * D.CRED_NEW_BEST, 'distance + points + two records');
   assert.deepEqual(s.street, { runs: 1, cred: got.cred, best: { pass: { score: 7000, dist: 1234 } } });
   run.score = 5000; run.dist = 2000;
   const next = C.collect(s, car, run);
   assert.ok(!next.bestScore && next.bestDist);
-  assert.equal(next.cred, 20 + 5 + D.CRED_NEW_BEST);
+  assert.equal(next.cred, 20 + Math.floor(5 * D.CRED_PER_1000_POINTS) + D.CRED_NEW_BEST);
   assert.deepEqual(s.street, { runs: 2, cred: got.cred + next.cred, best: { pass: { score: 7000, dist: 2000 } } });
   // records are kept per map: the first run on another map sets both of its records
   run.map = 'track:lot'; run.score = 100; run.dist = 300;
@@ -1070,11 +1082,11 @@ test('street payout: points buy seconds of team income, the driver gets double s
   assert.deepEqual(G.load(G.serialize(s), 0).street, s.street);
 });
 
-test('venue pace: each venue asks for longer runs, and its cash rate makes a run of that length keep the intended pace', () => {
+test('venue pace: each venue has a run to aim for, and a stock car\'s first runs are worth having', () => {
   for (let i = 0; i < D.VENUES.length; i++) {
     const v = D.VENUES[i];
     assert.ok(v.bar > 0 && v.cash > 0, v.id);
-    if (i) assert.ok(v.bar > D.VENUES[i - 1].bar, v.id + ' asks for longer runs than the venue before');
+    if (i) assert.ok(v.bar >= D.VENUES[i - 1].bar, v.id + ' asks for runs at least as long as the venue before');
   }
   const { s, car, setup } = stock();
   let seconds = 0, time = 0;

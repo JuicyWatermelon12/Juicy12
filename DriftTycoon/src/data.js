@@ -265,25 +265,27 @@
          scale   multiplier on the price of its grandstands, sponsors and track prep
          stage   highest part stage on sale there (an index into PART_STAGES), so parts last the whole ladder
        `track` (the drift line) and `theme` are for the 3D view. */
-    /* The venue ladder. `bar` is the average Drift run (km) a player needs to keep the intended pace there: it
-       rises with every venue, because the player is expected to get better. `cash` is the venue's cash per style
-       next to the others; it sets that pace (drift pay is tied to income, so it scales both). The first three
+    /* The venue ladder. `drift` is the pace the venue is priced for: how many times its income a player earns
+       while drifting (the pacing sim plays at exactly this; pay is set so an average test driver in the venue's
+       own car earns about this). `bar` is the run (km) to aim for there, shown in the Drift menu: about what that
+       driver does. `cash` is the venue's cash per style next to the others; it sets the pace of buying (drift pay
+       is tied to income, so it scales both). The first three
        venues are the hook: they come quickly and ask for short runs. */
     VENUES: [
       { id: 'lot', name: 'Parking Lot', blurb: 'An empty car park behind the team shed. Everyone starts somewhere.',
-        cost: 0, pits: 3, cars: ['kumo', 'hachi'], style: 1, crowd: 20, scale: 0.4, stage: 2, bar: 2, cash: 1.7 },
+        cost: 0, pits: 3, cars: ['kumo', 'hachi'], style: 1, crowd: 20, scale: 0.4, stage: 2, bar: 3.5, drift: 2.5, cash: 1.7 },
       { id: 'docks', name: 'Docks', blurb: 'Container stacks, cranes and a quay that is closed at night.',
-        cost: 4e7, pits: 4, cars: ['kaze'], style: 4, crowd: 3000, scale: 250, stage: 3, bar: 3, cash: 1.15},
+        cost: 4e7, pits: 4, cars: ['kaze'], style: 4, crowd: 3000, scale: 250, stage: 3, bar: 4, drift: 5.1, cash: 1.15},
       { id: 'airfield', name: 'Airfield', blurb: 'A disused runway with room to go properly sideways.',
-        cost: 6e9, pits: 5, cars: ['rotor'], style: 16, crowd: 1.2e5, scale: 3e4, stage: 4, bar: 4, cash: 1.3},
+        cost: 6e9, pits: 5, cars: ['rotor'], style: 16, crowd: 1.2e5, scale: 3e4, stage: 4, bar: 4.5, drift: 7.5, cash: 1.3},
       { id: 'pro', name: 'Pro Circuit', blurb: 'A real race circuit, hired by the day: pit garages, kerbs and a proper grandstand.',
-        cost: 7e11, pits: 6, cars: ['skyward'], style: 64, crowd: 5e6, scale: 2.5e6, stage: 5, bar: 5, cash: 1.1},
+        cost: 7e11, pits: 6, cars: ['skyward'], style: 64, crowd: 5e6, scale: 2.5e6, stage: 5, bar: 5, drift: 10.1, cash: 1.1},
       { id: 'stadium', name: 'Stadium', blurb: 'A football stadium turned arena for the night: floodlights and sixty thousand seats.',
-        cost: 6e13, pits: 6, cars: ['shogun'], style: 256, crowd: 2e8, scale: 1.5e8, stage: 6, bar: 6, cash: 0.75},
+        cost: 6e13, pits: 6, cars: ['shogun'], style: 256, crowd: 2e8, scale: 1.5e8, stage: 6, bar: 5, drift: 12.1, cash: 0.75},
       { id: 'neon', name: 'Neon City', blurb: 'Downtown after dark, closed off for one night only. Every block is lit up.',
-        cost: 2e15, pits: 6, cars: ['raijin'], style: 1024, crowd: 8e9, scale: 1e10, stage: 7, bar: 7, cash: 0.78, night: true },
+        cost: 2e15, pits: 6, cars: ['raijin'], style: 1024, crowd: 8e9, scale: 1e10, stage: 7, bar: 5, drift: 13.8, cash: 0.78, night: true },
       { id: 'carrier', name: 'Aircraft Carrier', blurb: 'The flight deck of a carrier at sea. Mind the edge.',
-        cost: 8e16, pits: 6, cars: ['kaiju'], style: 4096, crowd: 3.2e11, scale: 2.5e11, stage: 8, bar: 8, cash: 0.45},
+        cost: 8e16, pits: 6, cars: ['kaiju'], style: 4096, crowd: 3.2e11, scale: 2.5e11, stage: 8, bar: 5, drift: 15.2, cash: 0.45},
     ],
     VENUE_CASH: 2,                       // cash for every point of style the crowd cheers, before sponsors
 
@@ -356,7 +358,7 @@
       // FEEL is how much of each is used (0 none, 1 all of the numbers here); the testing tools have a slider for
       // each (kept in the save as settings.feel) to find the sweet spot by driving.
       GAIN_PER_ANGLE: 0.2, GAIN_PER_POWER: 0.02, ANGLE_KNEE: 0.15, ANGLE_EASE: 0.35, SWING_PER_ANGLE: 0.003, SWING_PER_POWER: 0.00075,
-      FEEL: { angle: 0.45, swing: 0.25 },
+      FEEL: { angle: 0.4, swing: 0.3 },
       HIT_KEEP: 0.5, HIT_KEEP_PER_SUSP: 0.06, // share of speed kept after touching a barrier
       BOUNCE: 0.35,
       DRIFT_MIN: 0.17, MIN_SPEED: 7,          // a slide counts as a drift past this angle and speed
@@ -366,12 +368,13 @@
       COMBO_GRACE: 0.8,                       // seconds straight before the multiplier resets
       BONUS_PER_STANCE: 0.06, BONUS_PER_TIRES: 0.04, SKILL_DIV: 400, FLAIR_DIV: 600,
       // Pay: the points scored in each kilometre pay at that kilometre's rate. At pay x1, POINTS_PER_SECOND
-      // points pay one second of the team's income. The rate rises every kilometre and holds from the last entry on,
-      // so short runs pay little and the money is far down the road: against a flat x5.5 for every kilometre
-      // (what runs paid before), a run that ends at 1 km pays about 15%, 2 km half, 3 km the same, 5 km twice
-      // and 8 km three times as much. Tuned with tools/sim.js and the test drivers.
-      POINTS_PER_SECOND: 330,
-      PAY_PER_KM: [1, 5, 11, 15, 21, 23, 25, 27, 29, 31],
+      // points pay one second of the team's income. The rate rises every kilometre and holds from the last entry
+      // on, so the money is still further down the road. Set with the test drivers (tests/game.test.js, "drift
+      // pay keeps the intended pace"): an average driver in each venue's own car earns about that venue's `drift`
+      // times its income while driving. (Before the driving rework the rates ran x1 to x31 at 330 points a
+      // second; built cars now get further and score several times as much, so the rates are gentler.)
+      POINTS_PER_SECOND: 140,
+      PAY_PER_KM: [1, 1.2, 1.4, 1.6, 1.8, 2, 2.25, 2.5, 2.75, 3],
       XP_MULT: 2,                             // the driver's seat time counts double
     },
 
@@ -385,7 +388,8 @@
     TRACK_SCALE: 5.5,   // Drift mode, Track: a venue's drift line is this many times bigger when you drive it
 
     /* Street cred: a rank earned only by Street Drifting. It never goes down and is never spent. */
-    CRED_PER_100M: 1, CRED_PER_1000_POINTS: 1, CRED_NEW_BEST: 10,   // a new best score and a new best distance each pay CRED_NEW_BEST
+    CRED_PER_100M: 1, CRED_PER_1000_POINTS: 0.25, CRED_NEW_BEST: 10,   // points count for less since built cars score several times as much (1 cred per 4,000 points)
+      // a new best score and a new best distance each pay CRED_NEW_BEST
     RANKS: [
       { name: 'Unknown', cred: 0 }, { name: 'Newcomer', cred: 40 }, { name: 'Local', cred: 100 }, { name: 'Regular', cred: 200 },
       { name: 'Known', cred: 350 }, { name: 'Respected', cred: 550 }, { name: 'Notorious', cred: 800 }, { name: 'Street Hero', cred: 1100 },
