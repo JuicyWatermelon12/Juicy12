@@ -21594,4 +21594,320 @@ bool FGSCrowdStripTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Prompt 71: slide-hop chains and the ramp boost
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	struct FSlideHopState
+	{
+		TWeakObjectPtr<const UGSSlideSettings> Slide;
+		TWeakObjectPtr<AStaticMeshActor> Floor;
+		TWeakObjectPtr<AStaticMeshActor> Ramp;
+		float BaseWalk = 900.f;
+		FVector FloorStart = FVector::ZeroVector;
+
+		// Check 1: one hop, no slide input.
+		float SingleHopSpeed = 0.f;
+		float SingleLandingSpeed = 0.f;
+		float SpeedAfterLanding = 0.f;
+		bool bSlidAfterSingleHop = false;
+
+		// Chains (x1, then x2).
+		TArray<float> HopSpeeds;
+		float MaxObservedSpeed = 0.f;
+		bool bCooldownBeforeLanding = false;
+		bool bSlidingOnLanding = true;
+		int32 ChainSlidesAtStart = 0;
+
+		// Ramp.
+		float RampStartSpeed = 0.f;
+		float RampEndSpeed = 0.f;
+		bool bRampStillSliding = false;
+		bool bRampBoosting = false;
+		double RampStartTime = 0.0;
+	};
+
+	/** The top of the 20 deg test ramp at LocalX along it (it drops along +X). */
+	FVector RampSurfacePoint(const AStaticMeshActor* Ramp, float LocalX)
+	{
+		const FVector Scale = Ramp->GetActorScale3D();
+		return Ramp->GetActorLocation() + Ramp->GetActorRotation().RotateVector(FVector(LocalX, 0.f, 50.f * Scale.Z));
+	}
+
+	/** Enqueue: put the player at Location on the test geometry, standing, with no speed. */
+	void PlaceOnTestGeometry(FAutomationTestBase* Test, TFunction<FVector()> Location)
+	{
+		Step([Location]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(Location(), FRotator::ZeroRotator);
+		});
+		WaitFrames(Test, 2);
+		WaitUntil(Test, TEXT("standing on the test geometry"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	}
+
+	/** Enqueue: a chain of Hops slide-hops with the slide input held. The first slide is started from a run. */
+	void RunHopChain(FAutomationTestBase* Test, TSharedRef<FSlideHopState> S, int32 Hops)
+	{
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+			S->HopSpeeds.Reset();
+			S->MaxObservedSpeed = 0.f;
+			S->bSlidingOnLanding = true;
+			S->ChainSlidesAtStart = Player->GetChainSlides();
+			CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+			if (const UGSSlideSettings* Slide = S->Slide.Get())
+			{
+				Player->StartSlide(*Slide);
+			}
+			// Hold the slide input for the whole chain (pressed while sliding: no second activation).
+			GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Slide);
+		});
+		// The first hop leaves in the same frame, before the slide has slowed.
+		for (int32 Hop = 0; Hop < Hops; ++Hop)
+		{
+			Step([S]()
+			{
+				AGSCharacter* Player = GetPlayer();
+				Player->Jump();
+				S->HopSpeeds.Add(Player->GetLastHopSpeed());
+			});
+			WaitUntil(Test, TEXT("the hop to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+			Step([S, Hop]()
+			{
+				GetPlayer()->StopJumping();
+				if (Hop == 0)
+				{
+					// A fresh, long cooldown: the landing must slide on despite it.
+					UGSAbilitySystemComponent* ASC = GetPlayerASC();
+					FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UGSCooldownEffect_Slide::StaticClass(), 1.f, ASC->MakeEffectContext());
+					Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Cooldown, 5.f);
+					ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+				}
+			});
+			WaitUntil(Test, TEXT("the hop to land"), [S, Hop]()
+			{
+				AGSCharacter* Player = GetPlayer();
+				UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+				S->MaxObservedSpeed = FMath::Max(S->MaxObservedSpeed, CMC->Velocity.Size2D());
+				if (CMC->IsFalling())
+				{
+					if (Hop == 0)
+					{
+						S->bCooldownBeforeLanding = GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::Cooldown_Slide);
+					}
+					return false;
+				}
+				if (!Player->IsHopMomentumActive() && CMC->IsMovingOnGround())
+				{
+					S->bSlidingOnLanding &= Player->IsSliding() && Player->IsChainSlide();
+					return true;
+				}
+				return false;
+			}, 5.0);
+		}
+		Step([]()
+		{
+			GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Slide);
+			GetPlayer()->StopSlide();
+		});
+		WaitFrames(Test, 2);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSSlideHopTest, "BanditBaller.Movement.SlideHop", GSTests::TestFlags)
+bool FGSSlideHopTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	TSharedRef<FSlideHopState> S = MakeShared<FSlideHopState>();
+
+	// A 200 m flat strip and a 40 m, 20 deg ramp 50 m over the town (clear of everything), round timer paused.
+	Step([this, S]()
+	{
+		SpeedUpWorld(3.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		const UGSGameplayAbility_Slide* SlideAbility = UGSGameplayAbility_Slide::FindGrantedSlide(GetPlayerASC());
+		if (!TestNotNull(TEXT("GA_Slide granted"), SlideAbility) || !TestNotNull(TEXT("Slide settings"), SlideAbility->GetSettings()))
+		{
+			return;
+		}
+		S->Slide = SlideAbility->GetSettings();
+		S->BaseWalk = GetPlayer()->GetMovementSettings()->MaxWalkSpeed;
+		S->Floor = SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(200.f, 10.f, 1.f));
+		S->Ramp = SpawnTestWall(FVector(0.f, 3000.f, 5000.f), FVector(40.f, 8.f, 0.5f));
+		if (AStaticMeshActor* Ramp = S->Ramp.Get())
+		{
+			Ramp->SetActorRotation(FRotator(-20.f, 0.f, 0.f));
+		}
+		S->FloorStart = FVector(-9500.f, 0.f, 5110.f);
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		AddInfo(FString::Printf(TEXT("DA_SlideSettings: hop x%.2f, chain cap %.0f, buffer %.2f s, hold %.2f s, ramp from %.0f deg, %.0f cm/s2, cap %.0f"),
+			Slide->SlideHopSpeedMultiplier, Slide->MaxChainSpeed, Slide->ChainSlideBufferTime, Slide->ChainSlideHoldTime,
+			Slide->RampMinAngle, Slide->RampAcceleration, Slide->MaxRampSpeed));
+	});
+
+	// 1) One hop out of a slide (no slide input): it lands with the speed it left with, then brakes back to running.
+	PlaceOnTestGeometry(this, [S]() { return S->FloorStart; });
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+		if (const UGSSlideSettings* Slide = S->Slide.Get())
+		{
+			Player->StartSlide(*Slide);
+		}
+	});
+	WaitFrames(this, 2);
+	Step([S]()
+	{
+		GetPlayer()->Jump();
+		S->SingleHopSpeed = GetPlayer()->GetLastHopSpeed();
+	});
+	WaitUntil(this, TEXT("the single hop to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+	Step([]() { GetPlayer()->StopJumping(); });
+	WaitUntil(this, TEXT("the single hop to land"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		if (!Player->IsHopMomentumActive() && Player->GetCharacterMovement()->IsMovingOnGround())
+		{
+			S->SingleLandingSpeed = Player->GetLastHopLandingSpeed();
+			S->bSlidAfterSingleHop = Player->IsSliding();
+			return true;
+		}
+		return false;
+	}, 5.0);
+	WaitWorldSeconds(this, 0.6);
+	Step([this, S]()
+	{
+		S->SpeedAfterLanding = GetPlayer()->GetCharacterMovement()->Velocity.Size2D();
+		AddInfo(FString::Printf(TEXT("Single hop: left at %.1f cm/s, landed at %.1f cm/s, %.0f cm/s 0.6 s later"),
+			S->SingleHopSpeed, S->SingleLandingSpeed, S->SpeedAfterLanding));
+		TestTrue(FString::Printf(TEXT("1) A hop lands with the speed it left with (%.1f -> %.1f), above running speed, and a landing without "
+			"the slide input brakes back to running speed (%.0f)"), S->SingleHopSpeed, S->SingleLandingSpeed, S->SpeedAfterLanding),
+			S->SingleHopSpeed > S->BaseWalk + 100.f && FMath::Abs(S->SingleLandingSpeed - S->SingleHopSpeed) <= 2.f
+			&& !S->bSlidAfterSingleHop && S->SpeedAfterLanding <= S->BaseWalk + 1.f);
+	});
+
+	// 2 + 3) Six chained hops with the slide input held; a fresh 5 s cooldown during the first flight.
+	PlaceOnTestGeometry(this, [S]() { return S->FloorStart; });
+	RunHopChain(this, S, 6);
+	Step([this, S]()
+	{
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		const float Cap = Slide ? Slide->GetMaxChainSpeed(1.f) : 0.f;
+		FString Hops;
+		for (float Speed : S->HopSpeeds)
+		{
+			Hops += FString::Printf(TEXT("%.0f "), Speed);
+		}
+		AddInfo(FString::Printf(TEXT("x1 chain: hops %s; fastest frame %.1f cm/s; cap %.0f; chain slides %d"), *Hops, S->MaxObservedSpeed, Cap,
+			GetPlayer()->GetChainSlides() - S->ChainSlidesAtStart));
+		TestTrue(TEXT("2) With the slide held, every landing slides on at once, the first despite a running cooldown"),
+			S->bCooldownBeforeLanding && S->bSlidingOnLanding && GetPlayer()->GetChainSlides() - S->ChainSlidesAtStart == 6);
+		TestTrue(FString::Printf(TEXT("3) Six chained hops reach the chain cap (%.0f) and never pass it (fastest %.1f)"), Cap, S->MaxObservedSpeed),
+			S->HopSpeeds.Num() == 6 && FMath::Abs(S->HopSpeeds.Last() - Cap) <= 1.f && S->MaxObservedSpeed <= Cap + 1.f
+			&& S->HopSpeeds[1] > S->HopSpeeds[0]);
+	});
+
+	// 4) One second of sliding down the 20 deg ramp.
+	PlaceOnTestGeometry(this, [S]() { return RampSurfacePoint(S->Ramp.Get(), -1700.f) + FVector(0.f, 0.f, 110.f); });
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+		if (const UGSSlideSettings* Slide = S->Slide.Get())
+		{
+			Player->StartSlide(*Slide);
+		}
+		S->RampStartSpeed = Player->GetSlideStartSpeed();
+		S->RampStartTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("one second down the ramp"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->bRampBoosting |= Player->IsRampBoosting();
+		if (GetPIEWorld()->GetTimeSeconds() - S->RampStartTime < 1.0)
+		{
+			return false;
+		}
+		S->RampEndSpeed = Player->GetCharacterMovement()->Velocity.Size2D();
+		S->bRampStillSliding = Player->IsSliding();
+		return true;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		const float Cap = Slide ? Slide->GetMaxRampSpeed(1.f) : 0.f;
+		AddInfo(FString::Printf(TEXT("Ramp (20 deg): %.0f -> %.0f cm/s in 1 s (cap %.0f, running %.0f)"), S->RampStartSpeed, S->RampEndSpeed, Cap, S->BaseWalk));
+		TestTrue(FString::Printf(TEXT("4) A second down a 20 deg ramp ends faster than it began (%.0f -> %.0f), under the ramp cap (%.0f), still sliding"),
+			S->RampStartSpeed, S->RampEndSpeed, Cap),
+			S->bRampBoosting && S->bRampStillSliding && S->RampEndSpeed > S->RampStartSpeed + 100.f && S->RampEndSpeed <= Cap + 1.f);
+		GetPlayer()->StopSlide();
+		SetMoveSpeedBase(S->BaseWalk * 2.f);
+	});
+
+	// 5) Move Speed x2: both caps double. A chain at x2 reaches twice the cap; a ramp slide starting above the x1 ramp
+	// cap still speeds up.
+	PlaceOnTestGeometry(this, [S]() { return S->FloorStart; });
+	RunHopChain(this, S, 3);
+	PlaceOnTestGeometry(this, [S]() { return RampSurfacePoint(S->Ramp.Get(), -1700.f) + FVector(0.f, 0.f, 110.f); });
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+		if (const UGSSlideSettings* Slide = S->Slide.Get())
+		{
+			Player->StartSlide(*Slide);
+		}
+		S->RampStartSpeed = Player->GetSlideStartSpeed();
+		S->RampStartTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("half a second down the ramp at x2"), [S]()
+	{
+		if (GetPIEWorld()->GetTimeSeconds() - S->RampStartTime < 0.5)
+		{
+			return false;
+		}
+		S->RampEndSpeed = GetPlayer()->GetCharacterMovement()->Velocity.Size2D();
+		return true;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		if (!Slide)
+		{
+			return;
+		}
+		const float Ratio = GetPlayer()->GetMoveSpeedRatio();
+		const float ChainCap = Slide->GetMaxChainSpeed(Ratio);
+		const float RampCap = Slide->GetMaxRampSpeed(Ratio);
+		AddInfo(FString::Printf(TEXT("x%.1f: chain hops %.0f / %.0f / %.0f (cap %.0f, fastest %.1f); ramp %.0f -> %.0f in 0.5 s (cap %.0f)"), Ratio,
+			S->HopSpeeds.IsValidIndex(0) ? S->HopSpeeds[0] : 0.f, S->HopSpeeds.IsValidIndex(1) ? S->HopSpeeds[1] : 0.f,
+			S->HopSpeeds.IsValidIndex(2) ? S->HopSpeeds[2] : 0.f, ChainCap, S->MaxObservedSpeed, S->RampStartSpeed, S->RampEndSpeed, RampCap));
+		TestTrue(FString::Printf(TEXT("5) At Move Speed x2 both caps double (chain %.0f, ramp %.0f): the chain reaches %.0f and never passes it, "
+			"the ramp speeds a slide up past the x1 ramp cap"), ChainCap, RampCap, ChainCap),
+			FMath::IsNearlyEqual(Ratio, 2.f, 0.001f)
+			&& FMath::IsNearlyEqual(ChainCap, Slide->MaxChainSpeed * 2.f, 0.01f) && FMath::IsNearlyEqual(RampCap, Slide->MaxRampSpeed * 2.f, 0.01f)
+			&& S->HopSpeeds.Num() == 3 && FMath::Abs(S->HopSpeeds.Last() - ChainCap) <= 1.f && S->MaxObservedSpeed <= ChainCap + 1.f
+			&& S->RampStartSpeed > Slide->MaxRampSpeed && S->RampEndSpeed > S->RampStartSpeed + 50.f && S->RampEndSpeed <= RampCap + 1.f);
+
+		GetPlayer()->StopSlide();
+		SetMoveSpeedBase(S->BaseWalk);
+		if (AStaticMeshActor* Floor = S->Floor.Get()) { Floor->Destroy(); }
+		if (AStaticMeshActor* Ramp = S->Ramp.Get()) { Ramp->Destroy(); }
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

@@ -9,6 +9,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GSAbilitySystemComponent.h"
 #include "GSAttributeSet.h"
+#include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
 #include "GSInputConfig.h"
 #include "GSMovementAbilitySettings.h"
@@ -644,6 +645,21 @@ void AGSCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 P
 	{
 		AirJumpsSinceLanded = 0;
 	}
+
+	// Slide-hop: airborne once the jump leaves the ground; its landing may slide on (HandleHopLanded).
+	if (HopState == EHopState::Pending && GetCharacterMovement()->IsFalling())
+	{
+		HopState = EHopState::Airborne;
+	}
+	else if (HopState == EHopState::Airborne && GetCharacterMovement()->IsMovingOnGround())
+	{
+		HandleHopLanded();
+	}
+	else if (HopState != EHopState::None && !GetCharacterMovement()->IsFalling() && !GetCharacterMovement()->IsMovingOnGround())
+	{
+		// Flying, swimming or no movement (death): the hop is over.
+		EndHopMomentum();
+	}
 }
 
 bool AGSCharacter::CanJumpWhileFalling() const
@@ -674,6 +690,20 @@ void AGSCharacter::Tick(float DeltaSeconds)
 	if (IsSliding())
 	{
 		TickSlide(DeltaSeconds);
+	}
+	if (HopState != EHopState::None)
+	{
+		UCharacterMovementComponent* CMC = GetCharacterMovement();
+		if (HopState == EHopState::Pending && CMC->IsMovingOnGround() && GetWorld()->GetTimeSeconds() - HopStartTime > 0.2)
+		{
+			// The jump never left the ground: give the friction back.
+			EndHopMomentum();
+		}
+		else if (!IsSliding() && !IsDashing())
+		{
+			// No air braking above running speed; at or below it the air brakes as usual.
+			CMC->BrakingDecelerationFalling = CMC->Velocity.Size2D() > CMC->MaxWalkSpeed + 1.f ? 0.f : SavedBrakingDecelerationFalling;
+		}
 	}
 	if (IsDashing())
 	{
@@ -911,7 +941,16 @@ void AGSCharacter::StartSlide(const UGSSlideSettings& Settings)
 	SlideDirection = FlatVelocity.IsNearlyZero() ? GetActorForwardVector() : FlatVelocity.GetSafeNormal();
 	// Faster than the base walk speed (Move Speed picks): the boost, cap and end speed grow with it for this slide.
 	SlideSpeedRatio = GetMoveSpeedRatio();
-	SlideStartSpeed = FMath::Min(FlatVelocity.Size() + Settings.GetSpeedBoost(SlideSpeedRatio), Settings.GetMaxSpeed(SlideSpeedRatio));
+	// A slide on a slide-hop's landing goes on at the landing speed (no boost, no MaxSpeed cap) and holds it a moment,
+	// so hopping again in that window loses nothing.
+	bChainSlide = bChainSlideRequested;
+	SlideStartSpeed = bChainSlide ? FlatVelocity.Size()
+		: FMath::Min(FlatVelocity.Size() + Settings.GetSpeedBoost(SlideSpeedRatio), Settings.GetMaxSpeed(SlideSpeedRatio));
+	SlideHoldRemaining = bChainSlide ? Settings.ChainSlideHoldTime : 0.f;
+	SlideSpeed = SlideStartSpeed;
+	SlideDecayStartSpeed = SlideStartSpeed;
+	SlideDecayElapsed = 0.f;
+	bSlideOnRamp = false;
 	SlideElapsed = 0.f;
 	ActiveSlide = &Settings;
 
@@ -938,9 +977,39 @@ void AGSCharacter::TickSlide(float DeltaSeconds)
 	}
 
 	SlideElapsed += DeltaSeconds;
-	const float Alpha = FMath::Clamp(SlideElapsed / Settings->Duration, 0.f, 1.f);
-	const float EndSpeed = Settings->GetEndSpeed(SlideSpeedRatio);
-	const float Speed = EndSpeed + (SlideStartSpeed - EndSpeed) * FMath::Pow(1.f - Alpha, Settings->DecayExponent);
+
+	// Ramp boost: moving down a slope past RampMinAngle the slide neither slows nor times out, and gains speed with the
+	// slope's sine, up to the ramp cap. Off the ramp the decay starts over from the speed it has.
+	const float DownhillAngle = GetDownhillAngle(SlideDirection);
+	bSlideOnRamp = DownhillAngle > Settings->RampMinAngle;
+	float Alpha = 0.f;
+	if (bSlideOnRamp)
+	{
+		const float RampCap = Settings->GetMaxRampSpeed(SlideSpeedRatio);
+		if (SlideSpeed < RampCap)
+		{
+			const float Gain = Settings->RampAcceleration * FMath::Sin(FMath::DegreesToRadians(DownhillAngle)) * DeltaSeconds;
+			SlideSpeed = FMath::Min(SlideSpeed + Gain, RampCap);
+		}
+		SlideDecayStartSpeed = SlideSpeed;
+		SlideDecayElapsed = 0.f;
+		SlideHoldRemaining = 0.f;
+	}
+	else if (SlideHoldRemaining > 0.f)
+	{
+		// A chain slide holds its landing speed for its first moment.
+		SlideHoldRemaining -= DeltaSeconds;
+	}
+	else
+	{
+		SlideDecayElapsed += DeltaSeconds;
+		Alpha = FMath::Clamp(SlideDecayElapsed / Settings->Duration, 0.f, 1.f);
+		const float EndSpeed = Settings->GetEndSpeed(SlideSpeedRatio);
+		// A slide that started below its end speed (a slow chain landing) just keeps its speed until it ends.
+		SlideSpeed = SlideDecayStartSpeed <= EndSpeed ? SlideDecayStartSpeed
+			: EndSpeed + (SlideDecayStartSpeed - EndSpeed) * FMath::Pow(1.f - Alpha, Settings->DecayExponent);
+	}
+	const float Speed = SlideSpeed;
 
 	// Gentle steering toward the movement input.
 	const FVector Input = GetMovementInputDirection();
@@ -990,14 +1059,101 @@ void AGSCharacter::Jump()
 
 	if (const UGSSlideSettings* Settings = ActiveSlide.Get())
 	{
-		// Slide-hop: leave the slide and carry (optionally boosted) speed into the jump.
+		// Slide-hop: leave the slide and carry its speed into the jump, x SlideHopSpeedMultiplier up to the chain cap (a
+		// speed already past the cap, from a ramp, is kept). The hop keeps a friction override until it lands, so the
+		// air doesn't brake it back to running speed.
 		UCharacterMovementComponent* CMC = GetCharacterMovement();
-		CMC->Velocity.X *= Settings->SlideHopSpeedMultiplier;
-		CMC->Velocity.Y *= Settings->SlideHopSpeedMultiplier;
+		const FVector Flat(CMC->Velocity.X, CMC->Velocity.Y, 0.f);
+		const float HopSpeed = Settings->GetHopSpeed(Flat.Size(), GetMoveSpeedRatio());
+		const FVector HopDirection = Flat.IsNearlyZero() ? SlideDirection : Flat.GetSafeNormal();
+		CMC->Velocity.X = HopDirection.X * HopSpeed;
+		CMC->Velocity.Y = HopDirection.Y * HopSpeed;
+
+		if (HopState != EHopState::None)
+		{
+			EndHopMomentum();
+		}
+		SaveAndClearFriction();
+		HopState = EHopState::Pending;
+		HopStartTime = GetWorld()->GetTimeSeconds();
+		HopSettings = Settings;
+		LastHopSpeed = HopSpeed;
+		++SlideHops;
 		StopSlide();
 	}
 
 	Super::Jump();
+}
+
+float AGSCharacter::GetDownhillAngle(const FVector& Direction) const
+{
+	const UCharacterMovementComponent* CMC = GetCharacterMovement();
+	const FFindFloorResult& Floor = CMC->CurrentFloor;
+	if (!CMC->IsMovingOnGround() || !Floor.IsWalkableFloor() || !Floor.HitResult.bBlockingHit)
+	{
+		return 0.f;
+	}
+	const FVector Normal = Floor.HitResult.ImpactNormal;
+	if (Normal.Z <= KINDA_SMALL_NUMBER)
+	{
+		return 0.f;
+	}
+	// The floor drops by (Direction . flat normal) / Normal.Z per unit moved along Direction.
+	const FVector Flat = Direction.GetSafeNormal2D();
+	const float Drop = (Flat.X * Normal.X + Flat.Y * Normal.Y) / Normal.Z;
+	return FMath::RadiansToDegrees(FMath::Atan(Drop));
+}
+
+void AGSCharacter::EndHopMomentum()
+{
+	if (HopState == EHopState::None)
+	{
+		return;
+	}
+	HopState = EHopState::None;
+	HopSettings.Reset();
+	RestoreFriction();
+}
+
+void AGSCharacter::HandleHopLanded()
+{
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	LastHopLandingSpeed = CMC->Velocity.Size2D();
+
+	// Slide on at once when the slide input is held, or was pressed just before landing; the cooldown doesn't hold it
+	// back. The slide keeps the hop's speed (its friction override is taken over before the hop's is given back).
+	const UGSSlideSettings* Settings = HopSettings.Get();
+	UGSAbilitySystemComponent* ASC = Cast<UGSAbilitySystemComponent>(CachedAbilitySystem.Get());
+	if (Settings && ASC && !IsSliding())
+	{
+		const bool bHeld = ASC->IsAbilityInputHeld(GSGameplayTags::Ability_Slide);
+		const bool bJustPressed = GetWorld()->GetTimeSeconds() - ASC->GetLastInputPressTime(GSGameplayTags::Ability_Slide)
+			<= Settings->ChainSlideBufferTime;
+		if (bHeld || bJustPressed)
+		{
+			FGameplayAbilitySpecHandle SlideHandle;
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (Spec.Ability && Spec.Ability->IsA<UGSGameplayAbility_Slide>())
+				{
+					SlideHandle = Spec.Handle;
+					break;
+				}
+			}
+			if (SlideHandle.IsValid())
+			{
+				TGuardValue<bool> Request(bChainSlideRequested, true);
+				ASC->TryActivateAbility(SlideHandle);
+			}
+			if (IsSliding())
+			{
+				++ChainSlides;
+				UE_LOG(LogBanditBaller, Verbose, TEXT("[slide] chain slide %d at %.0f cm/s (hop %d)"), ChainSlides, SlideStartSpeed, SlideHops);
+			}
+		}
+	}
+
+	EndHopMomentum();
 }
 
 bool AGSCharacter::CanJumpInternal_Implementation() const
@@ -1036,6 +1192,8 @@ void AGSCharacter::StartDash(const FVector& Direction, const UGSDashSettings& Se
 	{
 		StopSlide();
 	}
+	// A dash ends a slide-hop's momentum: the dash sets its own speed and exit speed.
+	EndHopMomentum();
 
 	DashDirection = Direction.GetSafeNormal2D();
 	if (DashDirection.IsNearlyZero())

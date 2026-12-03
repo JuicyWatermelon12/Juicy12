@@ -181,8 +181,28 @@ public:
 	/** The ratio the current (or last) slide / dash started with (tests / debug). */
 	float GetSlideSpeedRatio() const { return SlideSpeedRatio; }
 	float GetDashSpeedRatio() const { return DashSpeedRatio; }
-	/** Speed the current (or last) slide started at, after its MaxSpeed cap. */
+	/** Speed the current (or last) slide started at, after its MaxSpeed cap (a chain slide: its landing speed). */
 	float GetSlideStartSpeed() const { return SlideStartSpeed; }
+	/** The current (or last) slide's horizontal speed as it last set it. */
+	float GetSlideSpeed() const { return SlideSpeed; }
+	/** The current slide is on a ramp (moving down a slope past RampMinAngle) this frame. */
+	bool IsRampBoosting() const { return bSlideOnRamp; }
+	/** The current (or last) slide was started on a slide-hop's landing. */
+	bool IsChainSlide() const { return bChainSlide; }
+
+	// --- Slide-hop chain (Prompt 71; tests / debug) ---
+
+	/** GA_Slide asks while it activates: a slide on a slide-hop's landing isn't held back by the cooldown. */
+	bool IsChainSlideRequested() const { return bChainSlideRequested; }
+	/** A slide-hop is under way: from the jump out of the slide until it lands. Air braking is off above running speed. */
+	bool IsHopMomentumActive() const { return HopState != EHopState::None; }
+	/** Horizontal speed the last slide-hop left with (after SlideHopSpeedMultiplier and the chain cap). */
+	float GetLastHopSpeed() const { return LastHopSpeed; }
+	/** Horizontal speed the last slide-hop had the moment it landed. */
+	float GetLastHopLandingSpeed() const { return LastHopLandingSpeed; }
+	/** Slide-hops and the slides started on their landings, this session. */
+	int32 GetSlideHops() const { return SlideHops; }
+	int32 GetChainSlides() const { return ChainSlides; }
 
 	/** Fired when the slide/dash ends for any reason. */
 	FSimpleMulticastDelegate OnSlideFinished;
@@ -190,7 +210,9 @@ public:
 
 	//~ ACharacter
 	/**
-	 * Jumping during a slide ends it and keeps the momentum (slide-hop). Jumping during a dash is queued and happens
+	 * Jumping during a slide ends it and keeps the momentum (slide-hop: x SlideHopSpeedMultiplier up to the chain cap,
+	 * no air braking above running speed until it lands; landing with the slide input held or just pressed slides on at
+	 * once). Jumping during a dash is queued and happens
 	 * when the dash ends (the dash would otherwise overwrite the jump's upward speed and waste the jump).
 	 */
 	virtual void Jump() override;
@@ -394,6 +416,32 @@ private:
 	FVector SlideDirection = FVector::ForwardVector;
 	float SlideStartSpeed = 0.f;
 	float SlideElapsed = 0.f;
+	/** The slide's speed now; the decay curve runs from DecayStartSpeed over DecayElapsed (restarted after a ramp). */
+	float SlideSpeed = 0.f;
+	float SlideDecayStartSpeed = 0.f;
+	float SlideDecayElapsed = 0.f;
+	/** A chain slide keeps its speed this long before the decay starts. */
+	float SlideHoldRemaining = 0.f;
+	bool bSlideOnRamp = false;
+	bool bChainSlide = false;
+
+	// --- Slide-hop chain ---
+	enum class EHopState : uint8 { None, Pending, Airborne };
+	/** Slope of the floor along Direction in degrees, positive downhill (0 off the ground or on flat floor). */
+	float GetDownhillAngle(const FVector& Direction) const;
+	/** A hop landed (or was dropped): start a chain slide if the slide input is held or was just pressed, then release
+	 *  the hop's friction override. */
+	void HandleHopLanded();
+	/** Ends the hop state and gives back its friction override. */
+	void EndHopMomentum();
+	EHopState HopState = EHopState::None;
+	double HopStartTime = 0.0;
+	TWeakObjectPtr<const UGSSlideSettings> HopSettings;
+	bool bChainSlideRequested = false;
+	float LastHopSpeed = 0.f;
+	float LastHopLandingSpeed = 0.f;
+	int32 SlideHops = 0;
+	int32 ChainSlides = 0;
 	/** GetMoveSpeedRatio() when the slide started; scales SpeedBoost, MaxSpeed and EndSpeed for the whole slide. */
 	float SlideSpeedRatio = 1.f;
 	/** GetMoveSpeedRatio() when the dash started; scales Distance and ExitSpeed for the whole dash. */

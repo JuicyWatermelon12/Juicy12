@@ -86,10 +86,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; **next are slide-hop and ramp boost (71), then faster levels, the new cards, items and slot machines (72–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); **next are faster levels (72), then rerolls and Banish, the new cards, items and slot machines (73–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Docs: movement, fast levels and items" (Prompt 70, docs only; the code is as after Prompt 67b and its camera fix), not pushed. The build is clean; the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Slide-hop chains and ramp boost" (Prompt 71), not pushed. The build is clean; `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -193,7 +193,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 67 | The Strip: the run map `L_Strip_Graybox`, 400 × 400 m with a 100 m ceiling, night with neon; two 24 m boulevards crossing at a 70 m round plaza with a 40 m roulette wheel (37 numbered wedges) set into its floor; four quarters with their own sign colour and suit (Diamonds ice white, Hearts orange, Clubs violet, Spades cyan); casino towers through the ceiling, 37 low buildings with 4 m ramps to their roofs; landmarks (a giant diamond, an observation wheel, a pair of dice, an old motel sign) and THE HOUSE ALWAYS WINS on the tallest tower; 39 pieces from Blender (`Strip.blend`), instanced street props; moon, fill light, night sky dome; `AGSEventSpot` (52 spots) and `gs.Map.ShowEventSpots`; the portal opens the Strip, tests stay in the town (`SetRunMapOverrideForTests`); `Map.Strip`; `Map.StartRunPortal` now checks the Strip | 8fa83f6 |
 | M2d 67b | The crowd on the Strip: the flow field only within 110 m of the player (`FlowFieldRadius`; a rebuild 1.75 → 0.73 ms), a cop on a cell it doesn't reach is moved; one walkable height per cell, ramps and low roofs walkable, 80 cm steps, cops drawn and hit at their cell's height, touch and the attack loop on the player's level only, piles merge within 2.2 m up or down; the crowd closes in as a swarm (straight lines when clear, a flank offset per cop, a blended field direction, a sidestep round the cop ahead); `gs.Crowd.RunRoute`; round 30 on the Strip p95 9.8 ms standing, 11.6 ms running; `Crowd.Strip` | 804097a |
 | Fix | `gs.Crowd.KeepLook` switches itself off when the play session ends (the camera pitch stayed locked after measuring) | 370b837 |
-| M2d 70 | Design update: movement, fast levels and items (docs only): level-up cards are numbers (9 new cards; Reload Speed and Bigger Mags out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items), slide-hop and ramp boost from the start, 10 XP for level 2 and +5 per level, +2 max health and a 10% heal per level, a 6 m pull range, rerolls every 10 levels and Banish, items from slot machines, run cash and banked cash; Prompts 71–83 planned | (this commit) |
+| M2d 70 | Design update: movement, fast levels and items (docs only): level-up cards are numbers (9 new cards; Reload Speed and Bigger Mags out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items), slide-hop and ramp boost from the start, 10 XP for level 2 and +5 per level, +2 max health and a 10% heal per level, a 6 m pull range, rerolls every 10 levels and Banish, items from slot machines, run cash and banked cash; Prompts 71–83 planned | d41f610 |
+| M2d 71 | Slide-hop chains and ramp boost: a hop out of a slide keeps its speed in the air (×1.1 per hop up to `MaxChainSpeed` 1,800 × the Move Speed ratio; a ramp speed above it kept); landing with the slide held or pressed up to 0.15 s before slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5° doesn't slow or time out and gains 1,700 × sin(slope) cm/s a second up to `MaxRampSpeed` 2,250 × the ratio; `GetLastInputPressTime` on the ASC; `Movement.SlideHop` | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6375,6 +6376,53 @@ design.
 - Wall Run's and Momentum's limits; Item rarities other than Trample and Second Wind.
 - Where the slot machine design of 2026-11-24 is recorded.
 
+### Prompt 71 — Slide-hop chains and ramp boost
+Movement every run starts with (no card, no item); it works in the hub too. The camera, the dash and the normal jump are
+unchanged.
+- **New numbers** in `UGSSlideSettings` (`DA_SlideSettings` uses the class defaults): "Slide Hop" `MaxChainSpeed` 1,800
+  cm/s, `ChainSlideBufferTime` 0.15 s, `ChainSlideHoldTime` 0.25 s; "Ramp Boost" `RampMinAngle` 5°, `RampAcceleration`
+  1,700 cm/s², `MaxRampSpeed` 2,250 cm/s. Both caps × the Move Speed ratio, like the slide's other speeds
+  (`GetMaxChainSpeed`, `GetMaxRampSpeed`). `SlideHopSpeedMultiplier` stays 1.1; `GetHopSpeed(Speed, Ratio)` = Speed × 1.1
+  up to the chain cap, a speed already above it kept.
+- **A hop keeps its speed** (`AGSCharacter::Jump` during a slide): the hop takes over the slide's friction override, so
+  the air doesn't brake it while it is faster than running speed (at or below running speed the air brakes as before).
+  Air steering is as before. The override ends when it lands (or the jump never leaves the ground within 0.2 s, or a
+  dash starts). Landing without sliding brakes back to running speed as before.
+- **Chain slide on landing** (`HandleHopLanded`, from `OnMovementModeChanged`): if the slide input is held, or was
+  pressed up to 0.15 s before landing (`UGSAbilitySystemComponent::GetLastInputPressTime`, new: the last press time of
+  every input tag), `GA_Slide` activates at once; its `CheckCooldown` lets it through while the character asks
+  (`IsChainSlideRequested`). The slide starts at the landing speed (no boost, no MaxSpeed cap) and holds it for 0.25 s
+  before it decays, so hopping again in that window loses nothing.
+- **Ramp boost** (`TickSlide`): the slope of the floor along the slide (`GetDownhillAngle`, from the floor's impact
+  normal); above 5° downhill the slide doesn't slow or time out and gains `RampAcceleration` × sin(slope) a second, up to
+  the ramp cap. Back on flat ground the decay starts over from the speed it has. Uphill slides decay as before.
+- **Hooks:** `GetSlideSpeed`, `IsRampBoosting`, `IsChainSlide`, `IsHopMomentumActive`, `GetLastHopSpeed`,
+  `GetLastHopLandingSpeed`, `GetSlideHops`, `GetChainSlides`. Log `[slide] chain slide N at X cm/s (hop K)` (Verbose).
+- **Measured** (`Movement.SlideHop`, a 200 m strip and a 20° ramp spawned 50 m over the town): a hop left at 1,530 cm/s
+  and landed at 1,530; six chained hops 1,650 / 1,800 / 1,800 / 1,800 / 1,800 / 1,800, never faster; a second down the
+  20° ramp 1,500 → 2,081 cm/s; at Move Speed ×2 hops 3,300 / 3,600 / 3,600 and half a second down the ramp 3,000 →
+  3,291 (cap 4,500).
+- **Test** `Movement.SlideHop` (five checks, see the test table). Abilities tests and `Upgrades.MoveSpeedSlideDash` pass;
+  no existing test needed a change. Full suite not run (light testing).
+- **PIE check** (the Strip, god mode, round paused, driven frame by frame by an editor Python script with `GSRun`,
+  `GSPress Ability.Slide` 0.85 s after each takeoff and `GSJump` on each landing): five chained hops up the north
+  boulevard from x = 41 m landed at 1,629 / 1,792 / 1,800 / 1,800 / 1,800 cm/s, each a chain slide, 83 m in all; a slide
+  started 1.5 m before the top of Diamonds' R1a roof ramp (8.5 m long, 4.5 m high) reached the bottom at 1,708 cm/s
+  (running: 900).
+- **Decided here, to confirm:**
+  - A chain slide starts at the landing speed with no SpeedBoost and no MaxSpeed cap, and it applies the 1 s cooldown
+    again (only the landing ignores it).
+  - The ramp's gain is 1,700 cm/s² × the sine of the slope (a little under the player's gravity); it doesn't grow with
+    Move Speed (only the caps do).
+  - After a ramp the decay starts over for its full 0.8 s from the speed the slide has.
+  - A slide that runs off the end of a ramp (or a roof) into the air is not a hop: the air brakes it as before.
+  - A hop's speed and chain cap use the Move Speed ratio at the moment of the hop.
+  - A dash during a hop ends the hop's momentum (the dash sets its own exit speed).
+  - The press buffer is kept for every input tag on the ASC (used by the slide only).
+- **Seen while checking (not changed):** after automation tests in the same editor session, `gs.Market.Return` (and the
+  portal) still opened the town: the tests' run-map override is honoured while `GIsAutomationTesting` is true, and it
+  stayed true after the MCP test run. Opening the Strip with `open` worked. See Known issues.
+
 ---
 
 ## Console commands and CVars
@@ -6539,7 +6587,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (92 since Prompt 67b; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (93 since Prompt 71; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6611,6 +6659,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Upgrades.Tomahawk` | DA_TomahawkSettings (12 damage, every 3 s, 18 m range, 18 m out, 1 tomahawk, +1 per 3 full power: 1 1 2 2 3 at power 0 / 2.9 / 3 / 5.9 / 6, +10% damage per power, GE_Damage, mesh and material) and DA_Upgrade_Tomahawk (Weapon, first pick gives it, GE class, in the pool, card texts, "+10% Tomahawk damage", the number matches the settings); granted: level 1, one tomahawk, 12 per hit; no enemy: no throws, then one at once when a cop appears (nothing banked); one cop: 24 a throw, two hits (logs 8 DPS); a line of five 3 m apart and one 2.5 m beside it: every frame on the exact 3 s schedule, thrown at the nearest, each in the line hit once out and once back (24 a throw), the one beside untouched, ten hits a throw, the damage counted as Tomahawk in run stats (logs 40 DPS); a wall across the lane 1.5 m past the second: the two in front hit out and back, the three behind untouched; power 1: 13.2 per hit, still one tomahawk, the far cop hit again once the wall is gone; power 3 (an Epic pick): 15.6 per hit, two tomahawks at the nearest and the next nearest, 20 hits a throw; its kill is the player's (run-stats kill, combo, XP orb, health orb, cash, Leech); paused: the tomahawk in the air doesn't move, no throws; a new run with a tomahawk in the air: none left, level 0, no throws, a cop in range untouched. Since Prompt 52b it runs on a test copy that throws every 2.25 s. Game time x4. |
 | `Upgrades.WeaponSlots` | MaxWeapons 3; the real first offer has a weapon card (any weapon); the limit step uses a pool copy without Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov and Tomahawk; test pool with two test weapons, MaxWeapons 1: none owned → both offered, one owned → the other never offered (CanOfferWeapon false) and the owned one still offered, MaxWeapons 2 → offered again; the first offer's weapon card in 400 of 400 offers, 3 different cards, at all three positions, Common and Rare both rolled; slots full → it is the owned weapon; MaxWeapons 0 → no weapon card, 3 cards; card labels NEW WEAPON / WEAPON UPGRADE / STAT BOOST; real run: first offer has the Floating Gun, 3 rerolls keep a weapon card, after the first pick not pending and in 200 later offers the share without a weapon card is within 10 points of the share expected from the weapons that can be offered at each offer (since Prompt 49, per offer since 52; it was "more than 5 of 20"), a new run → pending; a copy of the pool with a test weapon and MaxWeapons 1 (`SetUpgradePoolOverride`): one HUD slot, 30 offers + rerolls never offer the test weapon but offer the Floating Gun, the first one includes it; MaxWeapons 3: the test weapon is offered and picked, slots Floating Gun / test weapon / empty, no weapon in the upgrade row; real pool HUD: 3 empty slots without an icon, Damage in the upgrade row, two Epic Floating Gun picks → slot 1 shows it (icon, no count), the others empty, no Floating Gun in the upgrade row; a new run empties the slots; death → summary weapons line "Floating Gun", upgrades "Damage x1", one upgrade icon. |
 | `Upgrades.MoveSpeedSlideDash` | Base Move Speed: ratio exactly 1, the scaled settings getters equal the plain values at 1; half Move Speed → ratio 1 (never below), ×2 → 2; a Move Speed pick raises it, a new run resets it; on a clear 34 m lane of the ring road, a slide from a full run and a dash at ×1 and ×2: each keeps its start ratio; slide start = min(run + SpeedBoost × r, MaxSpeed × r) and faster than running, end = EndSpeed × r; dash = Distance × r in its Duration (±0.02 / +0.06 s), exit = min(ExitSpeed, dash speed) × r = the running speed; ×1 = the old numbers exactly; ×2 = twice the distance in the same time (within 0.05 s), the slide ends at twice EndSpeed; ×33: a dash and a slide into the east boundary wall stop inside. |
+| `Movement.SlideHop` | Prompt 71, on a 200 m strip and a 20° ramp spawned 50 m over the town, god mode, game time ×3: 1) a hop out of a slide (no slide input) lands with the speed it left with, above running speed, and brakes back to running speed after landing; 2) with the slide input held, every landing of a six-hop chain slides on at once, the first while a 5 s slide cooldown runs; 3) the six hops reach the chain cap (1,800) and no frame is faster; 4) one second of sliding down the 20° ramp ends faster than it began, under the ramp cap, still sliding; 5) at Move Speed ×2 both caps double: a three-hop chain reaches 3,600 and never passes it, and a ramp slide starting above the ×1 ramp cap still speeds up. About 5 s. |
 | `Upgrades.MoveSpeedCover` | A crate, a low wall, a shack, a tower and the silo, each with a clear 6 m run-up; at Move Speed ×1, ×5 and ×33, a dash and a slide from a full run into each, the player's location sampled every frame in the piece's own frame: no frame overlaps the piece, the player stays on the ground, and if it ends behind the piece it went round it. Logs each path. Game time ×3. |
 | `Checkpoint.WeaponPicksAndNewRun` | Weapon power after picks of each rarity for every weapon (Dynamite since Prompt 49, Lucky Coin since 50, Molotov since 51, Tomahawk since 52; e.g. Barbed Wire at power 6.5: ×1.65 damage, radius 463.75); a new run starts with 0 dash charges (1 before Prompt 61d); every upgrade picked at every rarity it has (63 picks across 17 upgrades), a reroll used, Damage / air jumps / MaxHealth raised, two guns, the ring, Razor Cards and shields present; a new run: no picks, no offer, rerolls refilled, no weapons and the first offer's weapon card pending again, level 1, 1 dash charge, no shields / guns / ring / cards / Dynamite / Lucky Coin / Molotov / Tomahawk, nothing thrown left in play, no combo, no Powder Keg blasts, no damage dealt, HUD weapon slots empty and no upgrade icons. |
 | `Checkpoint.WeaponLimitAllThree` | Real pool (since Prompt 49): three real weapons owned, 60 offers and their rerolls never offer an unowned real weapon, the owned ones still offered. Then all three M2c weapons owned, plus a fourth test weapon in a pool copy: HUD slots in pick order (Barbed Wire, Razor Cards, Floating Gun), no weapon in the upgrade row; slots full: `CanOfferWeapon` refuses the fourth; 60 offers and their rerolls never offer it, and owned weapons are still offered (31 times in the run); still three weapons; with MaxWeapons 4 the fourth is offered; the auto-pick policy (owned weapon with full slots, new weapon with a free slot, reroll when all Common, first without rerolls, else the rarest). |
@@ -6653,7 +6702,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   height in 1–3; default preset 3 (since Prompt 61e; was 2); blend speed 12; camera lag 15. Soft collision probe 30 cm, pull in 18, out 4. Spread
   cone apex at most 350 cm (hip) / 180 cm (aiming) behind the player. Tilt-shift: bands to 0.25 and from 0.78 (or below
   the player's feet + 0.03), 1.2% of the screen height of blur at strength 1; off (0) by default.
-- **Player**: walk 900 cm/s, accel 6000, jump 800, air jump 800 (~1.87 m each), gravity ×1.75, coyote 0.12 s. Slide: +600 boost, max 1600, end 600, 0.8 s, 1 s cooldown. Dash: 600 cm in 0.15 s, exit 900 cm/s, 0.25 s
+- **Player**: walk 900 cm/s, accel 6000, jump 800, air jump 800 (~1.87 m each), gravity ×1.75, coyote 0.12 s. Slide: +600 boost, max 1600, end 600, 0.8 s, 1 s cooldown; since Prompt 71 a hop out of a slide ×1.1 up to a chain cap of 1,800, a slide on a hop's landing (held or pressed 0.15 s before) holds its speed 0.25 s, ramps over 5° add 1,700 × sin(slope) cm/s a second up to 2,250 (caps × the Move Speed ratio). Dash: 600 cm in 0.15 s, exit 900 cm/s, 0.25 s
   i-frames, 0 charges to start since Prompt 61d (the dash is earned: +1 / +2 / +3 per Common / Epic / Legendary Dash
   Charge pick), 3 s recharge each, one after another. Since Prompt 44b the slide's boost,
   max and end speed and the dash's distance and exit speed are × the speed ratio (MoveSpeed / 900, at least 1, taken
@@ -6879,6 +6928,13 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   Blender models (Prompt 57) whose shots are dodgeable bolts with a 40% ranged cap (Prompt 58), and rounds roll over
   (Prompt 59), and up to 100 are alive at once (Prompt 60), but the code still has engine-shape placeholders for weapons,
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
+- Slide-hop chains (Prompt 71):
+  - After automation tests in the same editor session, `gs.Market.Return` and the Start Run portal still open the town:
+    the tests' run-map override is honoured while `GIsAutomationTesting` is true, and it stayed true after an MCP test run.
+    `open /Game/BanditBaller/Maps/L_Strip_Graybox` works; restarting the editor clears it.
+  - The ramp boost reads the floor under the capsule; a slide that crosses from a ramp onto flat ground starts its 0.8 s
+    decay over from the ramp speed, so a long ramp gives a long slide after it.
+  - Chain slides re-apply the 1 s cooldown, so a plain slide right after a chain waits for it.
 - The Strip (Prompt 67):
   - ~~The crowd treats roofs and ramps as blocked cells.~~ Fixed in Prompt 67b: ramps and low roofs are walkable.
   - The renderer logs "[VSM] Non-Nanite Marking Job Queue overflow" once at the start of each PIE (many non-Nanite meshes
@@ -7557,8 +7613,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     that closes in as a swarm instead of single file (asked for during the prompt).
 70. ~~**Design update — movement, fast levels and items.**~~ Done (docs only; see **Design update — movement, fast levels
     and items (2026-12-02)**). It replaces the old plan for 68 onwards.
-71. **Slide-hop and ramp boost:** jumping out of a slide keeps its speed (chained up to about twice running speed);
-    sliding down a ramp builds speed.
+71. ~~**Slide-hop and ramp boost.**~~ Done (see Prompt 71).
 72. **Faster levels:** 10 XP for level 2, +5 per level; +2 max health and a 10% heal per level; level-ups earned together
     picked back to back; starting pull range 6 m.
 73. **Rerolls and Banish:** 3 rerolls plus one every 10 levels; 3 banishes per run.

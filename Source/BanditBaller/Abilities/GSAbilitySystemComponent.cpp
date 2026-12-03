@@ -11,6 +11,10 @@ void UGSAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& Input
 	}
 
 	HeldInputTags.AddTag(InputTag);
+	if (const UWorld* World = GetWorld())
+	{
+		LastInputPressTimes.Add(InputTag, World->GetTimeSeconds());
+	}
 
 	TArray<FGameplayAbilitySpecHandle> ToActivate;
 	{
@@ -84,6 +88,7 @@ void UGSAbilitySystemComponent::ProcessHeldAbilityInput()
 void UGSAbilitySystemComponent::ClearAbilityInput()
 {
 	HeldInputTags.Reset();
+	LastInputPressTimes.Reset();
 }
 
 void UGSAbilitySystemComponent::AbilitySpecInputPressed(FGameplayAbilitySpec& Spec)

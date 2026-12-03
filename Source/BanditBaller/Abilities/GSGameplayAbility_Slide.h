@@ -32,6 +32,10 @@ public:
 	/** The GA_Slide granted on this ASC (debug and tests), or null. */
 	static const UGSGameplayAbility_Slide* FindGrantedSlide(const UAbilitySystemComponent* ASC);
 
+	/** A slide started on a slide-hop's landing (AGSCharacter::IsChainSlideRequested) isn't held back by the cooldown. */
+	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 protected:
 	virtual float GetCooldownDuration(const FGameplayAbilityActorInfo* ActorInfo) const override;
 

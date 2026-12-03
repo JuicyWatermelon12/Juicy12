@@ -128,13 +128,16 @@ MCP `spawn_enemies`) keep the code names.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
-    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83; until then the code follows the
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71 done); until each is built the code follows the
     lines after this list.
     - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
       slot machines (and later the other gambling games).
     - **Movement from the start:** running, the slide, one jump, slide-hop (a jump out of a slide keeps its speed;
       chained, up to about twice running speed) and ramp boost (sliding down a ramp builds speed). No dash and no air
-      jump at the start.
+      jump at the start. **Built in Prompt 71** (in the run and the hub): a hop keeps its speed in the air (×1.1 per hop
+      up to `DA_SlideSettings.MaxChainSpeed` 1,800 × the Move Speed ratio); landing with the slide held, or pressed up
+      to 0.15 s before, slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5°
+      doesn't slow or time out and speeds up to `MaxRampSpeed` 2,250 × the ratio. Test `Movement.SlideHop`.
     - **Cards** (one Common pick; rarity multiplies as today): the seven weapons, Damage +10%, Fire Rate +8% (it speeds
       the automatic weapons too), Loaded Dice +5%, Move Speed +8%, Magnet +15%, and new: XP Gain +7%, Max Health +15,
       Regen +0.3 health a second, Armor 5% less damage taken (less each pick, never zero), Luck +5% (better rarities from
@@ -331,7 +334,7 @@ docs/PROGRESS.md  progress log and reference
 - **Make one MCP call at a time**; wait for each result before the next (batch with `ProgrammaticToolset` instead).
 - **Build after every C++ change**; fix errors before moving on.
 - **Testing is light** (since Prompt 61j; the goal is at least half the time spent on testing before it):
-  - **Which tests:** only the tests of the area the prompt touches (for example `Enemies`, `Crowd`, `Round`,
+  - **Which tests:** only the tests of the area the prompt touches (for example `Enemies`, `Crowd`, `Movement`, `Round`,
     `Upgrades`, `Camera`, `Map`), while working and once before the commit, e.g.
     `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Not the full suite.
   - **The full suite** (`StartsWith:BanditBaller`) runs only when a prompt says so: the user asks for it at the end of

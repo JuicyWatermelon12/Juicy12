@@ -38,6 +38,17 @@ float UGSGameplayAbility_Slide::GetCooldownDuration(const FGameplayAbilityActorI
 	return Settings ? Settings->Cooldown : 0.f;
 }
 
+bool UGSGameplayAbility_Slide::CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	const AGSCharacter* Character = GetGSCharacter(ActorInfo);
+	if (Character && Character->IsChainSlideRequested())
+	{
+		return true;
+	}
+	return Super::CheckCooldown(Handle, ActorInfo, OptionalRelevantTags);
+}
+
 bool UGSGameplayAbility_Slide::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
