@@ -112,6 +112,9 @@ void UGSRunStats::ResetStats(double InRunStartTime)
 	BlackjackCashStaked = 0;
 	BlackjackCashWon = 0;
 	BlackjackItemsWon = 0;
+	BookieBets = 0;
+	BookieBetsWon = 0;
+	BookieCashStaked = 0;
 	DamageDealt = 0.f;
 	DamageTaken = 0.f;
 	XPEarned = 0;
@@ -484,6 +487,7 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Cash spent:     %d\n")
 		TEXT("Slot machines:  %d spins, $%d bet, $%d won, %d items\n")
 		TEXT("Blackjack:      %d deals, $%d staked, $%d won, %d items\n")
+		TEXT("Bookie:         %d bets, %d won, $%d staked\n")
 		TEXT("Damage dealt:   %.0f\n")
 		TEXT("Damage taken:   %.0f\n")
 		TEXT("XP earned:      %d\n")
@@ -492,6 +496,25 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Damage by source: %s\n")
 		TEXT("Health orbs:    %d dropped, %d collected, %.0f health healed%s"),
 		FMath::FloorToInt(Seconds / 60.f), FMath::FloorToInt(FMath::Fmod(Seconds, 60.f)), Seconds, RunEndTime > 0.0 ? TEXT(" [ended]") : TEXT(""),
-		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, BlackjackDeals, BlackjackCashStaked, BlackjackCashWon, BlackjackItemsWon, DamageDealt, DamageTaken, XPEarned, LevelReached,
+		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, BlackjackDeals, BlackjackCashStaked, BlackjackCashWon, BlackjackItemsWon, BookieBets, BookieBetsWon, BookieCashStaked, DamageDealt, DamageTaken, XPEarned, LevelReached,
 		BestCombo, *DescribeDamageBySource(DamageDealtBySource), HealthOrbsDropped, HealthOrbsCollected, HealthHealedByOrbs, *RoundLines);
+}
+
+void UGSRunStats::RecordBookieBet(int32 Stake)
+{
+	if (CanWrite())
+	{
+		++BookieBets;
+		BookieCashStaked += FMath::Max(Stake, 0);
+		Changed();
+	}
+}
+
+void UGSRunStats::RecordBookieResult(bool bWon)
+{
+	if (CanWrite())
+	{
+		BookieBetsWon += bWon ? 1 : 0;
+		Changed();
+	}
 }

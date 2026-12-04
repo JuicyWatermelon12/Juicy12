@@ -216,6 +216,22 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   triangles), SM_BlackjackDealer 1.81 m (240), a box blocks pawns; the column SM_SlotBeacon with MI_Blackjack_Neon
   (ice white, EmissiveStrength 12) 1.35 m behind, 16 m tall, scaled 2.5 × 2.5; SM_BlackjackDiamond (30 triangles) ×1.5 at
   17.6 m, turning 60°/s (`DiamondTurnSpeed`); an ice-white point light 8,000 with a 9 m radius, no shadows.
+- **Bookies** (Prompt 86; `DA_BookieSettings` on BP_GSGameMode as `BookieSettings`; `BookieClass` BP_GSBookie):
+  `BookieCount` 2 per run on event spots of `Quarter` Clubs that no slot machine or blackjack table uses, `MinSpacing` 40 m
+  where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Tiers`, easy / medium / hard):
+  `StartPrice` $150 / $400 / $1,000, the item `Rarity` Rare / Epic / Legendary; `PriceRaisePerBet` 20% per bet taken at that
+  bookie; a won bet whose item is at its limit by then pays the stake × `NoItemCashMultiplier` 2; `ResultPopupTime` 3 s
+  (real time). Challenges (`Challenges`; `Numbers` easy / medium / hard: Amount, MinCount, TimeLimit):
+  - Body count (`UGSBookieChallenge_BodyCount`): kill 5% / 10% / 15% of the current round's crowd count, at least
+    10 / 20 / 30, in 30 s (any enemy kill counts).
+  - Untouchable (`_Untouchable`): no damage for 20 / 30 / 45 s (a hit a Floating Shield or the dash's i-frames stop doesn't count).
+  - Headhunter (`_Headhunter`): kill 1 / 2 / 3 specials in 30 s; `MinRound` 5.
+  - Speed (`_Speed`): 8 / 12 / 18 s above `Param` 1.5 × running speed (the current MoveSpeed) within 30 s.
+  - Hands off (`_HandsOff`): kill 4% / 8% / 12% of the crowd count, at least 8 / 16 / 24, in 30 s; a gun shot loses it.
+  The bookie (`BP_GSBookie`): SM_BookieBooth 1.7 × 1.7 × 2.85 m (104 triangles), SM_BookieFigure 1.79 m (196) 15 cm
+  behind the origin, a box blocks pawns; the column SM_SlotBeacon with MI_Bookie_Neon (violet, EmissiveStrength 20) 95 cm
+  behind, 16 m tall, scaled 2.5 × 2.5; SM_BookieClub (96 triangles) ×1.5 at 17.3 m, turning 60°/s (`ClubTurnSpeed`); a
+  violet point light 8,000 with a 9 m radius, no shadows.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color

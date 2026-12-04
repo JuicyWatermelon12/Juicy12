@@ -13,6 +13,9 @@
 #include "GSItemPool.h"
 #include "GSBlackjackSettings.h"
 #include "GSBlackjackTable.h"
+#include "GSBookie.h"
+#include "GSBookieBetComponent.h"
+#include "GSBookieSettings.h"
 #include "GSSlotMachine.h"
 #include "GSSlotMachineSettings.h"
 #include "GSEventSpot.h"
@@ -181,6 +184,15 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 	if (Stats && IsPlayerActor(Kill.Killer))
 	{
 		Stats->RecordKill(Kill.TypeName, Kill.Round);
+	}
+
+	// Prompt 86: the killer's bookie bet hears the kill (Body count, Headhunter, Hands off).
+	if (AGSPlayerState* Bettor = IsPlayerActor(Kill.Killer) ? GetGSPlayerStateOf(Kill.Killer) : nullptr)
+	{
+		if (UGSBookieBetComponent* Bets = Bettor->GetBookieBetComponent())
+		{
+			Bets->NotifyKill(Kill);
+		}
 	}
 
 	// Kill combo: enemy kills (not target dummies) count for the player who made them. Counted before the drops, so
@@ -515,7 +527,7 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 
 	// TODO(co-op): M6 shows the other players who is choosing while the party is paused.
 	// Prompt 79: an open slot machine screen pauses the game too (always).
-	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen() || IsAnyBlackjackTableOpen(); // Prompt 85: a table too
+	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen() || IsAnyBlackjackTableOpen() || IsAnyBookieOpen(); // Prompt 85: a table too; 86: a bookie
 	if (bWantPause == bPausedForUpgradeChoice)
 	{
 		return;
@@ -530,7 +542,7 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 		bPausedForUpgradeChoice = false;
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] Game %s for the upgrade choice%s."), bPausedForUpgradeChoice ? TEXT("paused") : TEXT("unpaused"),
-		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : IsAnyBlackjackTableOpen() ? TEXT(" / a blackjack table") : TEXT(""));
+		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : IsAnyBlackjackTableOpen() ? TEXT(" / a blackjack table") : IsAnyBookieOpen() ? TEXT(" / a bookie") : TEXT(""));
 }
 
 void AGSGameMode::SetPlayerLevelForDebug(AGSPlayerState* Player, int32 Level)
@@ -711,6 +723,11 @@ void AGSGameMode::HandleDamageApplied(AActor* Victim, AActor* DamageInstigator, 
 			Combo->HandleDamageTaken(Amount);
 		}
 		TriggerSpikedJacket(Victim, DamageInstigator); // Prompt 78: only hits that reached Health get here
+		// Prompt 86: Untouchable hears every hit that reached Armor and Health (a shield or the dash's i-frames stop it before here).
+		if (UGSBookieBetComponent* Bets = VictimState ? VictimState->GetBookieBetComponent() : nullptr)
+		{
+			Bets->NotifyDamageTaken(Amount);
+		}
 	}
 	else if (Stats && IsPlayerActor(DamageInstigator))
 	{
@@ -989,6 +1006,10 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 				MutablePS->ResetCrowdLeech();
 				MutablePS->ResetKillCashCarry();
 				MutablePS->ResetRunCash();
+				if (UGSBookieBetComponent* Bets = MutablePS->GetBookieBetComponent())
+				{
+					Bets->DropBet(); // Prompt 86: a running bet doesn't outlive its run
+				}
 			}
 		}
 	}
@@ -997,6 +1018,8 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 	PlaceSlotMachines();
 	// Prompt 85: this run's blackjack tables, on Diamonds spots the machines left free (the stream's next rolls).
 	PlaceBlackjackTables();
+	// Prompt 86: this run's bookies, on Clubs spots the machines and tables left free.
+	PlaceBookies();
 	// The light cops don't outlive a run (Prompt 61g); the crowd's grid is built now (Prompt 61h: not in the frame round 1
 	// starts, ~130 ms in the town).
 	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
@@ -1040,6 +1063,11 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 			{
 				CloseSlotMachine(MutablePS); // Prompt 79: no spins after the run
 				CloseBlackjackTable(MutablePS, true); // Prompt 85: nor deals
+				CloseBookie(MutablePS); // Prompt 86
+				if (UGSBookieBetComponent* Bets = MutablePS->GetBookieBetComponent())
+				{
+					Bets->EndBet(false, TEXT("died")); // dying loses the bet
+				}
 			}
 		}
 	}
@@ -1652,7 +1680,7 @@ bool AGSGameMode::OpenSlotMachine(AGSPlayerState* Player, AGSSlotMachine* Machin
 	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
 	if (!Player || !IsValid(Machine) || !Pawn || (Health && Health->IsDead()) || !Machine->IsInUseRange(Pawn)
-		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable())
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable() || Player->GetActiveBookie())
 	{
 		return false;
 	}
@@ -1772,7 +1800,7 @@ bool AGSGameMode::OpenBlackjackTable(AGSPlayerState* Player, AGSBlackjackTable* 
 	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
 	if (!Player || !IsValid(Table) || !Pawn || (Health && Health->IsDead()) || !Table->IsInUseRange(Pawn)
-		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable())
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable() || Player->GetActiveBookie())
 	{
 		return false;
 	}
@@ -1822,4 +1850,171 @@ bool AGSGameMode::IsAnyBlackjackTableOpen() const
 		}
 	}
 	return false;
+}
+
+// ---------------------------------------------------------------------------
+// Bookies (Prompt 86)
+// ---------------------------------------------------------------------------
+
+void AGSGameMode::PlaceBookies()
+{
+	UWorld* World = GetWorld();
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			if (AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS); GSPS && GSPS->GetActiveBookie())
+			{
+				CloseBookie(GSPS);
+			}
+		}
+	}
+	for (AGSBookie* Old : AGSBookie::GetAll(World))
+	{
+		Old->Destroy();
+	}
+
+	const UGSBookieSettings* Settings = GetBookieSettings();
+	const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+	if (!Settings || !Settings->BookieClass || Settings->BookieCount <= 0 || Spots.IsEmpty())
+	{
+		return; // no settings, or a map without event spots (the hub, the tests' town)
+	}
+	// Spots another event already stands on: the slot machines and the blackjack tables.
+	TArray<const AGSEventSpot*> Used;
+	for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+	{
+		Used.Add(Machine->GetSpot());
+	}
+	for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World))
+	{
+		Used.Add(Table->GetSpot());
+	}
+	const TArray<AGSEventSpot*> Picked = AGSEventSpot::PickFreeInQuarter(Spots, Used, RunStream, Settings->BookieCount, Settings->MinSpacing, Settings->Quarter);
+	FString Placed;
+	for (int32 i = 0; i < Picked.Num(); ++i)
+	{
+		const AGSEventSpot* Spot = Picked[i];
+		FVector Location = Spot->GetActorLocation();
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSBookieGround), false);
+		if (World->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 300.f), Location - FVector(0.f, 0.f, 500.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			Location = Hit.ImpactPoint;
+		}
+		const FVector ToCentre = FVector(-Location.X, -Location.Y, 0.f);
+		const FRotator Rotation = ToCentre.SizeSquared() > FMath::Square(500.f) ? ToCentre.Rotation() : Spot->GetActorRotation();
+		AGSBookie* Bookie = World->SpawnActorDeferred<AGSBookie>(Settings->BookieClass, FTransform(Rotation, Location), nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Bookie)
+		{
+			continue;
+		}
+		Bookie->InitBookie(Settings, Spot, i + 1);
+		Bookie->FinishSpawning(FTransform(Rotation, Location));
+		Placed += FString::Printf(TEXT("%s%s at (%.0f, %.0f)"), Placed.IsEmpty() ? TEXT("") : TEXT(", "), *Bookie->Describe(), Location.X, Location.Y);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[bookie] %d bookie(s) on %d free %s spots: %s"), Picked.Num(),
+		Spots.FilterByPredicate([&Used, Settings](const AGSEventSpot* S) { return S->GetQuarter() == Settings->Quarter && !Used.Contains(S); }).Num(),
+		*AGSEventSpot::GetQuarterName(Settings->Quarter), *Placed);
+}
+
+bool AGSGameMode::OpenBookie(AGSPlayerState* Player, AGSBookie* Bookie)
+{
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	const AController* Controller = Player ? Player->GetOwningController() : nullptr;
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
+	if (!Player || !IsValid(Bookie) || !Pawn || (Health && Health->IsDead()) || !Bookie->IsInUseRange(Pawn)
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable()
+		|| Player->GetActiveBookie())
+	{
+		return false;
+	}
+	const UGSUpgradeComponent* Upgrades = Player->GetUpgradeComponent();
+	if (Upgrades && Upgrades->HasOpenOffer())
+	{
+		return false; // the level-up pick comes first
+	}
+	Bookie->EnsureOffers(Player);
+	Player->SetActiveBookie(Bookie);
+	UE_LOG(LogBanditBaller, Log, TEXT("[bookie] %s opened %s (run cash $%d%s)."), *Player->GetName(), *Bookie->Describe(), Player->GetRunCash(),
+		IsAnyBookieBetRunning() ? TEXT(", a bet is running") : TEXT(""));
+	UpdateUpgradeChoicePause();
+	return true;
+}
+
+void AGSGameMode::CloseBookie(AGSPlayerState* Player)
+{
+	if (!Player || !Player->GetActiveBookie())
+	{
+		return;
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[bookie] %s closed %s."), *Player->GetName(), *Player->GetActiveBookie()->Describe());
+	Player->SetActiveBookie(nullptr);
+	UpdateUpgradeChoicePause();
+}
+
+bool AGSGameMode::IsAnyBookieOpen() const
+{
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
+			if (GSPS && GSPS->GetActiveBookie())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool AGSGameMode::IsAnyBookieBetRunning() const
+{
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
+			const UGSBookieBetComponent* Bets = GSPS ? GSPS->GetBookieBetComponent() : nullptr;
+			if (Bets && Bets->IsBetRunning())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+int32 AGSGameMode::GetCurrentRoundCrowdCount() const
+{
+	const UGSWaveDirector* Director = GetWaveDirector();
+	if (Director)
+	{
+		if (const FGSRoundWave* Wave = Director->FindRoundWave(Director->GetNewestRound()))
+		{
+			if (Wave->CrowdTotal > 0)
+			{
+				return Wave->CrowdTotal;
+			}
+		}
+	}
+	// Before the round's wave is built (round 1's PreRound): the count it will have.
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	const UGSCrowdSettings* Crowd = GetCrowdSettings();
+	return Crowd ? Crowd->GetCopsForRound(GS ? FMath::Max(GS->GetRoundNumber(), 1) : 1, Director ? Director->GetStakesBonus() : 0.f) : 0;
+}
+
+void AGSGameMode::NotifyGunFired(AActor* Shooter)
+{
+	if (AGSPlayerState* Bettor = IsPlayerActor(Shooter) ? GetGSPlayerStateOf(Shooter) : nullptr)
+	{
+		if (UGSBookieBetComponent* Bets = Bettor->GetBookieBetComponent())
+		{
+			Bets->NotifyGunFired();
+		}
+	}
 }

@@ -40,6 +40,8 @@
 #include "GSShieldComponent.h"
 #include "GSSlotMachine.h"
 #include "GSBlackjackTable.h"
+#include "GSBookie.h"
+#include "GSBookieBetComponent.h"
 #include "GSGameplayAbility_Dash.h"
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
@@ -407,6 +409,78 @@ bool UGSDebugLibrary::SetBlackjackDeck(const FString& Cards)
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("gs.Blackjack.Deck: the next deal deals %s(player, dealer up, player, dealer down, then draws), then a shuffled deck."),
 		Parsed.IsEmpty() ? TEXT("nothing set ") : *Names);
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::ShowBookies(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSBookie::AreMarkersShown() : bShow != 0;
+	AGSBookie::SetShowMarkers(bNewShow);
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const TArray<AGSBookie*> Bookies = AGSBookie::GetAll(PC ? PC->GetWorld() : nullptr);
+	FString Text = FString::Printf(TEXT("gs.Bookie.Show %d: %d bookie(s)"), bNewShow ? 1 : 0, Bookies.Num());
+	for (const AGSBookie* Bookie : Bookies)
+	{
+		const FVector L = Bookie->GetActorLocation();
+		FString Offers;
+		for (int32 i = 0; i < Bookie->GetNumTiers(); ++i)
+		{
+			const FGSBookieOffer* Offer = Bookie->GetOffer(i);
+			Offers += FString::Printf(TEXT("\n    %d) $%d (%d bets): %s"), i + 1, Bookie->GetTierPrice(i), Bookie->GetTierBets(i),
+				Offer ? *FString::Printf(TEXT("%s for %s %s"), *Bookie->DescribeOffer(i).ToString(), *UGSUpgradeData::GetRarityName(Offer->Rarity), *GetNameSafe(Offer->Item))
+					: TEXT("not rolled yet"));
+		}
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away%s"), *Bookie->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f, *Offers);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(180, 120, 255), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::TakeNearestBookieBet(AGSPlayerController* PC, const FString& TierName)
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSBookie* Bookie = Pawn ? AGSBookie::FindNearest(Pawn->GetWorld(), Pawn->GetActorLocation()) : nullptr;
+	const int32 Tier = Bookie && Bookie->GetSettings() ? Bookie->GetSettings()->FindTier(TierName) : INDEX_NONE;
+	if (!PS || !Bookie || Tier == INDEX_NONE)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Bookie.Take %s: %s."), *TierName, !Bookie ? TEXT("no bookie in this map") : TEXT("no such bet (easy, medium, hard)"));
+		return false;
+	}
+	Bookie->EnsureOffers(PS);
+	const bool bTaken = Bookie->TakeBet(PS, Tier);
+	if (!bTaken)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Bookie.Take %s: refused at %s (a bet running, no offer or not enough run cash: $%d)."), *TierName, *Bookie->Describe(),
+			PS->GetRunCash());
+	}
+	return bTaken;
+#else
+	return false;
+#endif
+}
+
+bool UGSDebugLibrary::FinishBookieBet(AGSPlayerController* PC, bool bWin)
+{
+#if !UE_BUILD_SHIPPING
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	UGSBookieBetComponent* Bets = PS ? PS->GetBookieBetComponent() : nullptr;
+	if (!Bets || !Bets->IsBetRunning())
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Bookie.Finish: no bet is running."));
+		return false;
+	}
+	Bets->EndBet(bWin, TEXT("gs.Bookie.Finish"));
 	return true;
 #else
 	return false;
@@ -1442,6 +1516,18 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	else if (Command == TEXT("BlackjackDeck"))
 	{
 		SetBlackjackDeck(FString::Join(Args, TEXT(" ")));
+	}
+	else if (Command == TEXT("BookieShow"))
+	{
+		ShowBookies(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("BookieTake"))
+	{
+		TakeNearestBookieBet(PC, Args.Num() > 0 ? Args[0] : FString(TEXT("easy")));
+	}
+	else if (Command == TEXT("BookieFinish"))
+	{
+		FinishBookieBet(PC, Args.Num() == 0 || !Args[0].Equals(TEXT("lose"), ESearchCase::IgnoreCase));
 	}
 	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{

@@ -201,6 +201,10 @@ public:
 	void RecordBlackjackStake(int32 Amount, bool bNewDeal);
 	/** Prompt 85: a blackjack deal paid CashWon back (pushes and naturals) and ItemsWon items. */
 	void RecordBlackjackPayout(int32 CashWon, int32 ItemsWon);
+	/** Prompt 86: a bookie bet was taken for Stake. */
+	void RecordBookieBet(int32 Stake);
+	/** Prompt 86: a bookie bet ended, won or lost. */
+	void RecordBookieResult(bool bWon);
 	/** Health the players removed from enemies, from Source (run total, by source, and that round by source). */
 	void AddDamageDealt(float Amount, EGSDamageSource Source = EGSDamageSource::Other, int32 Round = 0);
 	/** An enemy dropped a health orb (run and round). */
@@ -259,6 +263,11 @@ public:
 	int32 GetBlackjackCashStaked() const { return BlackjackCashStaked; }
 	int32 GetBlackjackCashWon() const { return BlackjackCashWon; }
 	int32 GetBlackjackItemsWon() const { return BlackjackItemsWon; }
+
+	/** Prompt 86: bookie bets taken this run, won, and the run cash staked on them (TODO(co-op): not replicated). */
+	int32 GetBookieBets() const { return BookieBets; }
+	int32 GetBookieBetsWon() const { return BookieBetsWon; }
+	int32 GetBookieCashStaked() const { return BookieCashStaked; }
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetDamageDealt() const { return DamageDealt; }
@@ -361,6 +370,11 @@ protected:
 	int32 BlackjackCashStaked = 0;
 	int32 BlackjackCashWon = 0;
 	int32 BlackjackItemsWon = 0;
+
+	/** Prompt 86 (not replicated, TODO(co-op)). */
+	int32 BookieBets = 0;
+	int32 BookieBetsWon = 0;
+	int32 BookieCashStaked = 0;
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	float DamageDealt = 0.f;

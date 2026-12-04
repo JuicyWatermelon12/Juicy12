@@ -1948,3 +1948,40 @@ A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so th
   - The bar is the current MoveSpeed (the Move Speed card included), as the prompt says.
   - The icon lights by color only; no "Momentum +X%" readout on the HUD.
 
+
+### Prompt 83 — Trample
+A new Legendary-only movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it
+(on a Legendary result, 1 time in 4 a Legendary-only item: Second Wind or Trample).
+- **The item** (`DA_Upgrade_Trample`, a copy of Momentum's data): "Trample", "+{Value} damage to every enemy you run
+  through at speed" (`BaseValue` 30, Legendary only, no limit, a movement item). Effect `GE_Upgrade_Trample`
+  (`UGSUpgradeEffect_Trample`: additive on the new attribute `Trample`); each grant adds 30. DA_ItemPool holds 12 items.
+  New tag `Damage.Source.Trample` and run-stats source "Trample".
+- **The trample** (`UGSCrowdSubsystem::UpdateTrample`, in the crowd's tick before the step; `DA_CrowdSettings`, Trample):
+  it returns at once unless the player has Trample and moves (flat) at `TrampleSpeedScale` 1.5 × the current MoveSpeed or
+  more. Then every light guard within `TrampleRadius` 100 cm (spatial hash, the player's level) not immune is knocked
+  down for `KnockDownTime` 1 s and takes Trample × Damage through `DamageCop` (one total number per frame,
+  `FAreaHitScope`), immune for `TrampleImmuneTime` 1 s. Specials within 1 m of their capsule's edge take the same
+  damage through GE_Damage (their own 1 s per enemy), not knocked down. Kills are the player's (`HandleCrowdKill`).
+- **Knocked down:** no move (not steered, not pushed apart), no touch hit (and the trample runs before the step, so no
+  touch that frame), in the frozen loop too. The look: the instance tips over about its feet away from the player
+  (`KnockTipAngle` 80°, falling in `KnockFallTime` 0.15 s, rising in the last `KnockRiseTime` 0.3 s) with the run loop's
+  play rate 0; no new bake, no ragdoll.
+- **Debug:** `gs.Item.Grant Trample` (always Legendary).
+- **Test** `Items.Trample` (four checks, see `docs/reference/tests.md`): no trample at 1.4 ×; at 1.6 × the two near
+  guards take exactly 30 × Damage and stay down (no move, no touch) for the second, the far one untouched; no second
+  trample 0.5 s later, one at 1.1 s; a Heavy takes 30 × Damage and still walks.
+- **Tests run:** Items (4) and Crowd (5), while working and once before the commit: all pass. No test changed.
+- **PIE check** (the Strip, `gs.Round.Set 20`: 1,500 guards, about 2,100 alive as round 21 opened, and 23 specials;
+  `gs.Item.Grant Trample`, an editor script holding the input, the slide key and jumping on each landing through the
+  crowd): 10 s of `gs.Perf` while trampling: 1,201 frames, 8.33 ms average (120 fps, the editor's cap), p95 8.33 ms,
+  worst 8.48 ms; game thread 4.15 ms average (6.19 worst), render 2.98, GPU 3.17. Trample dealt 4,012 damage (about 134
+  hits) and killed 1 Runner (round 20's guards have far more health than 30). Before the chain, standing in the crowd:
+  113 fps average.
+- **Decided here, to confirm:**
+  - The trample damage can't crit (it is a body hit, not a weapon); Momentum applies (it is the player's damage).
+  - The 1 s immunity counts from the trample, so a guard can be trampled again as it gets up.
+  - Specials' reach is 1 m from their capsule's edge (a Heavy's wide capsule is reached as soon as it is touched), with
+    their own 1 s per enemy; they are hurt only.
+  - A knocked-down guard still takes room (the others walk round it, it isn't pushed).
+  - One damage number per frame of trampling (all guards hit that frame), not one per pass.
+

@@ -136,3 +136,24 @@ AGSEventSpot* AGSEventSpot::TakeSpaced(TArray<AGSEventSpot*>& Candidates, const 
 	Candidates.RemoveAt(Index);
 	return Spot;
 }
+
+TArray<AGSEventSpot*> AGSEventSpot::PickFreeInQuarter(TArray<AGSEventSpot*> Spots, const TArray<const AGSEventSpot*>& Used, FRandomStream& Stream,
+	int32 Count, float MinSpacing, EGSQuarter InQuarter)
+{
+	SortByLocation(Spots);
+	TArray<AGSEventSpot*> Candidates = Spots.FilterByPredicate([&Used, InQuarter](const AGSEventSpot* Spot)
+	{
+		return Spot->GetQuarter() == InQuarter && !Used.Contains(Spot);
+	});
+	TArray<AGSEventSpot*> Picked;
+	while (Picked.Num() < Count)
+	{
+		AGSEventSpot* Spot = TakeSpaced(Candidates, Picked, Stream, MinSpacing);
+		if (!Spot)
+		{
+			break; // fewer free spots in the quarter than wanted
+		}
+		Picked.Add(Spot);
+	}
+	return Picked;
+}

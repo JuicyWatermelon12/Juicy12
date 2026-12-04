@@ -30,6 +30,7 @@
 //   gs.Crowd.Hold <N> [Round]                           keep N light cops alive (Prompt 61i, measuring); cvar gs.Debug.AutoFire
 //   gs.Slots.Show [0|1] / gs.Slots.Spin <low|mid|high> [N]  mark the slot machines / spin at the nearest (Prompt 79)
 //   gs.Blackjack.Show [0|1] / gs.Blackjack.Deck <cards>  mark the blackjack tables / set the next deal's cards (Prompt 85)
+//   gs.Bookie.Show [0|1] / gs.Bookie.Take <easy|medium|hard> / gs.Bookie.Finish <win|lose>  the bookies (Prompt 86)
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -264,6 +265,24 @@ namespace GSCheats
 		TEXT("gs.Blackjack.Deck"),
 		TEXT("Prompt 85 (tests and checks): the next deal at any table deals these cards first, in order (player, dealer face up, player, dealer face down, then every draw), then a shuffled deck. Ranks A 2..10 J Q K, optional suit s h d c. Usage: gs.Blackjack.Deck 8 8 10 6 3 10 10 (no cards clears it)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BlackjackDeck"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs BookieShowCommand(
+		TEXT("gs.Bookie.Show"),
+		TEXT("Prompt 86: mark this run's bookies (a tall cylinder in the quarter's colour, the bookie's number and prices) and list them with their distance and offers. Usage: gs.Bookie.Show [0|1] (no argument toggles)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BookieShow"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs BookieTakeCommand(
+		TEXT("gs.Bookie.Take"),
+		TEXT("Prompt 86: take a bet at the bookie nearest the player (any distance, no screen; pays from run cash as the screen does). Usage: gs.Bookie.Take <easy|medium|hard>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BookieTake"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs BookieFinishCommand(
+		TEXT("gs.Bookie.Finish"),
+		TEXT("Prompt 86: end the player's running bookie bet now, won (the item) or lost. Usage: gs.Bookie.Finish <win|lose>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BookieFinish"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

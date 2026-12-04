@@ -33,6 +33,8 @@ class UGSSlotMachineSettings;
 class AGSSlotMachine;
 class UGSBlackjackSettings;
 class AGSBlackjackTable;
+class UGSBookieSettings;
+class AGSBookie;
 struct FGSSlotResult;
 class AGSPlayerState;
 class AGSPlayerState;
@@ -460,6 +462,41 @@ public:
 	/** True while any player has a table's screen open. */
 	bool IsAnyBlackjackTableOpen() const;
 
+	// --- Bookies (Prompt 86) ---
+
+	/** The bookies' settings (DA_BookieSettings, or the test override); null = no bookies. */
+	const UGSBookieSettings* GetBookieSettings() const { return BookieSettingsOverride ? BookieSettingsOverride.Get() : BookieSettings.Get(); }
+
+	/** Tests: use Settings instead of DA_BookieSettings until cleared (nullptr). */
+	void SetBookieSettingsOverride(const UGSBookieSettings* Settings) { BookieSettingsOverride = Settings; }
+
+	/**
+	 * Remove the last run's bookies and put this run's on the event spots of the settings' quarter (Clubs) that no slot
+	 * machine or blackjack table stands on (AGSEventSpot::PickFreeInQuarter on the run stream). StartRun calls it right after
+	 * PlaceBlackjackTables, so the same seed gives the same bookies.
+	 */
+	void PlaceBookies();
+
+	/** Player opens Bookie's screen (in range, alive, not in GameOver, no other casino screen open): his offers are rolled if
+	 * he has none, and the game pauses until CloseBookie. */
+	bool OpenBookie(AGSPlayerState* Player, AGSBookie* Bookie);
+
+	/** Player's bookie screen closes (the game unpauses unless something else holds it). */
+	void CloseBookie(AGSPlayerState* Player);
+
+	/** True while any player has a bookie's screen open. */
+	bool IsAnyBookieOpen() const;
+
+	/** True while any player's bookie bet runs (only one runs in the whole run). */
+	bool IsAnyBookieBetRunning() const;
+
+	/** The current round's light guards: the newest round's crowd count (Raise the Stakes included), or before round 1's wave
+	 * the count it will have. */
+	int32 GetCurrentRoundCrowdCount() const;
+
+	/** Prompt 86: the player's gun fired a shot (GA_Fire, authority): the bettor's challenge hears it (Hands off). */
+	void NotifyGunFired(AActor* Shooter);
+
 	/**
 	 * Pause the game while any player has an open upgrade offer or a slot machine's screen open (Prompt 79), unpause when
 	 * none is left (called by UGSUpgradeComponent on every offer change and by Open/CloseSlotMachine). Only undoes a pause it
@@ -582,6 +619,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UGSBlackjackSettings> BlackjackSettingsOverride;
+
+	/** Prompt 86: the bookies (DA_BookieSettings). */
+	UPROPERTY(EditDefaultsOnly, Category = "Casino")
+	TObjectPtr<UGSBookieSettings> BookieSettings;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSBookieSettings> BookieSettingsOverride;
 
 	/** Pause the game while an upgrade is being chosen (design rule; the choice screen relies on it). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")

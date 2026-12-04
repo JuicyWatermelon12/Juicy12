@@ -21,6 +21,8 @@
 #include "GSSlotMachineWidget.h"
 #include "GSBlackjackTable.h"
 #include "GSBlackjackWidget.h"
+#include "GSBookie.h"
+#include "GSBookieWidget.h"
 #include "GSUsable.h"
 #include "GSPlayerState.h"
 #include "HAL/IConsoleManager.h"
@@ -110,6 +112,12 @@ void AGSPlayerController::BeginPlay()
 		if (BlackjackWidget)
 		{
 			BlackjackWidget->AddToPlayerScreen(5);
+		}
+		// Prompt 86: the bookie's prompt and screen, and the running bet's HUD tracker and pop-up.
+		BookieWidget = CreateWidget<UGSBookieWidget>(this, BookieWidgetClass ? BookieWidgetClass.Get() : UGSBookieWidget::StaticClass());
+		if (BookieWidget)
+		{
+			BookieWidget->AddToPlayerScreen(5);
 		}
 	}
 }
@@ -409,6 +417,21 @@ bool AGSPlayerController::UseBlackjackTable(AGSBlackjackTable* Table)
 	if (BlackjackWidget)
 	{
 		BlackjackWidget->OpenScreen();
+	}
+	return true;
+}
+
+bool AGSPlayerController::UseBookie(AGSBookie* Bookie)
+{
+	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
+	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	if (!PS || !Bookie || !GameMode || !GameMode->OpenBookie(PS, Bookie))
+	{
+		return false;
+	}
+	if (BookieWidget)
+	{
+		BookieWidget->OpenScreen();
 	}
 	return true;
 }

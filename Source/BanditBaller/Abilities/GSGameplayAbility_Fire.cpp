@@ -411,6 +411,10 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 	if (bAuthority)
 	{
 		Weapons->ConsumeAmmo();
+		if (AGSGameMode* ShotGameMode = World->GetAuthGameMode<AGSGameMode>())
+		{
+			ShotGameMode->NotifyGunFired(Character); // Prompt 86: a bookie bet hears the gun (Hands off)
+		}
 
 		ApplyShotDamage(World, WeaponData, Shot, Pierce, AppliedDamage);
 

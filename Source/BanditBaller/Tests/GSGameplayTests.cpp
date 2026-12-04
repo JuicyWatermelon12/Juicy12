@@ -137,6 +137,10 @@
 #include "GSEventSpot.h"
 #include "GSSlotMachine.h"
 #include "GSBlackjackTable.h"
+#include "GSBookie.h"
+#include "GSBookieBetComponent.h"
+#include "GSBookieSettings.h"
+#include "GSBookieWidget.h"
 #include "GSSlotMachineSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -24640,6 +24644,263 @@ bool FGSCasinoBlackjackTest::RunTest(const FString& Parameters)
 			bDealt && Deal.DealerCards.Num() == 2 && bSoft && DealerTotal == 17 && Deal.Hands[0].Outcome == EGSBlackjackOutcome::Win
 			&& SlotSettings && Counts[0] == 0 && FMath::Abs(Rare - 0.70f) <= 0.03f && FMath::Abs(Epic - 0.22f) <= 0.03f && FMath::Abs(Legendary - 0.08f) <= 0.03f);
 		AGSBlackjackTable::SetNextDeckForTest({});
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// The bookie (Prompt 86): placement, the offers, taking a bet, winning and losing, the timer and the pause
+// ---------------------------------------------------------------------------
+
+namespace GSBookieTests
+{
+	struct FBookieState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+		TArray<FGSBookieOffer> FirstOffers;
+		FGSBookieOffer WinOffer;
+		int32 GrantsBeforeWin = 0;
+		float ItemTotalBeforeWin = 0.f;
+		int32 CashBeforeLose = 0;
+		int32 GrantsBeforeLose = 0;
+		float TimeLeftAtPause = 0.f;
+		double PauseRealStart = 0.0;
+		bool bTimerStoodStill = false;
+	};
+
+	AGSBookie* BookieTestBookie(int32 Index)
+	{
+		const TArray<AGSBookie*> Bookies = AGSBookie::GetAll(GetPIEWorld());
+		return Bookies.IsValidIndex(Index) ? Bookies[Index] : nullptr;
+	}
+
+	UGSBookieBetComponent* BookieTestBets()
+	{
+		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		return PS ? PS->GetBookieBetComponent() : nullptr;
+	}
+
+	/** Open Bookie (rolls his offers), give the easy offer ChallengeId and take it. */
+	bool TakeBookieTestBet(AGSBookie* Bookie, FName ChallengeId)
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		Bookie->EnsureOffers(PS);
+		Bookie->SetOfferChallengeForTest(0, GameMode->GetBookieSettings()->FindChallenge(ChallengeId));
+		return Bookie->TakeBet(PS, 0);
+	}
+
+	TArray<const AGSEventSpot*> BookieSpotsNow()
+	{
+		TArray<const AGSEventSpot*> Spots;
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(GetPIEWorld()))
+		{
+			Spots.Add(Bookie->GetSpot());
+		}
+		return Spots;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoBookieTest, "BanditBaller.Casino.Bookie", GSTests::TestFlags)
+bool FGSCasinoBookieTest::RunTest(const FString& Parameters)
+{
+	using namespace GSBookieTests;
+	TSharedRef<FBookieState> S = MakeShared<FBookieState>();
+	BeginPIE(this);
+
+	// 1) Two bookies in Clubs on spots no other event uses; the same seed gives the same two.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		struct FTestSpot { EGSQuarter Quarter; float X; float Y; };
+		const FTestSpot Layout[] = {
+			{ EGSQuarter::Clubs, -9000.f, 9000.f }, { EGSQuarter::Clubs, -5000.f, 11000.f }, { EGSQuarter::Clubs, -11000.f, 4000.f },
+			{ EGSQuarter::Clubs, -13000.f, 12000.f }, { EGSQuarter::Clubs, -6000.f, 15000.f },
+			{ EGSQuarter::Diamonds, 9000.f, 9000.f }, { EGSQuarter::Diamonds, 5000.f, 11000.f }, { EGSQuarter::Diamonds, 11000.f, 4000.f },
+			{ EGSQuarter::Diamonds, 13000.f, 12000.f }, { EGSQuarter::Hearts, 9000.f, -9000.f }, { EGSQuarter::Spades, -9000.f, -9000.f },
+			{ EGSQuarter::Plaza, 0.f, 0.f } };
+		for (const FTestSpot& Entry : Layout)
+		{
+			AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector(Entry.X, Entry.Y, 0.f)));
+			Spot->Quarter = Entry.Quarter;
+			S->Spots.Add(Spot);
+		}
+		GameMode->RestartRunWithSeed(8601);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> First = BookieSpotsNow();
+		TArray<const AGSEventSpot*> Used;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+		{
+			Used.Add(Machine->GetSpot());
+		}
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World))
+		{
+			Used.Add(Table->GetSpot());
+		}
+		bool bClubsFree = First.Num() == 2;
+		FString Placed;
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(World))
+		{
+			bClubsFree &= Bookie->GetSpot() && Bookie->GetSpot()->GetQuarter() == EGSQuarter::Clubs && !Used.Contains(Bookie->GetSpot());
+			Placed += FString::Printf(TEXT("%s at (%.0f, %.0f) "), *Bookie->Describe(), Bookie->GetActorLocation().X, Bookie->GetActorLocation().Y);
+		}
+		const int32 ClubsUsed = Used.FilterByPredicate([](const AGSEventSpot* Spot) { return Spot && Spot->GetQuarter() == EGSQuarter::Clubs; }).Num();
+		GameMode->RestartRunWithSeed(8602);
+		const TArray<const AGSEventSpot*> Other = BookieSpotsNow();
+		GameMode->RestartRunWithSeed(8601);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> Again = BookieSpotsNow();
+		AddInfo(FString::Printf(TEXT("Seed 8601: %s(%d other event(s) on Clubs spots); seed 8602 %s; 8601 again the same: %s"), *Placed, ClubsUsed,
+			Other == First ? TEXT("the same") : TEXT("different"), Again == First ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Two bookies, on Clubs spots no other event uses; the same seed gives the same two"),
+			bClubsFree && ClubsUsed >= 1 && !First.Contains(nullptr) && Again == First && AGSBookie::GetAll(World).Num() == 2);
+	});
+
+	// 2) The three offers: a Rare, an Epic and a Legendary with three different challenges, the same when reopened.
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBookie* A = BookieTestBookie(0);
+		if (!TestNotNull(TEXT("Bookie 1"), A))
+		{
+			return;
+		}
+		PS->AddRunCash(100000, TEXT("Test"));
+		GetPlayer()->SetActorLocation(A->GetActorLocation() + A->GetActorForwardVector() * 200.f + FVector(0.f, 0.f, 100.f));
+		const bool bOpened = GameMode->OpenBookie(PS, A);
+		const bool bPaused = GetPIEWorld()->IsPaused();
+		S->FirstOffers = A->GetOffers();
+		GameMode->CloseBookie(PS);
+		const bool bReopened = GameMode->OpenBookie(PS, A);
+		const TArray<FGSBookieOffer> Again = A->GetOffers();
+		GameMode->CloseBookie(PS);
+		TSet<int32> Challenges;
+		FString Shown;
+		bool bRarities = S->FirstOffers.Num() == 3;
+		const EGSUpgradeRarity Wanted[] = { EGSUpgradeRarity::Rare, EGSUpgradeRarity::Epic, EGSUpgradeRarity::Legendary };
+		for (int32 i = 0; i < S->FirstOffers.Num() && i < 3; ++i)
+		{
+			const FGSBookieOffer& Offer = S->FirstOffers[i];
+			Challenges.Add(Offer.Challenge);
+			bRarities &= Offer.Item && Offer.Rarity == Wanted[i];
+			Shown += FString::Printf(TEXT("%s%s %s (%s)"), i > 0 ? TEXT("; ") : TEXT(""), *UGSUpgradeData::GetRarityName(Offer.Rarity), *GetNameSafe(Offer.Item),
+				*A->DescribeOffer(i).ToString());
+		}
+		AddInfo(FString::Printf(TEXT("Offers: %s; paused while open: %s; reopened the same: %s"), *Shown, bPaused ? TEXT("yes") : TEXT("no"),
+			Again == S->FirstOffers ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("2) The three offers are a Rare, an Epic and a Legendary with three different challenges, and stay the same when reopened"),
+			bOpened && bReopened && bPaused && bRarities && Challenges.Num() == 3 && !Challenges.Contains(INDEX_NONE) && Again == S->FirstOffers
+			&& !GetPIEWorld()->IsPaused());
+	});
+
+	// 3) Taking a bet pays the stake, raises that bet 20% at that bookie only; no second bet at either bookie.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBookie* A = BookieTestBookie(0);
+		AGSBookie* B = BookieTestBookie(1);
+		if (!TestTrue(TEXT("Two bookies"), A && B))
+		{
+			return;
+		}
+		B->EnsureOffers(PS);
+		const int32 Cash = PS->GetRunCash();
+		const bool bTaken = A->TakeBet(PS, 0);
+		const int32 Delta = PS->GetRunCash() - Cash;
+		const bool bSecondA = A->TakeBet(PS, 1);
+		const bool bSecondB = B->TakeBet(PS, 0);
+		const bool bRunning = BookieTestBets()->IsBetRunning();
+		AddInfo(FString::Printf(TEXT("Taken: %s, run cash %+d; bookie 1's bets $%d / $%d / $%d, bookie 2's easy $%d; a second bet at bookie 1 %s, at bookie 2 %s"),
+			bTaken ? TEXT("yes") : TEXT("no"), Delta, A->GetTierPrice(0), A->GetTierPrice(1), A->GetTierPrice(2), B->GetTierPrice(0),
+			bSecondA ? TEXT("taken") : TEXT("refused"), bSecondB ? TEXT("taken") : TEXT("refused")));
+		TestTrue(TEXT("3) Taking a bet pays the stake and raises that bet's price 20% at that bookie only; no second bet at either bookie"),
+			bTaken && bRunning && Delta == -150 && A->GetTierPrice(0) == 180 && A->GetTierPrice(1) == 400 && A->GetTierPrice(2) == 1000
+			&& B->GetTierPrice(0) == 150 && !bSecondA && !bSecondB && PS->GetRunCash() == Cash - 150);
+		BookieTestBets()->EndBet(false, TEXT("test")); // clear it for the next checks
+	});
+
+	// 4) A met challenge gives exactly the item shown; a failed one gives nothing and keeps the stake.
+	Step([this, S]()
+	{
+		AGSBookie* B = BookieTestBookie(1);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSItemComponent* Items = GetPlayerItems();
+		const bool bTaken = B && TakeBookieTestBet(B, TEXT("Untouchable")); // 20 s with no damage: met by waiting (round held, no enemies)
+		S->WinOffer = BookieTestBets()->GetOffer();
+		S->GrantsBeforeWin = Items->GetRunGrants();
+		S->ItemTotalBeforeWin = S->WinOffer.Item ? Items->GetItemTotal(S->WinOffer.Item) : 0.f;
+		TestTrue(TEXT("The Untouchable bet is taken"), bTaken && BookieTestBets()->IsBetRunning());
+		SpeedUpWorld(4.f);
+	});
+	WaitUntil(this, TEXT("the Untouchable bet to end"), []() { return !BookieTestBets()->IsBetRunning(); }, 15.0);
+	Step([this, S]()
+	{
+		RestoreWorldSpeed();
+		const FGSBookieBetResult Won = BookieTestBets()->GetLastResult();
+		UGSItemComponent* Items = GetPlayerItems();
+		const float ItemTotalAfter = S->WinOffer.Item ? Items->GetItemTotal(S->WinOffer.Item) : 0.f;
+		const int32 GrantsAfterWin = Items->GetRunGrants();
+		AddInfo(FString::Printf(TEXT("Won: %s (%s), %s %s shown, grants %d -> %d, its total %.2f -> %.2f"), Won.bWon ? TEXT("yes") : TEXT("no"), *Won.Reason,
+			*UGSUpgradeData::GetRarityName(S->WinOffer.Rarity), *GetNameSafe(S->WinOffer.Item), S->GrantsBeforeWin, GrantsAfterWin, S->ItemTotalBeforeWin, ItemTotalAfter));
+		const bool bWinOk = Won.bWon && Won.Offer == S->WinOffer && Won.ItemValue > 0.f && GrantsAfterWin == S->GrantsBeforeWin + 1
+			&& FMath::IsNearlyEqual(ItemTotalAfter - S->ItemTotalBeforeWin, Won.ItemValue, 0.001f);
+
+		// Lose: Hands off, then the gun fires once.
+		AGSBookie* A = BookieTestBookie(0);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		S->CashBeforeLose = PS->GetRunCash();
+		S->GrantsBeforeLose = Items->GetRunGrants();
+		const int32 Price = A ? A->GetTierPrice(0) : 0;
+		const bool bTaken = A && TakeBookieTestBet(A, TEXT("HandsOff"));
+		S->CashBeforeLose -= bTaken ? Price : 0; // the stake paid
+		TestTrue(TEXT("4a) The won bet gave exactly the item shown at its rarity"), bWinOk);
+		TestTrue(TEXT("The Hands off bet is taken"), bTaken);
+		TapInput(GSGameplayTags::Ability_Fire);
+	});
+	WaitUntil(this, TEXT("the shot to lose the Hands off bet"), []() { return !BookieTestBets()->IsBetRunning(); }, 5.0);
+	Step([this, S]()
+	{
+		const FGSBookieBetResult Lost = BookieTestBets()->GetLastResult();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AddInfo(FString::Printf(TEXT("Lost: %s (%s); run cash $%d (expected $%d), grants %d -> %d"), Lost.bWon ? TEXT("no") : TEXT("yes"), *Lost.Reason,
+			PS->GetRunCash(), S->CashBeforeLose, S->GrantsBeforeLose, GetPlayerItems()->GetRunGrants()));
+		TestTrue(TEXT("4) A met challenge gives exactly the item shown; a failed one gives nothing and the stake is not returned"),
+			!Lost.bWon && Lost.Reason == TEXT("fired the gun") && Lost.ItemValue == 0.f && Lost.CashWon == 0 && PS->GetRunCash() == S->CashBeforeLose
+			&& GetPlayerItems()->GetRunGrants() == S->GrantsBeforeLose);
+	});
+
+	// 5) The timer doesn't run while the game is paused.
+	Step([this, S]()
+	{
+		AGSBookie* B = BookieTestBookie(1);
+		const bool bTaken = B && TakeBookieTestBet(B, TEXT("Speed"));
+		TestTrue(TEXT("The Speed bet is taken"), bTaken);
+		UGameplayStatics::SetGamePaused(GetPIEWorld(), true);
+		S->TimeLeftAtPause = BookieTestBets()->GetTimeLeft();
+		S->PauseRealStart = FPlatformTime::Seconds();
+	});
+	WaitRealSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		const float PausedLeft = BookieTestBets()->GetTimeLeft();
+		const bool bStillPaused = GetPIEWorld()->IsPaused();
+		UGameplayStatics::SetGamePaused(GetPIEWorld(), false);
+		S->bTimerStoodStill = FMath::IsNearlyEqual(PausedLeft, S->TimeLeftAtPause, 0.0001f);
+		AddInfo(FString::Printf(TEXT("Time left %.3f s at the pause, %.3f s after %.2f real seconds paused"), S->TimeLeftAtPause, PausedLeft, FPlatformTime::Seconds() - S->PauseRealStart));
+		TestTrue(TEXT("Paused 0.5 s"), bStillPaused);
+	});
+	WaitUntil(this, TEXT("the bet's timer to run again"), [S]() { return BookieTestBets()->GetTimeLeft() < S->TimeLeftAtPause - 0.2f; }, 5.0);
+	Step([this, S]()
+	{
+		const float After = BookieTestBets()->GetTimeLeft();
+		AddInfo(FString::Printf(TEXT("Unpaused: %.3f s left"), After));
+		TestTrue(TEXT("5) The bet's timer doesn't run while the game is paused (and runs again after)"),
+			S->bTimerStoodStill && BookieTestBets()->IsBetRunning() && S->TimeLeftAtPause > 29.f && After < S->TimeLeftAtPause);
+		BookieTestBets()->EndBet(false, TEXT("test"));
 	});
 	EndPIE();
 	return true;

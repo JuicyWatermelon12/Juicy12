@@ -66,6 +66,8 @@ public:
 	FText GetSlotsText() const;
 	/** Prompt 85: "4 deals, $1,150 staked, $300 won, 3 items", or "None". */
 	FText GetBlackjackText() const;
+	/** Prompt 86: "3 bets, 2 won, $950 staked", or "None". */
+	FText GetBookieText() const;
 	/** Prompt 79: the items held at the run's end, "Dash x3, Leech x1" (whole units: the total, else the grants), or "None". */
 	FText GetItemsText() const;
 	int32 GetUpgradeIconCount() const { return UpgradeIcons.Num(); }
@@ -138,6 +140,10 @@ protected:
 	/** Prompt 85: the blackjack tables this run (GetBlackjackText). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> BlackjackValue;
+
+	/** Prompt 86: the bookie bets this run (GetBookieText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> BookieValue;
 
 	/** Prompt 79: the items held at the end (GetItemsText). */
 	UPROPERTY(meta = (BindWidgetOptional))

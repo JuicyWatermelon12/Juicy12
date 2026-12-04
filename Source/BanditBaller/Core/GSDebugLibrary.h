@@ -160,6 +160,15 @@ public:
 	/** Prompt 85, gs.Blackjack.Deck: the next deal at any table deals Cards first ("8 8 10 6 3 10 10"; AGSBlackjackTable::SetNextDeckForTest). Empty clears it. */
 	static bool SetBlackjackDeck(const FString& Cards);
 
+	/** Prompt 86, gs.Bookie.Show: mark the bookies (bShow < 0 toggles) and list them with their offers. */
+	static void ShowBookies(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 86, gs.Bookie.Take: take the TierName bet at the bookie nearest the player (any distance; rolls his offers if he has none). */
+	static bool TakeNearestBookieBet(AGSPlayerController* PC, const FString& TierName);
+
+	/** Prompt 86, gs.Bookie.Finish: end the player's running bet as won or lost. */
+	static bool FinishBookieBet(AGSPlayerController* PC, bool bWin);
+
 	/** Log + screen PC's open offer, queued offers and rerolls left (gs.Upgrade.Offer / Choose / Reroll). */
 	static void PrintUpgradeOffer(AGSPlayerController* PC);
 

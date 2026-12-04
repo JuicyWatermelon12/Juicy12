@@ -62,6 +62,13 @@ public:
 	 */
 	static AGSEventSpot* TakeSpaced(TArray<AGSEventSpot*>& Candidates, const TArray<AGSEventSpot*>& Picked, FRandomStream& Stream, float MinSpacing);
 
+	/**
+	 * Prompt 86 (from the blackjack tables, Prompt 85): Count spots of InQuarter from Spots that aren't in Used (other events'
+	 * spots), from Stream: sorted, then TakeSpaced one by one. The same spots and stream give the same picks.
+	 */
+	static TArray<AGSEventSpot*> PickFreeInQuarter(TArray<AGSEventSpot*> Spots, const TArray<const AGSEventSpot*>& Used, FRandomStream& Stream, int32 Count,
+		float MinSpacing, EGSQuarter InQuarter);
+
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Event Spot")
 	TObjectPtr<USceneComponent> Root;

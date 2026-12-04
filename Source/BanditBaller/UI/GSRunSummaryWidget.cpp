@@ -169,6 +169,7 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(WeaponsValue, GetWeaponsText());
 	SetText(SlotsValue, GetSlotsText());
 	SetText(BlackjackValue, GetBlackjackText());
+	SetText(BookieValue, GetBookieText());
 	SetText(ItemsValue, GetItemsText());
 	RefreshUpgrades();
 }
@@ -426,4 +427,15 @@ FText UGSRunSummaryWidget::GetItemsText() const
 		}
 	}
 	return Parts.IsEmpty() ? NSLOCTEXT("GSRunSummary", "NoItems", "None") : FText::Join(FText::FromString(TEXT(", ")), Parts);
+}
+
+FText UGSRunSummaryWidget::GetBookieText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetBookieBets() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoBookie", "None");
+	}
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Bookie", "{0} bets, {1} won, ${2} staked"),
+		FText::AsNumber(Stats->GetBookieBets()), FText::AsNumber(Stats->GetBookieBetsWon()), FText::AsNumber(Stats->GetBookieCashStaked()));
 }

@@ -566,22 +566,7 @@ bool AGSBlackjackTable::HasNextDeckForTest()
 TArray<AGSEventSpot*> AGSBlackjackTable::PickSpots(TArray<AGSEventSpot*> Spots, const TArray<const AGSEventSpot*>& Used, FRandomStream& Stream, int32 Count,
 	float MinSpacing, EGSQuarter InQuarter)
 {
-	AGSEventSpot::SortByLocation(Spots);
-	TArray<AGSEventSpot*> Candidates = Spots.FilterByPredicate([&Used, InQuarter](const AGSEventSpot* Spot)
-	{
-		return Spot->GetQuarter() == InQuarter && !Used.Contains(Spot);
-	});
-	TArray<AGSEventSpot*> Picked;
-	while (Picked.Num() < Count)
-	{
-		AGSEventSpot* Spot = AGSEventSpot::TakeSpaced(Candidates, Picked, Stream, MinSpacing);
-		if (!Spot)
-		{
-			break; // fewer free spots in the quarter than tables
-		}
-		Picked.Add(Spot);
-	}
-	return Picked;
+	return AGSEventSpot::PickFreeInQuarter(MoveTemp(Spots), Used, Stream, Count, MinSpacing, InQuarter); // Prompt 86: shared
 }
 
 TArray<AGSBlackjackTable*> AGSBlackjackTable::GetAll(const UWorld* World)

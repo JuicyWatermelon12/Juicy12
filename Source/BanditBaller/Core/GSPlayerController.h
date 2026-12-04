@@ -15,6 +15,8 @@ class UGSSlotMachineWidget;
 class UGSBlackjackWidget;
 class AGSSlotMachine;
 class AGSBlackjackTable;
+class AGSBookie;
+class UGSBookieWidget;
 class UUserWidget;
 
 /**
@@ -70,6 +72,9 @@ public:
 	/** Prompt 85: the blackjack prompt and screen (local player; created at BeginPlay). */
 	UGSBlackjackWidget* GetBlackjackWidget() const { return BlackjackWidget; }
 
+	/** Prompt 86: the bookie prompt, screen, bet tracker and result pop-up (local player; created at BeginPlay). */
+	UGSBookieWidget* GetBookieWidget() const { return BookieWidget; }
+
 	/**
 	 * The Use input (E, gamepad D-pad up; Prompt 85): use the nearest usable thing in reach (UGSUseSubsystem::FindUsable: a
 	 * slot machine or a blackjack table). False if none is in reach or it was refused.
@@ -84,6 +89,9 @@ public:
 
 	/** Prompt 85: open Table (AGSGameMode::OpenBlackjackTable pauses the game) and show its screen. False if refused. TODO(co-op). */
 	bool UseBlackjackTable(AGSBlackjackTable* Table);
+
+	/** Prompt 86: open Bookie (AGSGameMode::OpenBookie pauses the game) and show his screen. False if refused. TODO(co-op). */
+	bool UseBookie(AGSBookie* Bookie);
 
 	/** The run summary after death (local player; null until ClientShowRunSummary). */
 	UGSRunSummaryWidget* GetRunSummaryWidget() const { return RunSummaryWidget; }
@@ -162,6 +170,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGSBlackjackWidget> BlackjackWidget;
+
+	/** Prompt 86: the bookie widget (UGSBookieWidget builds its own layout; a WBP child may restyle it). */
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UGSBookieWidget> BookieWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGSBookieWidget> BookieWidget;
 
 	/** Damage GE used by gs.Damage.Self and gs.KillAll (GE_Damage, SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Debug")

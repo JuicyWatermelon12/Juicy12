@@ -16,6 +16,7 @@ class UGSComboComponent;
 class UGSShieldComponent;
 class UGSSecondWindComponent;
 class UGSItemComponent;
+class UGSBookieBetComponent;
 
 /** Prompt 77: run cash changed (new amount, change). */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGSOnRunCashChanged, int32 /*NewRunCash*/, int32 /*Delta*/);
@@ -66,6 +67,9 @@ public:
 
 	/** Prompt 78: the items this run (UGSItemComponent::GrantItem). */
 	UGSItemComponent* GetItemComponent() const { return Items; }
+
+	/** Prompt 86: the bookie bet (run state; UGSBookieBetComponent). */
+	UGSBookieBetComponent* GetBookieBetComponent() const { return BookieBets; }
 
 	/**
 	 * Prompt 61g, Leech on light cops: count one crowd kill; true on every KillsPerHeal-th (the kill that heals once), the
@@ -119,6 +123,10 @@ public:
 	class AGSBlackjackTable* GetActiveBlackjackTable() const;
 	void SetActiveBlackjackTable(class AGSBlackjackTable* Table);
 
+	// --- Prompt 86: the bookie whose screen is open (run state; set only by AGSGameMode::Open/CloseBookie) ---
+	class AGSBookie* GetActiveBookie() const;
+	void SetActiveBookie(class AGSBookie* Bookie);
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities")
 	TObjectPtr<UGSAbilitySystemComponent> AbilitySystemComponent;
@@ -144,6 +152,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Items")
 	TObjectPtr<UGSItemComponent> Items;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Casino")
+	TObjectPtr<UGSBookieBetComponent> BookieBets;
+
 private:
 	FGSAbilitySetGrantedHandles StartupAbilitySetHandles;
 	bool bStartupAbilitySetGranted = false;
@@ -159,4 +170,5 @@ private:
 
 	TWeakObjectPtr<class AGSSlotMachine> ActiveSlotMachine;
 	TWeakObjectPtr<class AGSBlackjackTable> ActiveBlackjackTable;
+	TWeakObjectPtr<class AGSBookie> ActiveBookie;
 };
