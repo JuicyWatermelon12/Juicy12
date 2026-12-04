@@ -1912,3 +1912,39 @@ that whole speed along the wall; input up to 70° into the wall; for every start
   the same moves before the fix).
 - **Decided here, to confirm:** the 70° approach limit (`WallRunMaxApproachAngle`); a run started from a slower diagonal
   approach after a slide-hop keeps the whole hop speed along the wall.
+
+### Prompt 82 — Momentum
+A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
+- **The item** (`DA_Upgrade_Momentum`, a copy of Wall Run's data): "Momentum", "+{Value}% damage per m/s over running
+  speed" (`BaseValue` 0.02, `DisplayScale` 100: "+2%"), × the rarity multiplier, grants add up, no limit, a movement item.
+  Effect `GE_Upgrade_Momentum` (`UGSUpgradeEffect_Momentum`: additive on the new attribute `Momentum`). DA_ItemPool holds
+  11 items.
+- **The bonus** (`GSCombat::GetMomentumBonus` / `GetMomentumMultiplier`, `Combat/GSCriticalHit`): Momentum × every 1 m/s
+  the player's avatar moves (flat) faster than their current MoveSpeed attribute, so plain running gives nothing (the Move
+  Speed card raises the bar too); slides, hops, ramps, the dash and wall runs give it.
+- **Where it applies:** where every hit lands, at that moment, so the speed is read when the hit lands (a bullet, a card or
+  a stick in flight uses the speed at impact): `UGSAttributeSet::PostGameplayEffectExecute` multiplies the incoming damage
+  by the attacker's multiplier (from the effect's instigator ASC; never for damage to oneself) before the shields and
+  Armor, and `UGSCrowdSubsystem::DamageCop` does the same for a light guard. So every source of the player's damage gets
+  it (the gun, the seven weapons, Powder Keg, Spiked Jacket), × the Damage stat already in the amount; crits multiply as
+  before. Enemies have no Momentum (×1). The damage numbers and run stats show the boosted amount.
+- **HUD:** `UGSUpgradeIconWidget::SetLit` (a bright frame and icon tint, `LitFrameColor`, `LitIconTint`); the HUD lights
+  the Momentum item's icon every frame while the bonus is above zero.
+- **Debug:** `gs.Item.Grant Momentum [Rarity]`.
+- **Test** `Items.Momentum` (three checks, see `docs/reference/tests.md`). Measured: pistol 45 and Dynamite 40 without the
+  item, standing; the same standing and at running speed with one Momentum; at 9 m/s over running speed 53.10 (×1.180) and
+  47.20 (×1.180); with two, 61.20 and 54.40 (×1.360).
+- **Tests run:** Items (3), `Balance.TimeToKill` and `Upgrades.StatUpgrades`, while working and once before the commit: all
+  pass. No test changed.
+- **PIE check** (L_Town_Graybox, its centre target dummy, one Common Momentum, an editor script holding the input, the
+  slide key and jumping on each landing): a pistol hit standing 35 m away dealt 45; then a slide-hop chain toward it reached
+  1,800 cm/s (9 m/s over running), and a hit 25 m away dealt 53.1 (×1.18). The first tries on the Strip had no target
+  (neither Python nor `summon` could place a dummy there), so the check moved to the town, which has dummies.
+- **Decided here, to confirm:**
+  - The multiplier is applied where the hit lands (the attribute set and `DamageCop`), not where each weapon computes its
+    damage, so the speed is the one at impact, and every source, the Spiked Jacket and Powder Keg included, gets it
+    without changes to each weapon.
+  - It multiplies the hit before a riot shield or Armor (on an enemy: none; Armor is the player's only).
+  - The bar is the current MoveSpeed (the Move Speed card included), as the prompt says.
+  - The icon lights by color only; no "Momentum +X%" readout on the HUD.
+

@@ -29,6 +29,7 @@
 //   gs.Crowd.RunRoute <S> X1 Y1 X2 Y2 ...               measuring aid: run a looped route (Prompt 67b)
 //   gs.Crowd.Hold <N> [Round]                           keep N light cops alive (Prompt 61i, measuring); cvar gs.Debug.AutoFire
 //   gs.Slots.Show [0|1] / gs.Slots.Spin <low|mid|high> [N]  mark the slot machines / spin at the nearest (Prompt 79)
+//   gs.Blackjack.Show [0|1] / gs.Blackjack.Deck <cards>  mark the blackjack tables / set the next deal's cards (Prompt 85)
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -251,6 +252,18 @@ namespace GSCheats
 		TEXT("gs.Slots.Spin"),
 		TEXT("Prompt 79: spin a bet at the slot machine nearest the player (any distance; pays from run cash, as the screen does). Usage: gs.Slots.Spin <low|mid|high> [Count=1]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("SlotsSpin"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs BlackjackShowCommand(
+		TEXT("gs.Blackjack.Show"),
+		TEXT("Prompt 85: mark this run's blackjack tables (a tall ice-white cylinder, the table's number, quarter and stake prices) and list them with their distance. Usage: gs.Blackjack.Show [0|1] (no argument toggles)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BlackjackShow"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs BlackjackDeckCommand(
+		TEXT("gs.Blackjack.Deck"),
+		TEXT("Prompt 85 (tests and checks): the next deal at any table deals these cards first, in order (player, dealer face up, player, dealer face down, then every draw), then a shuffled deck. Ranks A 2..10 J Q K, optional suit s h d c. Usage: gs.Blackjack.Deck 8 8 10 6 3 10 10 (no cards clears it)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BlackjackDeck"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

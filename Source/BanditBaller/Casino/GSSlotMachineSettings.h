@@ -130,17 +130,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Cash", meta = (ClampMin = "0"))
 	float JackpotMultiplier = 5.f;
 
-	/** On a Legendary item, the chance (0..1) it is a Legendary-only item (Second Wind) when one can be given. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0", ClampMax = "1"))
-	float LegendaryOnlyChance = 0.25f;
-
-	/** The first item of a run is one of FirstItemChoices (Dash or Extra Jump), each equally likely. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Items")
-	bool bFirstItemIsMovement = true;
-
-	/** Prompt 80: the items the run's first item is picked from (Dash, Extra Jump). Empty = every movement item (bMovementItem). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Items")
-	TArray<TObjectPtr<UGSUpgradeData>> FirstItemChoices;
+	// Prompt 85: the item pick's rules (LegendaryOnlyChance, bFirstItemIsMovement, FirstItemChoices) moved to DA_ItemPool
+	// (UGSItemPool::PickPrize), shared by every gambling game.
 
 	/** Real seconds the reels spin before the result shows (the game is paused). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Screen", meta = (ClampMin = "0", Units = "s"))

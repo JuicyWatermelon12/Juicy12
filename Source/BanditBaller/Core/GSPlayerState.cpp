@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSPlayerState.h"
+#include "GSBlackjackTable.h"
 #include "GSSlotMachine.h"
 #include "GSAbilitySystemComponent.h"
 #include "GSAttributeSet.h"
@@ -127,4 +128,14 @@ AGSSlotMachine* AGSPlayerState::GetActiveSlotMachine() const
 void AGSPlayerState::SetActiveSlotMachine(AGSSlotMachine* Machine)
 {
 	ActiveSlotMachine = Machine;
+}
+
+AGSBlackjackTable* AGSPlayerState::GetActiveBlackjackTable() const
+{
+	return ActiveBlackjackTable.Get();
+}
+
+void AGSPlayerState::SetActiveBlackjackTable(AGSBlackjackTable* Table)
+{
+	ActiveBlackjackTable = Table;
 }

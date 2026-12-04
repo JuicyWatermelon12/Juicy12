@@ -39,6 +39,7 @@
 #include "GSSecondWindComponent.h"
 #include "GSShieldComponent.h"
 #include "GSSlotMachine.h"
+#include "GSBlackjackTable.h"
 #include "GSGameplayAbility_Dash.h"
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
@@ -359,6 +360,56 @@ int32 UGSDebugLibrary::SpinNearestSlotMachine(AGSPlayerController* PC, const FSt
 	return Spins;
 #else
 	return 0;
+#endif
+}
+
+void UGSDebugLibrary::ShowBlackjackTables(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSBlackjackTable::AreMarkersShown() : bShow != 0;
+	AGSBlackjackTable::SetShowMarkers(bNewShow);
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const TArray<AGSBlackjackTable*> Tables = AGSBlackjackTable::GetAll(PC ? PC->GetWorld() : nullptr);
+	FString Text = FString::Printf(TEXT("gs.Blackjack.Show %d: %d blackjack table(s)"), bNewShow ? 1 : 0, Tables.Num());
+	for (const AGSBlackjackTable* Table : Tables)
+	{
+		const FVector L = Table->GetActorLocation();
+		FString Prices;
+		for (int32 i = 0; i < Table->GetNumStakes(); ++i)
+		{
+			Prices += FString::Printf(TEXT("%s$%d (%d deals)"), i > 0 ? TEXT(", ") : TEXT(""), Table->GetStakePrice(i), Table->GetStakeDeals(i));
+		}
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away; stakes %s"), *Table->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f, *Prices);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(205, 235, 255), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::SetBlackjackDeck(const FString& Cards)
+{
+#if !UE_BUILD_SHIPPING
+	TArray<uint8> Parsed;
+	if (!GSBlackjack::ParseCards(Cards, Parsed))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Blackjack.Deck: can't read \"%s\" (ranks A 2..10 J Q K, optional suit s h d c: \"8 8 10 6 3 10 10\")."), *Cards);
+		return false;
+	}
+	AGSBlackjackTable::SetNextDeckForTest(Parsed);
+	FString Names;
+	for (const uint8 Card : Parsed)
+	{
+		Names += GSBlackjack::GetCardName(Card) + TEXT(" ");
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("gs.Blackjack.Deck: the next deal deals %s(player, dealer up, player, dealer down, then draws), then a shuffled deck."),
+		Parsed.IsEmpty() ? TEXT("nothing set ") : *Names);
+	return true;
+#else
+	return false;
 #endif
 }
 
@@ -1384,18 +1435,13 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 		}
 		SpinNearestSlotMachine(PC, Args[0], Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : 1);
 	}
-	else if (Command == TEXT("SlotsShow"))
+	else if (Command == TEXT("BlackjackShow"))
 	{
-		ShowSlotMachines(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+		ShowBlackjackTables(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
 	}
-	else if (Command == TEXT("SlotsSpin"))
+	else if (Command == TEXT("BlackjackDeck"))
 	{
-		if (Args.Num() < 1)
-		{
-			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Slots.Spin <low|mid|high> [Count=1]"));
-			return;
-		}
-		SpinNearestSlotMachine(PC, Args[0], Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : 1);
+		SetBlackjackDeck(FString::Join(Args, TEXT(" ")));
 	}
 	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{

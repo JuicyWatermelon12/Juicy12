@@ -197,6 +197,10 @@ public:
 	void RecordCashBanked(int32 Amount);
 	/** Prompt 79: one slot machine spin: its price, the cash it paid back (0 if none) and whether it gave an item. */
 	void RecordSlotSpin(int32 Price, int32 CashWon, bool bItem);
+	/** Prompt 85: run cash put on a blackjack stake (bNewDeal: a deal's first stake, else a double or a split). */
+	void RecordBlackjackStake(int32 Amount, bool bNewDeal);
+	/** Prompt 85: a blackjack deal paid CashWon back (pushes and naturals) and ItemsWon items. */
+	void RecordBlackjackPayout(int32 CashWon, int32 ItemsWon);
 	/** Health the players removed from enemies, from Source (run total, by source, and that round by source). */
 	void AddDamageDealt(float Amount, EGSDamageSource Source = EGSDamageSource::Other, int32 Round = 0);
 	/** An enemy dropped a health orb (run and round). */
@@ -249,6 +253,12 @@ public:
 	int32 GetSlotCashSpent() const { return SlotCashSpent; }
 	int32 GetSlotCashWon() const { return SlotCashWon; }
 	int32 GetSlotItemsWon() const { return SlotItemsWon; }
+
+	/** Prompt 85: blackjack deals this run, the run cash staked (doubles and splits included), the cash paid back and the items won (TODO(co-op): not replicated). */
+	int32 GetBlackjackDeals() const { return BlackjackDeals; }
+	int32 GetBlackjackCashStaked() const { return BlackjackCashStaked; }
+	int32 GetBlackjackCashWon() const { return BlackjackCashWon; }
+	int32 GetBlackjackItemsWon() const { return BlackjackItemsWon; }
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetDamageDealt() const { return DamageDealt; }
@@ -345,6 +355,12 @@ protected:
 	int32 SlotCashSpent = 0;
 	int32 SlotCashWon = 0;
 	int32 SlotItemsWon = 0;
+
+	/** Prompt 85 (not replicated, TODO(co-op)). */
+	int32 BlackjackDeals = 0;
+	int32 BlackjackCashStaked = 0;
+	int32 BlackjackCashWon = 0;
+	int32 BlackjackItemsWon = 0;
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	float DamageDealt = 0.f;

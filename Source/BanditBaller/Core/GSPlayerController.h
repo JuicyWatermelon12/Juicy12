@@ -12,6 +12,9 @@ class UGSHUDWidget;
 class UGSUpgradeChoiceWidget;
 class UGSRunSummaryWidget;
 class UGSSlotMachineWidget;
+class UGSBlackjackWidget;
+class AGSSlotMachine;
+class AGSBlackjackTable;
 class UUserWidget;
 
 /**
@@ -64,11 +67,23 @@ public:
 	/** Prompt 79: the slot machine prompt and screen (local player; created at BeginPlay). */
 	UGSSlotMachineWidget* GetSlotMachineWidget() const { return SlotMachineWidget; }
 
+	/** Prompt 85: the blackjack prompt and screen (local player; created at BeginPlay). */
+	UGSBlackjackWidget* GetBlackjackWidget() const { return BlackjackWidget; }
+
 	/**
-	 * Prompt 79, the Use input (E): open the slot machine in reach (AGSGameMode::OpenSlotMachine pauses the game) and show its
-	 * screen. False if none is in reach or it was refused. TODO(co-op): calls the GameMode directly.
+	 * The Use input (E, gamepad D-pad up; Prompt 85): use the nearest usable thing in reach (UGSUseSubsystem::FindUsable: a
+	 * slot machine or a blackjack table). False if none is in reach or it was refused.
 	 */
-	bool TryUseSlotMachine();
+	bool TryUse();
+
+	/**
+	 * Prompt 79 (85: called by TryUse through IGSUsable): open Machine (AGSGameMode::OpenSlotMachine pauses the game) and show
+	 * its screen. False if refused. TODO(co-op): calls the GameMode directly.
+	 */
+	bool UseSlotMachine(AGSSlotMachine* Machine);
+
+	/** Prompt 85: open Table (AGSGameMode::OpenBlackjackTable pauses the game) and show its screen. False if refused. TODO(co-op). */
+	bool UseBlackjackTable(AGSBlackjackTable* Table);
 
 	/** The run summary after death (local player; null until ClientShowRunSummary). */
 	UGSRunSummaryWidget* GetRunSummaryWidget() const { return RunSummaryWidget; }
@@ -140,6 +155,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGSSlotMachineWidget> SlotMachineWidget;
+
+	/** Prompt 85: the blackjack prompt and screen (UGSBlackjackWidget builds its own layout; a WBP child may restyle it). */
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UGSBlackjackWidget> BlackjackWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGSBlackjackWidget> BlackjackWidget;
 
 	/** Damage GE used by gs.Damage.Self and gs.KillAll (GE_Damage, SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Debug")

@@ -319,7 +319,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> ShoulderSwapAction;
 
-	/** Prompt 79: press to use what is in reach (a slot machine: AGSPlayerController::TryUseSlotMachine). IA_Use, E. */
+	/** Prompt 79: press to use what is in reach, the nearest first (AGSPlayerController::TryUse: a slot machine, a blackjack table). IA_Use, E, gamepad D-pad up. */
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> UseAction;
 

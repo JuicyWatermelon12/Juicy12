@@ -115,6 +115,10 @@ public:
 	class AGSSlotMachine* GetActiveSlotMachine() const;
 	void SetActiveSlotMachine(class AGSSlotMachine* Machine);
 
+	// --- Prompt 85: the blackjack table whose screen is open (run state; set only by AGSGameMode::Open/CloseBlackjackTable) ---
+	class AGSBlackjackTable* GetActiveBlackjackTable() const;
+	void SetActiveBlackjackTable(class AGSBlackjackTable* Table);
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities")
 	TObjectPtr<UGSAbilitySystemComponent> AbilitySystemComponent;
@@ -154,4 +158,5 @@ private:
 	int32 RunCashBanked = 0;
 
 	TWeakObjectPtr<class AGSSlotMachine> ActiveSlotMachine;
+	TWeakObjectPtr<class AGSBlackjackTable> ActiveBlackjackTable;
 };

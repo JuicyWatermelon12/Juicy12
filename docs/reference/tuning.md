@@ -198,10 +198,24 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   rarity weights Common / Rare / Epic / Legendary 70 / 22 / 7 / 1, 35 / 40 / 20 / 5, 0 / 0 / 80 / 20 (Luck multiplies
   Rare, Epic and Legendary by 1 + Luck). `PriceRaisePerSpin` 20% per spin of that bet on that machine (rounded to whole
   dollars, at most $1,000,000,000). Cash win: the bet × `CashWinMin` 1.25 to `CashWinMax` 2.5; `JackpotChance` 5% of cash
-  wins pay × `JackpotMultiplier` 5. `LegendaryOnlyChance` 25% of Legendary items are a Legendary-only item (Second Wind).
-  `bFirstItemIsMovement` on (the run's first item is one of `FirstItemChoices`, since Prompt 80 Dash and Extra Jump, even odds). `SpinDuration` 1.5 s (real time).
+  wins pay × `JackpotMultiplier` 5. Since Prompt 85 the item pick's rules are on `DA_ItemPool` (`UGSItemPool::PickPrize`,
+  shared by every gambling game): `LegendaryOnlyChance` 25% of Legendary items are a Legendary-only item (Second Wind, Trample).
+  `bFirstItemIsMovement` on (the run's first item from any game is one of `FirstItemChoices`, since Prompt 80 Dash and Extra
+  Jump, even odds). `SpinDuration` 1.5 s (real time).
   The machine (`BP_GSSlotMachine`): the beacon 16 m tall, scaled 2.5 × 2.5 wide (about 50 cm); the coin ×1.5 at 19 m,
   turning 90°/s (`CoinTurnSpeed`); a green point light 8,000 with a 9 m radius, no shadows.
+- **Blackjack tables** (Prompt 85; `DA_BlackjackSettings` on BP_GSGameMode as `BlackjackSettings`; `TableClass`
+  BP_GSBlackjackTable): `TableCount` 3 per run on event spots of `Quarter` Diamonds that no slot machine uses, `MinSpacing`
+  40 m where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Stakes (`Stakes`, low / mid / high):
+  `StartPrice` $150 / $400 / $1,000, `SlotBetForRarity` 0 / 1 / 2; `PriceRaisePerDeal` 20% per deal of that stake at that
+  table (a split or a double pays the deal's price again, no raise). `DealerStandsOn` 17 (soft 17 included). A won hand:
+  `WinItems` 1 item, a doubled one `DoubledWinItems` 2, each rolled on its own: the slot bet's rarity weights (with Luck)
+  raised `RarityStepsUp` 1 step (low Rare 70 / Epic 22 / Legendary 8, mid 35 / 40 / 25, high Legendary 100); a natural
+  the item and the stake × `NaturalCashMultiplier` 2 back; a push the stake back; a prize with no item to give pays the
+  deal's price × `NoItemCashMultiplier` 2. The table (`BP_GSBlackjackTable`): SM_BlackjackTable 1.3 × 2.44 × 1 m (277
+  triangles), SM_BlackjackDealer 1.81 m (240), a box blocks pawns; the column SM_SlotBeacon with MI_Blackjack_Neon
+  (ice white, EmissiveStrength 12) 1.35 m behind, 16 m tall, scaled 2.5 × 2.5; SM_BlackjackDiamond (30 triangles) ×1.5 at
+  17.6 m, turning 60°/s (`DiamondTurnSpeed`); an ice-white point light 8,000 with a 9 m radius, no shadows.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color

@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "GSEventSpot.h"
 #include "GSSlotMachineSettings.h"
+#include "GSUsable.h"
 #include "GSSlotMachine.generated.h"
 
 class AGSPlayerState;
@@ -60,8 +61,8 @@ struct FGSSlotResult
  * Each machine keeps its own bet prices: a spin of a bet raises that bet's price on this machine by PriceRaisePerSpin.
  * Spin pays from the player's run cash (AGSPlayerState::TrySpendRunCash), rolls on the run stream (the outcome, the cash
  * multiplier, the item's rarity with the player's Luck, the item) and pays out: cash through AddRunCash, an item through
- * UGSItemComponent::GrantItem (PickItem leaves out what CanGrantItem refuses). The player uses it within UseRadius
- * (the Use input, E: AGSPlayerController::TryUseSlotMachine opens UGSSlotMachineWidget and pauses the game).
+ * UGSItemComponent::GrantItem (UGSItemPool::PickPrize leaves out what CanGrantItem refuses). The player uses it within UseRadius
+ * (the Use input, E or gamepad D-pad up: AGSPlayerController::TryUse -> UseSlotMachine opens UGSSlotMachineWidget and pauses the game).
  *
  * The look: SM_SlotMachine (blocks pawns), a tall neon beacon (SM_SlotBeacon) with a turning coin (SM_SlotCoin) on top and
  * a green light. gs.Slots.Show marks the machines.
@@ -69,7 +70,7 @@ struct FGSSlotResult
  * Authority only (the GameMode spawns it). TODO(co-op): not replicated; the screen calls the GameMode directly.
  */
 UCLASS()
-class BANDITBALLER_API AGSSlotMachine : public AActor
+class BANDITBALLER_API AGSSlotMachine : public AActor, public IGSUsable
 {
 	GENERATED_BODY()
 
@@ -77,6 +78,8 @@ public:
 	AGSSlotMachine();
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** Set up on a spot (prices from Settings, its number and quarter). */
 	void InitMachine(const UGSSlotMachineSettings* InSettings, const AGSEventSpot* InSpot, int32 InIndex);
@@ -95,7 +98,10 @@ public:
 	int32 GetBetSpins(int32 BetIndex) const { return BetSpins.IsValidIndex(BetIndex) ? BetSpins[BetIndex] : 0; }
 
 	/** True if Pawn stands within the use distance. */
-	bool IsInUseRange(const APawn* Pawn) const;
+	virtual bool IsInUseRange(const APawn* Pawn) const override;
+
+	/** Prompt 85 (IGSUsable): open this machine's screen (AGSPlayerController::UseSlotMachine). */
+	virtual bool UseBy(AGSPlayerController* Controller) override;
 
 	/**
 	 * One spin of BetIndex for Player: pays the price from run cash (false and nothing changes if it can't), raises the
@@ -103,13 +109,7 @@ public:
 	 */
 	bool Spin(AGSPlayerState* Player, int32 BetIndex, FGSSlotResult& OutResult);
 
-	/**
-	 * The item a spin at Rarity gives Items' owner (null if none can be given), from Stream: every item of Pool that
-	 * CanGrantItem accepts, equally likely. On a Legendary, one time in LegendaryOnlyChance a Legendary-only item. The run's
-	 * first item (Items has no grant yet) is one of FirstItemChoices (Dash, Extra Jump), each equally likely. Pure apart from Stream.
-	 */
-	static const UGSUpgradeData* PickItem(FRandomStream& Stream, const UGSItemPool& Pool, const UGSItemComponent& Items,
-		EGSUpgradeRarity Rarity, const UGSSlotMachineSettings& Settings, bool* bOutFirstItem = nullptr);
+	// Prompt 85: the item a spin gives is picked by UGSItemPool::PickPrize (shared with the blackjack tables).
 
 	/**
 	 * Count spots from Spots for the machines, from Stream: one in each suit quarter first (Diamonds, Hearts, Clubs, Spades),

@@ -108,6 +108,10 @@ void UGSRunStats::ResetStats(double InRunStartTime)
 	SlotCashSpent = 0;
 	SlotCashWon = 0;
 	SlotItemsWon = 0;
+	BlackjackDeals = 0;
+	BlackjackCashStaked = 0;
+	BlackjackCashWon = 0;
+	BlackjackItemsWon = 0;
 	DamageDealt = 0.f;
 	DamageTaken = 0.f;
 	XPEarned = 0;
@@ -248,6 +252,26 @@ void UGSRunStats::RecordSlotSpin(int32 Price, int32 CashWon, bool bItem)
 		SlotCashSpent += FMath::Max(Price, 0);
 		SlotCashWon += FMath::Max(CashWon, 0);
 		SlotItemsWon += bItem ? 1 : 0;
+		Changed();
+	}
+}
+
+void UGSRunStats::RecordBlackjackStake(int32 Amount, bool bNewDeal)
+{
+	if (CanWrite())
+	{
+		BlackjackDeals += bNewDeal ? 1 : 0;
+		BlackjackCashStaked += FMath::Max(Amount, 0);
+		Changed();
+	}
+}
+
+void UGSRunStats::RecordBlackjackPayout(int32 CashWon, int32 ItemsWon)
+{
+	if (CanWrite())
+	{
+		BlackjackCashWon += FMath::Max(CashWon, 0);
+		BlackjackItemsWon += FMath::Max(ItemsWon, 0);
 		Changed();
 	}
 }
@@ -459,6 +483,7 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Cash earned:    %d\n")
 		TEXT("Cash spent:     %d\n")
 		TEXT("Slot machines:  %d spins, $%d bet, $%d won, %d items\n")
+		TEXT("Blackjack:      %d deals, $%d staked, $%d won, %d items\n")
 		TEXT("Damage dealt:   %.0f\n")
 		TEXT("Damage taken:   %.0f\n")
 		TEXT("XP earned:      %d\n")
@@ -467,6 +492,6 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Damage by source: %s\n")
 		TEXT("Health orbs:    %d dropped, %d collected, %.0f health healed%s"),
 		FMath::FloorToInt(Seconds / 60.f), FMath::FloorToInt(FMath::Fmod(Seconds, 60.f)), Seconds, RunEndTime > 0.0 ? TEXT(" [ended]") : TEXT(""),
-		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, DamageDealt, DamageTaken, XPEarned, LevelReached,
+		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, BlackjackDeals, BlackjackCashStaked, BlackjackCashWon, BlackjackItemsWon, DamageDealt, DamageTaken, XPEarned, LevelReached,
 		BestCombo, *DescribeDamageBySource(DamageDealtBySource), HealthOrbsDropped, HealthOrbsCollected, HealthHealedByOrbs, *RoundLines);
 }

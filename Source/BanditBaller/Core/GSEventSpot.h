@@ -50,6 +50,18 @@ public:
 	/** The colour the debug draw uses for a quarter (its sign colour on the Strip). */
 	static FColor GetQuarterDebugColor(EGSQuarter InQuarter);
 
+	/**
+	 * Prompt 85 (from the slot machines' placement, Prompt 79): sort Spots by position (X, then Y, then Z) and drop empty
+	 * entries, so picks don't depend on the level's actor order and the same seed picks the same spots.
+	 */
+	static void SortByLocation(TArray<AGSEventSpot*>& Spots);
+
+	/**
+	 * Prompt 85 (from Prompt 79): take one spot from Candidates (removed from them), random on Stream among those at least
+	 * MinSpacing (flat) from every spot of Picked; where none is, the one farthest from them. Null if Candidates is empty.
+	 */
+	static AGSEventSpot* TakeSpaced(TArray<AGSEventSpot*>& Candidates, const TArray<AGSEventSpot*>& Picked, FRandomStream& Stream, float MinSpacing);
+
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Event Spot")
 	TObjectPtr<USceneComponent> Root;

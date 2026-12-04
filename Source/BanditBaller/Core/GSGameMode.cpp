@@ -11,6 +11,8 @@
 #include "GSPlayerState.h"
 #include "GSItemComponent.h"
 #include "GSItemPool.h"
+#include "GSBlackjackSettings.h"
+#include "GSBlackjackTable.h"
 #include "GSSlotMachine.h"
 #include "GSSlotMachineSettings.h"
 #include "GSEventSpot.h"
@@ -513,7 +515,7 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 
 	// TODO(co-op): M6 shows the other players who is choosing while the party is paused.
 	// Prompt 79: an open slot machine screen pauses the game too (always).
-	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen();
+	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen() || IsAnyBlackjackTableOpen(); // Prompt 85: a table too
 	if (bWantPause == bPausedForUpgradeChoice)
 	{
 		return;
@@ -528,7 +530,7 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 		bPausedForUpgradeChoice = false;
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] Game %s for the upgrade choice%s."), bPausedForUpgradeChoice ? TEXT("paused") : TEXT("unpaused"),
-		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : TEXT(""));
+		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : IsAnyBlackjackTableOpen() ? TEXT(" / a blackjack table") : TEXT(""));
 }
 
 void AGSGameMode::SetPlayerLevelForDebug(AGSPlayerState* Player, int32 Level)
@@ -993,6 +995,8 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 	// Prompt 79: this run's slot machines (first rolls on the fresh stream, so the same seed gives the same five), placed
 	// before the crowd's grid is built.
 	PlaceSlotMachines();
+	// Prompt 85: this run's blackjack tables, on Diamonds spots the machines left free (the stream's next rolls).
+	PlaceBlackjackTables();
 	// The light cops don't outlive a run (Prompt 61g); the crowd's grid is built now (Prompt 61h: not in the frame round 1
 	// starts, ~130 ms in the town).
 	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
@@ -1035,6 +1039,7 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 			if (AGSPlayerState* MutablePS = Cast<AGSPlayerState>(PS))
 			{
 				CloseSlotMachine(MutablePS); // Prompt 79: no spins after the run
+				CloseBlackjackTable(MutablePS, true); // Prompt 85: nor deals
 			}
 		}
 	}
@@ -1647,7 +1652,7 @@ bool AGSGameMode::OpenSlotMachine(AGSPlayerState* Player, AGSSlotMachine* Machin
 	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
 	if (!Player || !IsValid(Machine) || !Pawn || (Health && Health->IsDead()) || !Machine->IsInUseRange(Pawn)
-		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine())
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable())
 	{
 		return false;
 	}
@@ -1687,6 +1692,130 @@ bool AGSGameMode::IsAnySlotMachineOpen() const
 		{
 			const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
 			if (GSPS && GSPS->GetActiveSlotMachine())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+// ---------------------------------------------------------------------------
+// Blackjack tables (Prompt 85)
+// ---------------------------------------------------------------------------
+
+void AGSGameMode::PlaceBlackjackTables()
+{
+	UWorld* World = GetWorld();
+	// The last run's tables go (their screens close first; a half-played deal is dropped).
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			if (AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS); GSPS && GSPS->GetActiveBlackjackTable())
+			{
+				CloseBlackjackTable(GSPS, true);
+			}
+		}
+	}
+	for (AGSBlackjackTable* Old : AGSBlackjackTable::GetAll(World))
+	{
+		Old->Destroy();
+	}
+
+	const UGSBlackjackSettings* Settings = GetBlackjackSettings();
+	const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+	if (!Settings || !Settings->TableClass || Settings->TableCount <= 0 || Spots.IsEmpty())
+	{
+		return; // no settings, or a map without event spots (the hub, the tests' town)
+	}
+	TArray<const AGSEventSpot*> Used;
+	for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+	{
+		Used.Add(Machine->GetSpot());
+	}
+	const TArray<AGSEventSpot*> Picked = AGSBlackjackTable::PickSpots(Spots, Used, RunStream, Settings->TableCount, Settings->MinSpacing, Settings->Quarter);
+	FString Placed;
+	for (int32 i = 0; i < Picked.Num(); ++i)
+	{
+		const AGSEventSpot* Spot = Picked[i];
+		FVector Location = Spot->GetActorLocation();
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSBlackjackGround), false);
+		if (World->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 300.f), Location - FVector(0.f, 0.f, 500.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			Location = Hit.ImpactPoint;
+		}
+		// The player's side faces the plaza (the map's centre), as the machines do.
+		const FVector ToCentre = FVector(-Location.X, -Location.Y, 0.f);
+		const FRotator Rotation = ToCentre.SizeSquared() > FMath::Square(500.f) ? ToCentre.Rotation() : Spot->GetActorRotation();
+		AGSBlackjackTable* Table = World->SpawnActorDeferred<AGSBlackjackTable>(Settings->TableClass, FTransform(Rotation, Location), nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Table)
+		{
+			continue;
+		}
+		Table->InitTable(Settings, Spot, i + 1);
+		Table->FinishSpawning(FTransform(Rotation, Location));
+		Placed += FString::Printf(TEXT("%s%s at (%.0f, %.0f)"), Placed.IsEmpty() ? TEXT("") : TEXT(", "), *Table->Describe(), Location.X, Location.Y);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[blackjack] %d blackjack table(s) on %d free %s spots: %s"), Picked.Num(),
+		Spots.FilterByPredicate([&Used, Settings](const AGSEventSpot* S) { return S->GetQuarter() == Settings->Quarter && !Used.Contains(S); }).Num(),
+		*AGSEventSpot::GetQuarterName(Settings->Quarter), *Placed);
+}
+
+bool AGSGameMode::OpenBlackjackTable(AGSPlayerState* Player, AGSBlackjackTable* Table)
+{
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	const AController* Controller = Player ? Player->GetOwningController() : nullptr;
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
+	if (!Player || !IsValid(Table) || !Pawn || (Health && Health->IsDead()) || !Table->IsInUseRange(Pawn)
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable())
+	{
+		return false;
+	}
+	const UGSUpgradeComponent* Upgrades = Player->GetUpgradeComponent();
+	if (Upgrades && Upgrades->HasOpenOffer())
+	{
+		return false; // the level-up pick comes first
+	}
+	Player->SetActiveBlackjackTable(Table);
+	UE_LOG(LogBanditBaller, Log, TEXT("[blackjack] %s opened %s (run cash $%d)."), *Player->GetName(), *Table->Describe(), Player->GetRunCash());
+	UpdateUpgradeChoicePause();
+	return true;
+}
+
+bool AGSGameMode::CloseBlackjackTable(AGSPlayerState* Player, bool bForce)
+{
+	AGSBlackjackTable* Table = Player ? Player->GetActiveBlackjackTable() : nullptr;
+	if (!Table)
+	{
+		return true;
+	}
+	if (Table->IsDealInProgress())
+	{
+		if (!bForce)
+		{
+			return false; // a deal can't be left half-played
+		}
+		Table->AbandonDeal();
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[blackjack] %s closed %s."), *Player->GetName(), *Table->Describe());
+	Player->SetActiveBlackjackTable(nullptr);
+	UpdateUpgradeChoicePause();
+	return true;
+}
+
+bool AGSGameMode::IsAnyBlackjackTableOpen() const
+{
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
+			if (GSPS && GSPS->GetActiveBlackjackTable())
 			{
 				return true;
 			}

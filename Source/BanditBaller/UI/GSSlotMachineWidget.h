@@ -16,9 +16,9 @@ class UWidget;
  * Prompt 79: a slot machine's prompt and screen (AGSPlayerController adds it at start, above the HUD, below the choice
  * screen). Its layout is built in C++ (no designer tree needed; a WBP child may restyle it through the defaults below).
  *
- * - Prompt: while the player stands in a machine's use range (AGSSlotMachine::FindUsable) with the screen closed,
+ * - Prompt: while the player stands in a machine's use range (and it is the nearest usable thing: UGSUseSubsystem) with the screen closed,
  *   "[E] Play the slot machine" shows at the bottom of the screen.
- * - Screen: AGSPlayerController::TryUseSlotMachine opens it after AGSGameMode::OpenSlotMachine (which pauses the game). It
+ * - Screen: AGSPlayerController::UseSlotMachine opens it after AGSGameMode::OpenSlotMachine (which pauses the game). It
  *   shows the machine, the run cash, three reels, the last result and the three bets with their prices and odds (the
  *   player's Luck in the rarity shares). A bet the player can't afford is greyed out. A spin (a bet button or 1 / 2 / 3)
  *   calls AGSGameMode::SpinSlotMachine at once and spins the reels for SpinDuration (real time, the game is paused), then
@@ -76,9 +76,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Slot Machine|Input")
 	TArray<FKey> BetKeysAlt = { EKeys::NumPadOne, EKeys::NumPadTwo, EKeys::NumPadThree };
 
-	/** Keys that close the screen (the Use key E, Esc, gamepad B). */
+	/** Keys that close the screen (the Use keys E and gamepad D-pad up, Esc, gamepad B). */
 	UPROPERTY(EditDefaultsOnly, Category = "Slot Machine|Input")
-	TArray<FKey> CloseKeys = { EKeys::E, EKeys::Escape, EKeys::Gamepad_FaceButton_Right };
+	TArray<FKey> CloseKeys = { EKeys::E, EKeys::Escape, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_DPad_Up };
 
 	/** Rarity colours (the cards'). */
 	UPROPERTY(EditDefaultsOnly, Category = "Slot Machine")

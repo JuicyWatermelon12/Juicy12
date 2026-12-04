@@ -19,6 +19,9 @@
 #include "GSRunSummaryWidget.h"
 #include "GSSlotMachine.h"
 #include "GSSlotMachineWidget.h"
+#include "GSBlackjackTable.h"
+#include "GSBlackjackWidget.h"
+#include "GSUsable.h"
 #include "GSPlayerState.h"
 #include "HAL/IConsoleManager.h"
 
@@ -101,6 +104,12 @@ void AGSPlayerController::BeginPlay()
 		if (SlotMachineWidget)
 		{
 			SlotMachineWidget->AddToPlayerScreen(5);
+		}
+		// Prompt 85: the blackjack prompt and screen, beside it (only one casino screen is ever open).
+		BlackjackWidget = CreateWidget<UGSBlackjackWidget>(this, BlackjackWidgetClass ? BlackjackWidgetClass.Get() : UGSBlackjackWidget::StaticClass());
+		if (BlackjackWidget)
+		{
+			BlackjackWidget->AddToPlayerScreen(5);
 		}
 	}
 }
@@ -365,11 +374,18 @@ void AGSPlayerController::GSAimAt(float X, float Y, float Z)
 #endif
 }
 
-bool AGSPlayerController::TryUseSlotMachine()
+bool AGSPlayerController::TryUse()
+{
+	// Prompt 85: the nearest usable thing in reach. TODO(co-op): a client needs a Server RPC here (M6).
+	AActor* Target = UGSUseSubsystem::FindUsableFor(GetPawn());
+	IGSUsable* Usable = Cast<IGSUsable>(Target);
+	return Usable && Usable->UseBy(this);
+}
+
+bool AGSPlayerController::UseSlotMachine(AGSSlotMachine* Machine)
 {
 	// Prompt 79. TODO(co-op): a client needs a Server RPC here (M6).
 	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
-	AGSSlotMachine* Machine = AGSSlotMachine::FindUsable(GetPawn());
 	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
 	if (!PS || !Machine || !GameMode || !GameMode->OpenSlotMachine(PS, Machine))
 	{
@@ -378,6 +394,21 @@ bool AGSPlayerController::TryUseSlotMachine()
 	if (SlotMachineWidget)
 	{
 		SlotMachineWidget->OpenScreen();
+	}
+	return true;
+}
+
+bool AGSPlayerController::UseBlackjackTable(AGSBlackjackTable* Table)
+{
+	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
+	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	if (!PS || !Table || !GameMode || !GameMode->OpenBlackjackTable(PS, Table))
+	{
+		return false;
+	}
+	if (BlackjackWidget)
+	{
+		BlackjackWidget->OpenScreen();
 	}
 	return true;
 }

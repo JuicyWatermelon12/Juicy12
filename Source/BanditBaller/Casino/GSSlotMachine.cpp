@@ -13,6 +13,7 @@
 #include "GSGameState.h"
 #include "GSItemComponent.h"
 #include "GSItemPool.h"
+#include "GSPlayerController.h"
 #include "GSPlayerState.h"
 #include "GSRunRandom.h"
 #include "GSRunStats.h"
@@ -21,46 +22,6 @@
 namespace
 {
 	bool GSlotMachineMarkersShown = false;
-
-	/** The flat distance from Location to the nearest of Picked (a big number if none). */
-	float SlotSpotNearestPicked(const FVector& Location, const TArray<AGSEventSpot*>& Picked)
-	{
-		float Best = TNumericLimits<float>::Max();
-		for (const AGSEventSpot* Other : Picked)
-		{
-			Best = FMath::Min(Best, FVector::Dist2D(Location, Other->GetActorLocation()));
-		}
-		return Best;
-	}
-
-	/** One spot from Candidates (removed from them): random among those MinSpacing from Picked, else the farthest. */
-	AGSEventSpot* PickSpacedSlotSpot(TArray<AGSEventSpot*>& Candidates, const TArray<AGSEventSpot*>& Picked, FRandomStream& Stream, float MinSpacing)
-	{
-		if (Candidates.IsEmpty())
-		{
-			return nullptr;
-		}
-		TArray<int32> Spaced;
-		int32 Farthest = 0;
-		float FarthestDistance = -1.f;
-		for (int32 i = 0; i < Candidates.Num(); ++i)
-		{
-			const float Distance = SlotSpotNearestPicked(Candidates[i]->GetActorLocation(), Picked);
-			if (Distance >= MinSpacing)
-			{
-				Spaced.Add(i);
-			}
-			if (Distance > FarthestDistance)
-			{
-				FarthestDistance = Distance;
-				Farthest = i;
-			}
-		}
-		const int32 Index = Spaced.Num() > 0 ? Spaced[Stream.RandRange(0, Spaced.Num() - 1)] : Farthest;
-		AGSEventSpot* Spot = Candidates[Index];
-		Candidates.RemoveAt(Index);
-		return Spot;
-	}
 }
 
 AGSSlotMachine::AGSSlotMachine()
@@ -149,6 +110,29 @@ void AGSSlotMachine::Tick(float DeltaSeconds)
 #endif
 }
 
+void AGSSlotMachine::BeginPlay()
+{
+	Super::BeginPlay();
+	if (UGSUseSubsystem* Use = UGSUseSubsystem::Get(this))
+	{
+		Use->Register(this); // Prompt 85: the Use input finds it
+	}
+}
+
+void AGSSlotMachine::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UGSUseSubsystem* Use = UGSUseSubsystem::Get(this))
+	{
+		Use->Unregister(this);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+bool AGSSlotMachine::UseBy(AGSPlayerController* Controller)
+{
+	return Controller && Controller->UseSlotMachine(this);
+}
+
 bool AGSSlotMachine::IsInUseRange(const APawn* Pawn) const
 {
 	if (!Pawn || !Settings)
@@ -193,7 +177,7 @@ bool AGSSlotMachine::Spin(AGSPlayerState* Player, int32 BetIndex, FGSSlotResult&
 
 	if (Roll.Outcome == EGSSlotOutcome::Item)
 	{
-		const UGSUpgradeData* Item = Pool && Items ? PickItem(Stream, *Pool, *Items, Roll.Rarity, *S, &OutResult.bFirstItem) : nullptr;
+		const UGSUpgradeData* Item = Pool && Items ? Pool->PickPrize(Stream, *Items, Roll.Rarity, &OutResult.bFirstItem) : nullptr;
 		OutResult.ItemValue = Item ? Items->GrantItem(Item, Roll.Rarity, TEXT("SlotMachine")) : 0.f;
 		if (Item && OutResult.ItemValue > 0.f)
 		{
@@ -240,57 +224,10 @@ bool AGSSlotMachine::Spin(AGSPlayerState* Player, int32 BetIndex, FGSSlotResult&
 	return true;
 }
 
-const UGSUpgradeData* AGSSlotMachine::PickItem(FRandomStream& Stream, const UGSItemPool& Pool, const UGSItemComponent& Items,
-	EGSUpgradeRarity Rarity, const UGSSlotMachineSettings& Settings, bool* bOutFirstItem)
-{
-	if (bOutFirstItem)
-	{
-		*bOutFirstItem = false;
-	}
-	TArray<const UGSUpgradeData*> Normal;
-	TArray<const UGSUpgradeData*> LegendaryOnly;
-	TArray<const UGSUpgradeData*> Movement;
-	for (const UGSUpgradeData* Item : Pool.Items)
-	{
-		if (!Item || !Item->IsItem() || Normal.Contains(Item) || LegendaryOnly.Contains(Item) || !Items.CanGrantItem(Item, Rarity))
-		{
-			continue; // at its limit, or a Legendary-only item at another rarity
-		}
-		(Item->bLegendaryOnly ? LegendaryOnly : Normal).Add(Item);
-		// Prompt 80: the first item's choices are listed (Dash, Extra Jump; Wall Kick is a movement item but not one of them).
-		if (Settings.FirstItemChoices.IsEmpty() ? Item->bMovementItem : Settings.FirstItemChoices.Contains(Item))
-		{
-			Movement.Add(Item);
-		}
-	}
-
-	// The run's first item is Dash or Extra Jump (FirstItemChoices), each equally likely, at the rarity rolled.
-	if (Settings.bFirstItemIsMovement && Items.GetRunGrants() == 0 && Movement.Num() > 0)
-	{
-		if (bOutFirstItem)
-		{
-			*bOutFirstItem = true;
-		}
-		return Movement[Stream.RandRange(0, Movement.Num() - 1)];
-	}
-
-	// A Legendary is a Legendary-only item one time in four (LegendaryOnlyChance), when one can be given.
-	const bool bLegendaryOnly = Rarity == EGSUpgradeRarity::Legendary && LegendaryOnly.Num() > 0
-		&& (Normal.IsEmpty() || Stream.FRand() < Settings.LegendaryOnlyChance);
-	const TArray<const UGSUpgradeData*>& From = bLegendaryOnly ? LegendaryOnly : Normal;
-	return From.Num() > 0 ? From[Stream.RandRange(0, From.Num() - 1)] : nullptr;
-}
-
 TArray<AGSEventSpot*> AGSSlotMachine::PickSpots(TArray<AGSEventSpot*> Spots, FRandomStream& Stream, int32 Count, float MinSpacing)
 {
-	Spots.RemoveAll([](const AGSEventSpot* Spot) { return Spot == nullptr; });
 	// A fixed order (the level's actor order is not something to rely on), so the same seed picks the same spots.
-	Spots.Sort([](const AGSEventSpot& A, const AGSEventSpot& B)
-	{
-		const FVector LA = A.GetActorLocation();
-		const FVector LB = B.GetActorLocation();
-		return LA.X != LB.X ? LA.X < LB.X : (LA.Y != LB.Y ? LA.Y < LB.Y : LA.Z < LB.Z);
-	});
+	AGSEventSpot::SortByLocation(Spots);
 
 	TArray<AGSEventSpot*> Picked;
 	for (const EGSQuarter Suit : { EGSQuarter::Diamonds, EGSQuarter::Hearts, EGSQuarter::Clubs, EGSQuarter::Spades })
@@ -300,7 +237,7 @@ TArray<AGSEventSpot*> AGSSlotMachine::PickSpots(TArray<AGSEventSpot*> Spots, FRa
 			break;
 		}
 		TArray<AGSEventSpot*> InQuarter = Spots.FilterByPredicate([Suit](const AGSEventSpot* Spot) { return Spot->GetQuarter() == Suit; });
-		if (AGSEventSpot* Spot = PickSpacedSlotSpot(InQuarter, Picked, Stream, MinSpacing))
+		if (AGSEventSpot* Spot = AGSEventSpot::TakeSpaced(InQuarter, Picked, Stream, MinSpacing))
 		{
 			Picked.Add(Spot);
 		}
@@ -308,7 +245,7 @@ TArray<AGSEventSpot*> AGSSlotMachine::PickSpots(TArray<AGSEventSpot*> Spots, FRa
 	TArray<AGSEventSpot*> Rest = Spots.FilterByPredicate([&Picked](AGSEventSpot* Spot) { return !Picked.Contains(Spot); });
 	while (Picked.Num() < Count)
 	{
-		AGSEventSpot* Spot = PickSpacedSlotSpot(Rest, Picked, Stream, MinSpacing);
+		AGSEventSpot* Spot = AGSEventSpot::TakeSpaced(Rest, Picked, Stream, MinSpacing);
 		if (!Spot)
 		{
 			break;

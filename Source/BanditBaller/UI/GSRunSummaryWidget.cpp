@@ -168,6 +168,7 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(SeedValue, GetSeedText());
 	SetText(WeaponsValue, GetWeaponsText());
 	SetText(SlotsValue, GetSlotsText());
+	SetText(BlackjackValue, GetBlackjackText());
 	SetText(ItemsValue, GetItemsText());
 	RefreshUpgrades();
 }
@@ -395,6 +396,18 @@ FText UGSRunSummaryWidget::GetSlotsText() const
 	}
 	return FText::Format(NSLOCTEXT("GSRunSummary", "Slots", "{0} spins, ${1} bet, ${2} won"),
 		FText::AsNumber(Stats->GetSlotSpins()), FText::AsNumber(Stats->GetSlotCashSpent()), FText::AsNumber(Stats->GetSlotCashWon()));
+}
+
+FText UGSRunSummaryWidget::GetBlackjackText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetBlackjackDeals() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoBlackjack", "None");
+	}
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Blackjack", "{0} deals, ${1} staked, ${2} won, {3} items"),
+		FText::AsNumber(Stats->GetBlackjackDeals()), FText::AsNumber(Stats->GetBlackjackCashStaked()), FText::AsNumber(Stats->GetBlackjackCashWon()),
+		FText::AsNumber(Stats->GetBlackjackItemsWon()));
 }
 
 FText UGSRunSummaryWidget::GetItemsText() const

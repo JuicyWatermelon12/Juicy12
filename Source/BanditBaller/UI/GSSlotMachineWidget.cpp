@@ -20,6 +20,7 @@
 #include "GSPlayerState.h"
 #include "GSUpgradeData.h"
 #include "GSUpgradePool.h"
+#include "GSUsable.h"
 #include "Styling/CoreStyle.h"
 
 namespace
@@ -506,7 +507,8 @@ void UGSSlotMachineWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	// The prompt: a machine in reach, the player alive and nothing else on screen.
 	const APawn* Pawn = GetOwningPlayerPawn();
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
-	const bool bShow = Pawn && !(Health && Health->IsDead()) && AGSSlotMachine::FindUsable(Pawn) != nullptr;
+	// Prompt 85: only while a machine is the nearest usable thing (what the Use input would use).
+	const bool bShow = Pawn && !(Health && Health->IsDead()) && Cast<AGSSlotMachine>(UGSUseSubsystem::FindUsableFor(Pawn)) != nullptr;
 	if (bShow != bPromptShown && PromptRoot)
 	{
 		bPromptShown = bShow;

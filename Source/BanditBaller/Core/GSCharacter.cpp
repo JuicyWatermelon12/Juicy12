@@ -509,7 +509,7 @@ void AGSCharacter::OnUse()
 {
 	if (AGSPlayerController* PC = Cast<AGSPlayerController>(GetController()))
 	{
-		PC->TryUseSlotMachine(); // Prompt 79: the only usable thing so far
+		PC->TryUse(); // Prompt 85: the nearest usable thing (a slot machine, a blackjack table)
 	}
 }
 

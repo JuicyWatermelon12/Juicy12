@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "A dash keeps your speed" (Prompt 84), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Blackjack tables" (Prompt 85), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -21,17 +21,18 @@ Size on every weapon (75), Raise the Stakes (76), run cash with banking at the r
 abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
 first gambling event and the only source of items; they end the cards-and-items block), then the new movement items:
 Wall Kick (80), Wall Run (81), Momentum (82) and Trample (83): Prompt 70's design (71–83) is built; since Prompt 84 a dash
-keeps the speed it began with. The game starts in the hub
+keeps the speed it began with. Prompt 85 added the second gambling event, three blackjack tables a run in Diamonds (the
+item pick is now shared on DA_ItemPool; the Use input takes the nearest usable thing and has a gamepad button). The game
+starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 84 ran the Movement and Abilities tests, `Upgrades.DashCharge` and
-`Upgrades.MoveSpeedSlideDash` (all pass).
+(Prompt 77's run cash). Prompt 85 ran `Casino.Blackjack`, the Items tests and `Economy.RunCash` (all pass).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-- **Next** (Prompt 70's design is built): the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
+- **Next** (Prompt 70's design is built): the other gambling games (bookies in Clubs, the poker hand handed in in Hearts, the
   roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
 - **Later, not in this block:** the Black Market sells starting movement items, a wider starting pull range, extra rerolls
@@ -106,16 +107,23 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
 - **Items (Prompt 78):** item icons are the placeholder like the cards'; Spiked Jacket answers a ranged hit at any
   distance and has no hit effect of its own.
 - **Slot machines (Prompt 79):** no sound or animation beyond the text reels (the reels' suits are the font's emoji
-  hearts and clubs); the screen's layout is built in C++ (no WBP to restyle in the designer yet); the Use input has no
-  gamepad button; machines block pawns but are not in the NavMesh (full enemies bump round them; the crowd's grid is
+  hearts and clubs); the screen's layout is built in C++ (no WBP to restyle in the designer yet); the Use input's gamepad
+  button (D-pad up, Prompt 85) isn't shown on the prompt; machines block pawns but are not in the NavMesh (full
+  enemies bump round them; the crowd's grid is
   built after they stand, so guards walk round them); the prices and odds are the prompt's first pass (no balance yet);
   slot cash won is not counted as "cash earned" (it is listed apart on the run summary); in PIE, Esc may stop the session
   before the screen sees it (use E).
+- **Blackjack tables (Prompt 85):** no sound, no dealing animation (cards appear at once) and the dealer is a static mesh
+  (he doesn't move or deal); the screen's layout is built in C++; the cards' suits are the font's symbols (hearts and
+  diamonds draw as colour emoji); the prompt says "[E]" on a gamepad too; tables block pawns but are not in the NavMesh
+  (as the machines: full enemies bump round them, the crowd's grid walks round); the prices and the one-step rarity raise
+  are the prompt's first pass (no balance yet; a natural pays its item and twice the stake); a deal dropped by a new run
+  loses its stakes; blackjack cash won isn't "cash earned" (listed apart on the run summary).
 - **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
-  `M_Enemy_PatrolOfficer`); log lines say "light cops" and use code names; the Blender add-on is protocol 16 against the
-  server's 17; the `C4701` warning in `GSSpawnLocationFinder.cpp`; template code (`Content/ThirdPerson`, `Variant_*`,
+  `M_Enemy_PatrolOfficer`); log lines say "light cops" and use code names; the Blender add-on is protocol 17 against the
+  server's 18; the `C4701` warning in `GSSpawnLocationFinder.cpp`; template code (`Content/ThirdPerson`, `Variant_*`,
   `ABanditBallerPlayerController` as `AGSPlayerController`'s parent) is left in.
 - **Co-op gaps** (single-player only, `TODO(co-op)`): `docs/reference/coop.md`.
 
@@ -160,46 +168,17 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   specials in reach are hurt, not knocked down; it runs in the crowd's update and costs nothing below the speed.
 - **A dash keeps your speed** (Prompt 84): a dash ends at the larger of its own exit speed and the speed it began with
   (along the dash, up to the ramp cap, 2.5 × running speed); an air dash during a slide-hop keeps the hop going.
+- **Blackjack tables** (Prompt 85): three a run on Diamonds event spots no slot machine uses; three stakes from run cash
+  ($150 / $400 / $1,000, +20% a deal of that stake at that table; a split or a double costs the stake again, no raise); a
+  fresh fair deck each deal (Luck never touches the cards); the dealer stands on every 17; a win one item (a doubled win
+  two), its rarity a slot spin's at the same stake raised one step; a natural the item and the stake back doubled; a push
+  the stake back; a deal can't be left half-played. The item pick is shared by every gambling game; E (or gamepad D-pad
+  up) uses the nearest usable thing.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 82 — Momentum
-A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
-- **The item** (`DA_Upgrade_Momentum`, a copy of Wall Run's data): "Momentum", "+{Value}% damage per m/s over running
-  speed" (`BaseValue` 0.02, `DisplayScale` 100: "+2%"), × the rarity multiplier, grants add up, no limit, a movement item.
-  Effect `GE_Upgrade_Momentum` (`UGSUpgradeEffect_Momentum`: additive on the new attribute `Momentum`). DA_ItemPool holds
-  11 items.
-- **The bonus** (`GSCombat::GetMomentumBonus` / `GetMomentumMultiplier`, `Combat/GSCriticalHit`): Momentum × every 1 m/s
-  the player's avatar moves (flat) faster than their current MoveSpeed attribute, so plain running gives nothing (the Move
-  Speed card raises the bar too); slides, hops, ramps, the dash and wall runs give it.
-- **Where it applies:** where every hit lands, at that moment, so the speed is read when the hit lands (a bullet, a card or
-  a stick in flight uses the speed at impact): `UGSAttributeSet::PostGameplayEffectExecute` multiplies the incoming damage
-  by the attacker's multiplier (from the effect's instigator ASC; never for damage to oneself) before the shields and
-  Armor, and `UGSCrowdSubsystem::DamageCop` does the same for a light guard. So every source of the player's damage gets
-  it (the gun, the seven weapons, Powder Keg, Spiked Jacket), × the Damage stat already in the amount; crits multiply as
-  before. Enemies have no Momentum (×1). The damage numbers and run stats show the boosted amount.
-- **HUD:** `UGSUpgradeIconWidget::SetLit` (a bright frame and icon tint, `LitFrameColor`, `LitIconTint`); the HUD lights
-  the Momentum item's icon every frame while the bonus is above zero.
-- **Debug:** `gs.Item.Grant Momentum [Rarity]`.
-- **Test** `Items.Momentum` (three checks, see `docs/reference/tests.md`). Measured: pistol 45 and Dynamite 40 without the
-  item, standing; the same standing and at running speed with one Momentum; at 9 m/s over running speed 53.10 (×1.180) and
-  47.20 (×1.180); with two, 61.20 and 54.40 (×1.360).
-- **Tests run:** Items (3), `Balance.TimeToKill` and `Upgrades.StatUpgrades`, while working and once before the commit: all
-  pass. No test changed.
-- **PIE check** (L_Town_Graybox, its centre target dummy, one Common Momentum, an editor script holding the input, the
-  slide key and jumping on each landing): a pistol hit standing 35 m away dealt 45; then a slide-hop chain toward it reached
-  1,800 cm/s (9 m/s over running), and a hit 25 m away dealt 53.1 (×1.18). The first tries on the Strip had no target
-  (neither Python nor `summon` could place a dummy there), so the check moved to the town, which has dummies.
-- **Decided here, to confirm:**
-  - The multiplier is applied where the hit lands (the attribute set and `DamageCop`), not where each weapon computes its
-    damage, so the speed is the one at impact, and every source, the Spiked Jacket and Powder Keg included, gets it
-    without changes to each weapon.
-  - It multiplies the hit before a riot shield or Armor (on an enemy: none; Armor is the player's only).
-  - The bar is the current MoveSpeed (the Move Speed card included), as the prompt says.
-  - The icon lights by color only; no "Momentum +X%" readout on the HUD.
 
 ### Prompt 83 — Trample
 A new Legendary-only movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it
@@ -271,3 +250,74 @@ the speed away and a dash during a hop ended the hop's carry.
   - The cap is read from GA_Slide's settings (`MaxRampSpeed` × the ratio), not a new dash setting, so the two can't drift;
     without a slide ability the dash keeps nothing.
   - A chain slide on a landing during the dash's last 0.1 s of i-frames is allowed (the change in GA_Slide above).
+
+### Prompt 85 — Blackjack tables
+The second gambling event in a run, after the slot machines, and built the same way: placed on event spots on the run
+stream, used with E, the game paused while its screen is open, paid from run cash, prizes from DA_ItemPool.
+- **Shared first:**
+  - The item pick (`AGSSlotMachine::PickItem`, Prompt 79) moved unchanged to `UGSItemPool::PickPrize`, with its rules
+    (`LegendaryOnlyChance`, `bFirstItemIsMovement`, `FirstItemChoices`: Dash, Extra Jump) now on DA_ItemPool instead of
+    DA_SlotMachineSettings. Every gambling game uses it; the slots draw the same numbers as before (`Items.SlotMachine`
+    passes unchanged apart from the call). The spot helpers moved to `AGSEventSpot` (`SortByLocation`, `TakeSpaced`).
+  - The Use input: `IGSUsable` (`Core/GSUsable.h`) with a registry, `UGSUseSubsystem`; `AGSPlayerController::TryUse` uses
+    the nearest usable thing in reach (flat distance), and each casino widget shows its prompt only while its own kind is
+    that nearest one. `IA_Use` has a gamepad button: D-pad up (`IMC_Default`); the screens close with it too.
+- **Where** (`AGSGameMode::PlaceBlackjackTables`, right after `PlaceSlotMachines` in `StartRun`): `TableCount` 3 tables on
+  event spots of `Quarter` Diamonds that no machine stands on (`AGSBlackjackTable::PickSpots`: sorted, then random on the
+  run stream, 40 m apart where the spots allow); the same seed gives the same three. They face the plaza.
+- **The table** (`AGSBlackjackTable`, `Casino/`; `BP_GSBlackjackTable`; `DA_BlackjackSettings` on BP_GSGameMode): Blender
+  placeholders in `Art/Blender/Casino.blend`: `SM_BlackjackTable` (a half-round table, green felt, a padded rail, wood
+  apron, chip tray and card shoe; 277 triangles) and `SM_BlackjackDealer` (a static dealer in a white shirt, black
+  waistcoat and red bow tie, 1.81 m, 240 triangles; a box blocks pawns, nothing can hurt him), an ice-white neon column
+  (`SM_SlotBeacon` with `MI_Blackjack_Neon`) with a turning diamond on top (`SM_BlackjackDiamond`, 30 triangles) and an
+  ice-white light. New materials `MI_Blackjack_Felt`, `_Rail`, `_Wood`, `_Chips`, `_Shirt`, `_Vest`, `_Hair`, `_Neon`
+  (the bow tie is `MI_House_Tie`).
+- **A deal** (`StartDeal` / `MakeMove`, rules in `Casino/GSBlackjack.h`): three stakes $150 / $400 / $1,000, +20% a deal
+  on that stake at that table only; a split or a double costs the deal's price again with no raise. A fresh 52-card deck
+  shuffled on the run stream each deal. Two cards each, the dealer's second face down; a natural on either side ends the
+  deal at once. Hit, Stand, Double (first two cards: one card, then it stands), Split (same rank, once per deal; each
+  hand gets its second card at once, hand 1's first; split aces get one card each and stand). The dealer draws to 17
+  and stands on every 17, soft included. A hand on 21 stands by itself.
+- **Payouts** (each hand on its own, `FinishDeal`): a win one item (a doubled win two, each rolled on its own), its
+  rarity the slot bet's roll at that stake (`SlotBetForRarity`, Luck included) raised one step; a natural (not after a
+  split) the item and twice the stake back; a push the stake back; a loss or bust nothing. Items through `PickPrize` and
+  `GrantItem` (source "Blackjack"). The cards never see Luck.
+- **The screen** (`UGSBlackjackWidget`, `UI/`, built in C++ like the slot machine's): the table, run cash, the dealer's
+  cards and total (the hole card face down until the hands are done), each hand with its cards, total, stake and what it
+  won, a marker on the hand being played, the moves (H / S / D / P, gamepad A / X / Y / RB; greyed out when not allowed
+  or not paid for) and the three stakes (1 / 2 / 3, gamepad D-pad left / down / right) with price and rarity shares. E,
+  Esc, gamepad B or D-pad up leaves, refused mid-deal ("Finish the hand first").
+- **Run stats and summary:** deals, cash staked (doubles and splits included), cash won (all cash paid back) and items
+  won (`RecordBlackjackStake` / `RecordBlackjackPayout`, `gs.Run.Stats`); WBP_RunSummary has a **Blackjack** row
+  (`BlackjackValue`) after Slot machines.
+- **Debug:** `gs.Blackjack.Show [0|1]` and `gs.Blackjack.Deck <cards>` (the next deal's cards first; also
+  `AGSBlackjackTable::SetNextDeckForTest` in tests).
+- **Test** `Casino.Blackjack` (five checks, see `docs/reference/tests.md`). Measured: three tables on Diamonds spots
+  beside two machines, the same for seed 8501 twice; a low win gave a Rare Dash (−$150, the stake $180 at that table
+  only); push ±0; bust −$216; a natural +$150 with an item; split aces −$360 with the 21 paid only its item; 8 8 split
+  with a double: two items and one, −$450; the dealer stood on A 6; 2,000 low wins Rare 70.5% / Epic 22.0% / Legendary
+  7.6%, no Common.
+- **Tests run:** `Casino.Blackjack`, the Items tests (4) and `Economy.RunCash`, while working and once before the commit:
+  all pass. `Items.SlotMachine` changed in one line: check 5 calls `UGSItemPool::PickPrize` (the pick moved; same check).
+- **PIE check** (the Strip, seed 635708060, god mode, round held): `gs.Blackjack.Show` listed tables at (19300, 9100),
+  (5200, 15400) and (10600, 1600) among 11 free Diamonds spots (the machines' Diamonds spot excluded). At Table 3 the
+  prompt showed within 2.5 m; E opened it and paused the game. With $6,000: low $150 (3 2 4 A = 20 against J 6 9, a
+  bust): the run's first item, a Legendary Dash; mid $400 (K K 20 against 17): an Epic Wall Run; high $1,000 (A 6,
+  doubled to 14 against 18): lost $2,000. Then `gs.Blackjack.Deck 8s 10h 8d 6c 3h 10s Kd Qc` and the low stake ($180):
+  split 8 8, doubled 11 to 21, stood on 18, the dealer drew to 26: a Rare Dash and a Rare Spiked Jacket for the doubled
+  hand and a Rare Momentum for the other ($720 staked). E mid-deal was refused; after the hand E closed it and unpaused.
+  Screenshots: `Saved/Screenshots/Prompt85/BlackjackTable.png` and `BlackjackScreen.png`.
+- **Decided here, to confirm:**
+  - The item pick's rules live on DA_ItemPool (the shared place), not on either game's settings.
+  - The Use input's gamepad button is D-pad up (A, B, X, Y and LB were taken); the prompts still say "[E]".
+  - A won item's rarity reads DA_SlotMachineSettings' bet weights (`SlotBetForRarity`), so the two can't drift apart.
+  - A hand on 21 stands by itself; a split deals both second cards at once (hand 1's first); a player natural ends the
+    deal without the dealer drawing; the dealer doesn't draw when every hand is bust; two naturals push (stake back, no
+    item).
+  - If no item can be given (every item at its limit), each missing prize pays the deal's price × 2 in run cash.
+  - "Cash won" counts all cash paid back (pushes and naturals' double stake).
+  - A deal can't be left; if the run ends under one (death can't happen while paused; a new run), it is dropped and its
+    stakes are lost.
+  - The tables face the plaza, 40 m apart where possible, Diamonds only (fewer free spots, fewer tables); the dealer is
+    a static mesh; the neon column's EmissiveStrength is 12 (white blooms more than the machines' green at 25).
+  - A test deck's cards are dealt first and removed once each from the fresh deck; repeats are allowed.

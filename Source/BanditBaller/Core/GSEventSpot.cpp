@@ -93,3 +93,46 @@ TArray<AGSEventSpot*> AGSEventSpot::GetAllInQuarter(const UWorld* World, EGSQuar
 	Spots.RemoveAll([InQuarter](const AGSEventSpot* Spot) { return Spot->GetQuarter() != InQuarter; });
 	return Spots;
 }
+
+void AGSEventSpot::SortByLocation(TArray<AGSEventSpot*>& Spots)
+{
+	Spots.RemoveAll([](const AGSEventSpot* Spot) { return Spot == nullptr; });
+	Spots.Sort([](const AGSEventSpot& A, const AGSEventSpot& B)
+	{
+		const FVector LA = A.GetActorLocation();
+		const FVector LB = B.GetActorLocation();
+		return LA.X != LB.X ? LA.X < LB.X : (LA.Y != LB.Y ? LA.Y < LB.Y : LA.Z < LB.Z);
+	});
+}
+
+AGSEventSpot* AGSEventSpot::TakeSpaced(TArray<AGSEventSpot*>& Candidates, const TArray<AGSEventSpot*>& Picked, FRandomStream& Stream, float MinSpacing)
+{
+	if (Candidates.IsEmpty())
+	{
+		return nullptr;
+	}
+	TArray<int32> Spaced;
+	int32 Farthest = 0;
+	float FarthestDistance = -1.f;
+	for (int32 i = 0; i < Candidates.Num(); ++i)
+	{
+		float Distance = TNumericLimits<float>::Max(); // to the nearest picked spot
+		for (const AGSEventSpot* Other : Picked)
+		{
+			Distance = FMath::Min(Distance, FVector::Dist2D(Candidates[i]->GetActorLocation(), Other->GetActorLocation()));
+		}
+		if (Distance >= MinSpacing)
+		{
+			Spaced.Add(i);
+		}
+		if (Distance > FarthestDistance)
+		{
+			FarthestDistance = Distance;
+			Farthest = i;
+		}
+	}
+	const int32 Index = Spaced.Num() > 0 ? Spaced[Stream.RandRange(0, Spaced.Num() - 1)] : Farthest;
+	AGSEventSpot* Spot = Candidates[Index];
+	Candidates.RemoveAt(Index);
+	return Spot;
+}

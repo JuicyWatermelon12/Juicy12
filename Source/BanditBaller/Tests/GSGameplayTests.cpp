@@ -136,6 +136,7 @@
 #include "GSMapBoundary.h"
 #include "GSEventSpot.h"
 #include "GSSlotMachine.h"
+#include "GSBlackjackTable.h"
 #include "GSSlotMachineSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -23269,7 +23270,7 @@ bool FGSItemsSlotMachineTest::RunTest(const FString& Parameters)
 		{
 			for (int32 i = 0; i < 750; ++i)
 			{
-				const UGSUpgradeData* Item = AGSSlotMachine::PickItem(Stream, *Pool, *Items, Rarity, *GameMode->GetSlotMachineSettings());
+				const UGSUpgradeData* Item = Pool->PickPrize(Stream, *Items, Rarity); // Prompt 85: the shared pick
 				++Picks;
 				NullPicks += Item ? 0 : 1;
 				LimitPicks += Item == Dash || Item == ExtraJump ? 1 : 0;
@@ -24400,6 +24401,245 @@ bool FGSMovementDashKeepsSpeedTest::RunTest(const FString& Parameters)
 		Player->OnDashFinished.Remove(S->DashHandle);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Blackjack tables (Prompt 85): placement, a deal's payouts, naturals, splits and doubles, the dealer's soft 17, the rarities
+// ---------------------------------------------------------------------------
+
+namespace GSBlackjackTests
+{
+	struct FBlackjackState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+	};
+
+	/** The next deal's cards (player, dealer up, player, dealer down, then the draws). */
+	void SetBlackjackTestDeck(const TCHAR* Cards)
+	{
+		TArray<uint8> Parsed;
+		GSBlackjack::ParseCards(Cards, Parsed);
+		AGSBlackjackTable::SetNextDeckForTest(Parsed);
+	}
+
+	/** Table Index (by number order), null if not placed. */
+	AGSBlackjackTable* BlackjackTestTable(int32 Index)
+	{
+		const TArray<AGSBlackjackTable*> Tables = AGSBlackjackTable::GetAll(GetPIEWorld());
+		return Tables.IsValidIndex(Index) ? Tables[Index] : nullptr;
+	}
+
+	TArray<const AGSEventSpot*> BlackjackTableSpotsNow()
+	{
+		TArray<const AGSEventSpot*> Spots;
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(GetPIEWorld()))
+		{
+			Spots.Add(Table->GetSpot());
+		}
+		return Spots;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoBlackjackTest, "BanditBaller.Casino.Blackjack", GSTests::TestFlags)
+bool FGSCasinoBlackjackTest::RunTest(const FString& Parameters)
+{
+	using namespace GSBlackjackTests;
+	TSharedRef<FBlackjackState> S = MakeShared<FBlackjackState>();
+	BeginPIE(this);
+
+	// 1) Three tables in Diamonds on spots no slot machine uses; the same seed gives the same three.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		struct FTestSpot { EGSQuarter Quarter; float X; float Y; };
+		const FTestSpot Layout[] = {
+			{ EGSQuarter::Diamonds, 9000.f, 9000.f }, { EGSQuarter::Diamonds, 5000.f, 11000.f }, { EGSQuarter::Diamonds, 11000.f, 4000.f },
+			{ EGSQuarter::Diamonds, 13000.f, 12000.f }, { EGSQuarter::Diamonds, 6000.f, 15000.f }, { EGSQuarter::Diamonds, 14000.f, 7000.f },
+			{ EGSQuarter::Hearts, 9000.f, -9000.f }, { EGSQuarter::Clubs, -9000.f, 9000.f }, { EGSQuarter::Spades, -9000.f, -9000.f },
+			{ EGSQuarter::Plaza, 0.f, 0.f } };
+		for (const FTestSpot& Entry : Layout)
+		{
+			AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector(Entry.X, Entry.Y, 0.f)));
+			Spot->Quarter = Entry.Quarter;
+			S->Spots.Add(Spot);
+		}
+		GameMode->RestartRunWithSeed(8501);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> First = BlackjackTableSpotsNow();
+		TArray<const AGSEventSpot*> MachineSpots;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+		{
+			MachineSpots.Add(Machine->GetSpot());
+		}
+		bool bAllDiamondsFree = First.Num() == 3;
+		FString Placed;
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World))
+		{
+			const AGSEventSpot* Spot = Table->GetSpot();
+			bAllDiamondsFree &= Spot && Spot->GetQuarter() == EGSQuarter::Diamonds && Table->GetQuarter() == EGSQuarter::Diamonds && !MachineSpots.Contains(Spot);
+			Placed += FString::Printf(TEXT("%s at (%.0f, %.0f) "), *Table->Describe(), Table->GetActorLocation().X, Table->GetActorLocation().Y);
+		}
+		const int32 DiamondMachines = MachineSpots.FilterByPredicate([](const AGSEventSpot* Spot) { return Spot && Spot->GetQuarter() == EGSQuarter::Diamonds; }).Num();
+		GameMode->RestartRunWithSeed(8502);
+		const TArray<const AGSEventSpot*> Other = BlackjackTableSpotsNow();
+		GameMode->RestartRunWithSeed(8501);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> Again = BlackjackTableSpotsNow();
+		AddInfo(FString::Printf(TEXT("Seed 8501: %s(%d machine(s) on Diamonds spots); seed 8502 %s; 8501 again the same: %s"), *Placed, DiamondMachines,
+			Other == First ? TEXT("the same") : TEXT("different"), Again == First ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Three tables, all on Diamonds spots no slot machine uses; the same seed gives the same three"),
+			bAllDiamondsFree && !First.Contains(nullptr) && DiamondMachines >= 1 && Again == First && AGSBlackjackTable::GetAll(World).Num() == 3);
+	});
+
+	// 2) A low-stake win gives one item (Rare or better) and raises that stake 20% at that table only; a push returns the
+	//    stake; a bust loses it.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		const TArray<AGSBlackjackTable*> Tables = AGSBlackjackTable::GetAll(GetPIEWorld());
+		if (!TestTrue(TEXT("Tables placed"), Tables.Num() == 3))
+		{
+			return;
+		}
+		AGSBlackjackTable* A = Tables[0];
+		AGSBlackjackTable* B = Tables[1];
+		PS->AddRunCash(100000, TEXT("Test"));
+
+		SetBlackjackTestDeck(TEXT("10 10 9 7")); // 19 against 17
+		int32 Cash = PS->GetRunCash();
+		const bool bDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackHand Win = A->GetDeal().Hands[0];
+		const int32 WinDelta = PS->GetRunCash() - Cash;
+		const bool bRareOrBetter = Win.Prizes.Num() == 1 && Win.Prizes[0].Item && Win.Prizes[0].Rarity >= EGSUpgradeRarity::Rare;
+		const int32 LowAfter = A->GetStakePrice(0);
+
+		SetBlackjackTestDeck(TEXT("10 10 8 8")); // 18 against 18
+		Cash = PS->GetRunCash();
+		const bool bPushDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackHand Push = A->GetDeal().Hands[0];
+		const int32 PushDelta = PS->GetRunCash() - Cash;
+
+		SetBlackjackTestDeck(TEXT("10 10 6 7 10")); // 16, a hit to 26
+		Cash = PS->GetRunCash();
+		const bool bBustDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Hit);
+		const FGSBlackjackHand Bust = A->GetDeal().Hands[0];
+		const int32 BustDelta = PS->GetRunCash() - Cash;
+
+		AddInfo(FString::Printf(TEXT("Win: %s, %d item(s) (%s %s), run cash %+d; A's low stake $150 -> $%d, A mid $%d, high $%d, B low $%d; push %s %+d; bust %s %+d (dealer drew %d)"),
+			*GSBlackjack::GetOutcomeName(Win.Outcome), Win.Prizes.Num(), Win.Prizes.Num() > 0 ? *UGSUpgradeData::GetRarityName(Win.Prizes[0].Rarity) : TEXT("-"),
+			Win.Prizes.Num() > 0 ? *GetNameSafe(Win.Prizes[0].Item) : TEXT("-"), WinDelta, LowAfter, A->GetStakePrice(1), A->GetStakePrice(2), B->GetStakePrice(0),
+			*GSBlackjack::GetOutcomeName(Push.Outcome), PushDelta, *GSBlackjack::GetOutcomeName(Bust.Outcome), BustDelta, A->GetDeal().DealerCards.Num() - 2));
+		TestTrue(TEXT("2) A low-stake win gives one item of Rare or better and raises that stake 20% at that table only; a push returns the stake; a bust loses it"),
+			bDealt && Win.Outcome == EGSBlackjackOutcome::Win && bRareOrBetter && WinDelta == -150 && LowAfter == 180 && A->GetStakePrice(1) == 400
+			&& A->GetStakePrice(2) == 1000 && B->GetStakePrice(0) == 150
+			&& bPushDealt && Push.Outcome == EGSBlackjackOutcome::Push && Push.Prizes.Num() == 0 && PushDelta == 0 && Push.CashBack == 180
+			&& bBustDealt && Bust.Outcome == EGSBlackjackOutcome::Bust && Bust.Prizes.Num() == 0 && BustDelta == -216);
+	});
+
+	// 3) A natural gives an item and twice the stake; a 21 on a split hand gives only the item.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBlackjackTable* B = BlackjackTestTable(1);
+		if (!TestNotNull(TEXT("Table 2"), B))
+		{
+			return;
+		}
+
+		SetBlackjackTestDeck(TEXT("A 10 K 7")); // A K against 10 7
+		int32 Cash = PS->GetRunCash();
+		const bool bNaturalDealt = B->StartDeal(PS, 0);
+		const FGSBlackjackDeal NaturalDeal = B->GetDeal();
+		const int32 NaturalDelta = PS->GetRunCash() - Cash;
+
+		SetBlackjackTestDeck(TEXT("A 10 A 7 K 9")); // split aces: A K = 21 and A 9 = 20, against 17
+		Cash = PS->GetRunCash();
+		const bool bSplitDealt = B->StartDeal(PS, 0) && B->MakeMove(PS, EGSBlackjackMove::Split);
+		const FGSBlackjackDeal SplitDeal = B->GetDeal();
+		const int32 SplitDelta = PS->GetRunCash() - Cash;
+		const FGSBlackjackHand* Hand21 = SplitDeal.Hands.Num() == 2 ? &SplitDeal.Hands[0] : nullptr;
+
+		AddInfo(FString::Printf(TEXT("Natural: %s (dealt at once: %s), %d item(s), $%d back, run cash %+d; split aces: %d hands, hand 1 %d = %s, %d item(s), $%d back; run cash %+d"),
+			NaturalDeal.Hands.Num() > 0 ? *GSBlackjack::GetOutcomeName(NaturalDeal.Hands[0].Outcome) : TEXT("-"), NaturalDeal.IsInProgress() ? TEXT("no") : TEXT("yes"),
+			NaturalDeal.GetTotalItems(), NaturalDeal.GetTotalCashBack(), NaturalDelta, SplitDeal.Hands.Num(), Hand21 ? GSBlackjack::GetTotal(Hand21->Cards) : 0,
+			Hand21 ? *GSBlackjack::GetOutcomeName(Hand21->Outcome) : TEXT("-"), Hand21 ? Hand21->Prizes.Num() : 0, Hand21 ? Hand21->CashBack : 0, SplitDelta));
+		TestTrue(TEXT("3) A natural gives an item and twice the stake back; a 21 on a split hand gives only the item"),
+			bNaturalDealt && !NaturalDeal.IsInProgress() && NaturalDeal.Hands.Num() == 1 && NaturalDeal.Hands[0].Outcome == EGSBlackjackOutcome::Natural
+			&& NaturalDeal.GetTotalItems() == 1 && NaturalDeal.Hands[0].CashBack == 300 && NaturalDelta == 150
+			&& bSplitDealt && !SplitDeal.IsInProgress() && Hand21 && GSBlackjack::GetTotal(Hand21->Cards) == 21 && Hand21->bFromSplit
+			&& Hand21->Outcome == EGSBlackjackOutcome::Win && Hand21->Prizes.Num() == 1 && Hand21->CashBack == 0 && SplitDelta == -360);
+	});
+
+	// 4) A split makes two hands paid for separately; each won hand gives its own item, a doubled win two.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBlackjackTable* C = BlackjackTestTable(2);
+		if (!TestNotNull(TEXT("Table 3"), C))
+		{
+			return;
+		}
+		const UGSItemComponent* Items = GetPlayerItems();
+		// 8 8 against 10 6: split; hand 1 gets 3 (11) and doubles to 21 with a 10; hand 2 gets 10 (18) and stands; the dealer
+		// draws a 10 to 26.
+		SetBlackjackTestDeck(TEXT("8 10 8 6 3 10 10 10"));
+		const int32 Cash = PS->GetRunCash();
+		const int32 GrantsBefore = Items->GetRunGrants();
+		const bool bSplit = C->StartDeal(PS, 0) && C->MakeMove(PS, EGSBlackjackMove::Split);
+		const int32 AfterSplit = PS->GetRunCash() - Cash;
+		const bool bCanDouble = C->CanMove(PS, EGSBlackjackMove::Double);
+		const bool bDoubled = C->MakeMove(PS, EGSBlackjackMove::Double);
+		const bool bStood = C->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackDeal& Deal = C->GetDeal();
+		const int32 Delta = PS->GetRunCash() - Cash;
+		const int32 Grants = Items->GetRunGrants() - GrantsBefore;
+		const bool bTwoHands = Deal.Hands.Num() == 2;
+		AddInfo(FString::Printf(TEXT("%s; run cash %+d after the split, %+d in all; hands' stakes $%d and $%d; items %d and %d; grants +%d"),
+			*C->DescribeDeal(), AfterSplit, Delta, bTwoHands ? Deal.Hands[0].Stake : 0, bTwoHands ? Deal.Hands[1].Stake : 0,
+			bTwoHands ? Deal.Hands[0].Prizes.Num() : 0, bTwoHands ? Deal.Hands[1].Prizes.Num() : 0, Grants));
+		TestTrue(TEXT("4) A split makes two hands paid for separately; each won hand gives its own item and a doubled win gives two"),
+			bSplit && AfterSplit == -300 && bCanDouble && bDoubled && bStood && bTwoHands && !Deal.IsInProgress()
+			&& Deal.Hands[0].bDoubled && Deal.Hands[0].Stake == 300 && Deal.Hands[1].Stake == 150
+			&& Deal.Hands[0].Outcome == EGSBlackjackOutcome::Win && Deal.Hands[1].Outcome == EGSBlackjackOutcome::Win
+			&& Deal.Hands[0].Prizes.Num() == 2 && Deal.Hands[1].Prizes.Num() == 1 && Delta == -450 && Grants == 3);
+	});
+
+	// 5) The dealer stands on a soft 17; 2,000 simulated low-stake wins: the rarities within 3 points of 70 / 22 / 8.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBlackjackTable* A = BlackjackTestTable(0);
+		if (!TestNotNull(TEXT("Table 1"), A))
+		{
+			return;
+		}
+		SetBlackjackTestDeck(TEXT("10 A 9 6 4")); // 19 against A 6 (soft 17); a 4 waits if the dealer drew
+		const bool bDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackDeal& Deal = A->GetDeal();
+		bool bSoft = false;
+		const int32 DealerTotal = GSBlackjack::GetTotal(Deal.DealerCards, &bSoft);
+
+		const UGSSlotMachineSettings* SlotSettings = GetGameMode()->GetSlotMachineSettings();
+		FRandomStream Stream(8550);
+		int32 Counts[4] = { 0, 0, 0, 0 };
+		const int32 Wins = 2000;
+		for (int32 i = 0; i < Wins; ++i)
+		{
+			++Counts[static_cast<int32>(AGSBlackjackTable::RollPrizeRarity(Stream, SlotSettings, 0, 0.f, A->GetSettings()->RarityStepsUp))];
+		}
+		const float Rare = Counts[1] / float(Wins), Epic = Counts[2] / float(Wins), Legendary = Counts[3] / float(Wins);
+		AddInfo(FString::Printf(TEXT("Dealer %d cards, %s%d, player %s; 2,000 low-stake wins: Common %d, Rare %.1f%%, Epic %.1f%%, Legendary %.1f%%"),
+			Deal.DealerCards.Num(), bSoft ? TEXT("soft ") : TEXT(""), DealerTotal, Deal.Hands.Num() > 0 ? *GSBlackjack::GetOutcomeName(Deal.Hands[0].Outcome) : TEXT("-"),
+			Counts[0], Rare * 100.f, Epic * 100.f, Legendary * 100.f));
+		TestTrue(TEXT("5) The dealer stands on a soft 17; 2,000 simulated low-stake wins are within 3 points of Rare 70 / Epic 22 / Legendary 8"),
+			bDealt && Deal.DealerCards.Num() == 2 && bSoft && DealerTotal == 17 && Deal.Hands[0].Outcome == EGSBlackjackOutcome::Win
+			&& SlotSettings && Counts[0] == 0 && FMath::Abs(Rare - 0.70f) <= 0.03f && FMath::Abs(Epic - 0.22f) <= 0.03f && FMath::Abs(Legendary - 0.08f) <= 0.03f);
+		AGSBlackjackTable::SetNextDeckForTest({});
 	});
 	EndPIE();
 	return true;

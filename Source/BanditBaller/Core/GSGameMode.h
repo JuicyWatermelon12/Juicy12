@@ -31,6 +31,8 @@ class UGSUpgradePool;
 class UGSItemPool;
 class UGSSlotMachineSettings;
 class AGSSlotMachine;
+class UGSBlackjackSettings;
+class AGSBlackjackTable;
 struct FGSSlotResult;
 class AGSPlayerState;
 class AGSPlayerState;
@@ -431,6 +433,33 @@ public:
 	/** True while any player has a machine's screen open. */
 	bool IsAnySlotMachineOpen() const;
 
+	// --- Blackjack tables (Prompt 85) ---
+
+	/** The blackjack tables' settings (DA_BlackjackSettings, or the test override); null = no tables. */
+	const UGSBlackjackSettings* GetBlackjackSettings() const { return BlackjackSettingsOverride ? BlackjackSettingsOverride.Get() : BlackjackSettings.Get(); }
+
+	/** Tests: use Settings instead of DA_BlackjackSettings until cleared (nullptr). */
+	void SetBlackjackSettingsOverride(const UGSBlackjackSettings* Settings) { BlackjackSettingsOverride = Settings; }
+
+	/**
+	 * Remove the last run's tables and put this run's on the event spots of the settings' quarter (Diamonds) that no slot
+	 * machine stands on (AGSBlackjackTable::PickSpots on the run stream). StartRun calls it right after PlaceSlotMachines, so
+	 * the same seed gives the same tables.
+	 */
+	void PlaceBlackjackTables();
+
+	/** Player opens Table's screen (in range, alive, not in GameOver, no other casino screen open): the game pauses until CloseBlackjackTable. */
+	bool OpenBlackjackTable(AGSPlayerState* Player, AGSBlackjackTable* Table);
+
+	/**
+	 * Player's table screen closes (the game unpauses unless something else holds it). Refused (false) while a deal is half
+	 * played, unless bForce (the run ended: the deal is dropped).
+	 */
+	bool CloseBlackjackTable(AGSPlayerState* Player, bool bForce = false);
+
+	/** True while any player has a table's screen open. */
+	bool IsAnyBlackjackTableOpen() const;
+
 	/**
 	 * Pause the game while any player has an open upgrade offer or a slot machine's screen open (Prompt 79), unpause when
 	 * none is left (called by UGSUpgradeComponent on every offer change and by Open/CloseSlotMachine). Only undoes a pause it
@@ -546,6 +575,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UGSSlotMachineSettings> SlotMachineSettingsOverride;
+
+	/** Prompt 85: the blackjack tables (DA_BlackjackSettings). */
+	UPROPERTY(EditDefaultsOnly, Category = "Casino")
+	TObjectPtr<UGSBlackjackSettings> BlackjackSettings;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSBlackjackSettings> BlackjackSettingsOverride;
 
 	/** Pause the game while an upgrade is being chosen (design rule; the choice screen relies on it). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")
