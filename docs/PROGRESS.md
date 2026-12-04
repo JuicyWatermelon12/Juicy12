@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Trample" (Prompt 83), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "A dash keeps your speed" (Prompt 84), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -20,11 +20,13 @@ and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards
 Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77), items (78: the seven
 abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
 first gambling event and the only source of items; they end the cards-and-items block), then the new movement items:
-Wall Kick (80), Wall Run (81), Momentum (82) and Trample (83): Prompt 70's design (71–83) is built. The game starts in the hub
+Wall Kick (80), Wall Run (81), Momentum (82) and Trample (83): Prompt 70's design (71–83) is built; since Prompt 84 a dash
+keeps the speed it began with. The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 83 ran the Items and Crowd tests (all pass).
+(Prompt 77's run cash). Prompt 84 ran the Movement and Abilities tests, `Upgrades.DashCharge` and
+`Upgrades.MoveSpeedSlideDash` (all pass).
 
 ## Next up
 
@@ -53,7 +55,9 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   Shields (when the ranged share and the Heavy / Grenadier limits are full). A still player dies fast (a Runner pack:
   about 3 s). Raise the Stakes has no cap; a round can now reach the 150-special purchase cap.
 - **Movement:** a ramp's speed carries into a long slide after it; chain slides re-apply the 1 s cooldown; at a very
-  high Move Speed a dash or slide skids round turned cover for a long way (it never passes through).
+  high Move Speed a dash or slide skids round turned cover for a long way (it never passes through); since Prompt 84 a
+  dash on the ground at hop or ramp speed is braked back to running speed by the ground as a slide's end is (only an air
+  dash during a hop keeps it to the landing); a plain air dash (no hop) keeps its speed but the air brakes it as usual.
 - **Wall Kick (Prompt 80):** the kick uses the air jump's puff and sound (no own assets, no kick animation); with no stick
   input a kick carries about 3–4 m (the 0.4 s with no air braking), so a gap much wider than that needs steering; the
   wall check is 48 rays (16 directions × 3 heights), so a thin pole can be missed; a kick off a guard or enemy isn't
@@ -154,32 +158,13 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Trample** (Prompt 83): a Legendary-only item (+30 damage × Damage per grant, no limit, a movement item); at 1.5 ×
   running speed every light guard within 1 m is knocked down for 1 s (no move, no touch) and hurt, not again for 1 s;
   specials in reach are hurt, not knocked down; it runs in the crowd's update and costs nothing below the speed.
+- **A dash keeps your speed** (Prompt 84): a dash ends at the larger of its own exit speed and the speed it began with
+  (along the dash, up to the ramp cap, 2.5 × running speed); an air dash during a slide-hop keeps the hop going.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 81e — Wall run diagonal start
-The user, coming back to a wall after a jump-off with W+A (wall on the left) or W+D (wall on the right), got no new run;
-only W alone started one. Cause: in the air the speed is capped at running speed, so a 45° approach has only ~70% of it
-along the wall, under the 90% a start needed. They chose (asked first): the whole air speed counts and the run goes at
-that whole speed along the wall; input up to 70° into the wall; for every start.
-- **The start** (`AGSCharacter::TryStartWallRun`): an air speed of at least `WallRunStartSpeedScale` 0.9 × running (the
-  whole horizontal speed, no longer only the part along the wall), moving along the wall at most `WallRunMaxApproachAngle`
-  70° into it (new; so the run has a direction: at least a third of the speed along it), and the move input within
-  `WallRunMaxInputAngle` 70° of the run direction toward the wall (was 50°) or `WallRunLeaveAngle` 30° away from it.
-- **The run** goes at that whole speed turned along the wall (`WallRunSpeed`; slide-hop speed included as before).
-- For every start: the first run of a jump and the repeat runs.
-- Unchanged: the run count per jump, the 0.3 s wait on the wall just left, the sidestep, the push-off, the time.
-- **Test changed:** `Movement.WallRunRepeat` gets check 4: back beside the wall moving 45° into it with W+A, a run starts
-  at the whole speed. Measured: 2 of 2 this jump, velocity (897, −4, 0) against a running speed of 900.
-- **Tests run:** Movement (4) and Items (2): all pass.
-- **PIE check** (the Strip, the Diamonds corner tower's plaza face, the wall on the left, two Wall Runs): a run, a jump
-  off, then W+A back toward the wall: the second run started while still coming in, at 891 cm/s along the wall (832 with
-  the same moves before the fix).
-- **Decided here, to confirm:** the 70° approach limit (`WallRunMaxApproachAngle`); a run started from a slower diagonal
-  approach after a slide-hop keeps the whole hop speed along the wall.
 
 ### Prompt 82 — Momentum
 A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
@@ -251,3 +236,38 @@ A new Legendary-only movement item, built like the items of Prompt 78 and in DA_
     their own 1 s per enemy; they are hurt only.
   - A knocked-down guard still takes room (the others walk round it, it isn't pushed).
   - One damage number per frame of trampling (all guards hit that frame), not one per pass.
+
+### Prompt 84 — A dash keeps your speed
+Before, a dash always ended at its own exit speed (running speed), so a dash in a slide-hop chain or after a ramp threw
+the speed away and a dash during a hop ended the hop's carry.
+- **The exit speed** (`AGSCharacter::GetDashExitSpeedFor`, fixed in `StartDash`): the larger of today's (min(ExitSpeed,
+  the dash speed) × the Move Speed ratio, 900) and the horizontal speed the dash began with (read before a slide ends,
+  and after a dash it interrupts), pointed along the dash, the kept part never past the ramp cap (GA_Slide's
+  `MaxRampSpeed` 2,250 × the ratio). `StopDash` sets it. Getters `GetDashEntrySpeed` / `GetDashExitSpeed`.
+- **In the air during a slide-hop** the dash no longer ends the hop (`DidDashKeepHop`): its friction override stays (the
+  dash adds and gives back its own), so there is no air braking above running speed until the landing, and a held or
+  just-pressed slide chains on at the landing. On the ground a dash still ends the hop.
+- **The chain slide after a late air dash:** GA_Dash keeps `State.Dashing` until its i-frames end (0.25 s, 0.1 s after
+  the move), which blocked a chain slide on a landing just after a dash. `UGSGameplayAbility_Slide::
+  DoesAbilitySatisfyTagRequirements` now lets a chain slide start through that tag once the dash's move is over (the other
+  blocks still apply). An ordinary slide press is blocked as before.
+- Unchanged: the distance, 0.15 s, the i-frames, charges and recharge, a dash ending a slide or a wall run; the dash
+  moves with the character's sweep, so walls and the map boundary still stop it.
+- **Test** `Movement.DashKeepsSpeed` (three checks, see `docs/reference/tests.md`). Measured: from a standstill 900; an air
+  dash during a hop at 1,800: exit 1,800.0 along the dash, the hop kept, landed at 1,800.0 and slid on; begun at the cap
+  2,250: exit 2,250.0 (and 2,250 from 3,250).
+- **Tests run:** Movement (5), Abilities (1), `Upgrades.DashCharge`, `Upgrades.MoveSpeedSlideDash`, while working and
+  once before the commit: all pass. No test changed.
+- **PIE check** (the Strip, `gs.Item.Grant Dash Legendary`, an editor script holding the input, the slide key and jumping
+  on each landing along the boulevard): an air dash at the top of a hop at 1,705 cm/s left the dash at 1,705, landed at
+  1,705 and slid on (crouched from the next frame); a second at 1,800 left at 1,800 and the chain went on at 1,800.
+  Before this change both would have ended at 900.
+- **Decided here, to confirm:**
+  - Only a dash in the air keeps a hop; a dash before the hop has left the ground ends it (a slide ends as the prompt
+    says). A plain air dash (no hop: a fall, a jump, a wall run) keeps its speed at the exit but the air brakes
+    it as before.
+  - The entry speed is the whole horizontal speed in any direction, turned along the dash (a dash backwards from 1,800
+    goes back at 1,800).
+  - The cap is read from GA_Slide's settings (`MaxRampSpeed` × the ratio), not a new dash setting, so the two can't drift;
+    without a slide ability the dash keeps nothing.
+  - A chain slide on a landing during the dash's last 0.1 s of i-frames is allowed (the change in GA_Slide above).

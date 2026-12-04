@@ -24228,4 +24228,180 @@ bool FGSItemsTrampleTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Prompt 84: a dash keeps the player's speed.
+// ---------------------------------------------------------------------------
+
+namespace GSDashKeepsSpeedTests
+{
+	struct FDashKeepState
+	{
+		FVector Lane = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		TWeakObjectPtr<const UGSDashSettings> Dash;
+		TWeakObjectPtr<const UGSSlideSettings> Slide;
+		FDelegateHandle DashHandle;
+		int32 DashesDone = 0;
+		float ExitSpeed = -1.f;
+		float ExitAlongDir = -1.f;
+		float OwnExit = 0.f;
+		float Cap = 0.f;
+		bool bHopKept = false;
+		bool bHopAfterDash = false;
+		float LandingSpeed = -1.f;
+		bool bChainSlideOnLanding = false;
+	};
+
+	/** Enqueue: stand still at the lane's start, facing along it (the dash goes along the camera with no input). */
+	void PlaceAtDashLane(FAutomationTestBase* Test, TSharedRef<FDashKeepState> S)
+	{
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->StopSlide();
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(S->Lane, S->Dir.Rotation());
+			GetPC()->SetControlRotation(S->Dir.Rotation());
+		});
+		WaitFrames(Test, 2);
+		WaitUntil(Test, TEXT("standing at the lane's start"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+		Step([]() { GetPlayer()->GetCharacterMovement()->Velocity = FVector::ZeroVector; });
+		WaitFrames(Test, 2);
+	}
+
+	/** Enqueue: wait for the dash started before this to finish (its exit speed recorded by the OnDashFinished hook). */
+	void WaitForDashEnd(FAutomationTestBase* Test, TSharedRef<FDashKeepState> S, int32 DashNumber)
+	{
+		WaitUntil(Test, TEXT("the dash to finish"), [S, DashNumber]() { return S->DashesDone >= DashNumber && !GetPlayer()->IsDashing(); }, 5.0);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementDashKeepsSpeedTest, "BanditBaller.Movement.DashKeepsSpeed", GSTests::TestFlags)
+bool FGSMovementDashKeepsSpeedTest::RunTest(const FString& Parameters)
+{
+	using namespace GSDashKeepsSpeedTests;
+	BeginPIE(this);
+	TSharedRef<FDashKeepState> S = MakeShared<FDashKeepState>();
+
+	// Three dash charges, a clear lane on the town's ring road, the dash's own exit speed and the ramp cap.
+	Step([this, S]()
+	{
+		SpeedUpWorld(1.f);
+		GetGameMode()->SetRoundTimerPaused(true); // PreRound: no enemies
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GrantFirstDashCharge(this);
+		GrantItemTimes(TEXT("DashCharge"), 2);
+
+		const UGSGameplayAbility_Dash* DashAbility = UGSGameplayAbility_Dash::FindGrantedDash(GetPlayerASC());
+		const UGSGameplayAbility_Slide* SlideAbility = UGSGameplayAbility_Slide::FindGrantedSlide(GetPlayerASC());
+		S->Dash = DashAbility ? DashAbility->GetSettings() : nullptr;
+		S->Slide = SlideAbility ? SlideAbility->GetSettings() : nullptr;
+		if (!TestTrue(TEXT("Dash and slide settings"), S->Dash.IsValid() && S->Slide.IsValid()))
+		{
+			return;
+		}
+		AGSCharacter* Player = GetPlayer();
+		const float Ratio = Player->GetMoveSpeedRatio();
+		TestEqual(TEXT("No Move Speed: ratio 1"), Ratio, 1.f);
+		S->OwnExit = FMath::Min(S->Dash->GetExitSpeed(Ratio), S->Dash->GetDashSpeed(Ratio));
+		S->Cap = S->Slide->GetMaxRampSpeed(Ratio);
+		TestTrue(TEXT("A clear 36 m lane in the town"), FindClearLane(3600.f, S->Lane, S->Dir));
+
+		S->DashHandle = Player->OnDashFinished.AddLambda([S]()
+		{
+			const FVector Velocity = GetPlayer()->GetCharacterMovement()->Velocity;
+			S->ExitSpeed = Velocity.Size2D();
+			S->ExitAlongDir = FVector::DotProduct(FVector(Velocity.X, Velocity.Y, 0.f), S->Dir);
+			S->bHopAfterDash = GetPlayer()->IsHopMomentumActive();
+			++S->DashesDone;
+		});
+	});
+
+	// 1) From a standstill: the dash ends at today's exit speed.
+	PlaceAtDashLane(this, S);
+	Step([]() { TapInput(GSGameplayTags::Ability_Dash); });
+	WaitForDashEnd(this, S, 1);
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Standstill: exit %.1f cm/s (own exit %.1f), entry %.1f"), S->ExitSpeed, S->OwnExit, GetPlayer()->GetDashEntrySpeed()));
+		TestEqual(TEXT("1) A dash from a standstill ends at today's exit speed"), S->ExitSpeed, S->OwnExit, 0.5f);
+	});
+
+	// 2) In the air during a slide-hop at 1,800 cm/s: the dash ends at 1,800 along the dash, the hop goes on, and the
+	// player lands with that speed (a held slide chains on).
+	PlaceAtDashLane(this, S);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->GetCharacterMovement()->Velocity = S->Dir * Player->GetCharacterMovement()->MaxWalkSpeed;
+		Player->StartSlide(*S->Slide.Get());
+		GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Slide); // held through the landing
+	});
+	Step([]() { GetPlayer()->Jump(); });
+	WaitUntil(this, TEXT("the hop to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->StopJumping();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = S->Dir * 1800.f + FVector(0.f, 0.f, CMC->Velocity.Z);
+	});
+	WaitFrames(this, 2);
+	Step([S]()
+	{
+		// The camera points along the lane; no move input: the dash goes along it.
+		S->bHopKept = false;
+		TapInput(GSGameplayTags::Ability_Dash);
+		S->bHopKept = GetPlayer()->DidDashKeepHop();
+	});
+	WaitForDashEnd(this, S, 2);
+	WaitUntil(this, TEXT("the hop to land"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		if (CMC->IsMovingOnGround() && !Player->IsHopMomentumActive())
+		{
+			S->LandingSpeed = Player->GetLastHopLandingSpeed();
+			S->bChainSlideOnLanding = Player->IsSliding() && Player->IsChainSlide();
+			return true;
+		}
+		return false;
+	}, 5.0);
+	Step([this, S]()
+	{
+		GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Slide);
+		GetPlayer()->StopSlide();
+		AddInfo(FString::Printf(TEXT("Air dash at 1800: entry %.1f, exit %.1f (%.1f along the dash), hop kept %d/%d, landed at %.1f, chain slide %d"),
+			GetPlayer()->GetDashEntrySpeed(), S->ExitSpeed, S->ExitAlongDir, S->bHopKept, S->bHopAfterDash, S->LandingSpeed, S->bChainSlideOnLanding));
+		TestTrue(TEXT("2) An air dash during a hop at 1,800 ends at 1,800 along the dash, keeps the hop and lands at 1,800 sliding on"),
+			FMath::IsNearlyEqual(S->ExitSpeed, 1800.f, 1.f) && FMath::IsNearlyEqual(S->ExitAlongDir, 1800.f, 1.f)
+			&& S->bHopKept && S->bHopAfterDash && FMath::IsNearlyEqual(S->LandingSpeed, 1800.f, 10.f) && S->bChainSlideOnLanding);
+	});
+
+	// 3) Begun at the ramp cap: the dash ends at the cap, never above it (also from past it).
+	PlaceAtDashLane(this, S);
+	Step([S]()
+	{
+		GetPlayer()->GetCharacterMovement()->Velocity = S->Dir * S->Cap;
+		TapInput(GSGameplayTags::Ability_Dash);
+	});
+	WaitForDashEnd(this, S, 3);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		const float FromPastCap = Player->GetDashExitSpeedFor(*S->Dash.Get(), S->Cap + 1000.f, 1.f);
+		AddInfo(FString::Printf(TEXT("At the cap %.0f: entry %.1f, exit %.1f; from %.0f the exit would be %.1f"),
+			S->Cap, Player->GetDashEntrySpeed(), S->ExitSpeed, S->Cap + 1000.f, FromPastCap));
+		TestTrue(TEXT("3) A dash begun at the ramp cap ends at it, never above (from past the cap too)"),
+			FMath::IsNearlyEqual(Player->GetDashEntrySpeed(), S->Cap, 1.f) && S->ExitSpeed <= S->Cap + 0.5f
+			&& FMath::IsNearlyEqual(S->ExitSpeed, S->Cap, 1.f) && FMath::IsNearlyEqual(FromPastCap, S->Cap, 0.5f));
+
+		Player->OnDashFinished.Remove(S->DashHandle);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

@@ -49,6 +49,31 @@ bool UGSGameplayAbility_Slide::CheckCooldown(const FGameplayAbilitySpecHandle Ha
 	return Super::CheckCooldown(Handle, ActorInfo, OptionalRelevantTags);
 }
 
+bool UGSGameplayAbility_Slide::DoesAbilitySatisfyTagRequirements(const UAbilitySystemComponent& AbilitySystemComponent,
+	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (Super::DoesAbilitySatisfyTagRequirements(AbilitySystemComponent, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return true;
+	}
+
+	// Prompt 84: the dash's move is over but its ability still holds State.Dashing (its i-frames). A chain slide on a
+	// hop's landing may start anyway; the other blocks (death, blocked ability tags) still apply.
+	const AGSCharacter* Character = Cast<AGSCharacter>(AbilitySystemComponent.GetAvatarActor());
+	if (!Character || !Character->IsChainSlideRequested() || Character->IsDashing()
+		|| !AbilitySystemComponent.HasMatchingGameplayTag(GSGameplayTags::State_Dashing))
+	{
+		return false;
+	}
+	FGameplayTagContainer Blocked = ActivationBlockedTags;
+	Blocked.RemoveTag(GSGameplayTags::State_Dashing);
+	if (AbilitySystemComponent.HasAnyMatchingGameplayTags(Blocked) || AbilitySystemComponent.AreAbilityTagsBlocked(GetAssetTags()))
+	{
+		return false;
+	}
+	return ActivationRequiredTags.IsEmpty() || AbilitySystemComponent.HasAllMatchingGameplayTags(ActivationRequiredTags);
+}
+
 bool UGSGameplayAbility_Slide::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {

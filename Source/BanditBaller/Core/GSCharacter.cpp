@@ -1245,12 +1245,23 @@ void AGSCharacter::StartDash(const FVector& Direction, const UGSDashSettings& Se
 		StopDash();
 		bJumpQueuedAfterDash = bKeepQueuedJump;
 	}
+
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	// Prompt 84: the speed the dash begins with (a chained dash: the last one's exit speed; a slide: its speed, read
+	// before it ends). The dash never ends slower than this, up to the ramp cap.
+	DashEntrySpeed = CMC->Velocity.Size2D();
 	if (IsSliding())
 	{
 		StopSlide();
 	}
-	// A dash ends a slide-hop's momentum: the dash sets its own speed and exit speed.
-	EndHopMomentum();
+	// Prompt 84: a dash in the air during a slide-hop keeps the hop going (no air braking above running speed until it
+	// lands; a held slide chains on at the landing). Its friction override stays: the dash adds and gives back its own.
+	// On the ground a dash still ends the hop.
+	bDashKeptHop = HopState != EHopState::None && CMC->IsFalling();
+	if (!bDashKeptHop)
+	{
+		EndHopMomentum();
+	}
 
 	DashDirection = Direction.GetSafeNormal2D();
 	if (DashDirection.IsNearlyZero())
@@ -1264,9 +1275,9 @@ void AGSCharacter::StartDash(const FVector& Direction, const UGSDashSettings& Se
 	// Faster than the base walk speed (Move Speed picks): the distance and exit speed grow with it for this dash,
 	// the duration doesn't.
 	DashSpeedRatio = GetMoveSpeedRatio();
+	DashExitSpeed = GetDashExitSpeedFor(Settings, DashEntrySpeed, DashSpeedRatio);
 	ActiveDash = &Settings;
 
-	UCharacterMovementComponent* CMC = GetCharacterMovement();
 	SaveAndClearFriction();
 	SavedGravityScale = CMC->GravityScale;
 	CMC->GravityScale = 0.f;
@@ -1274,6 +1285,15 @@ void AGSCharacter::StartDash(const FVector& Direction, const UGSDashSettings& Se
 	// TickDash sets the (distance-capped) dash velocity before movement runs; hold still until then
 	// so a full-speed frame can't slip through.
 	CMC->Velocity = FVector::ZeroVector;
+}
+
+float AGSCharacter::GetDashExitSpeedFor(const UGSDashSettings& Settings, float EntrySpeed, float SpeedRatio) const
+{
+	const float OwnExit = FMath::Min(Settings.GetExitSpeed(SpeedRatio), Settings.GetDashSpeed(SpeedRatio));
+	const UGSGameplayAbility_Slide* Slide = UGSGameplayAbility_Slide::FindGrantedSlide(CachedAbilitySystem.Get());
+	const UGSSlideSettings* SlideSettings = Slide ? Slide->GetSettings() : nullptr;
+	const float Cap = SlideSettings ? SlideSettings->GetMaxRampSpeed(SpeedRatio) : 0.f;
+	return FMath::Max(OwnExit, FMath::Min(EntrySpeed, Cap));
 }
 
 void AGSCharacter::TickDash(float DeltaSeconds)
@@ -1318,7 +1338,8 @@ void AGSCharacter::StopDash()
 	}
 
 	UCharacterMovementComponent* CMC = GetCharacterMovement();
-	const float ExitSpeed = Settings ? FMath::Min(Settings->GetExitSpeed(DashSpeedRatio), Settings->GetDashSpeed(DashSpeedRatio)) : 0.f;
+	// Prompt 84: the exit speed fixed at the start (never slower than the dash began, up to the ramp cap).
+	const float ExitSpeed = Settings ? DashExitSpeed : 0.f;
 	CMC->Velocity = DashDirection * ExitSpeed;
 	CMC->GravityScale = SavedGravityScale;
 

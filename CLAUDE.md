@@ -73,7 +73,9 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     - **Weapons** (automatic attacks): Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk;
       at most 3 per run; the rifle and pistol aren't part of this.
   - **Items** (Prompt 78; 12 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
-    debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Wall Kick
+    debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash; since Prompt 84 a
+    dash ends at the larger of its exit speed and the speed it began with, up to the ramp cap, and an air dash keeps a
+    slide-hop going: `AGSCharacter::GetDashExitSpeedFor`), Wall Kick
     (Prompt 80; a movement item, +1 kick per jump, limit 5), Wall Run (Prompt 81; a movement item, one run per jump per grant, each 1 s + 0.5 s per grant
     × rarity, no limit), Momentum (Prompt 82; a movement item, +2% damage per m/s over running speed per grant × rarity, no
     limit; the HUD icon lights while it works), Trample (Prompt 83; Legendary only, a movement item, +30 × Damage per
@@ -109,7 +111,7 @@ light guards and automatic weapons; **gambling events in the run are the highlig
   - **Offers:** three cards (the first offer of a run has a weapon card); 3 rerolls plus one every 10 levels; 3 banishes
     per run (an owned weapon can't be banished); no skip; the game pauses; level-ups earned together are picked back to
     back.
-- **Current block: M2d** (Prompts 54–83 and on, before the market, M3): the House theme, Blender placeholders, the
+- **Current block: M2d** (Prompts 54–84 and on, before the market, M3): the House theme, Blender placeholders, the
   enemies, roll-over rounds, the crowd, the Strip, then Prompt 70's design (71–83), the other gambling games, the
   rebalance, the placeholder remake and the M2d checkpoint, whose income numbers set the M3 prices.
 

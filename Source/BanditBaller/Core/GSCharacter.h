@@ -181,6 +181,17 @@ public:
 	/** The ratio the current (or last) slide / dash started with (tests / debug). */
 	float GetSlideSpeedRatio() const { return SlideSpeedRatio; }
 	float GetDashSpeedRatio() const { return DashSpeedRatio; }
+	/** Prompt 84: the horizontal speed the current (or last) dash began with, and the exit speed it ends at. */
+	float GetDashEntrySpeed() const { return DashEntrySpeed; }
+	float GetDashExitSpeed() const { return DashExitSpeed; }
+	/** Prompt 84: the current (or last) dash was made in the air during a slide-hop and kept the hop going. */
+	bool DidDashKeepHop() const { return bDashKeptHop; }
+	/**
+	 * Prompt 84: the exit speed a dash begun at EntrySpeed ends at: the larger of the dash's own exit speed (min(ExitSpeed,
+	 * dash speed) x the speed ratio) and EntrySpeed, the kept part never past the ramp cap (the slide's MaxRampSpeed x the
+	 * ratio; without a slide ability nothing is kept).
+	 */
+	float GetDashExitSpeedFor(const UGSDashSettings& Settings, float EntrySpeed, float SpeedRatio) const;
 	/** Speed the current (or last) slide started at, after its MaxSpeed cap (a chain slide: its landing speed). */
 	float GetSlideStartSpeed() const { return SlideStartSpeed; }
 	/** The current (or last) slide's horizontal speed as it last set it. */
@@ -496,6 +507,10 @@ private:
 	float SlideSpeedRatio = 1.f;
 	/** GetMoveSpeedRatio() when the dash started; scales Distance and ExitSpeed for the whole dash. */
 	float DashSpeedRatio = 1.f;
+	/** Prompt 84: the speed the dash began with and the exit speed it ends at (fixed at the start). */
+	float DashEntrySpeed = 0.f;
+	float DashExitSpeed = 0.f;
+	bool bDashKeptHop = false;
 
 	TWeakObjectPtr<const UGSDashSettings> ActiveDash;
 	FVector DashDirection = FVector::ForwardVector;

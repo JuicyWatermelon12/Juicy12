@@ -1891,3 +1891,24 @@ holding several Wall Run items; the Prompt 81 rule allowed a wall again only aft
 - **Decided here, to confirm:** the wait is 0.3 s and applies only to the wall just left; runs can now climb a tower
   (each push-off rises about 2 m before the next run), up to one run per Wall Run held.
 
+
+### Prompt 81e — Wall run diagonal start
+The user, coming back to a wall after a jump-off with W+A (wall on the left) or W+D (wall on the right), got no new run;
+only W alone started one. Cause: in the air the speed is capped at running speed, so a 45° approach has only ~70% of it
+along the wall, under the 90% a start needed. They chose (asked first): the whole air speed counts and the run goes at
+that whole speed along the wall; input up to 70° into the wall; for every start.
+- **The start** (`AGSCharacter::TryStartWallRun`): an air speed of at least `WallRunStartSpeedScale` 0.9 × running (the
+  whole horizontal speed, no longer only the part along the wall), moving along the wall at most `WallRunMaxApproachAngle`
+  70° into it (new; so the run has a direction: at least a third of the speed along it), and the move input within
+  `WallRunMaxInputAngle` 70° of the run direction toward the wall (was 50°) or `WallRunLeaveAngle` 30° away from it.
+- **The run** goes at that whole speed turned along the wall (`WallRunSpeed`; slide-hop speed included as before).
+- For every start: the first run of a jump and the repeat runs.
+- Unchanged: the run count per jump, the 0.3 s wait on the wall just left, the sidestep, the push-off, the time.
+- **Test changed:** `Movement.WallRunRepeat` gets check 4: back beside the wall moving 45° into it with W+A, a run starts
+  at the whole speed. Measured: 2 of 2 this jump, velocity (897, −4, 0) against a running speed of 900.
+- **Tests run:** Movement (4) and Items (2): all pass.
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, the wall on the left, two Wall Runs): a run, a jump
+  off, then W+A back toward the wall: the second run started while still coming in, at 891 cm/s along the wall (832 with
+  the same moves before the fix).
+- **Decided here, to confirm:** the 70° approach limit (`WallRunMaxApproachAngle`); a run started from a slower diagonal
+  approach after a slide-hop keeps the whole hop speed along the wall.
