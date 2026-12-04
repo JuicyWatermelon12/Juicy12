@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Wall run sidestep" (Prompt 81c), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Wall run per item" (Prompt 81d), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -24,7 +24,7 @@ Wall Kick (80) and Wall Run (81). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 81 ran the Movement and Items tests, 81b and 81c the Movement tests (all pass).
+(Prompt 77's run cash). Prompt 81 and 81d ran the Movement and Items tests, 81b and 81c the Movement tests (all pass).
 
 ## Next up
 
@@ -140,65 +140,12 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Wall Run** (Prompt 81): an item (1.5 s, +0.5 s a grant × rarity, no limit, a movement item); in the air at running
   speed along a tall wall with the input along it, the character runs along it at its height and speed; a jump pushes
   off (no Wall Kick, no air jump); input away from the wall (W+A or A with it on the right) steps off with a sidestep
-  (81c); the same wall again only after landing or another wall; the run cycle with a tilt (feet toward the wall, 81b).
+  (81c); one run per Wall Run grant per jump, the same wall included (0.3 s after leaving it), refilled on landing (81d); the run cycle with a tilt (feet toward the wall, 81b).
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 81 — Wall Run
-A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
-- **The item** (`DA_Upgrade_WallRun`, a copy of Wall Kick's data): "Wall Run", "+{Value} s of wall run", `BaseValue` 0.5
-  (× the rarity multiplier: Common 0.5, Rare 0.75, Epic 1, Legendary 1.5), not whole units, no limit, a movement item.
-  Effect `GE_Upgrade_WallRun` (`UGSUpgradeEffect_WallRun`: additive on the new attribute `WallRunTime`). A run lasts
-  `WallRunBaseTime` 1 s + WallRunTime when that is above 0: one Common grant 1.5 s, two 2.0 s. DA_ItemPool holds 10 items.
-- **Starting a run** (`AGSCharacter::TickWallRun` → `TryStartWallRun`, every frame in the air while the item is held;
-  numbers in `DA_PlayerMovementSettings`, Wall Run):
-  - in the air (rising or falling; not dashing or sliding), the move input held within `WallRunMaxInputAngle` 50° of the
-    run direction;
-  - a wall steeper than `WallRunMinSteepness` 80° within `WallRunReach` 60 cm of the capsule's side (the same ray search as
-    the wall kick, now `FindNearbyWall`: world geometry, not pawns or the map boundary);
-  - "taller than 3 m": wall at every probe from 1.5 m below the capsule's centre to 1.5 m above (`WallRunMinWallHeight`);
-  - a speed along the wall of at least `WallRunStartSpeedScale` 0.9 × the running speed;
-  - not the wall the last run ended on (same component and instance, facing within 30°) until the player lands or kicks
-    off another wall.
-- **During the run:** the movement mode is Flying (no gravity; the anim instance plays the ground run cycle because the
-  character isn't falling) and the flying speed cap is the kept speed. Each frame the velocity is set to the speed along
-  the wall at the start (slide-hop speed included), a pull back to the starting distance from the wall and to the
-  starting height. It follows a gently turning wall. The jump count is kept across the mode changes (the engine resets it
-  when leaving Falling). The mesh leans `WallRunLeanAngle` 20° toward the wall from the feet (`WallRunLeanSpeed`
-  120°/s in and out). The camera is unchanged. A `[jump] wall run N` log line.
-- **It ends** (`EndWallRun`, back to Falling; Z speed at most 0) at the time, when the wall ends (a corner, a gap), when the
-  last move's speed along the wall fell below `WallRunEndSpeedScale` 0.6 × running (something in the way), when the input
-  is let go or turns back past 80°, on a dash, on the ground, or if something else changes the mode (death). The wall is
-  then blocked as above.
-- **Push-off** (`TryWallRunPushOff`, first in `Jump()`): away from the wall at the running speed
-  (`WallRunPushAwaySpeedScale` 1) and up at the jump's speed (`WallRunPushZVelocity` 0 = JumpZVelocity), the speed along
-  the wall kept; it ends the run and uses no Wall Kick and no air jump. The wall kick's puff and sound.
-- **Debug:** `gs.Item.Grant WallRun [Rarity]`.
-- **Test** `Movement.WallRun` (four checks, see `docs/reference/tests.md`). Measured: no item, no run (it fell 202 cm in
-  0.5 s); one grant: 1.50 s ending on time, the height held exactly (0.0 cm), 895 cm/s along the wall against a running
-  speed of 900; two: 2.00 s; the push-off set (900, −900, 800) and left the Wall Kicks, air jumps and jump count at 0.
-  The first try measured 944 cm/s (+5%): Flying added the stick's acceleration up to its speed cap, which was 1.1 × the
-  kept speed; the cap is now the kept speed.
-- **Tests run:** Movement (3) and Items (2), while working and once before the commit: all pass. No test changed.
-- **PIE check** (the Strip, god mode): `gs.Item.Grant WallRun` (1.5 s), 250 Bouncers spawned round the Diamonds corner
-  tower (Tower C), then a start 4.5 m up beside its plaza face (x 3,785) moving along it at running speed with the input
-  held. The run held 4.5 m along the face for 1.50 s ("Time"), about 13 m, then the player fell into the crowd.
-  Screenshot: `Saved/Screenshots/Prompt81/WallRunTower.png` (the robber on the tower wall, leaning in, above the crowd).
-- **Decided here, to confirm:**
-  - The time: 1 s base + 0.5 s × the rarity multiplier per grant, so the first Common gives 1.5 s and a first Epic 2.0 s
-    (as a weapon's first pick counts its multiplier − 1).
-  - "Running speed or more" has 10% slack (0.9 × running along the wall), and the input may be up to 50° off the wall; once
-    running, only letting go or turning back past 80° ends it on input.
-  - "Taller than 3 m" is 3 m of wall around the character (1.5 m below and above its centre), so the run works high up a
-    tower; walls steeper than 80° (the kick allows 70°).
-  - The run starts on the way up too (any time in the air), and holds the height it started at.
-  - "The same wall" is the same mesh (and instance) facing the same way, so the other face of a building is another wall.
-  - Flying mode for the run, so the existing anim instances play the run cycle without an animation change; the lean
-    tilts the whole mesh at the feet.
-  - The push-off uses the wall kick's puff and sound.
 
 ### Prompt 81b — Wall run tilt
 The user saw the body tilt the wrong way during a wall run: the head into the wall and the feet away from it.
@@ -233,3 +180,30 @@ is), with a small sidestep away.
   the wall while falling and landed.
 - **Decided here, to confirm:** the 30° and the half running speed are in `DA_PlayerMovementSettings` (`WallRunLeaveAngle`,
   `WallRunLeaveSpeedScale`); the stepped-off wall stays blocked until landing or another wall.
+
+### Prompt 81d — Wall run per item
+The user wanted to go back to the same wall and run it again after jumping off, stepping off or kicking off it, when
+holding several Wall Run items; the Prompt 81 rule allowed a wall again only after landing or another wall. They chose
+(asked first): one run per Wall Run item per jump, on any wall, and a short wait before the same wall takes a run again.
+- **Runs per jump:** a new attribute `WallRuns`, +1 per Wall Run grant (`GE_Upgrade_WallRun` now also has a picks
+  modifier, `Data.UpgradePicks`). `AGSCharacter` counts the runs started since landing (`GetWallRunsSinceLanded`) and a
+  run starts only while it is below `GetWallRunsPerJump()`; landing sets it back to 0. Each run lasts as before (1 s +
+  0.5 s per grant × rarity: two Commons 2.0 s each).
+- **The same wall:** the old block ("not until landing or another wall") is gone. After a run ends (a push-off, a sidestep,
+  the time, anything) or a kick off a wall, a new run on that same wall waits `WallRunReattachDelay` 0.3 s
+  (`DA_PlayerMovementSettings`), so the player doesn't snap straight back on; another wall has no wait. Landing clears it.
+- Unchanged: the push-off, the sidestep and Wall Kicks use no run; a run uses no air jump or Wall Kick.
+- **A change with one item:** one Wall Run now gives one run per jump (before, a second wall in the same jump could be
+  run). This follows the choice.
+- **Debug:** the `[jump] wall run N (i of n this jump)` log line.
+- **Test** `Movement.WallRunRepeat` (three checks, see `docs/reference/tests.md`). Measured with two Wall Runs: back at the
+  same wall 0.4 s after a push-off, a second run (2 of 2 this jump); after the second push-off, no third run; after landing,
+  runs at 0 and a run again. The first try failed check 2 on the test's timing: it held the input 0.5 s, long enough to
+  fall 3 m to the floor and land (which rightly gave the runs back); the window is now 0.25 s and watches for a landing.
+- **Tests run:** Movement (4) and Items (2): all pass. `Movement.WallRun` unchanged (each of its tries starts from the
+  floor).
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, two Wall Runs): a run at 4.5 m, a jump off 0.2 s in
+  (up to 6.3 m, away from the wall), the input back toward the wall and along it: a second run on the same wall at 6.3 m
+  ("2 of 2 this jump", 832 cm/s along it).
+- **Decided here, to confirm:** the wait is 0.3 s and applies only to the wall just left; runs can now climb a tower
+  (each push-off rises about 2 m before the next run), up to one run per Wall Run held.

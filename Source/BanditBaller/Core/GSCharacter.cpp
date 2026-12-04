@@ -668,6 +668,7 @@ void AGSCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 P
 		WallKicksSinceLanded = 0; // Prompt 80: kicks are per jump
 		EndWallKickCarry();
 		bHasBlockedWallRunWall = false; // Prompt 81: any wall can be run again after landing
+		WallRunsSinceLanded = 0;        // Prompt 81d: the runs per jump come back
 	}
 	// Prompt 81: something else changed the mode mid-run (death, a teleport): the run is over.
 	if (bWallRunning && GetCharacterMovement()->MovementMode != MOVE_Flying)
@@ -1425,11 +1426,12 @@ bool AGSCharacter::TryWallKick()
 	}
 	const FVector Normal = FVector(WallHit.ImpactNormal.X, WallHit.ImpactNormal.Y, 0.f).GetSafeNormal();
 	const FVector Point = WallHit.ImpactPoint;
-	// Prompt 81: touching another wall lets the last wall run's wall be run again.
-	if (bHasBlockedWallRunWall && !IsBlockedWallRunWall(WallHit))
-	{
-		bHasBlockedWallRunWall = false;
-	}
+	// Prompt 81d: a wall run on the wall kicked off waits WallRunReattachDelay.
+	bHasBlockedWallRunWall = true;
+	BlockedWallRunComponent = WallHit.GetComponent();
+	BlockedWallRunItem = WallHit.Item;
+	BlockedWallRunNormal = Normal;
+	BlockedWallRunTime = GetWorld()->GetTimeSeconds();
 
 	// Away from the wall at the running speed (x WallKickAwaySpeedScale) and up at a normal jump's speed; the speed along
 	// the wall is kept, so it leaves at the running speed or more. The speed into or out of the wall is replaced.
@@ -1519,7 +1521,9 @@ bool AGSCharacter::IsBlockedWallRunWall(const FHitResult& Hit) const
 		return false;
 	}
 	const FVector Normal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
-	return Hit.GetComponent() == BlockedWallRunComponent.Get() && Hit.Item == BlockedWallRunItem
+	const float Delay = MovementSettings ? MovementSettings->WallRunReattachDelay : 0.f;
+	return GetWorld()->GetTimeSeconds() - BlockedWallRunTime < Delay // Prompt 81d: only for a moment
+		&& Hit.GetComponent() == BlockedWallRunComponent.Get() && Hit.Item == BlockedWallRunItem
 		&& FVector::DotProduct(Normal, BlockedWallRunNormal) > FMath::Cos(FMath::DegreesToRadians(30.f));
 }
 
@@ -1613,9 +1617,9 @@ bool AGSCharacter::TryStartWallRun()
 		return false;
 	}
 	const float Limit = GetWallRunDuration();
-	if (Limit <= 0.f)
+	if (Limit <= 0.f || WallRunsSinceLanded >= GetWallRunsPerJump())
 	{
-		return false;
+		return false; // no Wall Run, or this jump's runs are used (Prompt 81d: one per Wall Run grant)
 	}
 	const FVector Input = GetWallRunInput();
 	if (Input.IsZero())
@@ -1690,7 +1694,9 @@ bool AGSCharacter::TryStartWallRun()
 	JumpCurrentCountPreJump = SavedJumpCountPreJump;
 	CMC->Velocity = Dir * AlongSpeed;
 	++WallRunCount;
-	UE_LOG(LogBanditBaller, Log, TEXT("[jump] wall run %d: %.0f cm/s along %s, %.1f s"), WallRunCount, AlongSpeed, *GetNameSafe(Hit.GetActor()), Limit);
+	++WallRunsSinceLanded;
+	UE_LOG(LogBanditBaller, Log, TEXT("[jump] wall run %d (%d of %d this jump): %.0f cm/s along %s, %.1f s"), WallRunCount, WallRunsSinceLanded, GetWallRunsPerJump(),
+		AlongSpeed, *GetNameSafe(Hit.GetActor()), Limit);
 	return true;
 }
 
@@ -1704,8 +1710,9 @@ void AGSCharacter::EndWallRun(FName Reason)
 	UCharacterMovementComponent* CMC = GetCharacterMovement();
 	LastWallRunTime = static_cast<float>(GetWorld()->GetTimeSeconds() - WallRunStartTime);
 	LastWallRunEndReason = Reason;
-	// The same wall can't be run again until landing or touching another wall.
+	// Prompt 81d: a new run on this wall waits WallRunReattachDelay (it needs a run left too: one per Wall Run per jump).
 	bHasBlockedWallRunWall = true;
+	BlockedWallRunTime = GetWorld()->GetTimeSeconds();
 	BlockedWallRunComponent = WallRunComponent;
 	BlockedWallRunItem = WallRunItem;
 	BlockedWallRunNormal = WallRunNormal;
@@ -1779,4 +1786,14 @@ bool AGSCharacter::IsWallRunLeaveInput(const FVector& Input) const
 	// Away from the wall (toward its normal) and far enough off the run direction: W+A or A alone with the wall on the right.
 	return FVector::DotProduct(Input, WallRunNormal) > KINDA_SMALL_NUMBER
 		&& FVector::DotProduct(Input, WallRunDir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunLeaveAngle));
+}
+
+int32 AGSCharacter::GetWallRunsPerJump() const
+{
+	const UAbilitySystemComponent* ASC = CachedAbilitySystem.Get();
+	if (!ASC || !ASC->HasAttributeSetForAttribute(UGSAttributeSet::GetWallRunsAttribute()))
+	{
+		return 0;
+	}
+	return FMath::Max(0, FMath::RoundToInt(ASC->GetNumericAttribute(UGSAttributeSet::GetWallRunsAttribute())));
 }

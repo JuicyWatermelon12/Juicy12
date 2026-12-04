@@ -368,6 +368,14 @@ public:
 	FGameplayAttributeData WallRunTime;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallRunTime)
 
+	/**
+	 * Prompt 81d (the Wall Run item): wall runs per jump, one per Wall Run grant (GE_Upgrade_WallRun's picks); landing
+	 * gives them back. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Movement")
+	FGameplayAttributeData WallRuns;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallRuns)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

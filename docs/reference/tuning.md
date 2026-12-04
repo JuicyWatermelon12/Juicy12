@@ -174,7 +174,7 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     end, the speed along it below `WallRunEndSpeedScale` 0.6 × running, the input let go (or turned back past 80°), the input away from the wall (since Prompt 81c: over `WallRunLeaveAngle` 30° off the run direction, toward the wall's normal; a sidestep away at `WallRunLeaveSpeedScale` 0.5 × running, no lift, the speed along the wall kept; a run doesn't start with the input already that far away),
     a dash or the ground. A jump pushes off: away at `WallRunPushAwaySpeedScale` 1 × running, up at
     `WallRunPushZVelocity` 0 = the jump's (800), the speed along the wall kept. Tilt `WallRunLeanAngle` 20° about the capsule's centre
-    (feet toward the wall, head away; since Prompt 81b) at `WallRunLeanSpeed` 120°/s.
+    (feet toward the wall, head away; since Prompt 81b) at `WallRunLeanSpeed` 120°/s. Since Prompt 81d: one run per Wall Run grant per jump (attribute `WallRuns`), on any wall, the same one included, refilled on landing; a run on the wall just left (a run's end or a kick off it) waits `WallRunReattachDelay` 0.3 s (another wall: none).
 - **Slot machines** (Prompt 79; `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`; `MachineClass`
   BP_GSSlotMachine): `MachineCount` 5 per run on the run map's event spots (one per suit quarter first), `MinSpacing` 80 m
   where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Bets`, low / mid / high): `StartPrice`

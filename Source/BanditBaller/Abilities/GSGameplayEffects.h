@@ -531,7 +531,7 @@ public:
 	UGSUpgradeEffect_WallKick(const FObjectInitializer& ObjectInitializer);
 };
 
-/** Prompt 81, the Wall Run item: +0.5 s WallRunTime per Common grant (GE_Upgrade_WallRun). */
+/** Prompt 81, the Wall Run item: +0.5 s WallRunTime per Common grant, and (Prompt 81d) +1 WallRuns per grant (GE_Upgrade_WallRun). */
 UCLASS()
 class BANDITBALLER_API UGSUpgradeEffect_WallRun : public UGSUpgradeEffect
 {

@@ -260,6 +260,9 @@ public:
 	float GetWallRunDuration() const;
 	/** Wall runs started this life, how long the last one lasted (game s), why it ended, and push-offs (tests). */
 	int32 GetWallRunCount() const { return WallRunCount; }
+	/** Prompt 81d: wall runs per jump (the WallRuns attribute: one per Wall Run grant) and runs started since landing. */
+	int32 GetWallRunsPerJump() const;
+	int32 GetWallRunsSinceLanded() const { return WallRunsSinceLanded; }
 	float GetLastWallRunTime() const { return LastWallRunTime; }
 	FName GetLastWallRunEndReason() const { return LastWallRunEndReason; }
 	int32 GetWallRunPushCount() const { return WallRunPushCount; }
@@ -535,7 +538,7 @@ private:
 	/** Start (in the air, running along a tall wall with the input along it), keep (height, speed, distance) or end the run. */
 	void TickWallRun(float DeltaSeconds);
 	bool TryStartWallRun();
-	/** Back to falling; the wall can't be run again until landing or touching another wall. */
+	/** Back to falling; a new run on this wall waits WallRunReattachDelay (Prompt 81d). */
 	void EndWallRun(FName Reason);
 	/** Jump during a wall run: push off away and up (no Wall Kick, no air jump). True if it pushed. */
 	bool TryWallRunPushOff();
@@ -543,7 +546,7 @@ private:
 	FVector GetWallRunInput() const;
 	/** Prompt 81c: Input points away from the running wall by more than WallRunLeaveAngle from the run direction. */
 	bool IsWallRunLeaveInput(const FVector& Input) const;
-	/** True if Hit is the wall the last run ended on (same component and instance, normal within 30 deg). */
+	/** True if Hit is the wall last left (same component and instance, normal within 30 deg) less than WallRunReattachDelay ago. */
 	bool IsBlockedWallRunWall(const FHitResult& Hit) const;
 	void TickWallRunLean(float DeltaSeconds);
 
@@ -557,11 +560,14 @@ private:
 	FVector WallRunDir = FVector::ZeroVector;
 	TWeakObjectPtr<UPrimitiveComponent> WallRunComponent;
 	int32 WallRunItem = INDEX_NONE;
-	/** The wall the last run ended on (blocked until landing or another wall). */
+	/** Prompt 81d: the wall last left (a run's end or a kick) and when: a new run on it waits WallRunReattachDelay. Landing clears it. */
 	bool bHasBlockedWallRunWall = false;
 	TWeakObjectPtr<UPrimitiveComponent> BlockedWallRunComponent;
 	int32 BlockedWallRunItem = INDEX_NONE;
 	FVector BlockedWallRunNormal = FVector::ZeroVector;
+	double BlockedWallRunTime = -1000.0;
+	/** Prompt 81d: wall runs started since the player last stood on the ground. */
+	int32 WallRunsSinceLanded = 0;
 	float SavedMaxFlySpeed = 0.f;
 	float SavedBrakingDecelerationFlying = 0.f;
 	int32 WallRunCount = 0;

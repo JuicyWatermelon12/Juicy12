@@ -179,6 +179,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
 	float WallRunLeaveSpeedScale = 0.5f;
 
+	/**
+	 * Prompt 81d: after a run ends (jumped, stepped or timed off) or a kick off a wall, a new run on that same wall waits this
+	 * long (s), so the player doesn't snap straight back on. Another wall: no wait. Runs per jump: the WallRuns attribute.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "s"))
+	float WallRunReattachDelay = 0.3f;
+
 	/** How far the body tilts while running on a wall (deg; about the capsule's centre: feet toward the wall, head away), and how fast it tilts in and out (deg/s). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "60", Units = "deg"))
 	float WallRunLeanAngle = 20.f;

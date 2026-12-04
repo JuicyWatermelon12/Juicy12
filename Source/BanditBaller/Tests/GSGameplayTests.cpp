@@ -23684,4 +23684,137 @@ bool FGSMovementWallRunTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Wall Run, again (Prompt 81d): one run per Wall Run grant per jump, the same wall included, refilled on landing
+// ---------------------------------------------------------------------------
+
+namespace GSWallRunRepeatTests
+{
+	struct FWallRunRepeatState
+	{
+		double PushTime = 0.0;
+		int32 RunsBefore = 0;
+		int32 RunsAfterReturn = 0;
+		int32 SinceLandedAfterReturn = 0;
+		bool bSecondRunStarted = false;
+		bool bLandedBetween = false;
+		int32 RunsBeforeThird = 0;
+		int32 SinceLandedAtLanding = -1;
+	};
+
+	/** Enqueue: jump off the run (push-off), then 0.4 s later (past the 0.3 s re-attach wait) be back beside the same wall in the air at running speed along it. */
+	void PushOffAndReturnToWallRunWall(FAutomationTestBase* Test, TSharedRef<GSWallRunTests::FWallRunState> W, TSharedRef<FWallRunRepeatState> S)
+	{
+		Step([S]()
+		{
+			GetPlayer()->Jump();
+			GetPlayer()->StopJumping();
+			S->PushTime = GetPIEWorld()->GetTimeSeconds();
+		});
+		WaitUntil(Test, TEXT("0.4 s after the push-off"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->PushTime >= 0.4; }, 3.0);
+		Step([W, S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			S->bLandedBetween |= Player->GetCharacterMovement()->IsMovingOnGround();
+			Player->TeleportTo(W->Start, FRotator::ZeroRotator); // back at the same wall, still in the air
+			UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+			CMC->SetMovementMode(MOVE_Falling);
+			CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+			W->bSawRun = false;
+			W->RunStartTime = GetPIEWorld()->GetTimeSeconds();
+		});
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementWallRunRepeatTest, "BanditBaller.Movement.WallRunRepeat", GSTests::TestFlags)
+bool FGSMovementWallRunRepeatTest::RunTest(const FString& Parameters)
+{
+	using namespace GSWallRunTests;
+	using namespace GSWallRunRepeatTests;
+	TSharedRef<FWallRunState> W = MakeShared<FWallRunState>();
+	TSharedRef<FWallRunRepeatState> S = MakeShared<FWallRunRepeatState>();
+	BeginPIE(this);
+
+	// The Movement.WallRun floor and wall; two Wall Runs (two runs per jump, 2.0 s each).
+	Step([this, W]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(60.f, 20.f, 1.f));
+		const float Radius = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		SpawnTestWall(FVector(0.f, Radius + 35.f + 10.f, 5150.f), FVector(40.f, 0.2f, 13.f));
+		W->Start = FVector(-1800.f, 0.f, 5300.f);
+		GetPlayer()->TeleportTo(FVector(-1800.f, -500.f, 5110.f), FRotator::ZeroRotator);
+		GrantItemTimes(TEXT("WallRun"), 2);
+	});
+
+	// 1) Run, jump off, come back to the same wall: a second run starts.
+	StartBesideWallRunWall(this, W);
+	Step([W, S]() { S->RunsBefore = GetPlayer()->GetWallRunCount(); });
+	WaitUntil(this, TEXT("0.3 s into the first run"), [W]()
+	{
+		HoldAlongWallRunWall(W);
+		return W->bSawRun && GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 0.3;
+	}, 5.0);
+	PushOffAndReturnToWallRunWall(this, W, S);
+	WaitUntil(this, TEXT("a second run on the same wall (or 1 s)"), [W]()
+	{
+		HoldAlongWallRunWall(W);
+		return GetPlayer()->IsWallRunning() || GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 1.0;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		S->bSecondRunStarted = Player->IsWallRunning();
+		S->RunsAfterReturn = Player->GetWallRunCount();
+		S->SinceLandedAfterReturn = Player->GetWallRunsSinceLanded();
+		AddInfo(FString::Printf(TEXT("Back at the same wall: running %d, runs %d -> %d, %d of %d this jump, landed between %d"), S->bSecondRunStarted,
+			S->RunsBefore, S->RunsAfterReturn, S->SinceLandedAfterReturn, Player->GetWallRunsPerJump(), S->bLandedBetween));
+		TestTrue(TEXT("1) With two Wall Runs, back at the same wall after a push-off, a second run starts"),
+			S->bSecondRunStarted && S->RunsAfterReturn == S->RunsBefore + 2 && S->SinceLandedAfterReturn == 2 && Player->GetWallRunsPerJump() == 2
+			&& !S->bLandedBetween);
+	});
+
+	// 2) A third try in the same jump: no run (both are used).
+	PushOffAndReturnToWallRunWall(this, W, S);
+	// 0.25 s: long enough for a run to start (it would on the first frame), short of the 3 m fall to the floor (a landing
+	// would rightly give the runs back).
+	WaitUntil(this, TEXT("0.25 s along the same wall"), [W, S]()
+	{
+		HoldAlongWallRunWall(W);
+		S->bLandedBetween |= GetPlayer()->GetCharacterMovement()->IsMovingOnGround();
+		return GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 0.25;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		AddInfo(FString::Printf(TEXT("Third try: running %d, runs %d, %d of %d this jump, landed between %d"), Player->IsWallRunning(),
+			Player->GetWallRunCount(), Player->GetWallRunsSinceLanded(), Player->GetWallRunsPerJump(), S->bLandedBetween));
+		TestTrue(TEXT("2) A third try in the same jump starts no run"),
+			!Player->IsWallRunning() && Player->GetWallRunCount() == S->RunsAfterReturn && Player->GetWallRunsSinceLanded() == 2 && !S->bLandedBetween);
+		S->RunsBeforeThird = Player->GetWallRunCount();
+	});
+
+	// 3) Landing gives the runs back: a run starts again.
+	WaitUntil(this, TEXT("landing"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	Step([S]() { S->SinceLandedAtLanding = GetPlayer()->GetWallRunsSinceLanded(); });
+	StartBesideWallRunWall(this, W);
+	Step([W]() { W->RunStartTime = GetPIEWorld()->GetTimeSeconds(); });
+	WaitUntil(this, TEXT("a run after landing (or 1 s)"), [W]()
+	{
+		HoldAlongWallRunWall(W);
+		return W->bSawRun || GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 1.0;
+	}, 5.0);
+	Step([this, W, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		AddInfo(FString::Printf(TEXT("After landing: runs this jump %d at landing; a run started %d (runs %d -> %d)"), S->SinceLandedAtLanding, W->bSawRun,
+			S->RunsBeforeThird, Player->GetWallRunCount()));
+		TestTrue(TEXT("3) Landing gives the runs back"), S->SinceLandedAtLanding == 0 && W->bSawRun && Player->GetWallRunCount() == S->RunsBeforeThird + 1);
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

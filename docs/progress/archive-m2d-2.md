@@ -1773,3 +1773,57 @@ A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so th
   - Wall Kick is not one of the slot machines' first items (`FirstItemChoices` Dash and Extra Jump, as Prompt 79 said).
   - No assets of its own yet: the air jump's puff and sound.
 
+
+### Prompt 81 — Wall Run
+A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
+- **The item** (`DA_Upgrade_WallRun`, a copy of Wall Kick's data): "Wall Run", "+{Value} s of wall run", `BaseValue` 0.5
+  (× the rarity multiplier: Common 0.5, Rare 0.75, Epic 1, Legendary 1.5), not whole units, no limit, a movement item.
+  Effect `GE_Upgrade_WallRun` (`UGSUpgradeEffect_WallRun`: additive on the new attribute `WallRunTime`). A run lasts
+  `WallRunBaseTime` 1 s + WallRunTime when that is above 0: one Common grant 1.5 s, two 2.0 s. DA_ItemPool holds 10 items.
+- **Starting a run** (`AGSCharacter::TickWallRun` → `TryStartWallRun`, every frame in the air while the item is held;
+  numbers in `DA_PlayerMovementSettings`, Wall Run):
+  - in the air (rising or falling; not dashing or sliding), the move input held within `WallRunMaxInputAngle` 50° of the
+    run direction;
+  - a wall steeper than `WallRunMinSteepness` 80° within `WallRunReach` 60 cm of the capsule's side (the same ray search as
+    the wall kick, now `FindNearbyWall`: world geometry, not pawns or the map boundary);
+  - "taller than 3 m": wall at every probe from 1.5 m below the capsule's centre to 1.5 m above (`WallRunMinWallHeight`);
+  - a speed along the wall of at least `WallRunStartSpeedScale` 0.9 × the running speed;
+  - not the wall the last run ended on (same component and instance, facing within 30°) until the player lands or kicks
+    off another wall.
+- **During the run:** the movement mode is Flying (no gravity; the anim instance plays the ground run cycle because the
+  character isn't falling) and the flying speed cap is the kept speed. Each frame the velocity is set to the speed along
+  the wall at the start (slide-hop speed included), a pull back to the starting distance from the wall and to the
+  starting height. It follows a gently turning wall. The jump count is kept across the mode changes (the engine resets it
+  when leaving Falling). The mesh leans `WallRunLeanAngle` 20° toward the wall from the feet (`WallRunLeanSpeed`
+  120°/s in and out). The camera is unchanged. A `[jump] wall run N` log line.
+- **It ends** (`EndWallRun`, back to Falling; Z speed at most 0) at the time, when the wall ends (a corner, a gap), when the
+  last move's speed along the wall fell below `WallRunEndSpeedScale` 0.6 × running (something in the way), when the input
+  is let go or turns back past 80°, on a dash, on the ground, or if something else changes the mode (death). The wall is
+  then blocked as above.
+- **Push-off** (`TryWallRunPushOff`, first in `Jump()`): away from the wall at the running speed
+  (`WallRunPushAwaySpeedScale` 1) and up at the jump's speed (`WallRunPushZVelocity` 0 = JumpZVelocity), the speed along
+  the wall kept; it ends the run and uses no Wall Kick and no air jump. The wall kick's puff and sound.
+- **Debug:** `gs.Item.Grant WallRun [Rarity]`.
+- **Test** `Movement.WallRun` (four checks, see `docs/reference/tests.md`). Measured: no item, no run (it fell 202 cm in
+  0.5 s); one grant: 1.50 s ending on time, the height held exactly (0.0 cm), 895 cm/s along the wall against a running
+  speed of 900; two: 2.00 s; the push-off set (900, −900, 800) and left the Wall Kicks, air jumps and jump count at 0.
+  The first try measured 944 cm/s (+5%): Flying added the stick's acceleration up to its speed cap, which was 1.1 × the
+  kept speed; the cap is now the kept speed.
+- **Tests run:** Movement (3) and Items (2), while working and once before the commit: all pass. No test changed.
+- **PIE check** (the Strip, god mode): `gs.Item.Grant WallRun` (1.5 s), 250 Bouncers spawned round the Diamonds corner
+  tower (Tower C), then a start 4.5 m up beside its plaza face (x 3,785) moving along it at running speed with the input
+  held. The run held 4.5 m along the face for 1.50 s ("Time"), about 13 m, then the player fell into the crowd.
+  Screenshot: `Saved/Screenshots/Prompt81/WallRunTower.png` (the robber on the tower wall, leaning in, above the crowd).
+- **Decided here, to confirm:**
+  - The time: 1 s base + 0.5 s × the rarity multiplier per grant, so the first Common gives 1.5 s and a first Epic 2.0 s
+    (as a weapon's first pick counts its multiplier − 1).
+  - "Running speed or more" has 10% slack (0.9 × running along the wall), and the input may be up to 50° off the wall; once
+    running, only letting go or turning back past 80° ends it on input.
+  - "Taller than 3 m" is 3 m of wall around the character (1.5 m below and above its centre), so the run works high up a
+    tower; walls steeper than 80° (the kick allows 70°).
+  - The run starts on the way up too (any time in the air), and holds the height it started at.
+  - "The same wall" is the same mesh (and instance) facing the same way, so the other face of a building is another wall.
+  - Flying mode for the run, so the existing anim instances play the run cycle without an animation change; the lean
+    tilts the whole mesh at the feet.
+  - The push-off uses the wall kick's puff and sound.
+
