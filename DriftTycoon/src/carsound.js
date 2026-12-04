@@ -120,10 +120,11 @@
   // are not touched by any of this.
   const PITCH = 0.72, SUB = 0.34, TONE_DOWN = 0.8, BRIGHT = 0.95;
   const bufOf = new WeakMap();
+  const engineKey = (P) => [P.cyl, P.rasp, P.uneven, P.banks].join('|');   // (the low layer reuses this buffer)
   function engineBuffer(c, P) {
     let per = bufOf.get(c);
     if (!per) bufOf.set(c, (per = {}));
-    const key = [P.cyl, P.rasp, P.uneven, P.banks].join('|');   // (the low layer reuses this buffer)
+    const key = engineKey(P);
     if (per[key]) return per[key];
     const sr = c.sampleRate, cyc = Math.round(sr / (R0 / 120)), n = cyc * CYCLES, b = c.createBuffer(1, n, sr), d = b.getChannelData(0);
     const space = cyc / P.cyl, tau = space * (0.55 - 0.3 * P.rasp), period = space * 1.15;   // wide pulses that run into each other: more body, less whine
@@ -201,7 +202,7 @@
       wdAmp = gain(0, main); stops.push(noise(filter('lowpass', 420, 0.5, wdAmp)));
     }
     let wob = 0, live = true;
-    const to = (param, v, t, tau) => param.setTargetAtTime(v, t, tau || 0.03);
+    const to = (param, v, t, tau) => { if (v === v && Math.abs(v) < 1e9) param.setTargetAtTime(v, t, tau || 0.03); };   // (a value that is not a number would be an error: skip it)
 
     /* v: { rpm, throttle, spool, slip (0..1: how sideways), speed (0..1: share of a fast car's top speed) } */
     function set(v, t) {
@@ -308,6 +309,9 @@
     level: 1.1,       // one car in the middle of the view at that zoom: about as loud as your own car in Drift mode (the voice is lighter)
     max: 1.3,         // however close
     idle: 0.4,        // a car standing in the pits, against one at work
+    voices: 2,        // at most this many cars have a voice at once (the loudest): two light voices are the audio work of your own car in Drift mode
+    keep: 1.4,        // a car that has a voice keeps it until another is this much louder, so voices don't swap back and forth
+    quiet: 0.02,      // quieter than this: no voice
     top: 22,          // m/s: a venue car's speed at its fastest, for the tyres
   };
   /* How much of the venue's cars is heard at a zoom: 0 (nothing) to 1. */
@@ -333,6 +337,15 @@
     const g = VENUE.level * near * heard * Math.sqrt(Math.max(1, z / VENUE.full)) * each * (idle ? VENUE.idle : 1);   // a little more again past the full zoom
     return { gain: Math.min(g, VENUE.max), pan: clamp(v.sx * 0.75, -0.85, 0.85), cutoff: lerp(700, 7000, clamp(near * z / 1.6, 0, 1)) };
   }
+  /* Which cars have a voice: the loudest few, loudest first. have: the ids (a Set) that have one already. */
+  function venuePick(list, o, have) {
+    const zoom = o && o.zoom, c = [];
+    for (const v of list) {
+      const g = venueMix(v, { zoom, n: 1 }).gain * (have && have.has(v.id) ? VENUE.keep : 1);
+      if (g > VENUE.quiet) c.push([g, v.id]);
+    }
+    return c.sort((a, b) => b[0] - a[0]).slice(0, VENUE.voices).map((x) => x[1]);
+  }
   /* A mechanic's air wrench: a short rattle. */
   function wrench(c, out, t, rand) {
     const K = DT.audio.kit, n = 6 + Math.floor((rand || Math.random)() * 6), gap = 0.036;
@@ -341,54 +354,86 @@
   }
   const sigOf = (car) => [car.model, car.kit, car.parts.engine, car.parts.turbo, car.parts.tires, car.parts.angle].join('|');
   /* The venue's mixer on a context, playing into dest. update(dt, list, o, t): one frame, at the context's time t.
-     list: [{ id, car, state, speed, slip, maxSlip, sx, sy }] (world.soundCars()); o: { zoom }. stop(t): every voice dies away. */
+     list: [{ id, car, state, speed, slip, maxSlip, sx, sy }] (world.soundCars()); o: { zoom }. stop(t): every voice
+     dies away. Every car's revs are followed (that is only arithmetic); only the few picked by venuePick have a
+     voice, which is what costs. */
   function venueMixer(c, dest, rand) {
-    const rnd = rand || Math.random, voices = new Map();
+    const rnd = rand || Math.random, cars = new Map(), have = new Set();
     const bus = c.createGain(); bus.connect(dest);
-    function drop(e, t) { e.v.stop(t, 0.25); if (root.setTimeout) root.setTimeout(() => { try { e.g.disconnect(); e.lp.disconnect(); if (e.pan) e.pan.disconnect(); } catch (err) { /* gone */ } }, 700); }
+    function drop(e, t) {
+      const { v, g, lp, pan } = e;
+      e.v = e.g = e.lp = e.pan = null;
+      v.stop(t, 0.25);
+      if (root.setTimeout) root.setTimeout(() => { try { g.disconnect(); lp.disconnect(); if (pan) pan.disconnect(); } catch (err) { /* gone */ } }, 700);
+    }
     function update(dt, list, o, t) {
-      let n = 0, made = false;
-      for (const v of list) if (v.state !== 'parked') n++;
-      const seen = new Set();
+      have.clear(); cars.forEach((e, id) => { if (e.v) have.add(id); });
+      const pick = venuePick(list, o, have), seen = new Set();
+      let made = false;
       for (const v of list) {
         if (v.state === 'parked') continue;
         seen.add(v.id);
-        let e = voices.get(v.id);
+        let e = cars.get(v.id);
         const sig = sigOf(v.car);
-        if (e && e.sig !== sig) { drop(e, t); voices.delete(v.id); e = null; }   // its build changed: a new voice
-        if (!e) {
-          if (made && !o.all) continue;   // one new voice a frame: making one takes a moment
+        if (e && e.sig !== sig) { if (e.v) drop(e, t); e = null; }   // its build changed: a new voice
+        if (!e) { const P = profile(v.car); e = { sig, P, d: driver(P, rnd), v: null, g: null, lp: null, pan: null, wr: 0.4 }; cars.set(v.id, e); }
+        const out = e.d.step(dt, venueInput(v));
+        if (!pick.includes(v.id)) { if (e.v) drop(e, t); continue; }
+        if (!e.v) {
+          if (made && !o.all) continue;   // one new voice a frame
           made = true;
-          const P = profile(v.car), g = c.createGain(), flt = c.createBiquadFilter(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
+          const g = c.createGain(), flt = c.createBiquadFilter(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
           g.gain.value = 0; flt.type = 'lowpass'; flt.frequency.value = 2000;
           g.connect(flt); if (pan) { flt.connect(pan); pan.connect(bus); } else flt.connect(bus);
-          e = { sig, P, d: driver(P, rnd), v: voice(c, g, P, { light: true }), g, lp: flt, pan, wr: 0.4 };
+          e.g = g; e.lp = flt; e.pan = pan; e.v = voice(c, g, e.P, { light: true });
           e.v.level(1, t, 0.05);
-          voices.set(v.id, e);
         }
-        const mix = venueMix(v, { zoom: o.zoom, n });
+        const mix = venueMix(v, { zoom: o.zoom, n: pick.length });
         e.g.gain.setTargetAtTime(mix.gain, t, 0.12); e.lp.frequency.setTargetAtTime(mix.cutoff, t, 0.15);
         if (e.pan) e.pan.pan.setTargetAtTime(mix.pan, t, 0.1);
-        const out = e.d.step(dt, venueInput(v)), run = v.state === 'run';
+        const run = v.state === 'run';
         const slide = run ? clamp((Math.abs(v.slip) - 0.08) / (v.maxSlip - 0.08), 0, 1) : v.state === 'spin' ? 1 : 0;
         e.v.set({ rpm: out.rpm, throttle: out.throttle, spool: out.spool, slip: slide, speed: v.speed / VENUE.top }, t);
         if (mix.gain > 0.03) out.events.forEach((ev) => e.v.fire(ev, t + 0.005));   // too quiet to hear: not played
         if (v.state === 'repair') { e.wr -= dt; if (e.wr <= 0) { if (mix.gain > 0.01) wrench(c, e.g, t + 0.01, rnd); e.wr = 1.1 + rnd() * 1.7; } }   // a mechanic at work on it
         else e.wr = 0.25 + rnd() * 0.4;
       }
-      voices.forEach((e, id) => { if (!seen.has(id)) { drop(e, t); voices.delete(id); } });
+      cars.forEach((e, id) => { if (!seen.has(id)) { if (e.v) drop(e, t); cars.delete(id); } });
     }
-    function stop(t) { voices.forEach((e) => drop(e, t)); voices.clear(); }
-    return { update, stop, size: () => voices.size };
+    function stop(t) { cars.forEach((e) => { if (e.v) drop(e, t); }); cars.clear(); }
+    function size() { let n = 0; cars.forEach((e) => { if (e.v) n++; }); return n; }
+    return { update, stop, size, following: () => cars.size };
   }
-  let ven = null;   // { ctx, m }: the live one
-  function venueStop() { if (ven && ven.m.size()) ven.m.stop(ven.ctx.currentTime); }
-  /* Every frame the venue runs. o: { on (the venue is what the player is looking at), zoom }. */
+  let ven = null, venueOff = false, warmed = null;   // ven { ctx, m }: the live mixer; warmed { ctx, sigs }: the builds whose engine sound is ready
+  function venueStop() { if (ven && ven.m.following()) ven.m.stop(ven.ctx.currentTime); }
+  /* Every frame the venue runs. o: { on (the venue is what the player is looking at), zoom }.
+     Sound must never stop the game: if anything in here fails, the venue's car sound is off until the page is
+     loaded again, and the game carries on. */
   function venueUpdate(dt, list, o) {
-    const A = DT.audio, c = A.context(), s = A.settings();
-    if (!o.on || venueHeard(o.zoom) <= 0 || !c || c.state !== 'running' || s.mute || s.sfx <= 0) { venueStop(); return; }   // nothing to hear (not zoomed in, muted...): nothing is played
-    if (!ven || ven.ctx !== c) ven = { ctx: c, m: venueMixer(c, A.nodes().cars) };
-    ven.m.update(dt, list, o, c.currentTime);
+    if (venueOff) return;
+    try {
+      const A = DT.audio, c = A.context(), s = A.settings();
+      const can = o.on && c && c.state === 'running' && !s.mute && s.sfx > 0;
+      if (!can || venueHeard(o.zoom) <= 0) {   // nothing to hear (not zoomed in, muted...): nothing is played
+        venueStop();
+        if (can) {   // meanwhile get each car's engine sound ready, one a frame, so zooming in has nothing to build
+          if (!warmed || warmed.ctx !== c) warmed = { ctx: c, sigs: new Set() };
+          for (const v of list) {
+            const sig = sigOf(v.car);
+            if (v.state === 'parked' || warmed.sigs.has(sig)) continue;
+            warmed.sigs.add(sig); engineBuffer(c, profile(v.car));
+            break;
+          }
+        }
+        return;
+      }
+      if (!ven || ven.ctx !== c) ven = { ctx: c, m: venueMixer(c, A.nodes().cars) };
+      ven.m.update(dt, list, o, c.currentTime);
+    } catch (err) {
+      venueOff = true;
+      if (root.console) root.console.error('Venue car sound turned off after an error:', err);
+      try { if (ven) ven.m.stop(ven.ctx.currentTime); } catch (e2) { /* nothing more to do */ }
+    }
   }
   /* Render the venue offline from recorded frames, for checks. frames: [{ dt, list }] (copies of world.soundCars()).
      Resolves to { peak, rms, left, right (rms each side), data: [left, right] }. */
@@ -436,5 +481,5 @@
     });
   }
 
-  DT.carSound = { ENGINES, profile, describe, driver, voice, start, update, stop, render, VENUE, venueHeard, venueInput, venueMix, venueMixer, venueUpdate, venueStop, venueRender, wrench, venueVoices: () => (ven ? ven.m.size() : 0) };
+  DT.carSound = { ENGINES, profile, describe, driver, voice, start, update, stop, render, VENUE, venueHeard, venueInput, venueMix, venuePick, venueMixer, venueUpdate, venueStop, venueRender, wrench, venueVoices: () => (ven ? ven.m.size() : 0) };
 })(typeof window !== 'undefined' ? window : globalThis);

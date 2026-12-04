@@ -595,6 +595,14 @@ Planned next: more venues. Not built yet: sound.
     idle and rev are step 2 (not built yet).
     - **Zoom** (`venueHeard`): nothing up to zoom 1.15 (1 is the normal view), fading in to full at 1.8, a little
       more again closer in. While nothing is heard no voice is made at all.
+    - **Two voices at most** (`venuePick`, `VENUE.voices`): only the two loudest cars have a voice, which are the
+      ones the view is zoomed in on. Every car's revs are still followed (that is only arithmetic), so a voice
+      starts at the right revs. A car keeps its voice until another is 1.4 times louder, so voices don't swap back
+      and forth. Reason: six voices at once froze the game on a phone when zooming in. Two light voices are the
+      same audio work as your own car in Drift mode (rendered offline: 1.2% of real time for both, 3.6% for six).
+    - **Nothing is built at the moment you zoom in:** while zoomed out, each car's engine sound is prepared ahead,
+      one a frame. If anything in the venue sound ever fails, it turns itself off until the page is loaded again
+      and the game carries on (`venueUpdate`): sound must never stop the game.
     - **A lighter voice** (`voice(..., { light: true })`): the same engine synth as in Drift mode (the engine, its
       low copy and one band of tyre squeal), without the snarl, intake, whistle, whine, hiss and wind, so six run
       easily. Blow-offs, flutter and pops are still played as one-offs, with fewer pieces.
@@ -604,8 +612,8 @@ Planned next: more venues. Not built yet: sound.
       crash, an idle. Pulling off the track is a lift, so a turbo car blows off as it comes in.
     - **Which car you hear** (`venueMix`, plain numbers): each car is panned by where it is across the screen
       (never hard to one side), loudest in the middle of the view, fading towards its edge and beyond, and more
-      muffled the further out it is, so the car you zoomed in on is the one you hear. More cars: each a little
-      quieter. One car in the middle of a zoomed-in view has gain 1.1 (`VENUE.level`; your own car in Drift mode
+      muffled the further out it is, so the car you zoomed in on is the one you hear. Two voices: each a little
+      quieter than one. One car in the middle of a zoomed-in view has gain 1.1 (`VENUE.level`; your own car in Drift mode
       is 1, with a fuller voice); the cap is 1.3.
     - **The pits:** a car standing in the pits idles (0.4 of a car at work), and while a mechanic works on it an
       air wrench rattles every second or two; both only when zoomed in. A car with no driver is silent. The crash
@@ -617,8 +625,8 @@ Planned next: more venues. Not built yet: sound.
       and below, silence. Zoomed in to 2.5 on the first venue with three cars, the loudest second (a car passing
       the middle of the view) is about 2 dB over the venue music and the quietest about 9 dB under it; six Kaijus
       at the last venue come out the same at their loudest. `DT.carSound.venueRender(frames)` renders the mix
-      offline for checks. Six voices took about 6% of real time to render on the build machine; not measured on a
-      phone.
+      offline for checks. Not measured on a phone: the freeze was reported from one and could not be reproduced
+      on the build machine.
 
 ## Layout
 

@@ -2079,6 +2079,19 @@ test('venue sound: cars are heard only when the view is zoomed in on them, by wh
   // a car with no driver is silent; one standing in the pits idles, quieter than a car at work
   assert.equal(mix({ state: 'parked' }).gain, 0);
   for (const st of ['wait', 'repair']) assert.ok(mix({ state: st }).gain > 0 && mix({ state: st }).gain < mid.gain * 0.6, st);
+  // only the loudest few cars have a voice (the ones the view is zoomed in on): six cars across the view, two voices
+  const six6 = [-2.4, -1.2, -0.3, 0.5, 1.4, 2.6].map((sx, id) => ({ id, state: 'run', sx, sy: 0 }));
+  assert.equal(V.voices, 2);
+  assert.deepEqual(CS.venuePick(six6, { zoom: 2 }, new Set()), [2, 3], 'the two nearest the middle, loudest first');
+  assert.deepEqual(CS.venuePick(six6, { zoom: 1 }, new Set()), [], 'none at the normal view');
+  assert.deepEqual(CS.venuePick(six6.map((v) => Object.assign({}, v, { state: 'parked' })), { zoom: 2 }, new Set()), [], 'none for cars with no driver');
+  assert.deepEqual(CS.venuePick(six6.slice(0, 1), { zoom: 2 }, new Set()), [0], 'a lone car far off to the side still has one');
+  // a car that has a voice keeps it until another is clearly louder
+  const pair = [{ id: 'a', state: 'run', sx: 0.5, sy: 0 }, { id: 'b', state: 'run', sx: 0.4, sy: 0 }, { id: 'c', state: 'run', sx: 0.3, sy: 0 }];
+  assert.deepEqual(CS.venuePick(pair, { zoom: 2 }, new Set()), ['c', 'b']);
+  assert.deepEqual(CS.venuePick(pair, { zoom: 2 }, new Set(['a', 'b'])).sort(), ['a', 'b'], 'a little louder is not enough to take a voice');
+  pair[2].sx = 0; pair[0].sx = 1.2;
+  assert.ok(CS.venuePick(pair, { zoom: 2 }, new Set(['a', 'b'])).includes('c'), 'much louder is');
   // what the rev model is told: sliding on the track, trundling in the pit lane, standing still
   const run = CS.venueInput({ state: 'run', speed: 18, slip: -0.5, maxSlip: 0.8 });
   assert.ok(run.drifting && run.slip === -0.5 && run.speed === 18 && !run.done && !run.cruise);
