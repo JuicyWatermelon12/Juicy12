@@ -38,6 +38,7 @@
 #include "GSComboComponent.h"
 #include "GSComboSettings.h"
 #include "GSCombatSettings.h"
+#include "GSCriticalHit.h"
 #include "GSDifficultyCurve.h"
 #include "GSGameplayEffects.h"
 #include "GSGameplayTags.h"
@@ -378,7 +379,8 @@ int32 AGSGameMode::ExplodePowderKeg(const FVector& Location, const AGSPlayerStat
 	// rest of the chance is rolled per blast for a double-size one (twice the radius, the same damage). Below 100% there
 	// is no roll, so the run stream is used as before; from 200% every blast is double size without dice.
 	const bool bDouble = RollPowderKegDoubleSize(Player);
-	const float SizeMultiplier = bDouble ? Settings->DoubleBlastRadiusMultiplier : 1.f;
+	// Prompt 75: x the player's Size too (the effect is drawn at the same scale).
+	const float SizeMultiplier = (bDouble ? Settings->DoubleBlastRadiusMultiplier : 1.f) * GSCombat::GetSize(SourceASC);
 	const float Radius = Settings->BlastRadius * SizeMultiplier;
 	const float Damage = Settings->BlastDamage * SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute());
 	++PowderKegBlasts;

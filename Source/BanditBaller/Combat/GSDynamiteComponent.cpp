@@ -71,7 +71,9 @@ float UGSDynamiteComponent::GetDamageMultiplier() const
 float UGSDynamiteComponent::GetBlastRadius() const
 {
 	const UGSDynamiteSettings* Settings = GetSettings();
-	return Settings ? Settings->GetBlastRadius(GetPower()) : 0.f;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: x the player's Size.
+	return Settings ? Settings->GetBlastRadius(GetPower()) * GSCombat::GetSize(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.f;
 }
 
 float UGSDynamiteComponent::GetBlastDamage() const
@@ -85,7 +87,10 @@ float UGSDynamiteComponent::GetBlastDamage() const
 double UGSDynamiteComponent::GetThrowInterval() const
 {
 	const UGSDynamiteSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSDynamiteComponent::GetThrowOrigin() const
@@ -245,13 +250,20 @@ void UGSDynamiteComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxDynamiteThrowsPerFrame; ++Guard)
 	{
-		const FGSTarget Target = FindAnyTarget();
-		if (!Target.IsSet())
+		// Prompt 75 (Projectile Count): one throw at the biggest group, extra ones at the next groups.
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		const TArray<FGSTarget> Targets = FindAnyTargets(1 + Extra);
+		if (Targets.Num() == 0)
 		{
 			StopThrowing(Now);
 			return;
 		}
-		ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		for (const FGSTarget& Target : Targets)
+		{
+			ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		}
+		ExtraThrows += Targets.Num() - 1;
 		NextThrowTime += Interval;
 		++BurstShots;
 	}
@@ -387,4 +399,55 @@ int32 UGSDynamiteComponent::ExplodeAt(const FVector& Center, float Radius, float
 		Blasts, *Center.ToCompactString(), Radius, Damage, LastBlastHits,
 		Target.IsSet() ? (bLastBlastHitTarget ? TEXT(", target hit") : TEXT(", target missed")) : TEXT(""));
 	return LastBlastHits;
+}
+
+TArray<FGSTarget> UGSDynamiteComponent::FindAnyTargets(int32 Count) const
+{
+	TArray<FGSTarget> Result;
+	const AGSCharacter* Character = GetCharacter();
+	const UGSDynamiteSettings* Settings = GetSettings();
+	if (!Character || !Settings || Count <= 0)
+	{
+		return Result;
+	}
+	// Candidates by group size (most neighbours first), nearest first on a tie: the first is FindAnyTarget's pick.
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates);
+	}
+	struct FRanked { FGSTarget Target; int32 Neighbours; float Distance; FVector Center; };
+	TArray<FRanked> Ranked;
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
+	{
+		FVector Center;
+		if (GSTargets::GetCenter(GetWorld(), Candidate.Value, Center))
+		{
+			Ranked.Add({ Candidate.Value, CountNeighboursOf(Candidate.Value), Candidate.Key, Center });
+		}
+	}
+	Ranked.StableSort([](const FRanked& A, const FRanked& B) { return A.Neighbours > B.Neighbours; });
+	if (Ranked.Num() == 0)
+	{
+		return Result;
+	}
+	// Prompt 75: each extra throw goes at the next group (a target outside every chosen blast); with none left, at the
+	// biggest group again.
+	const float Radius = GetBlastRadius();
+	TArray<FVector> Chosen;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FRanked* Pick = Ranked.FindByPredicate([&Chosen, Radius](const FRanked& R)
+		{
+			return !Chosen.ContainsByPredicate([&R, Radius](const FVector& C) { return FVector::Dist(C, R.Center) <= Radius; });
+		});
+		if (!Pick)
+		{
+			Pick = &Ranked[0];
+		}
+		Result.Add(Pick->Target);
+		Chosen.Add(Pick->Center);
+	}
+	return Result;
 }

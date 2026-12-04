@@ -391,3 +391,17 @@ UGSUpgradeEffect_StickyFingers::UGSUpgradeEffect_StickyFingers(const FObjectInit
 {
 	AddMultiplierModifier(UGSAttributeSet::GetKillCashMultiplierAttribute());
 }
+
+// --- Prompt 75: the stats that reach every weapon ---
+
+UGSUpgradeEffect_ProjectileCount::UGSUpgradeEffect_ProjectileCount(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetProjectileCountAttribute());
+}
+
+UGSUpgradeEffect_Size::UGSUpgradeEffect_Size(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddMultiplierModifier(UGSAttributeSet::GetSizeAttribute());
+}

@@ -26,6 +26,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Critical Hits", meta = (ClampMin = "1"))
 	float TripleCritMultiplier = 3.f;
 
+	/** Prompt 75 (Projectile Count): degrees between the gun's extra bullets in one shot (fanned out to alternating sides). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile Count", meta = (ClampMin = "0", Units = "deg"))
+	float ExtraBulletSpread = 3.f;
+
 	// --- Powder Keg: enemies the player kills have a chance to explode ---
 
 	/**

@@ -478,3 +478,25 @@ class BANDITBALLER_API UGSSafeZoneEffect : public UGameplayEffect
 public:
 	UGSSafeZoneEffect(const FObjectInitializer& ObjectInitializer);
 };
+
+// --- Prompt 75: the stats that reach every weapon ---
+
+/** +0.1 ProjectileCount per Common pick (GE_Upgrade_ProjectileCount): +10% chance of one extra projectile per attack. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_ProjectileCount : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_ProjectileCount(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +8% Size per Common pick (GE_Upgrade_Size): blasts, rings, patches and how wide cards, coins and tomahawks hit. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Size : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Size(const FObjectInitializer& ObjectInitializer);
+};

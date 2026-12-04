@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSGameMode.h"
@@ -57,7 +58,9 @@ float UGSRazorCardsComponent::GetPower() const
 double UGSRazorCardsComponent::GetThrowInterval() const
 {
 	const UGSRazorCardsSettings* Settings = GetSettings();
-	return Settings ? Settings->GetThrowInterval(GetPower()) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate (a change re-times the burst like the power bonus does).
+	return Settings ? Settings->GetThrowInterval(GetPower()) / GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.0;
 }
 
 float UGSRazorCardsComponent::GetDamageMultiplier() const
@@ -230,7 +233,14 @@ void UGSRazorCardsComponent::UpdateThrowing(float DeltaSeconds)
 				return;
 			}
 		}
-		ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		// Prompt 75 (Projectile Count): extra cards at the next nearest targets (the same one if it is the only one).
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		for (const FGSTarget& Each : FindTargetsFor(Target, 1 + Extra))
+		{
+			ThrowAt(Each, static_cast<float>(Now - NextThrowTime));
+		}
+		ExtraCards += Extra;
 		LastThrowTime = NextThrowTime;
 		NextThrowTime += Interval;
 		++BurstShots;
@@ -257,14 +267,16 @@ void UGSRazorCardsComponent::ThrowAt(const FGSTarget& AtTarget, float Lateness)
 	Launch.Start = Origin + Launch.Direction * Settings->CardSpeed * Late;
 	Launch.Speed = Settings->CardSpeed;
 	Launch.Lifetime = FMath::Max(Settings->CardLifetime - Late, 0.01f);
-	Launch.Radius = Settings->CardRadius;
+	// Prompt 75: Size widens how the card hits, and how it looks.
+	const float Size = GSCombat::GetSize(SourceASC);
+	Launch.Radius = Settings->CardRadius * Size;
 	Launch.Damage = Settings->Damage * Settings->GetDamageMultiplier(GetPower()) * SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute());
 	Launch.SourceASC = SourceASC;
 	Launch.DamageEffect = Settings->DamageEffect;
 	Launch.DamageSource = GSGameplayTags::Damage_Source_RazorCards;
 	Launch.Mesh = Settings->CardMesh;
 	Launch.Material = Settings->CardMaterial;
-	Launch.Scale = Settings->CardScale;
+	Launch.Scale = Settings->CardScale * Size;
 	Launch.ImpactEffect = Settings->ImpactEffect;
 	Launch.ImpactEffectScale = Settings->ImpactEffectScale;
 	Launch.HomingTarget = AtTarget.GetEnemy();
@@ -280,4 +292,37 @@ void UGSRazorCardsComponent::ThrowAt(const FGSTarget& AtTarget, float Lateness)
 		UGameplayStatics::PlaySoundAtLocation(this, Settings->ThrowSound, Origin);
 	}
 	UE_LOG(LogBanditBaller, Verbose, TEXT("[cards] card %d at %s (%.1f damage, %.3f s late)"), CardsThrown, *GSTargets::Describe(AtTarget), Launch.Damage, Lateness);
+}
+
+TArray<FGSTarget> UGSRazorCardsComponent::FindTargetsFor(const FGSTarget& First, int32 Count) const
+{
+	TArray<FGSTarget> Ordered = { First };
+	const UGSRazorCardsSettings* Settings = GetSettings();
+	if (Settings && Count > 1)
+	{
+		// Prompt 75: the next nearest with a clear line (at most a few line checks per extra card).
+		TArray<TPair<float, FGSTarget>> Candidates;
+		GSTargets::GatherNearest(GetWorld(), GetThrowOrigin(), Settings->Range, Candidates);
+		if (!Settings->bCanTargetFlyingEnemies)
+		{
+			GSTargets::RemoveFlying(Candidates);
+		}
+		int32 Checks = 0;
+		for (const TPair<float, FGSTarget>& Candidate : Candidates)
+		{
+			if (Ordered.Num() >= Count || Checks >= Count * 4)
+			{
+				break;
+			}
+			if (Candidate.Value != First)
+			{
+				++Checks;
+				if (HasClearLine(Candidate.Value))
+				{
+					Ordered.Add(Candidate.Value);
+				}
+			}
+		}
+	}
+	return GSTargets::PickForExtras(GetWorld(), Ordered, Count);
 }

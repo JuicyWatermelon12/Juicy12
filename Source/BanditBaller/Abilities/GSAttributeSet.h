@@ -317,6 +317,24 @@ public:
 	FGameplayAttributeData KillCashMultiplier;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, KillCashMultiplier)
 
+	/**
+	 * Prompt 75 (Projectile Count): extra projectiles per attack (GSCombat::RollExtraProjectiles): the whole part is
+	 * certain, the fraction a chance (0.1 = 10% for one extra). The gun, Floating Gun, Razor Cards, Lucky Coin, Tomahawk,
+	 * Dynamite and Molotov; not Barbed Wire. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData ProjectileCount;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, ProjectileCount)
+
+	/**
+	 * Prompt 75 (Size): x the radius of the player's blasts (Dynamite, Powder Keg), the Barbed Wire ring and the Molotov
+	 * patch, and how wide cards, coins and tomahawks hit (and look). Bullets don't change. Default 1, clamped to >= 0.01.
+	 * TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Size;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Size)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

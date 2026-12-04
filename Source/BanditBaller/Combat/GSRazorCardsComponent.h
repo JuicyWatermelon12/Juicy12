@@ -70,6 +70,10 @@ public:
 	/** The current target, a light cop included (Prompt 61g). */
 	const FGSTarget& GetAnyTarget() const { return Target; }
 	int32 GetCardsThrown() const { return CardsThrown; }
+	/** Prompt 75: extra cards thrown by Projectile Count. */
+	int32 GetExtraCards() const { return ExtraCards; }
+	/** Prompt 75: Count targets for one attack: First, then the next nearest with a clear line; First again when none is left. */
+	TArray<FGSTarget> FindTargetsFor(const FGSTarget& First, int32 Count) const;
 	double GetBurstStartTime() const { return BurstStartTime; }
 	int32 GetBurstShots() const { return BurstShots; }
 	double GetBurstInterval() const { return BurstInterval; }
@@ -91,6 +95,7 @@ private:
 	double LastThrowTime = 0.0;
 	int32 BurstShots = 0;
 	int32 CardsThrown = 0;
+	int32 ExtraCards = 0;
 	bool bPrewarmed = false;
 	int32 LoggedLevel = 0;
 	float LoggedPower = 0.f;

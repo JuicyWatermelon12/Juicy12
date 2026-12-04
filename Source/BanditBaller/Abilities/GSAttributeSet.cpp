@@ -45,6 +45,8 @@ UGSAttributeSet::UGSAttributeSet()
 	InitArmor(0.f);
 	InitLuck(0.f);
 	InitKillCashMultiplier(1.f);
+	InitProjectileCount(0.f);
+	InitSize(1.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -100,7 +102,8 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetTomahawkPowerAttribute()
 		|| Attribute == GetHealthRegenAttribute()
 		|| Attribute == GetLuckAttribute()
-		|| Attribute == GetKillCashMultiplierAttribute())
+		|| Attribute == GetKillCashMultiplierAttribute()
+		|| Attribute == GetProjectileCountAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}
@@ -111,6 +114,10 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 	else if (Attribute == GetMagazineSizeMultiplierAttribute())
 	{
 		NewValue = FMath::Max(NewValue, MinMagazineSizeMultiplier);
+	}
+	else if (Attribute == GetSizeAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 0.01f);
 	}
 	else if (Attribute == GetArmorAttribute())
 	{

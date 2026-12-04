@@ -90,6 +90,13 @@ namespace GSTargets
 	 */
 	BANDITBALLER_API void DamageTarget(UWorld* World, const FGSTarget& Target, const FGSTargetHit& Hit);
 
+	/**
+	 * Prompt 75 (Projectile Count): Count targets for one attack from Ordered (best first): the first, then the next ones
+	 * whose centers are more than Spread from every one already picked (Spread 0: just different ones); when none is left,
+	 * the first again. Empty only if Ordered is.
+	 */
+	BANDITBALLER_API TArray<FGSTarget> PickForExtras(const UWorld* World, const TArray<FGSTarget>& Ordered, int32 Count, float Spread = 0.f);
+
 	/** While alive, the light cops an area attack hits show one damage number at Center (UGSCrowdSubsystem::BeginAreaHit). */
 	struct BANDITBALLER_API FAreaHitScope
 	{

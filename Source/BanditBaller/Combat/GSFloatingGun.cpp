@@ -11,6 +11,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSFloatingGunComponent.h"
@@ -209,7 +210,9 @@ float AGSFloatingGun::GetPower() const
 
 double AGSFloatingGun::GetShotInterval() const
 {
-	return Settings ? Settings->GetShotInterval(GetPower()) : 0.0;
+	const AGSCharacter* Character = OwnerCharacter.Get();
+	// Prompt 75: divided by the player's Fire Rate (a change re-times the burst like a power pick).
+	return Settings ? Settings->GetShotInterval(GetPower()) / GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.0;
 }
 
 float AGSFloatingGun::GetDamageMultiplier() const
@@ -341,7 +344,14 @@ void AGSFloatingGun::UpdateShooting(float DeltaSeconds)
 				return;
 			}
 		}
-		FireAt(Target, static_cast<float>(Now - NextShotTime));
+		// Prompt 75 (Projectile Count): extra bullets at the next nearest targets (the same one if it is the only one).
+		const AGSCharacter* Character = OwnerCharacter.Get();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		for (const FGSTarget& Each : FindTargetsFor(Target, 1 + Extra))
+		{
+			FireAt(Each, static_cast<float>(Now - NextShotTime));
+		}
+		ExtraShots += Extra;
 		LastShotTime = NextShotTime;
 		NextShotTime += Interval;
 		++BurstShots;
@@ -394,4 +404,36 @@ void AGSFloatingGun::FireAt(const FGSTarget& AtTarget, float Lateness)
 	}
 	UE_LOG(LogBanditBaller, Verbose, TEXT("[gun] %s shot %d at %s (%.0f damage, %.3f s late)"), *GetNameSafe(this), ShotsFired,
 		*GSTargets::Describe(AtTarget), Launch.Damage, Lateness);
+}
+
+TArray<FGSTarget> AGSFloatingGun::FindTargetsFor(const FGSTarget& First, int32 Count) const
+{
+	TArray<FGSTarget> Ordered = { First };
+	if (Settings && Count > 1)
+	{
+		// Prompt 75: the next nearest it can see (at most a few line checks per extra bullet).
+		TArray<TPair<float, FGSTarget>> Candidates;
+		GSTargets::GatherNearest(GetWorld(), GetActorLocation(), Settings->Range, Candidates);
+		if (!Settings->bCanTargetFlyingEnemies)
+		{
+			GSTargets::RemoveFlying(Candidates);
+		}
+		int32 Checks = 0;
+		for (const TPair<float, FGSTarget>& Candidate : Candidates)
+		{
+			if (Ordered.Num() >= Count || Checks >= Count * 4)
+			{
+				break;
+			}
+			if (Candidate.Value != First)
+			{
+				++Checks;
+				if (HasClearLine(Candidate.Value))
+				{
+					Ordered.Add(Candidate.Value);
+				}
+			}
+		}
+	}
+	return GSTargets::PickForExtras(GetWorld(), Ordered, Count);
 }

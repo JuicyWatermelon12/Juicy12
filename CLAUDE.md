@@ -128,7 +128,7 @@ MCP `spawn_enemies`) keep the code names.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
-    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–74 done); until each is built the code follows the
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–75 done); until each is built the code follows the
     lines after this list.
     - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
       slot machines (and later the other gambling games).
@@ -145,7 +145,8 @@ MCP `spawn_enemies`) keep the code names.
       one extra projectile per attack, Size +8%, Raise the Stakes +10% guards each round. Reload Speed and Bigger Mags
       are out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items.
       **Built in Prompt 74:** XP Gain, Max Health, Regen, Armor, Luck and Sticky Fingers; Reload Speed and Bigger Mags out;
-      the falling chance (the rest of the cards: 75, 76; the items: 78).
+      the falling chance. **Built in Prompt 75:** Fire Rate on every automatic weapon, Projectile Count and Size (the rest
+      of the cards: 76; the items: 78).
       Each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely, never below a fifth of its start.
     - **Offers:** three cards, only the first offer's weapon card guaranteed; 3 rerolls plus one every 10 levels; 3
       banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back. **Built in
@@ -163,8 +164,8 @@ MCP `spawn_enemies`) keep the code names.
     level 2, +5 per level; starting pull range 6 m).
   - Today every upgrade is in one of three categories:
     - **Stat Boosts:** Damage, Fire Rate, Move Speed, Magnet, Loaded Dice, and since Prompt 74 XP Gain, Max Health,
-      Regen, Armor, Luck and Sticky Fingers (`DA_Upgrade_*`; Reload Speed and Bigger Mags are kept as assets but out of
-      the pool). Move Speed, Magnet and XP Gain get 2% less likely per pick, at least a fifth of the start
+      Regen, Armor, Luck and Sticky Fingers, since Prompt 75 Projectile Count and Size (`DA_Upgrade_*`; Reload Speed and
+      Bigger Mags are kept as assets but out of the pool). Move Speed, Magnet and XP Gain get 2% less likely per pick, at least a fifth of the start
       (`UGSUpgradeData::ChanceFalloffPerPick` / `MinChanceShare`).
     - **Abilities:** Extra Jump, Dash Charge, Floating Shield, Piercing Rounds, Leech, Powder Keg. **Legendary
       abilities** are a sub-group: Second Wind today, more later.
@@ -297,7 +298,10 @@ docs/PROGRESS.md  progress log and reference
   - **Every weapon:** attacks on its own; its damage is × the player's Damage attribute and can crit (Loaded Dice);
     Piercing Rounds doesn't apply; its kills are the player's (cash, XP orb, combo, Leech, Powder Keg); it doesn't act
     while the player is dead, in a safe zone or while the game is paused; its timing follows an exact schedule (as
-    GA_Fire's held fire, Prompt 31b); it has no collision; a new run removes it.
+    GA_Fire's held fire, Prompt 31b); it has no collision; a new run removes it. Since Prompt 75 the player's Fire Rate
+    divides its time between attacks, Projectile Count gives it extra projectiles at the next targets (not Barbed Wire;
+    `GSCombat::RollExtraProjectiles`, `GSTargets::PickForExtras`) and Size scales its blast, ring, patch or hit width
+    (`GSCombat::GetFireRate` / `GetSize`); bullets keep their size.
 - **Everything goes through GAS**: stats, buffs/debuffs, abilities and item effects are AttributeSets,
   GameplayEffects and GameplayAbilities with GameplayTags. Damage always goes through `GE_Damage`
   (SetByCaller `Data.Damage`).

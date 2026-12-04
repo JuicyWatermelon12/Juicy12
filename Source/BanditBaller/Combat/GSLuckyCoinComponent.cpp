@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSGameMode.h"
@@ -77,7 +78,10 @@ float UGSLuckyCoinComponent::GetHitDamage() const
 double UGSLuckyCoinComponent::GetFlipInterval() const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->FlipInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->FlipInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSLuckyCoinComponent::GetThrowOrigin() const
@@ -263,7 +267,15 @@ void UGSLuckyCoinComponent::UpdateFlipping(float DeltaSeconds)
 				return;
 			}
 		}
-		FlipAt(Target, static_cast<float>(Now - NextFlipTime));
+		// Prompt 75 (Projectile Count): extra coins, each its own flip, at the next nearest targets (the same one if it is
+		// the only one).
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		for (const FGSTarget& Each : FindTargetsFor(Target, 1 + Extra))
+		{
+			FlipAt(Each, static_cast<float>(Now - NextFlipTime));
+		}
+		ExtraFlips += Extra;
 		NextFlipTime += Interval;
 		++BurstShots;
 	}
@@ -309,14 +321,16 @@ void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVec
 	Launch.Start = Start + Launch.Direction * Settings->CoinSpeed * Late;
 	Launch.Speed = Settings->CoinSpeed;
 	Launch.Lifetime = FMath::Max(Settings->CoinLifetime - Late, 0.01f);
-	Launch.Radius = Settings->CoinRadius;
+	// Prompt 75: Size widens how the coin hits, and how it looks.
+	const float Size = GSCombat::GetSize(SourceASC);
+	Launch.Radius = Settings->CoinRadius * Size;
 	Launch.Damage = Flip->Damage;
 	Launch.SourceASC = SourceASC;
 	Launch.DamageEffect = Settings->DamageEffect;
 	Launch.DamageSource = GSGameplayTags::Damage_Source_LuckyCoin;
 	Launch.Mesh = Settings->CoinMesh;
 	Launch.Material = Settings->CoinMaterial;
-	Launch.Scale = Settings->CoinScale;
+	Launch.Scale = Settings->CoinScale * Size;
 	Launch.ImpactEffect = Settings->ImpactEffect;
 	Launch.ImpactEffectScale = Settings->ImpactEffectScale;
 	Launch.HomingTarget = AtTarget.GetEnemy();
@@ -385,4 +399,38 @@ void UGSLuckyCoinComponent::EndFlip(const TSharedRef<FFlip>& Flip)
 	LastFlipCrowdHits = Flip->HitCops;
 	LastFlipDamage = Flip->Damage;
 	UE_LOG(LogBanditBaller, Verbose, TEXT("[coin] flip done: %d hit(s), %.1f damage each"), Flip->Hit.Num() + Flip->HitCops.Num(), Flip->Damage);
+}
+
+TArray<FGSTarget> UGSLuckyCoinComponent::FindTargetsFor(const FGSTarget& First, int32 Count) const
+{
+	TArray<FGSTarget> Ordered = { First };
+	const UGSLuckyCoinSettings* Settings = GetSettings();
+	if (Settings && Count > 1)
+	{
+		// Prompt 75: the next nearest with a clear line (at most a few line checks per extra coin).
+		const FVector From = GetThrowOrigin();
+		TArray<TPair<float, FGSTarget>> Candidates;
+		GSTargets::GatherNearest(GetWorld(), From, Settings->Range, Candidates);
+		if (!Settings->bCanTargetFlyingEnemies)
+		{
+			GSTargets::RemoveFlying(Candidates);
+		}
+		int32 Checks = 0;
+		for (const TPair<float, FGSTarget>& Candidate : Candidates)
+		{
+			if (Ordered.Num() >= Count || Checks >= Count * 4)
+			{
+				break;
+			}
+			if (Candidate.Value != First)
+			{
+				++Checks;
+				if (HasClearLine(From, Candidate.Value))
+				{
+					Ordered.Add(Candidate.Value);
+				}
+			}
+		}
+	}
+	return GSTargets::PickForExtras(GetWorld(), Ordered, Count);
 }

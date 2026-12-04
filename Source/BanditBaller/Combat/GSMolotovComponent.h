@@ -63,6 +63,10 @@ public:
 
 	/** The nearest living enemy within Range of the player, or nullptr. No clear line needed. */
 	FGSTarget FindAnyTarget() const;
+	/** Prompt 75: every target in range, nearest first (FindAnyTarget is the first). */
+	TArray<FGSTarget> FindAnyTargetsInOrder() const;
+	/** Prompt 75: extra bottles thrown by Projectile Count. */
+	int32 GetExtraThrows() const { return ExtraThrows; }
 	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
 	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
@@ -116,6 +120,7 @@ private:
 	double BurstStartTime = 0.0;
 	int32 BurstShots = 0;
 	int32 Throws = 0;
+	int32 ExtraThrows = 0;
 	int32 PatchesLit = 0;
 	int32 Burns = 0;
 	int32 HitsDealt = 0;

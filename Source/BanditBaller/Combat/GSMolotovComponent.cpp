@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSFirePatch.h"
@@ -65,7 +66,9 @@ float UGSMolotovComponent::GetDamageMultiplier() const
 float UGSMolotovComponent::GetPatchRadius() const
 {
 	const UGSMolotovSettings* Settings = GetSettings();
-	return Settings ? Settings->GetPatchRadius(GetPower()) : 0.f;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: x the player's Size (the patch is drawn at its radius).
+	return Settings ? Settings->GetPatchRadius(GetPower()) * GSCombat::GetSize(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.f;
 }
 
 float UGSMolotovComponent::GetBurnDamage() const
@@ -79,7 +82,10 @@ float UGSMolotovComponent::GetBurnDamage() const
 double UGSMolotovComponent::GetThrowInterval() const
 {
 	const UGSMolotovSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSMolotovComponent::GetThrowOrigin() const
@@ -129,6 +135,28 @@ FGSTarget UGSMolotovComponent::FindAnyTarget() const
 		GSTargets::RemoveFlying(Candidates); // Prompt 66f: its patch can't reach a Drone 3 m up
 	}
 	return Candidates.Num() > 0 ? Candidates[0].Value : FGSTarget();
+}
+
+TArray<FGSTarget> UGSMolotovComponent::FindAnyTargetsInOrder() const
+{
+	TArray<FGSTarget> Ordered;
+	const AGSCharacter* Character = GetCharacter();
+	const UGSMolotovSettings* Settings = GetSettings();
+	if (!Character || !Settings)
+	{
+		return Ordered;
+	}
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates);
+	}
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
+	{
+		Ordered.Add(Candidate.Value);
+	}
+	return Ordered;
 }
 
 TArray<AGSFirePatch*> UGSMolotovComponent::GetActivePatches() const
@@ -219,13 +247,20 @@ void UGSMolotovComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxMolotovThrowsPerFrame; ++Guard)
 	{
-		const FGSTarget Target = FindAnyTarget();
-		if (!Target.IsSet())
+		// Prompt 75 (Projectile Count): one bottle at the nearest, extra ones at the next nearest outside its patch.
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		const TArray<FGSTarget> Targets = GSTargets::PickForExtras(GetWorld(), FindAnyTargetsInOrder(), 1 + Extra, GetPatchRadius());
+		if (Targets.Num() == 0)
 		{
 			StopThrowing(Now);
 			return;
 		}
-		ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		for (const FGSTarget& Target : Targets)
+		{
+			ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		}
+		ExtraThrows += Targets.Num() - 1;
 		NextThrowTime += Interval;
 		++BurstShots;
 	}

@@ -5066,7 +5066,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestEqual(TEXT("Pool asset"), Pool->GetName(), FString(TEXT("DA_UpgradePool")));
-		TestEqual(TEXT("Pool has the 25 upgrades"), Pool->Upgrades.Num(), 25);
+		TestEqual(TEXT("Pool has the 27 upgrades"), Pool->Upgrades.Num(), 27);
 		const float StatWeights[] = { 100.f, 20.f, 6.f, 1.f };
 		const float AbilityWeights[] = { 100.f, 10.f, 3.f, 0.5f };
 		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
@@ -5130,12 +5130,12 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		const double LegendaryShare = static_cast<double>(LegendaryCards) / Cards;
 		AddInfo(FString::Printf(TEXT("Legendary ability cards: %d of %d (%.3f%%, chance 0.8%% per card)"), LegendaryCards, Cards, 100.0 * LegendaryShare));
 		TestTrue(TEXT("Legendary ability cards at about 0.8% of cards"), FMath::Abs(LegendaryShare - 0.008) < 0.0015);
-		bool bEven = PerUpgrade.Num() == 24;
+		bool bEven = PerUpgrade.Num() == 26;
 		for (const TPair<const UGSUpgradeData*, int32>& Entry : PerUpgrade)
 		{
-			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 24.0) < 0.01;
+			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 26.0) < 0.01;
 		}
-		TestTrue(TEXT("The 24 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
+		TestTrue(TEXT("The 26 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
 		auto Share = [&Split](int32 Kind, EGSUpgradeRarity Rarity)
 		{
 			const int32 Total = Split[Kind][0] + Split[Kind][1] + Split[Kind][2] + Split[Kind][3];
@@ -9192,6 +9192,9 @@ namespace GSTests
 			{ TEXT("Armor"), Stat, false, false, 0.05f, false, A::GetArmorAttribute(), true, true },
 			{ TEXT("Luck"), Stat, false, false, 0.05f, false, A::GetLuckAttribute() },
 			{ TEXT("StickyFingers"), Stat, false, false, 0.1f, true, A::GetKillCashMultiplierAttribute() },
+			// Prompt 75.
+			{ TEXT("ProjectileCount"), Stat, false, false, 0.1f, false, A::GetProjectileCountAttribute() },
+			{ TEXT("Size"), Stat, false, false, 0.08f, true, A::GetSizeAttribute() },
 			{ TEXT("ExtraJump"), Ability, false, true, 1.f, false, A::GetExtraJumpsAttribute() },
 			{ TEXT("DashCharge"), Ability, false, true, 1.f, false, A::GetExtraDashChargesAttribute() },
 			{ TEXT("FloatingShield"), Ability, false, true, 1.f, false, A::GetShieldsAttribute() },
@@ -9262,7 +9265,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("%s: in DA_UpgradePool (Reload Speed and Bigger Mags out since Prompt 74)"), E.Name), Pool->Upgrades.Contains(Upgrade), E.bInPool);
 			InPool += E.bInPool ? 1 : 0;
 		}
-		TestEqual(TEXT("All 27 upgrades checked (25 in the pool, Reload Speed and Bigger Mags out)"), Seen.Num(), 27);
+		TestEqual(TEXT("All 29 upgrades checked (27 in the pool, Reload Speed and Bigger Mags out)"), Seen.Num(), 29);
 		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), InPool);
 		const UGSUpgradeData* Gun = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingGun"));
 		TestEqual(TEXT("Floating Gun: its first two picks give the guns"), Gun ? Gun->WeaponGivingPicks : 0, 2);
@@ -9288,6 +9291,8 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			FText2{ TEXT("Armor"), TEXT("5% less damage taken"), TEXT("15% less damage taken") },
 			FText2{ TEXT("Luck"), TEXT("+5% luck"), TEXT("+15% luck") },
 			FText2{ TEXT("StickyFingers"), TEXT("+10% cash from kills"), TEXT("+30% cash from kills") },
+			FText2{ TEXT("ProjectileCount"), TEXT("+10% chance of an extra projectile"), TEXT("+30% chance of an extra projectile") },
+			FText2{ TEXT("Size"), TEXT("+8% size"), TEXT("+24% size") },
 			FText2{ TEXT("ExtraJump"), TEXT("+1 air jump"), TEXT("+3 air jumps") },
 			FText2{ TEXT("DashCharge"), TEXT("+1 dash charge"), TEXT("+3 dash charges") },
 			FText2{ TEXT("FloatingShield"), TEXT("+1 floating shield"), TEXT("+3 floating shields") },
@@ -9413,7 +9418,9 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		if (TestNotNull(TEXT("A gun"), Right))
 		{
 			TestEqual(TEXT("Power 5.5: x1.55 damage"), Right->GetDamageMultiplier(), 1.55f, 0.0001f);
-			TestEqual(TEXT("Power 5.5: 1.5 x 1.55 shots a second"), 1.0 / Right->GetShotInterval(), 1.5 * 1.55, 0.0001);
+			// Since Prompt 75 the player's Fire Rate (raised by the Fire Rate picks earlier in this test) speeds the guns too.
+			const double FireRate = GetAttr(UGSAttributeSet::GetFireRateAttribute());
+			TestEqual(TEXT("Power 5.5: 1.5 x 1.55 x Fire Rate shots a second"), 1.0 / Right->GetShotInterval(), 1.5 * 1.55 * FireRate, 0.0001);
 		}
 
 		// Second Wind: no rarities, one charge per pick, and a used one takes one pick back. Ready shields would block
@@ -13566,6 +13573,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 			{ TEXT("XPGain"), EGSUpgradeCategory::StatBoost, false }, { TEXT("MaxHealth"), EGSUpgradeCategory::StatBoost, false },
 			{ TEXT("Regen"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Armor"), EGSUpgradeCategory::StatBoost, false },
 			{ TEXT("Luck"), EGSUpgradeCategory::StatBoost, false }, { TEXT("StickyFingers"), EGSUpgradeCategory::StatBoost, false },
+			{ TEXT("ProjectileCount"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Size"), EGSUpgradeCategory::StatBoost, false }, // Prompt 75
 			{ TEXT("ExtraJump"), EGSUpgradeCategory::Ability, false }, { TEXT("DashCharge"), EGSUpgradeCategory::Ability, false },
 			{ TEXT("FloatingShield"), EGSUpgradeCategory::Ability, false }, { TEXT("PiercingRounds"), EGSUpgradeCategory::Ability, false },
 			{ TEXT("Leech"), EGSUpgradeCategory::Ability, false }, { TEXT("PowderKeg"), EGSUpgradeCategory::Ability, false },
@@ -13575,7 +13583,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon, false }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon, false },
 			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon, false },
 		};
-		TestEqual(TEXT("25 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+		TestEqual(TEXT("27 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const FExpected& E : Expected)
 		{
@@ -22323,6 +22331,209 @@ bool FGSNumberCardsTest::RunTest(const FString& Parameters)
 			bNeverOffered &= Offer.Num() == 3 && !Offer.ContainsByPredicate([Reload, Mags](const FGSUpgradeChoice& C) { return C.Upgrade == Reload || C.Upgrade == Mags; });
 		}
 		TestTrue(TEXT("5) Reload Speed and Bigger Mags are not in the pool and in none of 500 offers (their assets still exist)"), bNeverOffered);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 75: Fire Rate, Projectile Count and Size on every weapon
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEveryWeaponStatsTest, "BanditBaller.Upgrades.EveryWeaponStats", GSTests::TestFlags)
+bool FGSEveryWeaponStatsTest::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		int32 CardsBefore = 0;
+		int32 AttacksBefore = 0;
+		int32 AmmoBefore = 0;
+		int32 BulletsBefore = 0;
+		int32 Taps = 0;
+		float HealthBefore = 0.f;
+		int32 HitsBefore = 0;
+		float PerHitPlain = 0.f;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+	auto SetAttr = [](const FGameplayAttribute& Attribute, float Value) { GetPlayerASC()->SetNumericAttributeBase(Attribute, Value); };
+
+	BeginPIE(this);
+	// 1) Fire Rate x2: Dynamite and Barbed Wire set up before they start, so each schedule runs at the doubled rate.
+	Step([this, S, SetAttr]()
+	{
+		SpeedUpWorld(4.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		SetAttr(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SetAttr(UGSAttributeSet::GetFireRateAttribute(), 2.f);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Dynamite"), 1);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("BarbedWire"), 1);
+		const AGSCharacter* Player = GetPlayer();
+		S->Cop = SpawnToughCop(Player->GetActorLocation() + Player->GetActorForwardVector() * 250.f);
+	});
+	WaitWorldSeconds(this, 5.0);
+	Step([this, S]()
+	{
+		const UGSDynamiteComponent* Dynamite = GetDynamite();
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const AGSGameMode* GameMode = GetGameMode();
+		if (!TestNotNull(TEXT("Dynamite"), Dynamite) || !TestNotNull(TEXT("Barbed Wire"), Wire))
+		{
+			return;
+		}
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const float BaseThrow = GameMode->GetDynamiteSettings()->ThrowInterval;
+		const float BaseTick = GameMode->GetBarbedWireSettings()->TickInterval;
+		const int32 ExpectedThrows = 1 + FMath::FloorToInt((Now - Dynamite->GetBurstStartTime()) / (BaseThrow / 2.f));
+		const int32 ExpectedTicks = 1 + FMath::FloorToInt((Now - Wire->GetFirstTickTime()) / (BaseTick / 2.f));
+		AddInfo(FString::Printf(TEXT("Fire Rate x2: Dynamite every %.3f s (%d throws, %d expected), Barbed Wire every %.3f s (%d ticks, %d expected)"),
+			Dynamite->GetThrowInterval(), Dynamite->GetBurstShots(), ExpectedThrows, Wire->GetTickInterval(), Wire->GetScheduledTicks(), ExpectedTicks));
+		TestTrue(TEXT("1) Fire Rate x2 halves the time between Dynamite throws and between Barbed Wire hits, on their schedules"),
+			FMath::IsNearlyEqual(Dynamite->GetThrowInterval(), BaseThrow / 2.f, 1e-4) && FMath::IsNearlyEqual(Wire->GetTickInterval(), BaseTick / 2.f, 1e-4)
+			&& Dynamite->GetBurstShots() >= 2 && FMath::Abs(Dynamite->GetBurstShots() - ExpectedThrows) <= 1
+			&& FMath::Abs(Wire->GetScheduledTicks() - ExpectedTicks) <= 1);
+
+		// 5) Barbed Wire's damage is the same with and without Projectile Count: one tick's hits on the cop without it.
+		S->HitsBefore = Wire->GetHitsDealt();
+	});
+	// 5) Measure the wire's hits per tick and damage with Projectile Count 0, then 3.
+	Step([this, S, SetAttr]()
+	{
+		// Dynamite off for this part (a new run), Barbed Wire alone on the cop.
+		GetGameMode()->RestartRunWithSeed(7501);
+		GetGameMode()->SetRoundTimerPaused(true);
+		SetAttr(UGSAttributeSet::GetFireRateAttribute(), 1.f);
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("BarbedWire"), 1);
+		RemoveAllEnemies(GetPIEWorld()); // only this cop in the ring
+		const AGSCharacter* Player = GetPlayer();
+		S->Cop = SpawnToughCop(Player->GetActorLocation() + Player->GetActorForwardVector() * 250.f);
+	});
+	WaitUntil(this, TEXT("the wire hitting the cop"), []() { return GetBarbedWire() && GetBarbedWire()->GetHitsDealt() > 0; }, 10.0);
+	Step([S]()
+	{
+		S->HealthBefore = S->Cop.IsValid() ? S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+		S->HitsBefore = GetBarbedWire()->GetHitsDealt();
+		S->AttacksBefore = GetBarbedWire()->GetScheduledTicks();
+	});
+	WaitWorldSeconds(this, 2.0);
+	Step([this, S, SetAttr]()
+	{
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const float Health = S->Cop.IsValid() ? S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+		const int32 Hits = Wire->GetHitsDealt() - S->HitsBefore;
+		const int32 Ticks = Wire->GetScheduledTicks() - S->AttacksBefore;
+		S->PerHitPlain = Hits > 0 && Hits == Ticks ? (S->HealthBefore - Health) / Hits : -1.f;
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 3.f);
+		S->HealthBefore = Health;
+		S->HitsBefore = Wire->GetHitsDealt();
+		S->AttacksBefore = Wire->GetScheduledTicks();
+	});
+	WaitWorldSeconds(this, 2.0);
+	Step([this, S, SetAttr]()
+	{
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const float Health = S->Cop.IsValid() ? S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+		const int32 Hits = Wire->GetHitsDealt() - S->HitsBefore;
+		const int32 Ticks = Wire->GetScheduledTicks() - S->AttacksBefore;
+		const float PerHit = Hits > 0 ? (S->HealthBefore - Health) / Hits : -2.f;
+		AddInfo(FString::Printf(TEXT("Barbed Wire: %.2f per hit without Projectile Count, %.2f per hit at 300%% (%d hits in %d ticks)"), S->PerHitPlain, PerHit, Hits, Ticks));
+		TestTrue(TEXT("5) Barbed Wire's damage is the same with and without Projectile Count (one hit per tick, the same damage)"),
+			S->PerHitPlain > 0.f && Hits == Ticks && FMath::IsNearlyEqual(PerHit, S->PerHitPlain, 0.01f));
+
+		// 4) Size +100% doubles the Dynamite blast radius and the Barbed Wire ring (and the ring is drawn there).
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Dynamite"), 1);
+		SetAttr(UGSAttributeSet::GetSizeAttribute(), 2.f);
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+	});
+	WaitFrames(this, 2);
+	Step([this, S, SetAttr]()
+	{
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const UGSDynamiteSettings* DynamiteSettings = GetGameMode()->GetDynamiteSettings();
+		const UGSBarbedWireSettings* WireSettings = GetGameMode()->GetBarbedWireSettings();
+		const float BaseBlast = DynamiteSettings->GetBlastRadius(GetDynamite()->GetPower());
+		const float BaseRing = WireSettings->GetRadius(Wire->GetPower());
+		FTransform Instance;
+		const bool bDrawn = Wire->GetRing() && Wire->GetRing()->GetInstanceCount() > 0 && Wire->GetRing()->GetInstanceTransform(0, Instance, /*bWorldSpace*/ true);
+		const float Drawn = bDrawn ? FVector::Dist2D(Instance.GetLocation(), Wire->GetRingCenter()) : 0.f;
+		AddInfo(FString::Printf(TEXT("Size x2: blast %.1f (base %.1f), ring %.1f (base %.1f), drawn at %.1f"), GetDynamite()->GetBlastRadius(), BaseBlast, Wire->GetRadius(), BaseRing, Drawn));
+		TestTrue(TEXT("4) Size +100% doubles the Dynamite blast radius and the Barbed Wire ring, and the ring is drawn at its new radius"),
+			FMath::IsNearlyEqual(GetDynamite()->GetBlastRadius(), 2.f * BaseBlast, 0.1f) && FMath::IsNearlyEqual(Wire->GetRadius(), 2.f * BaseRing, 0.1f)
+			&& FMath::IsNearlyEqual(Drawn, 2.f * BaseRing, 2.f));
+		SetAttr(UGSAttributeSet::GetSizeAttribute(), 1.f);
+
+		// 3) Projectile Count 50%: about half of 400 attacks send an extra one (the run stream).
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 0.5f);
+		int32 WithExtra = 0;
+		bool bAtMostOne = true;
+		for (int32 Attack = 0; Attack < 400; ++Attack)
+		{
+			const int32 Extra = GSCombat::RollExtraProjectiles(GetPlayerASC());
+			WithExtra += Extra > 0 ? 1 : 0;
+			bAtMostOne &= Extra <= 1;
+		}
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 1.5f);
+		bool bOnePlus = true;
+		for (int32 Attack = 0; Attack < 50; ++Attack)
+		{
+			const int32 Extra = GSCombat::RollExtraProjectiles(GetPlayerASC());
+			bOnePlus &= Extra == 1 || Extra == 2;
+		}
+		AddInfo(FString::Printf(TEXT("Projectile Count 50%%: %d of 400 attacks sent an extra one"), WithExtra));
+		TestTrue(TEXT("3) At 50% about half of 400 attacks send an extra one (never two); at 150% one or two"),
+			WithExtra >= 160 && WithExtra <= 240 && bAtMostOne && bOnePlus);
+
+		// 2) Projectile Count 100% with Razor Cards (a new run: Barbed Wire and Dynamite gone).
+		GetGameMode()->RestartRunWithSeed(7502);
+		GetGameMode()->SetRoundTimerPaused(true);
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 1.f);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("RazorCards"), 1);
+		RemoveAllEnemies(GetPIEWorld());
+		const AGSCharacter* Player = GetPlayer();
+		S->Cop = SpawnToughCop(Player->GetActorLocation() + Player->GetActorForwardVector() * 600.f);
+	});
+	WaitUntil(this, TEXT("Razor Cards throwing"), []() { return GetRazorCards() && GetRazorCards()->GetBurstShots() > 0; }, 10.0);
+	Step([S]()
+	{
+		S->CardsBefore = GetRazorCards()->GetCardsThrown();
+		S->AttacksBefore = GetRazorCards()->GetBurstShots();
+	});
+	WaitWorldSeconds(this, 2.0);
+	Step([this, S]()
+	{
+		const int32 Attacks = GetRazorCards()->GetBurstShots() - S->AttacksBefore;
+		const int32 Cards = GetRazorCards()->GetCardsThrown() - S->CardsBefore;
+		AddInfo(FString::Printf(TEXT("Projectile Count 100%%: %d Razor Cards attacks threw %d cards"), Attacks, Cards));
+		S->Taps = Attacks; // reused below as a flag that the cards part passed
+		TestTrue(TEXT("2a) Projectile Count 100%: every Razor Cards attack throws two cards"), Attacks >= 2 && Cards == 2 * Attacks);
+		UGSWeaponComponent* Weapons = GetPlayer()->GetWeaponComponent();
+		S->AmmoBefore = Weapons->GetCurrentAmmo();
+		S->BulletsBefore = UGSGameplayAbility_Fire::GetExtraBullets();
+		S->Taps = 0;
+	});
+	for (int32 Tap = 0; Tap < 3; ++Tap)
+	{
+		Step([S]()
+		{
+			GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Fire);
+			GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Fire);
+			++S->Taps;
+		});
+		WaitUntil(this, TEXT("the pistol shot done"), []() { return !GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Firing); }, 5.0);
+	}
+	Step([this, S]()
+	{
+		const UGSWeaponComponent* Weapons = GetPlayer()->GetWeaponComponent();
+		const int32 Used = S->AmmoBefore - Weapons->GetCurrentAmmo();
+		const int32 Extra = UGSGameplayAbility_Fire::GetExtraBullets() - S->BulletsBefore;
+		AddInfo(FString::Printf(TEXT("Pistol at Projectile Count 100%%: %d shots, %d rounds used, %d extra bullets"), S->Taps, Used, Extra));
+		TestTrue(TEXT("2b) ... and each pistol shot fires an extra bullet with no extra ammo (one round per shot)"),
+			Weapons->GetCurrentWeaponData() && Weapons->GetCurrentWeaponData()->GetName().Contains(TEXT("Pistol")) && Used == S->Taps && Extra == S->Taps);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;

@@ -43,3 +43,20 @@ namespace GSCombat
 	 */
 	BANDITBALLER_API float SnapChance(float Chance);
 }
+
+/** Prompt 75: the stats that reach every weapon (Fire Rate, Projectile Count, Size). */
+namespace GSCombat
+{
+	/** Source's FireRate (1 without one, at least 0.01): every automatic weapon's time between attacks is divided by it. */
+	BANDITBALLER_API float GetFireRate(const UAbilitySystemComponent* Source);
+
+	/** Source's Size (1 without one, at least 0.01): blast, ring and patch radii and how wide cards, coins and tomahawks hit. */
+	BANDITBALLER_API float GetSize(const UAbilitySystemComponent* Source);
+
+	/**
+	 * How many extra projectiles one attack from Source sends (Projectile Count): the whole part of the ProjectileCount
+	 * attribute is certain, its fraction is rolled once on the run stream (no dice at a whole value, so a player without
+	 * the card replays as before). 1.5 = one extra, and a 50% chance of a second. No cap. Server only.
+	 */
+	BANDITBALLER_API int32 RollExtraProjectiles(const UAbilitySystemComponent* Source);
+}

@@ -62,7 +62,18 @@ float UGSBarbedWireComponent::GetPower() const
 float UGSBarbedWireComponent::GetRadius() const
 {
 	const UGSBarbedWireSettings* Settings = GetSettings();
-	return Settings ? Settings->GetRadius(GetPower()) : 0.f;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: x the player's Size (the ring is rebuilt when the radius changes).
+	return Settings ? Settings->GetRadius(GetPower()) * GSCombat::GetSize(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.f;
+}
+
+double UGSBarbedWireComponent::GetTickInterval() const
+{
+	const UGSBarbedWireSettings* Settings = GetSettings();
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: the time between hits is divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->TickInterval) / FireRate, 0.02) : 0.0;
 }
 
 float UGSBarbedWireComponent::GetDamageMultiplier() const
@@ -173,7 +184,7 @@ void UGSBarbedWireComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		DamageTick();
 		++ScheduledTicks;
-		NextTickTime += Settings->TickInterval;
+		NextTickTime += GetTickInterval();
 	}
 }
 

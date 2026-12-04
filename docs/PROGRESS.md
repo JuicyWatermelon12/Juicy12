@@ -87,10 +87,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); the number cards (74); **next are Fire Rate, Projectile Count and Size on every weapon (75), then the items and slot machines (76–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); the number cards (74); Fire Rate, Projectile Count and Size reach every weapon (75); **next is Raise the Stakes (76), then the items and slot machines (77–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "The number cards" (Prompt 74), not pushed. The build is clean; the Upgrades tests, `Economy.CashPickups` and `Checkpoint.SevenWeapons` pass (Prompt 74); the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Fire Rate, Projectile Count and Size on every weapon" (Prompt 75), not pushed. The build is clean; the Upgrades and Weapons tests and `Checkpoint.SevenWeapons` pass (Prompt 75); the Upgrades tests, `Economy.CashPickups` and `Checkpoint.SevenWeapons` pass (Prompt 74); the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -199,7 +199,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 72 | Faster levels: `DA_XPCurve` 10 XP for level 2, +5 per level (6,370 to level 50); +2 MaxHealth and a heal of 10% of MaxHealth per level (`DA_LevelRewards.LevelUpHealFraction`, replaces the full heal); starting pull range 6 m (`GE_InitPlayerStats`); the choice screen's "+N more" follows the queue (`OnQueuedOffersChangedNative`); `Progression.FastLevels`; 13 tests updated for the new numbers | eb5f2ee |
 | Fix 72b | The portal opens the Strip after tests: the tests' run-map override clears itself when the test that set it ends (`OnTestEndEvent`), and the hub no longer reads `GIsAutomationTesting`; `Map.StartRunPortal` checks that the hub would open the Strip | fbf3af1 |
 | M2d 73 | Rerolls every 10 levels and Banish: one more reroll at level 10, 20, 30, … (`DA_UpgradePool.RerollEveryLevels`); 3 banishes per run (`BanishesPerRun`): a BANISH button under each card removes its upgrade from the run's offers and replaces the card at once (no reroll used; owned weapons can't be; the first offer keeps a weapon card); "Banish (N left)" on the choice screen; `gs.Upgrade.Banish`; `Upgrades.Banish`; `Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` set XPGain 0 (untrue since 72) | 7f02fd5 |
-| M2d 74 | The number cards: XP Gain (+7%), Max Health (+15, healed at once), Regen (+0.3 a second), Armor (5% less damage taken, picks multiply), Luck (+5%: rarer card rolls), Sticky Fingers (+10% cash from kills, fractions carried); Reload Speed and Bigger Mags out of the pool (25 upgrades); the falling chance (`ChanceFalloffPerPick`, `MinChanceShare`: Move Speed, Magnet, XP Gain 2% a pick, a fifth at least); shown values to 0.01; `Upgrades.NumberCards`; 5 tests updated | (this commit) |
+| M2d 74 | The number cards: XP Gain (+7%), Max Health (+15, healed at once), Regen (+0.3 a second), Armor (5% less damage taken, picks multiply), Luck (+5%: rarer card rolls), Sticky Fingers (+10% cash from kills, fractions carried); Reload Speed and Bigger Mags out of the pool (25 upgrades); the falling chance (`ChanceFalloffPerPick`, `MinChanceShare`: Move Speed, Magnet, XP Gain 2% a pick, a fifth at least); shown values to 0.01; `Upgrades.NumberCards`; 5 tests updated | dff8007 |
+| M2d 75 | Fire Rate, Projectile Count and Size on every weapon: Fire Rate divides every automatic weapon's time between attacks (and Barbed Wire's between hits); Projectile Count (+10%: extra bullets, cards, coins, tomahawks, sticks and bottles at the next targets; not Barbed Wire); Size (+8%: blasts, ring, patch, and how wide cards, coins and tomahawks hit); 27 upgrades; `Upgrades.EveryWeaponStats`; 3 tests updated | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6631,6 +6632,79 @@ get less likely with each pick. The abilities stay on the cards until Prompt 78 
   - The falling chance's floor is a field on every card (default 0.2), used only where the falloff is above 0.
   - Shown values round to 0.01 (they rounded to 0.1).
 
+### Prompt 75 — Fire Rate, Projectile Count and Size on every weapon
+Two new cards, and Fire Rate now reaches the automatic weapons.
+- **Fire Rate on every weapon.** Each weapon's time between attacks is divided by the player's `FireRate`
+  (`GSCombat::GetFireRate`):
+  - The Floating Gun (`GetShotInterval`) and Razor Cards (`GetThrowInterval`): a change mid-burst re-times from the last
+    attack, as a power pick does.
+  - Dynamite, the Lucky Coin, the Molotov and the Tomahawk (`Get…Interval`): the next attack is due one new interval
+    after the last scheduled one.
+  - Barbed Wire's time between hits (`UGSBarbedWireComponent::GetTickInterval`, new).
+  - Every schedule stays exact and drift-free (attacks are due from the last scheduled time, not the frame).
+  - The Fire Rate card now reads "Your gun fires faster, and every automatic weapon attacks more often."
+- **Projectile Count** (new card, `DA_Upgrade_ProjectileCount`, `GE_Upgrade_ProjectileCount`, attribute `ProjectileCount`,
+  +0.1 per Common pick, "+10% chance of an extra projectile"):
+  - `GSCombat::RollExtraProjectiles` per attack: the whole part is certain and the fraction is one roll on the run stream
+    (no roll at a whole value, so a player without the card replays as before). There is no cap.
+  - **The gun** (`GA_Fire`): each extra bullet is its own trace from the muzzle, fanned out
+    `DA_CombatSettings.ExtraBulletSpread` 3° to alternating sides. It has its own damage, crit and impact, uses no
+    ammo and adds no recoil. The damage loop moved into `UGSGameplayAbility_Fire::ApplyShotDamage`, shared by the shot and
+    its extras; `GetExtraBullets` counts them.
+  - **Floating Gun, Razor Cards, Lucky Coin** (each component's `FindTargetsFor`): extra ones at the next nearest targets
+    they can see (a few line checks per extra), or the same target if there is only one. A Lucky Coin extra is a flip of
+    its own.
+  - **Tomahawk:** extra tomahawks in the volley (`FindAnyTargets`; round the targets again if there are few).
+  - **Dynamite** (`FindAnyTargets`) and **Molotov** (`FindAnyTargetsInOrder`): extra throws at the next group, meaning
+    the next target outside the blasts or patches already aimed at, or the first again.
+  - **Barbed Wire** doesn't gain.
+  - Shared target pick: `GSTargets::PickForExtras`. Counters: `GetExtraShots` / `GetExtraCards` / `GetExtraFlips` /
+    `GetExtraTomahawks` / `GetExtraThrows`.
+- **Size** (new card, `DA_Upgrade_Size`, `GE_Upgrade_Size`, attribute `Size` base 1, +8% per Common pick, "+8% size"):
+  - It multiplies Dynamite's blast radius, Powder Keg's blast radius, the Barbed Wire ring and the Molotov patch.
+  - It widens how cards, coins and tomahawks hit (their sweep radius) and how they look (mesh scale).
+  - Bullets (the gun's and the Floating Gun's) don't change.
+  - What the player sees grows with it: the blast effects and the patch are drawn at their radius, and the ring is rebuilt
+    at its radius.
+- `DA_UpgradePool` holds 27 upgrades (13 Stat Boosts). `gs.Upgrade.List`'s Stats line adds ProjectileCount and Size.
+- **Test** `Upgrades.EveryWeaponStats` (five checks, see the test table). Measured:
+  - Fire Rate ×2: Dynamite every 2.000 s (3 throws in the window, 3 expected) and Barbed Wire every 0.250 s (20 ticks,
+    20 expected).
+  - Projectile Count 100%: 4 Razor Cards attacks threw 8 cards; 3 pistol shots used 3 rounds and fired 3 extra bullets.
+  - Projectile Count 50%: 176 of 400 attacks sent an extra one.
+  - Size ×2: blast 300 → 600, ring 350 → 700, drawn at 700.
+  - Barbed Wire: 5.00 per hit with and without Projectile Count 300%, one hit per tick.
+  - While building it: the cop from an earlier step was still in the ring (two hits per tick). The test now clears the
+    enemies first.
+- **Tests changed** (one line each):
+  - `Upgrades.Offers`: it counted 25 upgrades and 24 even ones; now 27 and 26.
+  - `Upgrades.PickValues`: the two new cards are added, and the Floating Gun's shots a second now include the Fire Rate
+    the test picks earlier (it expected 1.5 × 1.55 and got 3.72 = × Fire Rate 1.6).
+  - `Checkpoint.SevenWeapons`: 27 upgrades with the two new cards.
+- **Tests run:** the Upgrades tests (27), the Weapons tests (3), `Checkpoint.SevenWeapons`: all pass.
+- **The cost** (PIE on the Strip, round 20, god mode, Razor Cards, Dynamite and the Lucky Coin at power 5, the pistol on
+  `gs.Debug.AutoFire`, camera pitch held; `gs.Crowd.Stats 20`; the editor caps PIE at 120 fps):
+
+  | | fps | Frame avg / p95 / worst | Game thread avg / p95 | Kills a second | Over 33 ms |
+  |---|---|---|---|---|---|
+  | Projectile Count 300%, Fire Rate ×2 | 119.3 | 8.38 / 8.42 / 14.1 ms | 6.81 / 8.25 ms | 58.5 | 0 |
+  | Projectile Count 0, Fire Rate ×1 (right after) | 119.8 | 8.35 / 8.33 / 26.9 ms | 5.15 / 6.79 ms | 8.9 | 0 |
+
+  - No clear drop: the frame stays at the cap, and the game thread is about 1.7 ms higher on average while killing six
+    times as fast.
+  - With the loaded build the round's crowd was killed as it arrived (797 alive at the start, 0 at 20 s).
+  - The weapons themselves cost under 0.04 ms a frame each; projectiles 0.08 ms, pickups 0.19 ms.
+- **Decided here, to confirm:**
+  - The gun's extra bullets fan out sideways (3° apart, alternating sides), not randomly, and fly to the weapon's range.
+  - A Lucky Coin extra is a separate flip with its own bounces.
+  - "The next nearest group" for Dynamite and the Molotov is the best (Dynamite) or nearest (Molotov) target outside the
+    blasts or patches already aimed at in that attack.
+  - Size scales the Powder Keg blast too (the player's blast).
+  - Fire Rate isn't applied to Molotov patches' burn interval (the patch's own timer), only to how often bottles are
+    thrown.
+  - Extra attacks are counted in the existing counters (a Razor Cards attack with an extra card counts two cards, one
+    attack).
+
 ---
 
 ## Console commands and CVars
@@ -6747,6 +6821,8 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | Armor | Prompt 74 (Armor): the share of a hit removed after a Floating Shield and before Health / Second Wind, 0..0.99. Its picks multiply: two 5% picks = 0.0975. Default 0. Not replicated yet. |
 | Luck | Prompt 74 (Luck): card rarity weights above Common and the Legendary ability chance x (1 + Luck). Default 0, min 0. Not replicated yet. |
 | KillCashMultiplier | Prompt 74 (Sticky Fingers): cash from kills x this, the fraction carried to the next kill (AGSPlayerState::TakeKillCashBonus); not the round bonus. Default 1, min 0. Not replicated yet. |
+| ProjectileCount | Prompt 75: extra projectiles per attack, the whole part certain and the fraction a chance (GSCombat::RollExtraProjectiles, run stream); the gun, Floating Gun, Razor Cards, Lucky Coin, Tomahawk, Dynamite, Molotov. Default 0, min 0. Not replicated yet. |
+| Size | Prompt 75: x the radius of Dynamite and Powder Keg blasts, the Barbed Wire ring and the Molotov patch, and the sweep radius and look of cards, coins and tomahawks. Default 1, min 0.01. Not replicated yet. |
 | IncomingDamage | Meta attribute: GE_Damage writes it, the set converts it to Health loss and records the instigator. |
 
 **Gameplay tags** (native, `Abilities/GSGameplayTags.*`; none in config):
@@ -6798,6 +6874,8 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | `GE_Upgrade_Armor` | `UGSUpgradeEffect_Armor` | Prompt 74: Additive total on Armor; the total is 1 - the product of (1 - each pick) (DA_Upgrade_Armor bPicksMultiply). |
 | `GE_Upgrade_Luck` | `UGSUpgradeEffect_Luck` | Prompt 74: Additive total on Luck (+0.05 per Common pick). |
 | `GE_Upgrade_StickyFingers` | `UGSUpgradeEffect_StickyFingers` | Prompt 74: Multiply (Additive) 1 + total on KillCashMultiplier (+10% per Common pick). |
+| `GE_Upgrade_ProjectileCount` | `UGSUpgradeEffect_ProjectileCount` | Prompt 75: Additive total on ProjectileCount (+0.1 per Common pick). |
+| `GE_Upgrade_Size` | `UGSUpgradeEffect_Size` | Prompt 75: Multiply (Additive) 1 + total on Size (+8% per Common pick). |
 | (native, no asset) | `UGSHealEffect` | Instant; Health + SetByCaller `Data.Heal`, clamped to MaxHealth. AGSGameMode::AwardHealthPickup applies it when a health orb is collected (DA_CashSettings `HealthOrbHealEffect` can replace it). |
 | (native, no asset) | `UGSHealthOnKillEffect` | Instant; Health + the target's HealthOnKill (captured live). AGSGameMode applies it to the killer per enemy kill (`HealthOnKillEffect`). |
 
@@ -6806,7 +6884,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (96 since Prompt 74; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (97 since Prompt 75; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6853,6 +6931,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Progression.FastLevels` | Prompt 72: 1) level 2 costs 10 XP (9 isn't enough) and level 3 15 more (14 isn't); 2) 6,370 XP in total gives exactly level 50 with 0 XP into it; 3) a level-up adds 2 MaxHealth and heals 10% of the new MaxHealth (Health set 50 under), not to full; 4) one XP gain worth three levels gives three offers in a row, the game paused before and after each pick until the last, the choice screen's line reading "+2 more", "+1 more", then hidden; 5) the starting pull range is 600 cm. About 0.5 s. |
 | `Upgrades.Banish` | Prompt 73: 2) banishing card 1 of a first offer replaces only that card (cards 0 and 2 the same, a new upgrade in 1), costs no reroll and one banish, and the upgrade is on the banished list; 1) a banished stat boost or ability is in none of the next 300 offers (each one taken, the next queued); 3) with Dynamite owned, its card can't be banished: refused, the offer and the banish count unchanged; 4) rerolls 3 at the start, 3 at level 9, 4 at 10, 4 at 19, 5 at 20. About 0.6 s. |
 | `Upgrades.NumberCards` | Prompt 74: 1) XP Gain, Max Health, Regen, Armor, Luck and Sticky Fingers are Stat Boosts in the pool with an icon and a Now line, and a Common then a Legendary pick give XPGain 1.07 / 1.28, MaxHealth +15 / +60 (and +15 health at once), HealthRegen 0.3 / 1.2, Armor 0.05 / 0.1925, Luck 0.05 / 0.2, KillCashMultiplier 1.1 / 1.4; 2) twenty Common Armor picks: each adds less than the one before, and a 50 hit still takes 50 x 0.95^20; 3) 2,000 offers rolled with Luck 0 and +100% from the same seeds: clearly more non-Common cards with Luck, the same upgrades in the same places where neither has a Legendary ability, the Legendary ability chance doubled; 4) XP Gain's weight is 0.98^10 of its start after 10 picks (any rarity), a fifth after 100, back to the start in a new run, and Move Speed and Magnet fall the same; 5) Reload Speed and Bigger Mags are out of the pool and in none of 500 offers. About 0.5 s. |
+| `Upgrades.EveryWeaponStats` | Prompt 75, game time x4: 1) with Fire Rate x2 set before they start, Dynamite throws every ThrowInterval / 2 and Barbed Wire hits every TickInterval / 2, and after 5 s each count matches its schedule; 5) Barbed Wire alone on a tough cop: one hit per tick and the same damage per hit with Projectile Count 0 and 300%; 4) Size x2: Dynamite's blast radius and the Barbed Wire ring are twice the settings', and the ring's segments are drawn at the new radius; 3) Projectile Count 50%: 160–240 of 400 attacks send an extra one and never two, at 150% always one or two; 2) Projectile Count 100%: every Razor Cards attack throws two cards, and three pistol shots use three rounds and fire three extra bullets. About 3.5 s. |
 | `Progression.LevelUpRewards` | DA_LevelRewards wiring; a 10% heal per level; +2 per stack (Prompt 72); damaged → two level-ups → MaxHealth +4, Health 70 → 90.6 (two 10% heals, not full), 2 stacks, HUD health/level/XP follow; same in RoundClear; new run (from full Health) removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
 | `Progression.LevelUpFeedback` | DescribeRewards "+2" / "+4 Max Health" (Prompt 72); kill → no popup, collected orb (XPGain 0.5, so it stays under level 2) → "+5 XP" at the collection point; double level-up → banner "Level 3" + "+4 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+6"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
@@ -7063,6 +7142,9 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
     second, Armor 5% less damage taken (picks multiply: 2 picks 9.75%, 20 picks 64.15%), Luck +5% (weights above Common and
     the Legendary ability chance x 1 + Luck), Sticky Fingers +10% cash from kills. Reload Speed and Bigger Mags are out of
     the pool. Move Speed, Magnet and XP Gain: 2% less likely per pick (x 0.98 each), at least a fifth of the start.
+  - Since Prompt 75: Fire Rate divides every automatic weapon's time between attacks and Barbed Wire's between hits;
+    Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
+    `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color
@@ -7850,7 +7932,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 72b. ~~**Fix: the portal opens the Strip after tests.**~~ Done (see Prompt 72b).
 73. ~~**Rerolls and Banish.**~~ Done (see Prompt 73).
 74. ~~**The number cards.**~~ Done (see Prompt 74).
-75. **Fire Rate, Projectile Count and Size on every weapon.**
+75. ~~**Fire Rate, Projectile Count and Size on every weapon.**~~ Done (see Prompt 75).
 76. **Raise the Stakes.**
 77. **Run cash and banked cash.**
 78. **Items:** Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind and Spiked Jacket as items

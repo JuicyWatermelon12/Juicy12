@@ -6,6 +6,8 @@
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
 #include "DrawDebugHelpers.h"
+#include "GSCombatSettings.h"
+#include "GSGameMode.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameplayEffect.h"
@@ -306,6 +308,7 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 }
 
 int32 UGSGameplayAbility_Fire::ShotsAlongCrosshair = 0;
+int32 UGSGameplayAbility_Fire::ExtraBullets = 0;
 bool UGSGameplayAbility_Fire::bLastShotAlongCrosshair = false;
 
 void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInfo, const UGSWeaponData& WeaponData)
@@ -409,57 +412,36 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 	{
 		Weapons->ConsumeAmmo();
 
-		for (int32 Index = 0; Index < Shot.TargetHits.Num(); ++Index)
+		ApplyShotDamage(World, WeaponData, Shot, Pierce, AppliedDamage);
+
+		// Prompt 75 (Projectile Count): extra bullets in the same shot, fanned out by DA_CombatSettings
+		// ExtraBulletSpread (alternating sides), each its own trace and its own damage; no extra ammo, no extra recoil.
+		const int32 Extra = GSCombat::RollExtraProjectiles(SourceASC);
+		const UGSCombatSettings* Combat = GetDefault<UGSCombatSettings>();
+		if (const AGSGameMode* GameMode = World->GetAuthGameMode<AGSGameMode>())
 		{
-			const FHitResult& Hit = Shot.TargetHits[Index];
-			if (Shot.TargetCrowdIds.IsValidIndex(Index) && Shot.TargetCrowdIds[Index] != INDEX_NONE)
+			Combat = GameMode->GetCombatSettings() ? GameMode->GetCombatSettings() : Combat;
+		}
+		for (int32 Bullet = 1; Bullet <= Extra; ++Bullet)
+		{
+			const float Side = (Bullet % 2 == 1) ? 1.f : -1.f;
+			const float Yaw = Side * Combat->ExtraBulletSpread * ((Bullet + 1) / 2);
+			const FVector Direction = FRotator(0.f, Yaw, 0.f).RotateVector(ShotDirection);
+			const FGSShotTrace ExtraShot = TraceShot(World, Muzzle, Muzzle + Direction * WeaponData.Range, Pierce, Params);
+			TArray<float> ExtraApplied;
+			ApplyShotDamage(World, WeaponData, ExtraShot, Pierce, ExtraApplied);
+			if (WeaponData.ImpactEffect)
 			{
-				// A light cop: the same numbers through the crowd's damage function (Prompt 61g).
-				if (SourceASC)
+				for (const FHitResult& Hit : ExtraShot.TargetHits)
 				{
-					const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
-					AppliedDamage[Index] = WeaponData.Damage * SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()) * Crit.DamageMultiplier;
-					FGSTargetHit TargetHit;
-					TargetHit.SourceASC = SourceASC;
-					TargetHit.Amount = AppliedDamage[Index];
-					TargetHit.CritLevel = Crit.GetLevel();
-					TargetHit.SourceTag = GSGameplayTags::Damage_Source_Gun;
-					TargetHit.HitResult = &Hit;
-					GSTargets::DamageTarget(World, FGSTarget::FromCrowd(Shot.TargetCrowdIds[Index]), TargetHit);
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, WeaponData.ImpactEffect, Hit.ImpactPoint, Hit.ImpactNormal.Rotation());
 				}
-				continue;
 			}
-			UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Hit.GetActor());
-			if (!SourceASC || !TargetASC || !DamageEffectClass)
+			if (bDebug)
 			{
-				if (TargetASC && !DamageEffectClass)
-				{
-					UE_LOG(LogBanditBaller, Warning, TEXT("%s has no DamageEffectClass; hit on %s did nothing."), *GetNameSafe(this), *GetNameSafe(Hit.GetActor()));
-				}
-				continue;
+				DrawDebugLine(World, Muzzle, ExtraShot.End, FColor::Orange, false, GSWeaponDebug::DrawDuration, 0, 1.f);
 			}
-
-			const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
-			const float DamageMultiplier = SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute());
-			AppliedDamage[Index] = WeaponData.Damage * DamageMultiplier * Crit.DamageMultiplier;
-
-			FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(DamageEffectClass, GetAbilityLevel());
-			if (SpecHandle.IsValid())
-			{
-				SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, AppliedDamage[Index]);
-				SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_Gun); // run stats by source
-				if (Index < Pierce)
-				{
-					// Prompt 62: the shot still has Pierce left here, so it passes through a riot shield into the body.
-					SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_PiercesTarget);
-				}
-				if (Crit.bCritical)
-				{
-					SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel()); // 1 crit, 2 triple
-				}
-				SpecHandle.Data->GetContext().AddHitResult(Hit);
-				SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
-			}
+			++ExtraBullets;
 		}
 	}
 
@@ -513,6 +495,68 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 		ApplyRecoil(ActorInfo, WeaponData);
 	}
 }
+
+void UGSGameplayAbility_Fire::ApplyShotDamage(UWorld* World, const UGSWeaponData& WeaponData, const FGSShotTrace& Shot, int32 Pierce,
+	TArray<float>& AppliedDamage)
+{
+	// Full damage to every target the shot hit, each with its own crit roll (run stream; Loaded Dice) and its own damage
+	// spec (so its own damage number at its own impact point). Authority only.
+	UAbilitySystemComponent* SourceASC = GetAbilitySystemComponentFromActorInfo();
+	AppliedDamage.Init(0.f, Shot.TargetHits.Num());
+	for (int32 Index = 0; Index < Shot.TargetHits.Num(); ++Index)
+	{
+		const FHitResult& Hit = Shot.TargetHits[Index];
+		if (Shot.TargetCrowdIds.IsValidIndex(Index) && Shot.TargetCrowdIds[Index] != INDEX_NONE)
+		{
+			// A light cop: the same numbers through the crowd's damage function (Prompt 61g).
+			if (SourceASC)
+			{
+				const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+				AppliedDamage[Index] = WeaponData.Damage * SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()) * Crit.DamageMultiplier;
+				FGSTargetHit TargetHit;
+				TargetHit.SourceASC = SourceASC;
+				TargetHit.Amount = AppliedDamage[Index];
+				TargetHit.CritLevel = Crit.GetLevel();
+				TargetHit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+				TargetHit.HitResult = &Hit;
+				GSTargets::DamageTarget(World, FGSTarget::FromCrowd(Shot.TargetCrowdIds[Index]), TargetHit);
+			}
+			continue;
+		}
+		UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Hit.GetActor());
+		if (!SourceASC || !TargetASC || !DamageEffectClass)
+		{
+			if (TargetASC && !DamageEffectClass)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("%s has no DamageEffectClass; hit on %s did nothing."), *GetNameSafe(this), *GetNameSafe(Hit.GetActor()));
+			}
+			continue;
+		}
+
+		const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+		const float DamageMultiplier = SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute());
+		AppliedDamage[Index] = WeaponData.Damage * DamageMultiplier * Crit.DamageMultiplier;
+
+		FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(DamageEffectClass, GetAbilityLevel());
+		if (SpecHandle.IsValid())
+		{
+			SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, AppliedDamage[Index]);
+			SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_Gun); // run stats by source
+			if (Index < Pierce)
+			{
+				// Prompt 62: the shot still has Pierce left here, so it passes through a riot shield into the body.
+				SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_PiercesTarget);
+			}
+			if (Crit.bCritical)
+			{
+				SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel()); // 1 crit, 2 triple
+			}
+			SpecHandle.Data->GetContext().AddHitResult(Hit);
+			SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
+		}
+	}
+}
+
 
 void UGSGameplayAbility_Fire::ApplyRecoil(const FGameplayAbilityActorInfo* ActorInfo, const UGSWeaponData& WeaponData) const
 {

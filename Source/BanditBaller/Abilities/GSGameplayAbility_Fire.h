@@ -84,6 +84,9 @@ public:
 	static int32 GetShotsAlongCrosshair() { return ShotsAlongCrosshair; }
 	static bool WasLastShotAlongCrosshair() { return bLastShotAlongCrosshair; }
 
+	/** Prompt 75: extra bullets fired by Projectile Count (in this process; tests). */
+	static int32 GetExtraBullets() { return ExtraBullets; }
+
 protected:
 	/** Instant GE using SetByCaller Data.Damage into IncomingDamage (GE_Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Damage")
@@ -92,6 +95,10 @@ protected:
 private:
 	static int32 ShotsAlongCrosshair;
 	static bool bLastShotAlongCrosshair;
+	static int32 ExtraBullets;
+
+	/** Damage for every target Shot hit (authority): own crit roll and spec each; AppliedDamage gets each hit's amount. */
+	void ApplyShotDamage(UWorld* World, const UGSWeaponData& WeaponData, const FGSShotTrace& Shot, int32 Pierce, TArray<float>& AppliedDamage);
 
 	/** What happens when the next shot is due. */
 	enum class ENextShot : uint8

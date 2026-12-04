@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSGameMode.h"
@@ -77,7 +78,10 @@ float UGSTomahawkComponent::GetHitDamage() const
 double UGSTomahawkComponent::GetThrowInterval() const
 {
 	const UGSTomahawkSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSTomahawkComponent::GetThrowOrigin() const
@@ -243,19 +247,24 @@ void UGSTomahawkComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxTomahawkThrowsPerFrame; ++Guard)
 	{
-		const TArray<FGSTarget> Targets = FindAnyTargets(GetTomahawksPerThrow());
+		// Prompt 75 (Projectile Count): extra tomahawks in the volley, at the next nearest targets (round again if few).
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		const int32 Count = GetTomahawksPerThrow() + Extra;
+		const TArray<FGSTarget> Targets = FindAnyTargets(Count);
 		if (Targets.Num() == 0)
 		{
 			StopThrowing(Now);
 			return;
 		}
-		ThrowVolley(Targets, static_cast<float>(Now - NextThrowTime));
+		ThrowVolley(Targets, static_cast<float>(Now - NextThrowTime), Count);
+		ExtraTomahawks += Extra;
 		NextThrowTime += Interval;
 		++BurstShots;
 	}
 }
 
-void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness)
+void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness, int32 InCount)
 {
 	const UGSTomahawkSettings* Settings = GetSettings();
 	AGSCharacter* Character = GetCharacter();
@@ -265,8 +274,9 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float L
 		return;
 	}
 	const FVector Origin = GetThrowOrigin();
-	const int32 Count = GetTomahawksPerThrow();
+	const int32 Count = InCount > 0 ? InCount : GetTomahawksPerThrow();
 	const float Damage = GetHitDamage(); // set at the throw
+	const float Size = GSCombat::GetSize(Character->GetAbilitySystemComponent()); // Prompt 75: how wide it hits, and looks
 	LastTargets.Reset();
 	LastAnyTargets.Reset();
 	for (int32 Index = 0; Index < Count; ++Index)
@@ -288,7 +298,7 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float L
 		Launch.Direction = TargetCenter - Origin; // flattened by the tomahawk: it flies level
 		Launch.Distance = Settings->Distance;
 		Launch.Speed = Settings->Speed;
-		Launch.SweepRadius = Settings->SweepRadius;
+		Launch.SweepRadius = Settings->SweepRadius * Size;
 		Launch.CatchDistance = Settings->CatchDistance;
 		Launch.MaxFlightTime = Settings->MaxFlightTime;
 		Launch.AlreadyFlown = FMath::Max(Lateness, 0.f);
@@ -300,7 +310,7 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float L
 		Launch.Owner = this;
 		Launch.Mesh = Settings->TomahawkMesh;
 		Launch.Material = Settings->TomahawkMaterial;
-		Launch.Scale = Settings->TomahawkScale;
+		Launch.Scale = Settings->TomahawkScale * Size;
 		Launch.SpinRate = Settings->SpinRate;
 		Launch.HitEffect = Settings->HitEffect;
 		Launch.HitEffectScale = Settings->HitEffectScale;

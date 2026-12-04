@@ -80,6 +80,10 @@ public:
 	/** Flips whose coin has finished (no bounce left, nobody in reach, or a miss). */
 	int32 GetFlipsDone() const { return FlipsDone; }
 	int32 GetFlipsInAir() const { return Flips - FlipsDone; }
+	/** Prompt 75: extra flips by Projectile Count (counted in GetFlips too). */
+	int32 GetExtraFlips() const { return ExtraFlips; }
+	/** Prompt 75: Count targets for one attack: First, then the next nearest with a clear line; First again when none is left. */
+	TArray<FGSTarget> FindTargetsFor(const FGSTarget& First, int32 Count) const;
 	int32 GetHitsDealt() const { return HitsDealt; }
 	/** The enemies the last finished flip hit, in order. */
 	const TArray<TWeakObjectPtr<AActor>>& GetLastFlipHits() const { return LastFlipHits; }
@@ -119,6 +123,7 @@ private:
 	int32 BurstShots = 0;
 	int32 Flips = 0;
 	int32 FlipsDone = 0;
+	int32 ExtraFlips = 0;
 	int32 HitsDealt = 0;
 	TArray<TWeakObjectPtr<AActor>> LastFlipHits;
 	TArray<int32> LastFlipCrowdHits;

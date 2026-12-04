@@ -67,6 +67,10 @@ public:
 	 * it; the nearest one on a tie. nullptr if none is in range.
 	 */
 	FGSTarget FindAnyTarget() const;
+	/** Prompt 75: Count targets for one attack: FindAnyTarget, then the next groups (outside the blasts already chosen). */
+	TArray<FGSTarget> FindAnyTargets(int32 Count) const;
+	/** Prompt 75: extra sticks thrown by Projectile Count. */
+	int32 GetExtraThrows() const { return ExtraThrows; }
 	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
 	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
@@ -117,6 +121,7 @@ private:
 	double BurstStartTime = 0.0;
 	int32 BurstShots = 0;
 	int32 Throws = 0;
+	int32 ExtraThrows = 0;
 	int32 Blasts = 0;
 	int32 LastBlastHits = 0;
 	int32 HitsDealt = 0;

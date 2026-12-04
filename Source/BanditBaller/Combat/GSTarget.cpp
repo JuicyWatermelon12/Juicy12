@@ -262,3 +262,25 @@ GSTargets::FAreaHitScope::~FAreaHitScope()
 		C->EndAreaHit();
 	}
 }
+
+TArray<FGSTarget> GSTargets::PickForExtras(const UWorld* World, const TArray<FGSTarget>& Ordered, int32 Count, float Spread)
+{
+	TArray<FGSTarget> Picked;
+	TArray<FVector> Centers;
+	for (int32 Index = 0; Index < Ordered.Num() && Picked.Num() < Count; ++Index)
+	{
+		FVector Center = FVector::ZeroVector;
+		GetCenter(World, Ordered[Index], Center);
+		const bool bTooClose = Spread > 0.f && Centers.ContainsByPredicate([&Center, Spread](const FVector& C) { return FVector::Dist(C, Center) <= Spread; });
+		if (Picked.Num() == 0 || (!bTooClose && !Picked.Contains(Ordered[Index])))
+		{
+			Picked.Add(Ordered[Index]);
+			Centers.Add(Center);
+		}
+	}
+	while (Ordered.Num() > 0 && Picked.Num() < Count)
+	{
+		Picked.Add(Ordered[0]); // only one target (or group) to go at: the extras go at it too
+	}
+	return Picked;
+}

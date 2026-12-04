@@ -53,3 +53,36 @@ float GSCombat::SnapChance(float Chance)
 	}
 	return Chance >= 1.f - Epsilon ? 1.f : Chance;
 }
+
+float GSCombat::GetFireRate(const UAbilitySystemComponent* Source)
+{
+	const FGameplayAttribute Attribute = UGSAttributeSet::GetFireRateAttribute();
+	return Source && Source->HasAttributeSetForAttribute(Attribute) ? FMath::Max(Source->GetNumericAttribute(Attribute), 0.01f) : 1.f;
+}
+
+float GSCombat::GetSize(const UAbilitySystemComponent* Source)
+{
+	const FGameplayAttribute Attribute = UGSAttributeSet::GetSizeAttribute();
+	return Source && Source->HasAttributeSetForAttribute(Attribute) ? FMath::Max(Source->GetNumericAttribute(Attribute), 0.01f) : 1.f;
+}
+
+int32 GSCombat::RollExtraProjectiles(const UAbilitySystemComponent* Source)
+{
+	const FGameplayAttribute Attribute = UGSAttributeSet::GetProjectileCountAttribute();
+	if (!Source || !Source->HasAttributeSetForAttribute(Attribute))
+	{
+		return 0;
+	}
+	const float Count = FMath::Max(Source->GetNumericAttribute(Attribute), 0.f);
+	int32 Whole = FMath::FloorToInt(Count + 1e-4f);
+	const float Rest = SnapChance(Count - Whole);
+	if (Rest >= 1.f)
+	{
+		++Whole;
+	}
+	else if (Rest > 0.f && UGSRunRandom::RollChance(Source, Rest))
+	{
+		++Whole;
+	}
+	return Whole;
+}

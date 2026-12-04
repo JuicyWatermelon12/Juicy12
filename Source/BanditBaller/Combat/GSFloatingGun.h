@@ -81,6 +81,10 @@ public:
 	AGSEnemyCharacter* GetTarget() const { return Target.GetEnemy(); }
 	const FGSTarget& GetAnyTarget() const { return Target; }
 	int32 GetShotsFired() const { return ShotsFired; }
+	/** Prompt 75: extra bullets fired by Projectile Count. */
+	int32 GetExtraShots() const { return ExtraShots; }
+	/** Prompt 75: Count targets for one shot: First, then the next nearest it can see; First again when none is left. */
+	TArray<FGSTarget> FindTargetsFor(const FGSTarget& First, int32 Count) const;
 	/** Scheduled time of the first shot of the current burst (shots at one target without a pause), and its shots. */
 	double GetBurstStartTime() const { return BurstStartTime; }
 	int32 GetBurstShots() const { return BurstShots; }
@@ -124,4 +128,5 @@ private:
 	double LastShotTime = 0.0;
 	int32 BurstShots = 0;
 	int32 ShotsFired = 0;
+	int32 ExtraShots = 0;
 };

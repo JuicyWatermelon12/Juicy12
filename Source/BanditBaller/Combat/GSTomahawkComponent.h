@@ -79,6 +79,8 @@ public:
 	// --- State for tests / debug ---
 	int32 GetThrows() const { return Throws; }
 	int32 GetTomahawksThrown() const { return TomahawksThrown; }
+	/** Prompt 75: extra tomahawks thrown by Projectile Count. */
+	int32 GetExtraTomahawks() const { return ExtraTomahawks; }
 	int32 GetHitsDealt() const { return HitsDealt; }
 	/** The targets of the last throw, one per tomahawk, in throw order. */
 	const TArray<TWeakObjectPtr<AGSEnemyCharacter>>& GetLastTargets() const { return LastTargets; }
@@ -91,7 +93,9 @@ private:
 	bool HasClearLine(const FGSTarget& Candidate) const;
 	void UpdateThrowing(float DeltaSeconds);
 	void StopThrowing(double Now);
-	void ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness);
+	/** Count tomahawks (0 = GetTomahawksPerThrow) at Targets, going round them again if there are fewer. */
+	void ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness, int32 InCount = 0);
+	int32 ExtraTomahawks = 0;
 
 	bool bTargetInRange = false;
 	float TargetRefreshRemaining = 0.f;
