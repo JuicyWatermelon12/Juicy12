@@ -269,6 +269,223 @@
         }
       },
     },
+    /* Hachi Coupe: a small upright hatchback with square edges, black bumpers and square lamps. */
+    hachi: {
+      wheelX: 1.21, wheelY: 0.4, wheelR: 0.4, archR: 0.455, tuck: 0.175,
+      top: [[-1.95, 0.93], [-1.9, 1.0], [-1.78, 1.03], [-1.22, 1.43], [-1.05, 1.455], [-0.1, 1.46], [0.17, 1.44], [0.62, 0.95], [1.2, 0.91], [1.84, 0.87], [1.93, 0.8], [1.95, 0.72]],
+      belt: [[-1.95, 0.9], [-1.86, 0.97], [-1.4, 0.98], [0.62, 0.95], [1.2, 0.93], [1.86, 0.89], [1.95, 0.8]],
+      waist: [[-1.95, 0.72], [1.95, 0.7]],
+      width: [[-1.95, 0.77], [-1.88, 0.825], [-1.7, 0.837], [1.7, 0.837], [1.88, 0.822], [1.95, 0.78]],
+      bottom: [[-1.95, 0.36], [-1.85, 0.24], [-1.7, 0.21], [1.7, 0.21], [1.87, 0.24], [1.95, 0.32]],
+      flat: [[-1.95, 0.8], [1.95, 0.82]],
+      cab: [-1.42, 0.17], screen: [0.17, 0.62], rear: [-1.78, -1.22], roof: 0.83, pillarB: -0.6,
+      roofEdge: [0.045, 0.008, 0.07], shoulder: 0.018, glassIn: 0.07, edge: 0.07,
+      door: [-0.62, 0.57], mirror: 0.52, hood: [0.75, 1.45], exhaust: [-0.45, 0.33],
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBand(B, 'trim', 1, 0.39, 0.14, 0.8, 5, 0.12, 0.035);                                   // the black bumper
+        endBox(B, 'trim', 1, 0.68, 0.5, 0.2, 0.36, 0.05, 0.008, true);                            // square lamps in a dark surround
+        endBox(B, 'white', 1, 0.68, 0.5, 0.15, 0.15, 0.05, 0.016, true);
+        endBox(B, 'white', 1, 0.68, 0.32, 0.15, 0.13, 0.05, 0.016, true);
+        endBox(B, 'grille', 1, 0.68, 0, 0.12, 0.36, 0.05, 0.01);
+        for (const y of [0.65, 0.71]) endBox(B, 'chrome', 1, y, 0, 0.012, 0.34, 0.05, 0.014);
+        endBox(B, 'amber', 1, 0.53, 0.66, 0.06, 0.13, 0.05, 0.01, true);
+        g.tag = 'tail';
+        endBand(B, 'trim', -1, 0.41, 0.14, 0.8, 5, 0.12, 0.035);
+        endBox(B, 'trim', -1, 0.79, 0, 0.2, 1.42, 0.06, 0.008);
+        endBox(B, 'tail', -1, 0.79, 0.56, 0.17, 0.26, 0.05, 0.016, true);
+        endBox(B, 'amber', -1, 0.79, 0.37, 0.17, 0.1, 0.05, 0.016, true);
+        endBox(B, 'white', -1, 0.79, 0.27, 0.17, 0.08, 0.05, 0.016, true);
+        endBox(B, 'plate', -1, 0.6, 0, 0.12, 0.38, 0.04, 0.008);
+        if (!o.noExhaust) pipeTip(B, 0.33, -0.45, 0.05);
+        g.tag = '';
+      },
+    },
+    /* Kaze Tourer: a long four-door saloon with a proper boot. */
+    kaze: {
+      wheelX: 1.43, wheelY: 0.41, wheelR: 0.41, archR: 0.465, tuck: 0.175,
+      top: [[-2.3, 0.98], [-2.25, 1.04], [-1.9, 1.065], [-1.55, 1.075], [-0.95, 1.43], [-0.7, 1.455], [0.0, 1.455], [0.3, 1.43], [0.95, 0.98], [1.6, 0.93], [2.16, 0.87], [2.27, 0.8], [2.3, 0.7]],
+      belt: [[-2.3, 0.95], [-2.2, 1.02], [-1.5, 1.04], [0.95, 0.98], [1.6, 0.95], [2.16, 0.89], [2.3, 0.72]],
+      waist: [[-2.3, 0.73], [1.0, 0.69], [2.0, 0.63], [2.3, 0.55]],
+      width: [[-2.3, 0.77], [-2.2, 0.865], [-1.9, 0.887], [1.85, 0.887], [2.15, 0.855], [2.27, 0.79], [2.3, 0.71]],
+      bottom: [[-2.3, 0.38], [-2.18, 0.25], [-1.95, 0.21], [1.95, 0.21], [2.18, 0.24], [2.3, 0.32]],
+      flat: [[-2.3, 0.8], [2.3, 0.72]],
+      cab: [-1.2, 0.3], screen: [0.3, 0.95], rear: [-1.55, -0.95], roof: 0.78, pillarB: -0.12,
+      roofEdge: [0.06, 0.01, 0.11],
+      door: [-1.12, -0.1, 0.92], mirror: 0.82, hood: [1.08, 1.75], exhaust: [-0.48, 0.33],
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBox(B, 'chrome', 1, 0.66, 0, 0.17, 0.62, 0.05, 0.01);                                  // a chrome grille between wide lamps
+        endBox(B, 'grille', 1, 0.66, 0, 0.13, 0.56, 0.05, 0.016);
+        for (const y of [0.62, 0.66, 0.7]) endBox(B, 'chrome', 1, y, 0, 0.012, 0.54, 0.05, 0.02);
+        endBox(B, 'trim', 1, 0.68, 0.56, 0.15, 0.44, 0.05, 0.008, true);
+        endBox(B, 'white', 1, 0.68, 0.5, 0.1, 0.26, 0.05, 0.016, true);
+        endBox(B, 'amber', 1, 0.68, 0.72, 0.1, 0.1, 0.05, 0.016, true);
+        endBox(B, 'grille', 1, 0.4, 0, 0.09, 0.9, 0.05, 0.01);                                     // the lower intake
+        g.tag = 'tail';
+        endBox(B, 'tail', -1, 0.86, 0.6, 0.13, 0.42, 0.05, 0.014, true);                          // wide tail lamps
+        endBox(B, 'amber', -1, 0.86, 0.33, 0.13, 0.12, 0.05, 0.014, true);
+        endBox(B, 'chrome', -1, 0.86, 0, 0.05, 0.54, 0.04, 0.008);
+        endBox(B, 'plate', -1, 0.66, 0, 0.12, 0.38, 0.04, 0.008);
+        endBox(B, 'trim', -1, 0.42, 0, 0.1, 1.3, 0.08, 0.02);
+        lidLines(B, -1.52, B.rear + 0.04, 0.7);                                                    // the boot lid
+        if (!o.noExhaust) for (const z of [-0.42, -0.56]) pipeTip(B, 0.33, z, 0.045);
+        g.tag = '';
+      },
+    },
+    /* Rotor Seven: a long low nose, a small rounded cabin over a bubble rear screen, slim lamps and a ducktail. */
+    rotor: {
+      wheelX: 1.33, wheelY: 0.4, wheelR: 0.4, archR: 0.46, tuck: 0.175,
+      top: [[-2.15, 0.86], [-2.08, 0.94], [-1.85, 0.975], [-1.55, 1.0], [-0.6, 1.3], [-0.3, 1.315], [-0.05, 1.295], [0.6, 0.88], [1.3, 0.8], [1.85, 0.7], [2.06, 0.6], [2.15, 0.5]],
+      belt: [[-2.15, 0.84], [-2.05, 0.9], [-1.5, 0.93], [-0.5, 0.92], [0.6, 0.88], [1.3, 0.83], [1.85, 0.72], [2.06, 0.62], [2.15, 0.5]],
+      waist: [[-2.15, 0.62], [0.5, 0.58], [1.6, 0.52], [2.15, 0.4]],
+      width: [[-2.15, 0.7], [-2.05, 0.85], [-1.8, 0.905], [-1.33, 0.912], [-0.6, 0.885], [1.33, 0.905], [1.85, 0.87], [2.08, 0.77], [2.15, 0.62]],
+      bottom: [[-2.15, 0.38], [-2.05, 0.26], [-1.85, 0.2], [1.85, 0.2], [2.08, 0.24], [2.15, 0.3]],
+      flat: [[-2.15, 0.6], [2.15, 0.55]],
+      cab: [-1.0, -0.05], screen: [-0.05, 0.6], rear: [-1.55, -0.6], roof: 0.68, pillarB: -0.55,
+      roofEdge: [0.1, 0.025, 0.18], shoulder: 0.05, glassIn: 0.095, edge: 0.13,
+      door: [-0.62, 0.62], mirror: 0.48, hood: [0.75, 1.5], exhaust: [-0.36, 0.31],
+      spoiler: { kind: 'duck', len: 0.3, h: 0.07 },
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBox(B, 'trim', 1, 0.47, 0.6, 0.07, 0.4, 0.05, 0.008, true);                            // slim lamps
+        endBox(B, 'white', 1, 0.47, 0.6, 0.04, 0.34, 0.05, 0.014, true);
+        endBox(B, 'grille', 1, 0.36, 0, 0.09, 0.8, 0.05, 0.01);                                    // a wide low mouth
+        endBox(B, 'amber', 1, 0.36, 0.62, 0.05, 0.16, 0.05, 0.012, true);
+        g.tag = 'tail';
+        endBox(B, 'trim', -1, 0.79, 0, 0.11, 1.5, 0.06, 0.008);
+        endBox(B, 'tail', -1, 0.79, 0.54, 0.06, 0.4, 0.05, 0.016, true);                          // slim tail lamps
+        endBox(B, 'white', -1, 0.79, 0.28, 0.06, 0.08, 0.05, 0.016, true);
+        endBox(B, 'plate', -1, 0.6, 0, 0.12, 0.38, 0.04, 0.008);
+        endBox(B, 'trim', -1, 0.4, 0, 0.1, 1.2, 0.08, 0.02);
+        if (!o.noExhaust) for (const z of [-0.36, 0.36]) pipeTip(B, 0.31, z, 0.05);
+        g.tag = '';
+      },
+    },
+    /* Skyward R: a square-shouldered wide coupe with a boot, a low wing and four round tail lamps. */
+    skyward: {
+      wheelX: 1.43, wheelY: 0.41, wheelR: 0.41, archR: 0.47, tuck: 0.175,
+      top: [[-2.3, 1.0], [-2.24, 1.06], [-1.95, 1.08], [-1.5, 1.09], [-0.9, 1.41], [-0.6, 1.425], [0.2, 1.405], [0.85, 0.97], [1.5, 0.93], [2.12, 0.88], [2.25, 0.82], [2.3, 0.72]],
+      belt: [[-2.3, 0.98], [-2.2, 1.04], [-1.5, 1.05], [0.85, 0.99], [1.5, 0.955], [2.15, 0.9], [2.3, 0.74]],
+      waist: [[-2.3, 0.82], [2.0, 0.76], [2.3, 0.6]],
+      width: [[-2.3, 0.84], [-2.22, 0.94], [-2.0, 0.962], [2.0, 0.962], [2.2, 0.93], [2.28, 0.86], [2.3, 0.78]],
+      bottom: [[-2.3, 0.38], [-2.2, 0.25], [-2.0, 0.21], [1.95, 0.21], [2.2, 0.24], [2.3, 0.32]],
+      flat: [[-2.3, 0.84], [2.3, 0.8]],
+      cab: [-1.15, 0.2], screen: [0.2, 0.85], rear: [-1.5, -0.9], roof: 0.75, pillarB: -0.25,
+      roofEdge: [0.05, 0.01, 0.08], shoulder: 0.015, glassIn: 0.075, edge: 0.07,
+      door: [-0.7, 0.75], mirror: 0.78, hood: [1.0, 1.7], exhaust: [-0.5, 0.34],
+      spoiler: { kind: 'wing', wing: 'sky' },
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBox(B, 'trim', 1, 0.7, 0.58, 0.11, 0.42, 0.05, 0.008, true);                           // thin headlamps
+        endBox(B, 'white', 1, 0.7, 0.58, 0.07, 0.36, 0.05, 0.016, true);
+        endBox(B, 'grille', 1, 0.7, 0, 0.07, 0.62, 0.05, 0.012);
+        endBox(B, 'grille', 1, 0.42, 0, 0.15, 1.1, 0.06, 0.012);                                   // the big lower intake
+        endBox(B, 'amber', 1, 0.45, 0.74, 0.06, 0.12, 0.05, 0.012, true);
+        g.tag = 'tail';
+        endBox(B, 'trim', -1, 0.84, 0, 0.24, 1.66, 0.06, 0.008);                                  // a dark band with four round lamps
+        endRound(B, 'tail', -1, 0.84, 0.66, 0.088, 0.04, 0.02, 'chrome', true);
+        endRound(B, 'tail', -1, 0.84, 0.38, 0.088, 0.04, 0.02, 'chrome', true);
+        endBox(B, 'plate', -1, 0.62, 0, 0.12, 0.38, 0.04, 0.008);
+        endBox(B, 'trim', -1, 0.42, 0, 0.1, 1.4, 0.08, 0.02);
+        lidLines(B, -1.48, B.rear + 0.04, 0.78);
+        if (!o.noExhaust) pipeTip(B, 0.34, -0.5, 0.065);
+        g.tag = '';
+      },
+    },
+    /* Shogun GT: a big heavy fastback GT with a long bonnet, a wide grille and its own wing. */
+    shogun: {
+      wheelX: 1.46, wheelY: 0.42, wheelR: 0.42, archR: 0.48, tuck: 0.18,
+      top: [[-2.35, 1.02], [-2.28, 1.08], [-1.85, 1.1], [-1.7, 1.11], [-0.75, 1.37], [-0.45, 1.385], [-0.05, 1.37], [0.62, 0.99], [1.4, 0.95], [2.16, 0.9], [2.29, 0.84], [2.35, 0.74]],
+      belt: [[-2.35, 1.0], [-2.25, 1.06], [-1.6, 1.08], [-0.5, 1.03], [0.62, 1.0], [1.4, 0.97], [2.2, 0.92], [2.35, 0.76]],
+      waist: [[-2.35, 0.8], [2.0, 0.73], [2.35, 0.6]],
+      width: [[-2.35, 0.85], [-2.27, 0.96], [-2.05, 0.987], [2.05, 0.987], [2.25, 0.95], [2.33, 0.88], [2.35, 0.8]],
+      bottom: [[-2.35, 0.38], [-2.25, 0.25], [-2.05, 0.21], [2.0, 0.21], [2.25, 0.24], [2.35, 0.32]],
+      flat: [[-2.35, 0.8], [2.35, 0.78]],
+      cab: [-1.2, -0.05], screen: [-0.05, 0.62], rear: [-1.7, -0.75], roof: 0.74, pillarB: -0.62,
+      door: [-0.85, 0.55], mirror: 0.5, hood: [0.8, 1.75], exhaust: [-0.55, 0.34],
+      spoiler: { kind: 'wing', wing: 'shogun' },
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBox(B, 'chrome', 1, 0.6, 0, 0.24, 1.04, 0.06, 0.012);                                  // the wide grille
+        endBox(B, 'grille', 1, 0.6, 0, 0.19, 0.98, 0.06, 0.02);
+        for (const y of [0.55, 0.6, 0.65]) endBox(B, 'chrome', 1, y, 0, 0.012, 0.96, 0.05, 0.024);
+        endBox(B, 'trim', 1, 0.77, 0.66, 0.08, 0.4, 0.05, 0.008, true);                           // slim lamps above it
+        endBox(B, 'white', 1, 0.77, 0.66, 0.05, 0.34, 0.05, 0.016, true);
+        endBox(B, 'grille', 1, 0.38, 0.62, 0.1, 0.3, 0.05, 0.012, true);                          // corner intakes
+        g.tag = 'tail';
+        endBox(B, 'trim', -1, 0.88, 0, 0.14, 1.7, 0.06, 0.008);
+        endBox(B, 'tail', -1, 0.88, 0.56, 0.1, 0.58, 0.05, 0.016, true);                          // wide tail lamps
+        endBox(B, 'white', -1, 0.88, 0.2, 0.1, 0.1, 0.05, 0.016, true);
+        endBox(B, 'plate', -1, 0.64, 0, 0.12, 0.38, 0.04, 0.008);
+        endBox(B, 'trim', -1, 0.43, 0, 0.1, 1.5, 0.08, 0.02);
+        if (!o.noExhaust) for (const z of [-0.55, 0.55]) pipeTip(B, 0.34, z, 0.06);
+        g.tag = '';
+      },
+    },
+    /* Raijin RS: low, wide and cab-forward, the engine behind the cabin, a light bar right across each end. */
+    raijin: {
+      wheelX: 1.4, wheelY: 0.41, wheelR: 0.41, archR: 0.47, tuck: 0.18,
+      top: [[-2.25, 0.94], [-2.2, 0.98], [-1.05, 1.0], [-0.8, 1.02], [-0.3, 1.215], [-0.05, 1.225], [0.3, 1.2], [1.0, 0.86], [1.6, 0.8], [2.1, 0.7], [2.2, 0.62], [2.25, 0.52]],
+      belt: [[-2.25, 0.92], [-2.15, 0.96], [-1.4, 0.98], [-0.6, 0.93], [0.3, 0.88], [1.0, 0.86], [1.4, 0.84], [2.1, 0.72], [2.25, 0.54]],
+      waist: [[-2.25, 0.7], [-1.4, 0.72], [0, 0.62], [2.25, 0.45]],
+      width: [[-2.25, 0.86], [-2.17, 0.96], [-1.9, 0.987], [-1.0, 0.987], [-0.4, 0.95], [1.0, 0.96], [1.6, 0.98], [2.1, 0.94], [2.22, 0.86], [2.25, 0.76]],
+      bottom: [[-2.25, 0.36], [-2.15, 0.24], [-1.95, 0.18], [1.95, 0.18], [2.17, 0.22], [2.25, 0.28]],
+      flat: [[-2.25, 0.84], [2.25, 0.7]],
+      cab: [-0.55, 0.3], screen: [0.3, 1.0], rear: [-0.8, -0.3], roof: 0.7, pillarB: -0.32,
+      roofEdge: [0.06, 0.015, 0.12],
+      door: [-0.35, 0.85], mirror: 0.85, hood: [1.1, 1.75], exhaust: [0, 0.37], engine: [-1.85, -1.05],
+      spoiler: { kind: 'wing', wing: 'raijin' },
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBox(B, 'trim', 1, 0.56, 0.62, 0.08, 0.42, 0.05, 0.008, true);
+        endBox(B, 'white', 1, 0.56, 0.62, 0.045, 0.36, 0.05, 0.016, true);
+        endBand(B, 'white', 1, 0.62, 0.02, 0.5, 3, 0.04, 0.012);                                  // the light bar across the nose
+        endBox(B, 'grille', 1, 0.36, 0, 0.1, 1.2, 0.05, 0.012);
+        g.tag = 'sides';
+        sideBox(B, 'grille', -0.78, 0.66, 0.2, 0.4, 0.06, 0.008);                                  // intakes behind the doors
+        g.tag = 'tail';
+        endBand(B, 'trim', -1, 0.84, 0.1, 0.9, 5, 0.06, 0.008);
+        endBand(B, 'tail', -1, 0.84, 0.04, 0.88, 5, 0.05, 0.016);                                 // the light bar across the tail
+        endBox(B, 'grille', -1, 0.58, 0, 0.2, 1.5, 0.06, 0.012);
+        endBox(B, 'plate', -1, 0.58, 0, 0.12, 0.38, 0.04, 0.02);
+        if (!o.engineBusy) for (let k = 0; k < 3; k++) patch(B, 'grille', -1.72 + k * 0.2, -1.62 + k * 0.2, -0.42, 0.42, 0.004);   // engine cover vents
+        if (!o.noExhaust) for (const z of [-0.1, 0.1]) pipeTip(B, 0.37, z, 0.055);
+        g.tag = '';
+      },
+    },
+    /* Kaiju X: the widest and lowest, mid-engined, with a huge intake, vents and four exhausts. */
+    kaiju: {
+      wheelX: 1.52, wheelY: 0.42, wheelR: 0.42, archR: 0.485, tuck: 0.18,
+      top: [[-2.45, 0.9], [-2.4, 0.94], [-1.0, 0.98], [-0.8, 1.0], [-0.25, 1.165], [0.0, 1.175], [0.35, 1.15], [1.05, 0.86], [1.7, 0.835], [2.25, 0.71], [2.4, 0.56], [2.45, 0.48]],
+      belt: [[-2.45, 0.88], [-2.35, 0.93], [-1.5, 0.95], [-0.6, 0.88], [0.35, 0.85], [1.05, 0.86], [1.5, 0.85], [2.25, 0.72], [2.45, 0.5]],
+      waist: [[-2.45, 0.66], [-1.5, 0.68], [0, 0.58], [2.45, 0.42]],
+      width: [[-2.45, 0.9], [-2.37, 1.01], [-2.1, 1.037], [-1.0, 1.037], [-0.35, 0.98], [1.0, 1.0], [1.7, 1.03], [2.25, 0.99], [2.41, 0.9], [2.45, 0.8]],
+      bottom: [[-2.45, 0.34], [-2.35, 0.22], [-2.1, 0.17], [2.1, 0.17], [2.35, 0.21], [2.45, 0.26]],
+      flat: [[-2.45, 0.85], [2.45, 0.6]],
+      cab: [-0.5, 0.35], screen: [0.35, 1.05], rear: [-0.8, -0.25], roof: 0.66, pillarB: -0.28,
+      roofEdge: [0.06, 0.015, 0.12],
+      door: [-0.32, 0.9], mirror: 0.9, hood: [1.15, 1.85], exhaust: [-0.13, 0.39], engine: [-2.0, -1.0],
+      spoiler: { kind: 'wing', wing: 'kaiju', key: 'carbon' },
+      details: (g, B, o) => {
+        g.tag = 'nose';
+        endBox(B, 'grille', 1, 0.38, 0, 0.2, 1.4, 0.06, 0.012);                                    // the huge intake
+        for (const z of [-0.35, 0, 0.35]) endBox(B, 'carbon', 1, 0.38, z, 0.2, 0.03, 0.06, 0.02);
+        endBox(B, 'trim', 1, 0.55, 0.7, 0.07, 0.42, 0.05, 0.008, true);                           // slim lamps
+        endBox(B, 'white', 1, 0.55, 0.7, 0.035, 0.36, 0.05, 0.016, true);
+        patch(B, 'grille', 1.95, 2.2, -0.62, -0.3, 0.004); patch(B, 'grille', 1.95, 2.2, 0.3, 0.62, 0.004);   // bonnet vents
+        g.tag = 'sides';
+        sideBox(B, 'grille', -0.78, 0.62, 0.24, 0.5, 0.07, 0.008);                                 // big side intakes
+        g.tag = 'tail';
+        endBox(B, 'trim', -1, 0.8, 0.66, 0.08, 0.5, 0.05, 0.008, true);
+        endBox(B, 'tail', -1, 0.8, 0.66, 0.035, 0.46, 0.05, 0.016, true);                         // thin tail lamps
+        endBox(B, 'grille', -1, 0.58, 0, 0.24, 1.7, 0.06, 0.012);
+        endBox(B, 'plate', -1, 0.72, 0, 0.11, 0.36, 0.04, 0.008);
+        if (!o.engineBusy) for (let k = 0; k < 4; k++) patch(B, 'grille', -1.9 + k * 0.22, -1.78 + k * 0.22, -0.5, 0.5, 0.004);   // engine cover slats
+        if (!o.noExhaust) for (const z of [-0.26, -0.13, 0.13, 0.26]) pipeTip(B, 0.39, z, 0.052);
+        g.tag = '';
+      },
+    },
   };
 
   /* One cross-section at x: nine points from the floor's centre round to the roof's centre, as [y, z]. */
@@ -281,12 +498,13 @@
     const mid = Math.max(f.waist(x), yb + 0.045);                         // the widest point, clear of the arch
     const cab = x >= S.cab[0] - 1e-6 && x <= S.cab[1] + 1e-6;
     const belt = cab ? Math.max(f.belt(x), mid + 0.03) : Math.max(f.belt(x), mid + 0.035 + 0.015 * rise);   // the fender rises over the wheel
-    const p = [[yb0, 0], [yb, w - 0.05], [inArch ? yb : Math.min(yb0 + 0.16, mid - 0.05), w - 0.004], [mid, w + 0.012 + 0.032 * rise], [belt, w - 0.035]];
+    const RE = S.roofEdge || [0.07, 0.012, 0.13];
+    const p = [[yb0, 0], [yb, w - 0.05], [inArch ? yb : Math.min(yb0 + 0.16, mid - 0.05), w - 0.004], [mid, w + 0.012 + 0.032 * rise], [belt, w - (S.shoulder || 0.035)]];
     if (cab) {
       const rw = w * S.roof;
-      p.push([belt + 0.012, w - 0.085], [top - 0.07, rw], [top - 0.012, rw - 0.13], [top, 0]);
+      p.push([belt + 0.012, w - (S.glassIn || 0.085)], [top - RE[0], rw], [top - RE[1], rw - RE[2]], [top, 0]);
     } else {
-      const fw = Math.min(w * f.flat(x), w - 0.16), edge = [belt + 0.008, w - 0.1];
+      const fw = Math.min(w * f.flat(x), w - 0.16), edge = [belt + 0.008, w - (S.edge || 0.1)];
       p.push(edge, edge, [Math.max(top, belt - 0.2), fw], [top + 0.012, 0]);
     }
     return { x, p, cab, inArch };
@@ -369,7 +587,7 @@
     const W = f.width(0), deck = S.deck || [rear + 0.06, S.rear[0]];
     const B = {
       geo: g, shape: S, model: modelId, front, rear, f, at, halfAt, topAt, bottomAt, frontAt, rearAt, slopeAt, inside,
-      W, scale: W / 0.862, deck, deckX: (deck[0] + deck[1]) / 2,
+      W, scale: W / 0.862, deck, deckX: deck[0] + Math.min((deck[1] - deck[0]) / 2, 0.22), engine: S.engine,
       hood: S.hood || [S.screen[1] + 0.1, front - 0.5],
       noseStart: S.wheelX + S.archR + 0.03, tailStart: -S.wheelX - S.archR - 0.03,
       wheelX: S.wheelX, wheelY: S.wheelY, wheelR: S.wheelR, wheelZ: f.width(S.wheelX) - S.tuck, track: 0,
@@ -379,12 +597,12 @@
       exhaust: { x: rear - 0.06, y: S.exhaust[1], z: S.exhaust[0] },
     };
     // a racing number on each door (Track Day kit): where it goes, and how it leans with the side
-    const rx = (S.door[0] + S.door[1]) / 2, ry = f.waist(rx) - 0.04;
+    const nd = S.door.length, rx = (S.door[nd - 2] + S.door[nd - 1]) / 2, ry = f.waist(rx) - 0.04;
     B.roundel = { x: rx, y: ry, z: halfAt(rx, ry) + 0.006, lean: Math.atan2(halfAt(rx, ry - 0.12) - halfAt(rx, ry + 0.12), 0.24), r: 0.21 * B.scale };
 
     common(B);
     const kit = KITS[o.kit] ? o.kit : 'stock';
-    if (S.details) S.details(g, B, Object.assign({ noExhaust: KITS[kit].pipes }, o));
+    if (S.details) S.details(g, B, Object.assign({ noExhaust: KITS[kit].pipes, engineBusy: !!(KITS[kit].turbos || KITS[kit].blower) }, o));
     fitKit(B, kit);
     return B;
   }
@@ -405,8 +623,10 @@
         const s = at(dx);
         for (let i = 2; i < 4; i++) g.bar('trim', [dx, s.p[i][0] + (i === 2 ? 0.02 : 0), (s.p[i][1] + 0.003) * sd], [dx, s.p[i + 1][0], (s.p[i + 1][1] + 0.003) * sd], 0.016);
       }
-      const hx = S.door[0] + 0.2, hy = f.belt(hx) - 0.1;
-      g.box('trim', hx, hy, (B.halfAt(hx, hy) + 0.004) * sd, 0.15, 0.035, 0.02);
+      for (let i = 0; i + 1 < S.door.length; i++) {                                              // a handle on each door
+        const hx = S.door[i] + 0.2, hy = f.belt(hx) - 0.1;
+        g.box('trim', hx, hy, (B.halfAt(hx, hy) + 0.004) * sd, 0.15, 0.035, 0.02);
+      }
       // the sill between the wheels
       const x0 = -S.wheelX + S.archR + 0.05, x1 = S.wheelX - S.archR - 0.05, sy = f.bottom(0) + 0.045;
       g.box('trim', (x0 + x1) / 2, sy, (B.halfAt(0, sy) + 0.004) * sd, x1 - x0, 0.09, 0.03);
@@ -420,6 +640,51 @@
     // the scuttle at the foot of the windscreen
     g.box('trim', S.screen[1] + 0.03, B.topAt(S.screen[1] + 0.03, 0) + 0.006, 0, 0.08, 0.02, f.width(S.screen[1]) * 1.3);
     g.tag = '';
+  }
+
+  /* ---------- Placing details on the body ----------
+     A piece on the nose (end 1) or the tail (end -1): a box from z0 to z1 across the car, h tall at height y, d deep,
+     its face standing `out` proud of the body and turned to lie along the surface there (both across and up). */
+  function endPiece(B, key, end, y, h, z0, z1, d, out) {
+    const at = (yy, zz) => (end > 0 ? B.frontAt(yy, Math.abs(zz)) : B.rearAt(yy, Math.abs(zz)));
+    const w = z1 - z0, zc = (z0 + z1) / 2, xa = at(y, z0), xb = at(y, z1), xc = at(y, zc);
+    const xm = end > 0 ? Math.max(xc, (xa + xb) / 2) : Math.min(xc, (xa + xb) / 2);
+    const ry = Math.atan2(xb - xa, w), rz = Math.atan2(-(at(y + h / 2, zc) - at(y - h / 2, zc)), h);
+    B.geo.box(key, xm + end * (out - d / 2), y, zc, d, h, w, rz, ry);
+  }
+  /* The same, centred at z and w wide; both = a pair, at z and -z. */
+  function endBox(B, key, end, y, z, h, w, d, out, both) {
+    for (const sd of both ? [-1, 1] : [1]) endPiece(B, key, end, y, h, sd * z - w / 2, sd * z + w / 2, d, out);
+  }
+  /* A band right across an end, in n pieces that follow its curve (a bumper, a light bar). */
+  function endBand(B, key, end, y, h, half, n, d, out) {
+    const step = half * 2 / n;
+    for (let i = 0; i < n; i++) endPiece(B, key, end, y, h, -half + i * step - 0.002, -half + (i + 1) * step + 0.002, d, out);
+  }
+  /* A round lamp on an end: a rim (rimKey) round a lens (key), r across, set d into the body. both: a pair. */
+  function endRound(B, key, end, y, z, r, d, out, rimKey, both) {
+    for (const sd of both ? [-1, 1] : [1]) {
+      const zz = sd * z, x = end > 0 ? Math.max(B.frontAt(y, Math.abs(zz) - r), B.frontAt(y, Math.abs(zz) + r)) : Math.min(B.rearAt(y, Math.abs(zz) - r), B.rearAt(y, Math.abs(zz) + r));
+      const pts = [[0.001, -d, rimKey], [r, -d, rimKey], [r, out, rimKey], [r * 0.78, out, key], [0.001, out + 0.004, key]];
+      const o = end > 0 ? pts : pts.map((p, i) => [p[0], -p[1], i > 0 ? pts[i - 1][2] : p[2]]).reverse();
+      B.geo.lathe('x', x, y, zz, o, 12);
+    }
+  }
+  /* An exhaust tip out of the tail at (y, z), radius r: a chrome pipe with a dark bore. */
+  function pipeTip(B, y, z, r, key) {
+    const x = B.rearAt(y, Math.abs(z) + r), k = r / 0.058;
+    B.geo.lathe('x', x, y, z, [[0.035 * k, 0.06, 'grille'], [0.035 * k, -0.06, key || 'chrome'], [r, -0.07, key || 'chrome'], [r, 0.12, key || 'chrome']], 10);
+  }
+  /* A piece on each side at x (len long, h tall at height y), its face `out` proud of the side and turned along it. */
+  function sideBox(B, key, x, y, h, len, d, out) {
+    const za = B.halfAt(x - len / 2, y), zb = B.halfAt(x + len / 2, y), zc = Math.max(B.halfAt(x, y), (za + zb) / 2), ry = Math.atan2(zb - za, len);
+    for (const sd of [-1, 1]) B.geo.box(key, x, y, sd * (zc + out - d / 2), len, h, d, 0, -sd * ry);
+  }
+  /* Shut lines round a boot lid or a bonnet: across at x0 and x1 and along both sides at z, on the surface. */
+  function lidLines(B, x0, x1, z) {
+    const g = B.geo, on = (x, zz) => [x, B.topAt(x, zz) + 0.004, zz], N = 4;
+    for (const x of [x0, x1]) for (let i = 0; i < N; i++) g.bar('trim', on(x, -z + 2 * z * i / N), on(x, -z + 2 * z * (i + 1) / N), 0.014);
+    for (const sd of [-1, 1]) for (let i = 0; i < N; i++) g.bar('trim', on(x0 + (x1 - x0) * i / N, sd * z), on(x0 + (x1 - x0) * (i + 1) / N, sd * z), 0.014);
   }
 
   /* ---------- Body kits ----------
@@ -453,6 +718,11 @@
     wide: { top: 0.12, chord: 0.55, t: 0.075, span: 0.26, aoa: 0.17, plates: [0.62, 0.27, 'paint'] },
     twin: { top: 0.06, chord: 0.8, t: 0.08, span: 0.42, aoa: 0.14, plates: [0.98, 0.56, 'paint'], flap: { chord: 0.46, t: 0.06, dx: -0.32, dy: 0.2, aoa: 0.44 } },
     kaido: { top: 0.9, chord: 0.78, t: 0.08, span: 0.24, aoa: 0.21, plates: [0.82, 0.36, 'paint'] },
+    // the models' own wings (stock)
+    sky: { deck: 0.17, chord: 0.3, t: 0.05, span: -0.25, aoa: 0.1 },
+    shogun: { deck: 0.3, chord: 0.42, t: 0.06, span: 0, aoa: 0.12, plates: [0.46, 0.16, 'paint'] },
+    raijin: { deck: 0.24, chord: 0.4, t: 0.06, span: -0.1, aoa: 0.12 },
+    kaiju: { top: -0.04, chord: 0.5, t: 0.07, span: 0.1, aoa: 0.15, plates: [0.55, 0.22, 'carbon'] },
   };
 
   function fitKit(B, kitId) {
@@ -482,8 +752,9 @@
     g.tag = 'bonnet';
     const hx = (B.hood[0] + B.hood[1]) / 2, hl = B.hood[1] - B.hood[0];
     if (K.pins) pins(B);
-    if (K.turbos) turbos(B, hx);
-    if (K.blower) blower(B, hx, hl);
+    const ex = B.engine ? (B.engine[0] + B.engine[1]) / 2 : hx, el = B.engine ? B.engine[1] - B.engine[0] : hl;   // a mid-engined car: on the engine cover
+    if (K.turbos) turbos(B, ex);
+    if (K.blower) blower(B, ex, el);
     if (K.louvres) louvres(B);
     if (K.hoodScoop === 'pro') scoop(B, 'paint', B.hood[0], B.hood[0] + Math.min(0.52, hl), 0.34 * s, 0.11, 0.8);
     if (K.hoodScoop === 'carbon') scoop(B, 'carbon', B.hood[0] + 0.05, B.hood[0] + 0.05 + Math.min(0.46, hl), 0.26 * s, 0.15, 0.8);
@@ -499,7 +770,7 @@
     if (K.pipes) kaidoPipes(B);
     g.tag = 'spoiler';
     const stock = S.spoiler, kitHas = !!(K.spoiler || K.wing), keepStock = stock && (!kitHas || (lvl === 1 && stock.kind === 'wing'));
-    if (keepStock) { if (stock.kind === 'wing') wing(B, WINGS[stock.wing], 'carbon'); else ducktail(B, 'paint', stock.len, stock.h); }
+    if (keepStock) { if (stock.kind === 'wing') wing(B, WINGS[stock.wing], stock.key || 'paint'); else ducktail(B, 'paint', stock.len, stock.h); }
     if (K.spoiler && !(keepStock && stock.kind === 'wing')) ducktail(B, kitId === 'widebody' ? 'carbon' : 'paint', K.spoiler.len, K.spoiler.h);
     if (K.wing) { g.tag = 'wing'; wing(B, WINGS[K.wing], 'carbon'); }
     g.tag = '';

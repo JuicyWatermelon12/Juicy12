@@ -337,8 +337,8 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
   | Body kits | Street +12% (rank 5, $11M): Street, Rally, Track Day, Clean · Amateur +22% (rank 8, $165M): Drift, Twin Turbo, Boosted · Pro +35% (rank 12, $7.7B): Pro, Widebody · Top +70% (rank 17, $1.1T): Time Attack, Kaido Racer |
   | Underglow | Underglow +12% (rank 11, $3B): cyan, pink, violet · Show +22% (rank 16, $44B): gold, rainbow |
 
-  - **Car models (being redone; the Kumo 180 is the sample).** A model with a shape in `src/carbody.js` is no longer
-    built from boxes. Its body is lofted from cross-sections along the car, so the bonnet and screens slope, the sides
+  - **Car models (being redone: all eight have shapes; the kits are being fitted to the seven new ones).** A model
+    with a shape in `src/carbody.js` is no longer built from boxes. Its body is lofted from cross-sections along the car, so the bonnet and screens slope, the sides
     tuck in towards the roof, the corners are chamfered, the wheel arches are cut out and the fenders rise over the
     wheels. It is still low poly and flat shaded.
     - **A shape is a few lines along the car** (`SHAPES`): the height of the centre line (bonnet, windscreen, roof,
@@ -346,6 +346,20 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
       and the doors are. `details()` adds what only that model has. The Kumo 180 is a wedge-nosed fastback coupe with
       a glass hatch, a lamp band across the tail and pop-up headlamps: shut in daylight, raised with lit lenses at a
       night venue and in Drift mode whenever the headlights are on (`setLamps` on the car's mesh).
+    - **The other seven** (same lengths and widths as before; original designs):
+      - Hachi Coupe: a small upright hatchback with square edges, black bumpers and square lamps.
+      - Kaze Tourer: a long four-door saloon with a boot (shut lines round the lid), a chrome grille and wide lamps.
+      - Rotor Seven: a long low nose, a small rounded cabin over a long rear screen, slim lamps and a ducktail.
+      - Skyward R: a square-shouldered wide coupe with a boot, a low body-coloured wing and four round tail lamps.
+      - Shogun GT: a big fastback GT with a long bonnet, a wide chrome grille and a big wing with end plates.
+      - Raijin RS: cab-forward and mid-engined, with side intakes, a light bar across each end and a wing on the
+        engine cover.
+      - Kaiju X: the widest and lowest, mid-engined, with a huge intake, bonnet and side vents, slats on the engine
+        cover, four exhausts and a carbon wing.
+      - A shape can now set how crisp its roof edge and shoulders are, more than one door (handles on each), and where
+        a mid-engined car's engine cover is (turbos and the supercharger go there). Lamps, grilles and bumpers are
+        placed on the nose and tail and turned to lie along the surface (`endBox`, `endBand`, `endRound`).
+      - Wheel size: 0.40 m (Hachi, Rotor, Kumo), 0.41 m (Kaze, Skyward, Raijin) or 0.42 m (Shogun, Kaiju).
     - **On every shaped car:** side windows with pillars, door mirrors, door lines and handles, sills, a scuttle, a
       number plate and an exhaust tip.
     - **Wheels** (`carBody.wheel`): a tyre with rounded shoulders and a sidewall, a rim with a lip, a barrel set back
@@ -381,8 +395,9 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
       five-spokes went from 44 meshes and about 1,050 triangles to 10 meshes and about 4,200 triangles; with a kit
       it is still 10 meshes (12 with Track Day's number roundels) and 4,000 to 6,300 triangles (Widebody the most).
       Frame rate on a phone has not been measured.
-    - The other seven models still use the old box build (`makeCarMesh` in `world.js` picks by model). Car sizes,
-      paints and finishes, underglow, and how cars drive or earn are unchanged.
+    - The kits already pass the checks on all eight cars, but they are only polished on the Kumo so far; the old box
+      build in `world.js` is still there until that is done. Car sizes, paints and finishes, underglow, and how cars
+      drive or earn are unchanged.
 
   - **Body kits by level:** each kit adds its own look to its tier's base: Street kits a front lip and side skirts,
     Amateur kits wide arches too, Pro and Top kits the Pro wide body.
