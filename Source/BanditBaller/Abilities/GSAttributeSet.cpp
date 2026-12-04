@@ -49,6 +49,7 @@ UGSAttributeSet::UGSAttributeSet()
 	InitSize(1.f);
 	InitRaiseTheStakes(0.f);
 	InitSpikedJacket(0.f);
+	InitWallKicks(0.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -107,7 +108,8 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetKillCashMultiplierAttribute()
 		|| Attribute == GetProjectileCountAttribute()
 		|| Attribute == GetRaiseTheStakesAttribute()
-		|| Attribute == GetSpikedJacketAttribute())
+		|| Attribute == GetSpikedJacketAttribute()
+		|| Attribute == GetWallKicksAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}

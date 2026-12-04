@@ -134,9 +134,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Items", meta = (ClampMin = "0", ClampMax = "1"))
 	float LegendaryOnlyChance = 0.25f;
 
-	/** The first item of a run is a movement item (Dash or Extra Jump), each equally likely. */
+	/** The first item of a run is one of FirstItemChoices (Dash or Extra Jump), each equally likely. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Items")
 	bool bFirstItemIsMovement = true;
+
+	/** Prompt 80: the items the run's first item is picked from (Dash, Extra Jump). Empty = every movement item (bMovementItem). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Items")
+	TArray<TObjectPtr<UGSUpgradeData>> FirstItemChoices;
 
 	/** Real seconds the reels spin before the result shows (the game is paused). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Screen", meta = (ClampMin = "0", Units = "s"))

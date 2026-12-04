@@ -419,3 +419,8 @@ UGSUpgradeEffect_SpikedJacket::UGSUpgradeEffect_SpikedJacket(const FObjectInitia
 {
 	AddAdditiveModifier(UGSAttributeSet::GetSpikedJacketAttribute());
 }
+UGSUpgradeEffect_WallKick::UGSUpgradeEffect_WallKick(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetWallKicksAttribute());
+}

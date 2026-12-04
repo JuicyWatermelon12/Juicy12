@@ -102,6 +102,35 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump", meta = (ClampMin = "0", Units = "cm/s"))
 	float AirJumpZVelocity = 800.f;
 
+	// --- Wall kick (Prompt 80, the Wall Kick item: WallKicks attribute) ---
+
+	/** A wall kick needs a wall within this distance of the capsule's side (cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0", Units = "cm"))
+	float WallKickReach = 60.f;
+
+	/** ... steeper than this (degrees from the ground; 90 = a vertical wall). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float WallKickMinSteepness = 70.f;
+
+	/**
+	 * Speed straight away from the wall, x the running speed (MaxWalkSpeed). The speed along the wall is kept, so the kick
+	 * leaves at the running speed or more.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0"))
+	float WallKickAwaySpeedScale = 1.f;
+
+	/** Upward speed a kick sets; 0 = the normal jump's (JumpZVelocity), the same height as a jump from the ground. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0", Units = "cm/s"))
+	float WallKickZVelocity = 0.f;
+
+	/** No air braking for this long after a kick (s), so the kick carries across a gap without stick input. Landing ends it. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0", Units = "s"))
+	float WallKickCarryTime = 0.4f;
+
+	/** At least this long between two kicks (s), so a mashed jump button doesn't spend every kick on one wall at once. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0", Units = "s"))
+	float WallKickCooldown = 0.2f;
+
 	// --- Rotation ---
 
 	/** Yaw rate (deg/s) when orienting to movement. */

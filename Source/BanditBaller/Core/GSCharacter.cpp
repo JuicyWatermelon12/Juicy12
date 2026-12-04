@@ -658,6 +658,8 @@ void AGSCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 P
 	if (GetCharacterMovement()->IsMovingOnGround())
 	{
 		AirJumpsSinceLanded = 0;
+		WallKicksSinceLanded = 0; // Prompt 80: kicks are per jump
+		EndWallKickCarry();
 	}
 
 	// Slide-hop: airborne once the jump leaves the ground; its landing may slide on (HandleHopLanded).
@@ -717,6 +719,18 @@ void AGSCharacter::Tick(float DeltaSeconds)
 		{
 			// No air braking above running speed; at or below it the air brakes as usual.
 			CMC->BrakingDecelerationFalling = CMC->Velocity.Size2D() > CMC->MaxWalkSpeed + 1.f ? 0.f : SavedBrakingDecelerationFalling;
+		}
+	}
+	if (bWallKickCarry)
+	{
+		// Prompt 80: a kick carries for WallKickCarryTime with no air braking (after the hop's rule, which would brake it).
+		if (GetWorld()->GetTimeSeconds() >= WallKickCarryEndTime || !GetCharacterMovement()->IsFalling())
+		{
+			EndWallKickCarry();
+		}
+		else if (!IsDashing())
+		{
+			GetCharacterMovement()->BrakingDecelerationFalling = 0.f;
 		}
 	}
 	if (IsDashing())
@@ -1071,6 +1085,12 @@ void AGSCharacter::Jump()
 		return;
 	}
 
+	// Prompt 80: in the air a wall kick comes before any air jump, and doesn't use one up.
+	if (TryWallKick())
+	{
+		return;
+	}
+
 	if (const UGSSlideSettings* Settings = ActiveSlide.Get())
 	{
 		// Slide-hop: leave the slide and carry its speed into the jump, x SlideHopSpeedMultiplier up to the chain cap (a
@@ -1288,5 +1308,143 @@ void AGSCharacter::StopDash()
 	{
 		bJumpQueuedAfterDash = false;
 		Jump();
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Wall kick (Prompt 80, the Wall Kick item)
+// ---------------------------------------------------------------------------
+
+int32 AGSCharacter::GetWallKicksPerJump() const
+{
+	const UAbilitySystemComponent* ASC = CachedAbilitySystem.Get();
+	if (!ASC || !ASC->HasAttributeSetForAttribute(UGSAttributeSet::GetWallKicksAttribute()))
+	{
+		return 0;
+	}
+	return FMath::Max(0, FMath::RoundToInt(ASC->GetNumericAttribute(UGSAttributeSet::GetWallKicksAttribute())));
+}
+
+bool AGSCharacter::FindWallKickWall(FVector& OutNormal, FVector& OutPoint) const
+{
+	if (!MovementSettings)
+	{
+		return false;
+	}
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float Reach = Radius + FMath::Max(MovementSettings->WallKickReach, 0.f);
+	// A wall's surface normal must be within (90 - steepness) degrees of the horizontal.
+	const float MaxNormalZ = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MovementSettings->WallKickMinSteepness, 0.f, 90.f)));
+
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic); // not the map boundary (its own object type) or pawns
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSWallKick), false, this);
+
+	// Rays out from the capsule at three heights in 16 directions; the nearest steep hit is the wall.
+	const FVector Centre = GetActorLocation();
+	float BestDistance = TNumericLimits<float>::Max();
+	bool bFound = false;
+	for (const float Height : { -0.5f, 0.f, 0.5f })
+	{
+		const FVector Start = Centre + FVector(0.f, 0.f, Height * HalfHeight);
+		for (int32 i = 0; i < 16; ++i)
+		{
+			const float Angle = 2.f * PI * i / 16.f;
+			const FVector Dir(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			FHitResult Hit;
+			if (!GetWorld()->LineTraceSingleByObjectType(Hit, Start, Start + Dir * Reach, Objects, Params))
+			{
+				continue;
+			}
+			if (FMath::Abs(Hit.ImpactNormal.Z) > MaxNormalZ + KINDA_SMALL_NUMBER || Hit.Distance >= BestDistance)
+			{
+				continue; // too flat (a floor, a ramp)
+			}
+			BestDistance = Hit.Distance;
+			OutNormal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
+			OutPoint = Hit.ImpactPoint;
+			bFound = !OutNormal.IsNearlyZero();
+		}
+	}
+	return bFound;
+}
+
+bool AGSCharacter::TryWallKick()
+{
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	if (!MovementSettings || !CMC || !CMC->IsFalling() || WallKicksSinceLanded >= GetWallKicksPerJump())
+	{
+		return false;
+	}
+	if (GetWorld()->GetTimeSeconds() - LastWallKickTime < MovementSettings->WallKickCooldown)
+	{
+		return false; // too soon after the last kick (a mashed button)
+	}
+	// The ground jump still to come (coyote time after walking off a ledge) is a jump, not a kick.
+	if (JumpCurrentCount == 0 && CanJumpWhileFalling())
+	{
+		return false;
+	}
+	FVector Normal, Point;
+	if (!FindWallKickWall(Normal, Point))
+	{
+		return false;
+	}
+
+	// Away from the wall at the running speed (x WallKickAwaySpeedScale) and up at a normal jump's speed; the speed along
+	// the wall is kept, so it leaves at the running speed or more. The speed into or out of the wall is replaced.
+	const FVector Flat(CMC->Velocity.X, CMC->Velocity.Y, 0.f);
+	const FVector Along = Flat - Normal * FVector::DotProduct(Flat, Normal);
+	const float AwaySpeed = CMC->MaxWalkSpeed * FMath::Max(MovementSettings->WallKickAwaySpeedScale, 0.f);
+	const float UpSpeed = MovementSettings->WallKickZVelocity > 0.f ? MovementSettings->WallKickZVelocity : CMC->JumpZVelocity;
+	CMC->Velocity = Along + Normal * AwaySpeed + FVector(0.f, 0.f, UpSpeed);
+
+	++WallKicksSinceLanded;
+	++WallKickCount;
+	LastWallKickNormal = Normal;
+	LastWallKickTime = GetWorld()->GetTimeSeconds();
+	if (MovementSettings->WallKickCarryTime > 0.f)
+	{
+		if (!bWallKickCarry)
+		{
+			SaveAndClearFriction();
+			bWallKickCarry = true;
+		}
+		WallKickCarryEndTime = LastWallKickTime + MovementSettings->WallKickCarryTime;
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[jump] wall kick %d of %d: away %.0f, along %.0f, up %.0f cm/s"), WallKicksSinceLanded, GetWallKicksPerJump(),
+		AwaySpeed, Along.Size(), UpSpeed);
+	// TODO(co-op): the kick changes velocity locally (single-player / the listen-server host); clients need it predicted (M6).
+	PlayWallKickFeedback(Point, Normal);
+	return true;
+}
+
+void AGSCharacter::PlayWallKickFeedback(const FVector& Point, const FVector& Normal)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	UNiagaraSystem* Effect = WallKickEffect ? WallKickEffect.Get() : AirJumpEffect.Get();
+	USoundBase* Sound = WallKickSound ? WallKickSound.Get() : AirJumpSound.Get();
+	if (Effect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, Point, Normal.Rotation(), AirJumpEffectScale);
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Point);
+	}
+}
+
+void AGSCharacter::EndWallKickCarry()
+{
+	if (bWallKickCarry)
+	{
+		bWallKickCarry = false;
+		RestoreFriction();
 	}
 }

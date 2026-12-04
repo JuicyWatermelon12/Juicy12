@@ -151,12 +151,19 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
     `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
   - Since Prompt 76: Raise the Stakes +10% guards in every round that starts after the pick (the specials budget follows); no cap.
-- **Items** (Prompt 78; DA_ItemPool, 8 items; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
+- **Items** (Prompt 78; DA_ItemPool, 9 items since Prompt 80; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
   rarity gives the Common value x1 / x1.5 / x2 / x3 (the cards' DA_UpgradePool multipliers), whole units +1 / +1 / +2 / +3;
   Legendary-only items only as Legendary. Dash +1 dash charge (movement item, limit 12; the first gives the dash), Extra
   Jump +1 air jump (movement item, limit 12), Floating Shield +1, Piercing Rounds +1, Leech +1 health per kill, Powder Keg
   +3% (no limit), Second Wind +1 (Legendary only), Spiked Jacket 15 damage x the player's Damage to an enemy whose hit
   reaches the player (no limit). Their effects and numbers are the abilities' (above) and unchanged. None is on a card.
+  - **Wall Kick** (Prompt 80; `DA_Upgrade_WallKick`, `GE_Upgrade_WallKick`, attribute `WallKicks`): +1 wall kick per jump
+    (whole units +1 / +1 / +2 / +3), limit 5, a movement item (not one of the slot machines' first items). The kick
+    (`DA_PlayerMovementSettings`, Wall Kick): a wall within `WallKickReach` 60 cm of the capsule's side, steeper than
+    `WallKickMinSteepness` 70°; away from it at `WallKickAwaySpeedScale` 1 × the running speed (MaxWalkSpeed, 900 at the
+    start), the speed along the wall kept; up at `WallKickZVelocity` 0 = the normal jump's JumpZVelocity (800); no air
+    braking for `WallKickCarryTime` 0.4 s after a kick (landing ends it); at least `WallKickCooldown` 0.2 s between kicks.
+    Puff and sound: BP_GSCharacter's `WallKickEffect` / `WallKickSound`, unset = the air jump's.
 - **Slot machines** (Prompt 79; `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`; `MachineClass`
   BP_GSSlotMachine): `MachineCount` 5 per run on the run map's event spots (one per suit quarter first), `MinSpacing` 80 m
   where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Bets`, low / mid / high): `StartPrice`
@@ -165,7 +172,7 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   Rare, Epic and Legendary by 1 + Luck). `PriceRaisePerSpin` 20% per spin of that bet on that machine (rounded to whole
   dollars, at most $1,000,000,000). Cash win: the bet × `CashWinMin` 1.25 to `CashWinMax` 2.5; `JackpotChance` 5% of cash
   wins pay × `JackpotMultiplier` 5. `LegendaryOnlyChance` 25% of Legendary items are a Legendary-only item (Second Wind).
-  `bFirstItemIsMovement` on (the run's first item is Dash or Extra Jump, even odds). `SpinDuration` 1.5 s (real time).
+  `bFirstItemIsMovement` on (the run's first item is one of `FirstItemChoices`, since Prompt 80 Dash and Extra Jump, even odds). `SpinDuration` 1.5 s (real time).
   The machine (`BP_GSSlotMachine`): the beacon 16 m tall, scaled 2.5 × 2.5 wide (about 50 cm); the coin ×1.5 at 19 m,
   turning 90°/s (`CoinTurnSpeed`); a green point light 8,000 with a 9 m radius, no shadows.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),

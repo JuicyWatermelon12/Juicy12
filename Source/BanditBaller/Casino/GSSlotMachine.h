@@ -106,7 +106,7 @@ public:
 	/**
 	 * The item a spin at Rarity gives Items' owner (null if none can be given), from Stream: every item of Pool that
 	 * CanGrantItem accepts, equally likely. On a Legendary, one time in LegendaryOnlyChance a Legendary-only item. The run's
-	 * first item (Items has no grant yet) is a movement item, each equally likely. Pure apart from Stream.
+	 * first item (Items has no grant yet) is one of FirstItemChoices (Dash, Extra Jump), each equally likely. Pure apart from Stream.
 	 */
 	static const UGSUpgradeData* PickItem(FRandomStream& Stream, const UGSItemPool& Pool, const UGSItemComponent& Items,
 		EGSUpgradeRarity Rarity, const UGSSlotMachineSettings& Settings, bool* bOutFirstItem = nullptr);

@@ -352,6 +352,14 @@ public:
 	FGameplayAttributeData SpikedJacket;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, SpikedJacket)
 
+	/**
+	 * Prompt 80 (the Wall Kick item): wall kicks per jump (AGSCharacter::TryWallKick: in the air, a steep wall in reach, the
+	 * jump input kicks off it). Kicks reset on landing. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Movement")
+	FGameplayAttributeData WallKicks;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallKicks)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

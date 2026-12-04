@@ -520,3 +520,13 @@ class BANDITBALLER_API UGSUpgradeEffect_SpikedJacket : public UGSUpgradeEffect
 public:
 	UGSUpgradeEffect_SpikedJacket(const FObjectInitializer& ObjectInitializer);
 };
+
+/** Prompt 80, the Wall Kick item: +1 WallKicks per Common grant (GE_Upgrade_WallKick); whole units. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_WallKick : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_WallKick(const FObjectInitializer& ObjectInitializer);
+};

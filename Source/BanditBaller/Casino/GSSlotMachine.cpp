@@ -257,13 +257,14 @@ const UGSUpgradeData* AGSSlotMachine::PickItem(FRandomStream& Stream, const UGSI
 			continue; // at its limit, or a Legendary-only item at another rarity
 		}
 		(Item->bLegendaryOnly ? LegendaryOnly : Normal).Add(Item);
-		if (Item->bMovementItem)
+		// Prompt 80: the first item's choices are listed (Dash, Extra Jump; Wall Kick is a movement item but not one of them).
+		if (Settings.FirstItemChoices.IsEmpty() ? Item->bMovementItem : Settings.FirstItemChoices.Contains(Item))
 		{
 			Movement.Add(Item);
 		}
 	}
 
-	// The run's first item is Dash or Extra Jump (the movement items), each equally likely, at the rarity rolled.
+	// The run's first item is Dash or Extra Jump (FirstItemChoices), each equally likely, at the rarity rolled.
 	if (Settings.bFirstItemIsMovement && Items.GetRunGrants() == 0 && Movement.Num() > 0)
 	{
 		if (bOutFirstItem)

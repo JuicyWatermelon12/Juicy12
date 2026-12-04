@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Slot machines" (Prompt 79), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Wall Kick" (Prompt 80), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -19,16 +19,17 @@ specials), the Strip as the run map, the pistol start with its animations, and f
 and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards (74), Fire Rate / Projectile Count /
 Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77), items (78: the seven
 abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
-first gambling event and the only source of items; they end the cards-and-items block). The game starts in the hub
+first gambling event and the only source of items; they end the cards-and-items block), then the new movement items:
+Wall Kick (80). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash).
+(Prompt 77's run cash). Prompt 80 ran the Movement and Items tests and `Upgrades.ExtraJump` (all pass).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-80. **Wall Kick.** 81. **Wall Run.** 82. **Momentum.** 83. **Trample.**
+81. **Wall Run.** 82. **Momentum.** 83. **Trample.**
 - **Then** the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
   roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
@@ -54,6 +55,10 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   about 3 s). Raise the Stakes has no cap; a round can now reach the 150-special purchase cap.
 - **Movement:** a ramp's speed carries into a long slide after it; chain slides re-apply the 1 s cooldown; at a very
   high Move Speed a dash or slide skids round turned cover for a long way (it never passes through).
+- **Wall Kick (Prompt 80):** the kick uses the air jump's puff and sound (no own assets, no kick animation); with no stick
+  input a kick carries about 3–4 m (the 0.4 s with no air braking), so a gap much wider than that needs steering; the
+  wall check is 48 rays (16 directions × 3 heights), so a thin pole can be missed; a kick off a guard or enemy isn't
+  possible (pawns don't count); the kick is set locally (`TODO(co-op)`: not predicted for clients).
 - **Crowd:** the touch hit is one crowd hit every 0.5 s, not timed to the attack loop; guards bunch at a roof's 4 m ramp;
   a death is a tip-over and fade from the loop's first frame; no motion vectors on the instances; a breather round's
   queued guards arrive after it; Dynamite's neighbour count over a big crowd is the likely worst-frame cost; unexplained
@@ -123,65 +128,14 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Slot machines** (Prompt 79): five a run on the Strip's event spots (one per suit quarter); three bets from run cash ($150 /
   $400 / $1,000, +20% a spin on that machine); 18% cash back, a little nothing, the rest an item (rarity by bet, Luck on
   the rarer weights only); the first item of a run is Dash or Extra Jump; the game pauses on the machine's screen.
+- **Wall Kick** (Prompt 80): an item (+1 kick per jump, limit 5, a movement item); in the air, jump beside a wall steeper
+  than 70° within 60 cm to kick away and up; before any air jump, never using one; kicks reset on landing; not off the
+  map boundary.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 77 — Run cash and banked cash
-Cash is split in two: a run has its own cash, and what is left goes to the bank when the run ends.
-- **Run cash** (`AGSPlayerState`, run state, not replicated, `TODO(co-op)`):
-  - `AddRunCash` (refused once the run is banked) and `TrySpendRunCash` (refused below zero; counted as CashSpent in run
-    stats); `GetRunCash`, `OnRunCashChanged` (native).
-  - Kills' cash pickups (`AGSGameMode::AwardCash`, the combo and Sticky Fingers already in each drop's value) and the
-    round-clear bonus (every player's run cash) go there. Run stats CashEarned counts both, as before.
-  - A new run starts at 0 (`ResetRunCash` in `StartRun`).
-- **Banked cash** is the profile, as before; the hub uses it.
-- **Banking** (`AGSGameMode::BankRunCash(PS, Why)` / `BankAllRunCash`):
-  - The run cash left goes to the profile once (`UGSProfileSubsystem::AddCash`, reason RunBank), then the profile saves.
-    `AGSPlayerState::TakeRunCashForBank` hands it over once; a second call banks nothing.
-  - Run stats record it (`UGSRunStats::GetCashBanked`).
-  - Called at death (`RunEnd`, always saves), when a run restarts in place (`gs.Run.Seed`, `RunRestart`), when leaving
-    for the hub any other way (`OpenHubMap`, e.g. `gs.Market.Teleport`, `LeftRun`) and in the GameMode's `EndPlay`
-    (quitting, PIE ending, `LeftRun`).
-  - Only the local player's run cash reaches this machine's profile (`TODO(co-op)`).
-- **HUD** (`UGSHUDWidget`): in a run the cash counter shows run cash, in the hub the bank (by the world's GameState area).
-  - A new `CashIcon` image beside `CashText` (`WBP_HUD`: `CashText` wrapped in a HorizontalBox with the icon):
-    `RunCashIcon` / `BankCashIcon` with their tints on WBP_HUD's defaults (placeholders: the engine's
-    `SphereRenderMask`, a gold disc, for run cash; `WhiteSquareTexture`, a green square, for the bank).
-  - Test hooks `IsShowingRunCash`, `GetShownCashIcon`.
-- **Run summary** (`WBP_RunSummary`): "Cash earned this run", new "Cash spent" (`CashSpentValue`) and "Banked"
-  (`CashBankedValue`) rows, and "Total in the bank" (was "Total cash").
-- **Debug:** `gs.Run.AddCash <N>` (run cash, not counted as cash earned); `gs.Profile.AddCash` stays for the bank;
-  `get_player_attributes` adds RunCash.
-- **Test** `Economy.RunCash` (four checks, see `docs/reference/tests.md`).
-- **Tests changed** (one line each):
-  - The tests' `GetPlayerCash()` helper is now "the cash the player has": run cash in a run, the bank in the hub (it was
-    always the profile). `Economy.CashPickups`, `Economy.KillCombo` and the other tests that use it pass unchanged.
-  - `Profile.PermanentCash`: pickups and the round bonus went into the profile and the run's HUD showed it. Now they go to
-    run cash (the bank is untouched until the run ends), a restart in place and the death bank it, and the run's HUD
-    shows run cash.
-  - `Run.NewRunResets`: its cash went straight into the profile. Now the run cash is 77 with the bank at 0 until death,
-    and the new run's HUD shows run cash $0. Its "MaxHealth stacks" check expected +20, untrue since Prompt 72 (+2 per
-    level) and 74 (a level-up pick can be Max Health); it now checks +4 at least.
-- **Tests run:** the Economy (7), Profile and Run (4) tests and `UI.RoundHUD`: all pass.
-- **Found while testing:** right after a map load the HUD's first tick bound the counter before it knew the GameState,
-  so a new run showed the bank for a frame. The counter now reads the world's GameState directly.
-- **PIE check** (hub → `gs.Market.Return` → the Strip, god mode): the hub showed the bank, $104,013, with the green
-  square. In the run, `gs.KillAll` and a skip of round 1 brought $43 of kills and the $50 bonus, plus `gs.Run.AddCash 25`;
-  the HUD showed $118 with the gold disc while the bank stayed put. Death: "banked $118 of run cash (RunEnd) -> bank
-  $104,131", and the summary read earned $93, spent $0, banked $118, total in the bank $104,131. Back in the hub
-  (`gs.Market.Teleport`), the counter showed $104,131 and nothing more was banked.
-- **Decided here, to confirm:**
-  - The round-clear bonus goes to every player's run cash (single player: the one); the profile still saves at each
-    clear, but run cash is not in it until the run ends, so a crash mid-run loses that run's cash.
-  - Cash collected or added after the run is banked is refused (logged), not lost silently or banked twice.
-  - `gs.Run.AddCash` doesn't count as cash earned in run stats (like `gs.Profile.AddCash`), so "Banked" can be more
-    than "Cash earned" after debug cash.
-  - A run restarted in place with `gs.Run.Seed` banks the old run's cash first; leaving the world any way banks what is
-    left.
-  - The placeholder icons are engine textures (a disc and a square); the summary's last row reads "Total in the bank".
 
 ### Prompt 78 — Items
 The seven abilities become items, and one new item. An item is won during a run (until the slot machines of Prompt 79, only
@@ -336,3 +290,48 @@ block).
   - The screen's layout is built in C++ (no WBP_SlotMachine); the Use input is E only (no gamepad button yet).
   - The beacon is a green neon column 16 m tall with a turning gold coin (green is no quarter's colour); the machine is
     1.74 m tall with its topper.
+
+### Prompt 80 — Wall Kick
+A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
+- **The item** (`DA_Upgrade_WallKick`, a copy of Extra Jump's data): "Wall Kick", "+1 wall kick per jump" ("+{Value} wall
+  kick(s)"), whole units (+1 / +1 / +2 / +3 by rarity), `ItemLimit` 5, a movement item. Effect `GE_Upgrade_WallKick`
+  (`UGSUpgradeEffect_WallKick`: additive on the new attribute `WallKicks`, clamped ≥ 0). DA_ItemPool holds 9 items.
+- **The kick** (`AGSCharacter::TryWallKick`, called first in `Jump()`; numbers in `DA_PlayerMovementSettings`, Wall Kick):
+  - When: in the air, a kick left this jump (`WallKicks`, rounded), at least `WallKickCooldown` 0.2 s since the last kick,
+    not in the coyote window of a ground jump still to come, and a wall in reach.
+  - The wall (`FindWallKickWall`): rays from the capsule in 16 directions at three heights, `WallKickReach` 60 cm past the
+    capsule's side; the nearest hit whose surface is steeper than `WallKickMinSteepness` 70°. World geometry only
+    (WorldStatic and WorldDynamic: towers, buildings, props); pawns and the map boundary (its own object type) don't count.
+  - The push: away from the wall at the running speed (`WallKickAwaySpeedScale` 1 × MaxWalkSpeed), the speed along the
+    wall kept (so it leaves at running speed or more), the speed into the wall replaced; up at the normal jump's speed
+    (`WallKickZVelocity` 0 = JumpZVelocity, 800), the same height as a jump from the ground.
+  - The kick doesn't call the engine's jump, so it uses no air jump; an air jump still works on a later press. Kicks
+    reset on landing; the same wall can be kicked again.
+  - No air braking for `WallKickCarryTime` 0.4 s after a kick (landing ends it), so a kick carries across a gap.
+  - The air jump's puff at the wall, facing out, and its sound (`WallKickEffect` / `WallKickSound` on BP_GSCharacter, unset
+    = the air jump's). A `[jump] wall kick N of M` log line.
+- **Slot machines:** the first item of a run was "a movement item"; Wall Kick is one too, so `DA_SlotMachineSettings`
+  has `FirstItemChoices` (Dash, Extra Jump); empty = every movement item.
+- **Debug:** `gs.Item.Grant WallKick [Rarity]`.
+- **Test** `Movement.WallKick` (four checks, see `docs/reference/tests.md`). Measured (capsule radius 42, the wall's face
+  35 cm away): with no Wall Kick the press did nothing (Z 143 → 100, no kick, no air jump); with one, the kick set
+  (−900, 0, 800) against a running speed of 900 and a jump of 800, and the second press changed nothing; after landing it
+  kicked again; with an Extra Jump the kick left the jump count at 1 and the air jumps at 0, and the next press was the
+  air jump (1 of 1).
+- **Test changed:** `Items.SlotMachine` check 4 names Dash and Extra Jump instead of "a movement item" (Wall Kick is one
+  now and is never the first item).
+- **Tests run:** Movement (2), Items (2) and `Upgrades.ExtraJump`, while working and once before the commit: all pass.
+- **PIE check** (the Strip, god mode): `gs.Item.Grant WallKick` three times (1, 2, 3 of 5 kicks), then an alley in Hearts
+  (x 14,000, y −11,205 to −11,789: walls 5.8 m apart), jump pressed every 4 frames with no stick input (slomo 0.5, an
+  editor script). The first try showed two problems: the three kicks went off one wall in 4 frames, and with no input the
+  air braking (1,500 cm/s²) stopped each kick after about 3 m. With the 0.2 s gap and the 0.4 s carry: kicks 1, 2 and 3
+  went off alternate walls about 1 s apart, the capsule's centre rose 5.4 m (1.3 to 6.7 m) and the player landed on the south building's roof.
+- **Decided here, to confirm:**
+  - "Within about 60 cm" is measured from the capsule's side; "steeper than 70°" from the ground.
+  - Added to the prompt's rules: 0.2 s between kicks (a mashed button spent every kick on one wall at once) and 0.4 s with
+    no air braking after a kick (with no stick input the air braking stopped a kick halfway across a 6 m alley). Both are
+    in data.
+  - The kick sets the jump's upward speed (not added to the current one), like the air jump.
+  - The coyote window's ground jump comes before a kick.
+  - Wall Kick is not one of the slot machines' first items (`FirstItemChoices` Dash and Extra Jump, as Prompt 79 said).
+  - No assets of its own yet: the air jump's puff and sound.

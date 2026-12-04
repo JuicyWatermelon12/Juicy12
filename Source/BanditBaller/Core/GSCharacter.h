@@ -228,6 +228,24 @@ public:
 	/** Air-jump puffs / sounds played so far (cosmetic). */
 	int32 GetAirJumpFeedbackCount() const { return AirJumpFeedbackCount; }
 
+	// --- Wall kick (Prompt 80) ---
+
+	/** Wall kicks taken since the player last stood on the ground. */
+	int32 GetWallKicksSinceLanded() const { return WallKicksSinceLanded; }
+
+	/** Wall kicks per jump (the WallKicks attribute, rounded). */
+	int32 GetWallKicksPerJump() const;
+
+	/** Wall kicks done this life (tests) and the wall normal of the last one. */
+	int32 GetWallKickCount() const { return WallKickCount; }
+	FVector GetLastWallKickNormal() const { return LastWallKickNormal; }
+
+	/**
+	 * The nearest wall a kick could use now: within WallKickReach of the capsule's side, steeper than WallKickMinSteepness,
+	 * world geometry only (WorldStatic / WorldDynamic: towers and props count; pawns and the map boundary don't). False if none.
+	 */
+	bool FindWallKickWall(FVector& OutNormal, FVector& OutPoint) const;
+
 	/** A jump was pressed during the dash and will happen when it ends. */
 	bool IsJumpQueuedAfterDash() const { return bJumpQueuedAfterDash; }
 
@@ -337,6 +355,9 @@ private:
 
 	/** Placeholder puff + sound at the feet (local cosmetic; skipped during client move replays). */
 	void PlayAirJumpFeedback();
+	/** Prompt 80: in the air with a kick left and a wall in reach, kick off it (before any air jump). True if it kicked. */
+	bool TryWallKick();
+	void PlayWallKickFeedback(const FVector& Point, const FVector& Normal);
 
 	// --- Input ---
 	void OnAbilityInputPressed(FGameplayTag InputTag);
@@ -480,6 +501,14 @@ private:
 	int32 AirJumpsSinceLanded = 0;
 	float LastAirJumpZVelocity = 0.f;
 	int32 AirJumpFeedbackCount = 0;
+	int32 WallKicksSinceLanded = 0;
+	int32 WallKickCount = 0;
+	FVector LastWallKickNormal = FVector::ZeroVector;
+	double LastWallKickTime = -1000.0;
+	/** A kick's carry window (no air braking) is on until this time or landing. */
+	bool bWallKickCarry = false;
+	double WallKickCarryEndTime = 0.0;
+	void EndWallKickCarry();
 	bool bJumpQueuedAfterDash = false;
 
 	// --- Level-up glow (cosmetic, every machine; bound to this player's UGSProgressionComponent::OnLevelUp) ---
@@ -519,4 +548,12 @@ protected:
 	/** Placeholder sound played at the feet on each air jump (optional). */
 	UPROPERTY(EditDefaultsOnly, Category = "Jump")
 	TObjectPtr<USoundBase> AirJumpSound;
+
+	/** Prompt 80: puff at the wall on each wall kick (none set: the air jump's, AirJumpEffect). */
+	UPROPERTY(EditDefaultsOnly, Category = "Jump")
+	TObjectPtr<UNiagaraSystem> WallKickEffect;
+
+	/** Prompt 80: sound on each wall kick (none set: the air jump's, AirJumpSound). */
+	UPROPERTY(EditDefaultsOnly, Category = "Jump")
+	TObjectPtr<USoundBase> WallKickSound;
 };

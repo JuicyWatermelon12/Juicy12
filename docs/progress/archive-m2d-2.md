@@ -1516,3 +1516,58 @@ lines, all of it loaded into every session before any work.
   - The step table stays in the archive index (`docs/progress/archive.md`), where each prompt adds its row.
   - "The last three prompts" counts this one: 75, 76 and 67c; Prompt 74 moved to the archive.
 
+
+### Prompt 77 — Run cash and banked cash
+Cash is split in two: a run has its own cash, and what is left goes to the bank when the run ends.
+- **Run cash** (`AGSPlayerState`, run state, not replicated, `TODO(co-op)`):
+  - `AddRunCash` (refused once the run is banked) and `TrySpendRunCash` (refused below zero; counted as CashSpent in run
+    stats); `GetRunCash`, `OnRunCashChanged` (native).
+  - Kills' cash pickups (`AGSGameMode::AwardCash`, the combo and Sticky Fingers already in each drop's value) and the
+    round-clear bonus (every player's run cash) go there. Run stats CashEarned counts both, as before.
+  - A new run starts at 0 (`ResetRunCash` in `StartRun`).
+- **Banked cash** is the profile, as before; the hub uses it.
+- **Banking** (`AGSGameMode::BankRunCash(PS, Why)` / `BankAllRunCash`):
+  - The run cash left goes to the profile once (`UGSProfileSubsystem::AddCash`, reason RunBank), then the profile saves.
+    `AGSPlayerState::TakeRunCashForBank` hands it over once; a second call banks nothing.
+  - Run stats record it (`UGSRunStats::GetCashBanked`).
+  - Called at death (`RunEnd`, always saves), when a run restarts in place (`gs.Run.Seed`, `RunRestart`), when leaving
+    for the hub any other way (`OpenHubMap`, e.g. `gs.Market.Teleport`, `LeftRun`) and in the GameMode's `EndPlay`
+    (quitting, PIE ending, `LeftRun`).
+  - Only the local player's run cash reaches this machine's profile (`TODO(co-op)`).
+- **HUD** (`UGSHUDWidget`): in a run the cash counter shows run cash, in the hub the bank (by the world's GameState area).
+  - A new `CashIcon` image beside `CashText` (`WBP_HUD`: `CashText` wrapped in a HorizontalBox with the icon):
+    `RunCashIcon` / `BankCashIcon` with their tints on WBP_HUD's defaults (placeholders: the engine's
+    `SphereRenderMask`, a gold disc, for run cash; `WhiteSquareTexture`, a green square, for the bank).
+  - Test hooks `IsShowingRunCash`, `GetShownCashIcon`.
+- **Run summary** (`WBP_RunSummary`): "Cash earned this run", new "Cash spent" (`CashSpentValue`) and "Banked"
+  (`CashBankedValue`) rows, and "Total in the bank" (was "Total cash").
+- **Debug:** `gs.Run.AddCash <N>` (run cash, not counted as cash earned); `gs.Profile.AddCash` stays for the bank;
+  `get_player_attributes` adds RunCash.
+- **Test** `Economy.RunCash` (four checks, see `docs/reference/tests.md`).
+- **Tests changed** (one line each):
+  - The tests' `GetPlayerCash()` helper is now "the cash the player has": run cash in a run, the bank in the hub (it was
+    always the profile). `Economy.CashPickups`, `Economy.KillCombo` and the other tests that use it pass unchanged.
+  - `Profile.PermanentCash`: pickups and the round bonus went into the profile and the run's HUD showed it. Now they go to
+    run cash (the bank is untouched until the run ends), a restart in place and the death bank it, and the run's HUD
+    shows run cash.
+  - `Run.NewRunResets`: its cash went straight into the profile. Now the run cash is 77 with the bank at 0 until death,
+    and the new run's HUD shows run cash $0. Its "MaxHealth stacks" check expected +20, untrue since Prompt 72 (+2 per
+    level) and 74 (a level-up pick can be Max Health); it now checks +4 at least.
+- **Tests run:** the Economy (7), Profile and Run (4) tests and `UI.RoundHUD`: all pass.
+- **Found while testing:** right after a map load the HUD's first tick bound the counter before it knew the GameState,
+  so a new run showed the bank for a frame. The counter now reads the world's GameState directly.
+- **PIE check** (hub → `gs.Market.Return` → the Strip, god mode): the hub showed the bank, $104,013, with the green
+  square. In the run, `gs.KillAll` and a skip of round 1 brought $43 of kills and the $50 bonus, plus `gs.Run.AddCash 25`;
+  the HUD showed $118 with the gold disc while the bank stayed put. Death: "banked $118 of run cash (RunEnd) -> bank
+  $104,131", and the summary read earned $93, spent $0, banked $118, total in the bank $104,131. Back in the hub
+  (`gs.Market.Teleport`), the counter showed $104,131 and nothing more was banked.
+- **Decided here, to confirm:**
+  - The round-clear bonus goes to every player's run cash (single player: the one); the profile still saves at each
+    clear, but run cash is not in it until the run ends, so a crash mid-run loses that run's cash.
+  - Cash collected or added after the run is banked is refused (logged), not lost silently or banked twice.
+  - `gs.Run.AddCash` doesn't count as cash earned in run stats (like `gs.Profile.AddCash`), so "Banked" can be more
+    than "Cash earned" after debug cash.
+  - A run restarted in place with `gs.Run.Seed` banks the old run's cash first; leaving the world any way banks what is
+    left.
+  - The placeholder icons are engine textures (a disc and a square); the summary's last row reads "Total in the bank".
+

@@ -23234,7 +23234,9 @@ bool FGSItemsSlotMachineTest::RunTest(const FString& Parameters)
 			if (Machines.Num() > 0 && SpinSlotUntilItem(Machines[0], PS, 0, 40, Result))
 			{
 				++Runs;
-				Movement += Result.Item && Result.Item->bMovementItem && Result.bFirstItem && GetPlayerItems()->GetRunGrants() == 1 ? 1 : 0;
+				// Prompt 80: by name (Wall Kick is a movement item too, but never the first).
+				const FString First = GetNameSafe(Result.Item);
+				Movement += (First == TEXT("DA_Upgrade_DashCharge") || First == TEXT("DA_Upgrade_ExtraJump")) && Result.bFirstItem && GetPlayerItems()->GetRunGrants() == 1 ? 1 : 0;
 				Firsts += FString::Printf(TEXT("%s (%s) "), *GetNameSafe(Result.Item), *UGSUpgradeData::GetRarityName(Result.Rarity));
 			}
 		}
@@ -23290,6 +23292,167 @@ bool FGSItemsSlotMachineTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("5) An item at its limit is never given (3,000 picks, 40 spins)"),
 			bAtLimit && LimitPicks == 0 && NullPicks == 0 && ItemSpins > 20 && Items->GetItemGrants(Dash) == DashGrants && Items->GetItemGrants(ExtraJump) == JumpGrants
 			&& FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 12.f) && FMath::IsNearlyEqual(Items->GetItemTotal(ExtraJump), 12.f));
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Wall Kick (Prompt 80): a kick off a wall in the air, once per Wall Kick per jump, before the air jumps
+// ---------------------------------------------------------------------------
+
+namespace GSWallKickTests
+{
+	struct FWallKickState
+	{
+		TWeakObjectPtr<AStaticMeshActor> Floor;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		FVector Spot = FVector::ZeroVector;
+		float ZBefore = 0.f;
+		FVector KickVelocity = FVector::ZeroVector;
+		FVector AfterSecondPress = FVector::ZeroVector;
+		int32 KicksBefore = 0;
+		int32 KicksAfterFirst = 0;
+		int32 KicksAfterSecond = 0;
+		int32 AirJumpsAfterKick = -1;
+		int32 JumpCountBefore = -1;
+		int32 JumpCountAfterKick = -1;
+		bool bNoKickPassed = false;
+	};
+
+	/** Enqueue: stand beside the wall, jump, and wait until near the top of the jump (still in the air). */
+	void JumpBesideWallKickWall(FAutomationTestBase* Test, TSharedRef<FWallKickState> S)
+	{
+		PlaceOnTestGeometry(Test, [S]() { return S->Spot; });
+		Step([]() { GetPlayer()->Jump(); });
+		WaitUntil(Test, TEXT("the jump to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+		Step([]() { GetPlayer()->StopJumping(); });
+		WaitUntil(Test, TEXT("near the top of the jump"), []()
+		{
+			const UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+			return CMC->IsFalling() && CMC->Velocity.Z < 150.f;
+		}, 3.0);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementWallKickTest, "BanditBaller.Movement.WallKick", GSTests::TestFlags)
+bool FGSMovementWallKickTest::RunTest(const FString& Parameters)
+{
+	using namespace GSWallKickTests;
+	TSharedRef<FWallKickState> S = MakeShared<FWallKickState>();
+	BeginPIE(this);
+
+	// A 20 m floor 50 m over the town with a 6 m wall; the player stands 30-40 cm from the wall's face (+X).
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		S->Floor = SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(20.f, 20.f, 1.f));
+		const float Radius = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		S->Wall = SpawnTestWall(FVector(Radius + 35.f + 10.f, 0.f, 5300.f), FVector(0.2f, 6.f, 6.f));
+		S->Spot = FVector(0.f, 0.f, 5110.f);
+		AddInfo(FString::Printf(TEXT("Capsule radius %.0f; the wall's face %.0f cm from the capsule; reach %.0f, steeper than %.0f deg"), Radius, 35.f,
+			GetPlayer()->GetMovementSettings()->WallKickReach, GetPlayer()->GetMovementSettings()->WallKickMinSteepness));
+	});
+
+	// 1) No Wall Kick: a press in the air beside the wall does nothing new (no kick, no air jump, no lift).
+	JumpBesideWallKickWall(this, S);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->ZBefore = Player->GetCharacterMovement()->Velocity.Z;
+		Player->Jump();
+		Player->StopJumping();
+	});
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		FVector Normal, Point;
+		const bool bWall = Player->FindWallKickWall(Normal, Point);
+		const float ZAfter = Player->GetCharacterMovement()->Velocity.Z;
+		AddInfo(FString::Printf(TEXT("No Wall Kick: wall in reach %d, Z %.0f -> %.0f, kicks %d, air jumps %d"), bWall, S->ZBefore, ZAfter,
+			Player->GetWallKickCount(), Player->GetAirJumpsSinceLanded()));
+		TestTrue(TEXT("1) With no Wall Kick, a jump press in the air beside a wall does nothing new"),
+			bWall && Player->GetWallKicksPerJump() == 0 && Player->GetWallKickCount() == 0 && Player->GetAirJumpsSinceLanded() == 0 && ZAfter <= S->ZBefore + 1.f);
+	});
+	WaitUntil(this, TEXT("landing"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+
+	// 2) One Wall Kick: a kick pushes away (-X) and up; a second press in the same jump does nothing.
+	Step([]() { GrantItemTimes(TEXT("WallKick")); });
+	JumpBesideWallKickWall(this, S);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		S->KicksBefore = Player->GetWallKickCount();
+		Player->Jump();
+		Player->StopJumping();
+		S->KicksAfterFirst = Player->GetWallKickCount();
+		S->KickVelocity = CMC->Velocity;
+		Player->Jump(); // still at the wall
+		Player->StopJumping();
+		S->KicksAfterSecond = Player->GetWallKickCount();
+		S->AfterSecondPress = CMC->Velocity;
+	});
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		const FVector Away = -S->KickVelocity.X * FVector::ForwardVector; // the wall's normal is -X
+		AddInfo(FString::Printf(TEXT("Kick: velocity (%.0f, %.0f, %.0f), away %.0f (running %.0f), up %.0f (jump %.0f); kicks %d -> %d -> %d; air jumps %d"),
+			S->KickVelocity.X, S->KickVelocity.Y, S->KickVelocity.Z, Away.X, CMC->MaxWalkSpeed, S->KickVelocity.Z, CMC->JumpZVelocity,
+			S->KicksBefore, S->KicksAfterFirst, S->KicksAfterSecond, Player->GetAirJumpsSinceLanded()));
+		TestTrue(TEXT("2) A kick pushes away from the wall at running speed or more and up at a jump's speed; a second press does nothing"),
+			S->KicksAfterFirst == S->KicksBefore + 1 && S->KicksAfterSecond == S->KicksAfterFirst && S->AfterSecondPress.Equals(S->KickVelocity, 1.f)
+			&& -S->KickVelocity.X >= CMC->MaxWalkSpeed - 1.f && FMath::IsNearlyEqual(S->KickVelocity.Z, CMC->JumpZVelocity, 1.f)
+			&& Player->GetLastWallKickNormal().X < -0.99f && Player->GetAirJumpsSinceLanded() == 0);
+	});
+
+	// 3) Landing restores it: the next jump kicks again.
+	WaitUntil(this, TEXT("landing after the kick"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	Step([S]() { S->KicksBefore = GetPlayer()->GetWallKickCount(); S->KicksAfterFirst = GetPlayer()->GetWallKicksSinceLanded(); });
+	JumpBesideWallKickWall(this, S);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		const int32 SinceLandedOnGround = S->KicksAfterFirst;
+		Player->Jump();
+		Player->StopJumping();
+		AddInfo(FString::Printf(TEXT("After landing: kicks since landed %d; the next jump's press kicked: %d -> %d"), SinceLandedOnGround, S->KicksBefore,
+			Player->GetWallKickCount()));
+		TestTrue(TEXT("3) Landing restores the kick"), SinceLandedOnGround == 0 && Player->GetWallKickCount() == S->KicksBefore + 1);
+	});
+
+	// 4) With an air jump too: the press at the wall kicks and leaves the air jump; the next press is the air jump.
+	WaitUntil(this, TEXT("landing again"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	Step([]() { GrantItemTimes(TEXT("ExtraJump")); });
+	JumpBesideWallKickWall(this, S);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->KicksBefore = Player->GetWallKickCount();
+		S->JumpCountBefore = Player->JumpCurrentCount;
+		Player->Jump();
+		Player->StopJumping();
+		S->KicksAfterFirst = Player->GetWallKickCount();
+		S->JumpCountAfterKick = Player->JumpCurrentCount;
+		S->AirJumpsAfterKick = Player->GetAirJumpsSinceLanded();
+	});
+	WaitFrames(this, 3);
+	Step([]() { GetPlayer()->Jump(); }); // the kick is used: this is the air jump
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->StopJumping();
+		AddInfo(FString::Printf(TEXT("Kick then air jump: kicks %d -> %d, jump count %d -> %d, air jumps after the kick %d, after the next press %d (of %d)"),
+			S->KicksBefore, S->KicksAfterFirst, S->JumpCountBefore, S->JumpCountAfterKick, S->AirJumpsAfterKick, Player->GetAirJumpsSinceLanded(),
+			Player->JumpMaxCount - 1));
+		TestTrue(TEXT("4) With a wall in reach the kick is used first and the air jump is untouched (it comes on the next press)"),
+			S->KicksAfterFirst == S->KicksBefore + 1 && S->JumpCountAfterKick == S->JumpCountBefore && S->AirJumpsAfterKick == 0
+			&& Player->GetAirJumpsSinceLanded() == 1 && Player->GetWallKickCount() == S->KicksAfterFirst);
 	});
 	EndPIE();
 	return true;

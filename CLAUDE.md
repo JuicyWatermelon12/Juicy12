@@ -58,10 +58,10 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     pistol animations (`UGSWeaponAnimInstance`, a C++ anim instance playing `DA_PistolAnims`); a gun without an anim set
     keeps `ABP_Unarmed`.
   - Movement from the start: running, the slide, one jump, slide-hop chains (up to `MaxChainSpeed`) and ramp boost. The
-    dash and air jumps are earned (the Dash and Extra Jump items, Prompt 78).
+    dash, air jumps and wall kicks are earned (the Dash and Extra Jump items, Prompt 78; Wall Kick, Prompt 80).
   - Levels are endless: 10 XP for level 2, then +5 per level; each level +2 MaxHealth, a 10% heal and one card offer.
   - **The design of Prompt 70** (archive: **Design update — movement, fast levels and items (2026-12-02)**; where
-    older text differs, it is right; built in Prompts 71–83, 71–79 done): level-up cards are numbers that make the player
+    older text differs, it is right; built in Prompts 71–83, 71–80 done): level-up cards are numbers that make the player
     stronger; moves and abilities become **items** won from slot machines (Dash, Extra Jump, Wall Kick, Wall Run,
     Momentum, Trample, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind, Spiked Jacket; limits per item;
     the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked (built in Prompt 77).
@@ -71,10 +71,15 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       get 2% less likely per pick (at least a fifth of the start). Reload Speed and Bigger Mags are assets out of the pool.
     - **Weapons** (automatic attacks): Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk;
       at most 3 per run; the rifle and pistol aren't part of this.
-  - **Items** (Prompt 78; 8 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
-    debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Floating Shield,
-    Piercing Rounds, Leech, Powder Keg, Second Wind (Legendary only) and Spiked Jacket (15 × Damage to an enemy whose hit
-    reaches the player, a guard's touch included; the kill is the player's).
+  - **Items** (Prompt 78; 9 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
+    debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Wall Kick
+    (Prompt 80; a movement item, +1 kick per jump, limit 5), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second
+    Wind (Legendary only) and Spiked Jacket (15 × Damage to an enemy whose hit reaches the player, a guard's touch
+    included; the kill is the player's).
+    - **Wall Kick** (`AGSCharacter::TryWallKick`, first thing in `Jump()`; `DA_PlayerMovementSettings`, Wall Kick): in the
+      air, a wall steeper than 70° within 60 cm of the capsule (world geometry; not pawns or the map boundary) and a kick
+      left: away at running speed (the speed along the wall kept) and up at the jump's speed, before any air jump and
+      without using one; 0.2 s between kicks, 0.4 s with no air braking after one; kicks reset on landing.
     - Item data reuses `UGSUpgradeData` (Category Item, `ItemLimit`, `bLegendaryOnly`, `bMovementItem`; the assets stay
       `DA_Upgrade_*`), its `GE_Upgrade_*` effect and DA_UpgradePool's multipliers (`GetItemValue`).
     - The run's items live in `UGSItemComponent` on the PlayerState (run state, reset by `StartRun`). `GrantItem(Item,
@@ -89,7 +94,7 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     - A spin (`AGSSlotMachine::Spin`, on the run stream): cash back 18% (×1.25–2.5, 1 in 20 a ×5 jackpot, `AddRunCash`),
       nothing 2% / 1% / 0.25%, else an item at the bet's rarity weights (× Luck above Common). The item
       (`PickItem`): any item `CanGrantItem` accepts, equally likely; a Legendary is a Legendary-only item 1 time in 4; the
-      run's first item is Dash or Extra Jump. Run stats and the run summary count spins, cash bet and won, and list items.
+      run's first item is Dash or Extra Jump (`FirstItemChoices`). Run stats and the run summary count spins, cash bet and won, and list items.
   - **Offers:** three cards (the first offer of a run has a weapon card); 3 rerolls plus one every 10 levels; 3 banishes
     per run (an owned weapon can't be banished); no skip; the game pauses; level-ups earned together are picked back to
     back.
@@ -350,7 +355,7 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   cvars.
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[xp]`,
   `[profile]`, `[upgrade]`, `[item]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
-  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[round]` one line per finished round).
+  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[jump]`, `[round]` one line per finished round).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub) and points
   Start Run at the town for the test; only `Map.StartRunPortal` and `Map.Strip` clear that and go to the Strip.
