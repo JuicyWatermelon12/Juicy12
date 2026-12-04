@@ -451,7 +451,7 @@
     lipwing: { deck: 0.16, chord: 0.28, t: 0.05, span: -0.12, aoa: 0.12 },
     pro: { top: 0.12, chord: 0.6, t: 0.08, span: 0.26, aoa: 0.17, plates: [0.66, 0.28, 'paint'] },
     wide: { top: 0.12, chord: 0.55, t: 0.075, span: 0.26, aoa: 0.17, plates: [0.62, 0.27, 'paint'] },
-    twin: { top: 0.55, chord: 0.8, t: 0.08, span: 0.42, aoa: 0.14, plates: [0.98, 0.56, 'paint'], flap: { chord: 0.46, t: 0.06, dx: -0.32, dy: 0.2, aoa: 0.44 } },
+    twin: { top: 0.06, chord: 0.8, t: 0.08, span: 0.42, aoa: 0.14, plates: [0.98, 0.56, 'paint'], flap: { chord: 0.46, t: 0.06, dx: -0.32, dy: 0.2, aoa: 0.44 } },
     kaido: { top: 0.9, chord: 0.78, t: 0.08, span: 0.24, aoa: 0.21, plates: [0.82, 0.36, 'paint'] },
   };
 

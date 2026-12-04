@@ -361,7 +361,8 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
         five flat pieces; Widebody bolt heads; Boosted red flares. Skirts run between the arches and reach out to
         the flares on wide kits.
       - Wings stand on the tail panel behind the rear glass, never on the glass. Drift and Twin Turbo wings sit level
-        with the roof, Pro and Widebody a little above it, Time Attack and Kaido tall. A kit's own spoiler or wing
+        with the roof, Pro and Widebody a little above it, Time Attack slightly above Pro (its wing tops out about 12 cm
+        higher, end plates included), Kaido tall. A kit's own spoiler or wing
         replaces the model's stock spoiler (a Street kit keeps a model's stock wing).
       - Turbos and the supercharger are about 20% smaller than before and come up through dark openings that
         follow the bonnet. Scoops rise out of the bonnet or roof with an open mouth; Time Attack's bonnet vents
