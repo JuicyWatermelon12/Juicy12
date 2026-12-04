@@ -303,6 +303,34 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Spawning", meta = (ClampMin = "1"))
 	int32 MaxCops = 10000;
 
+	// --- Trample (Prompt 83, the Trample item) ---
+
+	/** The player tramples at this x their running speed (MoveSpeed) or more (a slide-hop chain, a ramp, a dash). */
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0"))
+	float TrampleSpeedScale = 1.5f;
+
+	/** Light guards whose centre is within this (flat) of the player's centre are trampled; a special within the same gap from its capsule's edge. */
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0", Units = "cm"))
+	float TrampleRadius = 100.f;
+
+	/** A trampled guard lies down this long: it doesn't move or touch the player. */
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0", Units = "s"))
+	float KnockDownTime = 1.f;
+
+	/** A trampled guard (or special) can't be trampled again for this long. */
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0", Units = "s"))
+	float TrampleImmuneTime = 1.f;
+
+	/** The knock-down look (no new bake): it tips over away from the player this far (deg) in KnockFallTime, lies, then stands up in the last KnockRiseTime. */
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float KnockTipAngle = 80.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0.01", Units = "s"))
+	float KnockFallTime = 0.15f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Trample", meta = (ClampMin = "0.01", Units = "s"))
+	float KnockRiseTime = 0.3f;
+
 	// --- Touch damage ---
 
 	/** A cop whose centre is within this (flat) of the player's centre touches the player. */

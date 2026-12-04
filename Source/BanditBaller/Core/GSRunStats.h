@@ -24,6 +24,8 @@ enum class EGSDamageSource : uint8
 	DroneBlast,
 	/** Prompt 78: the Spiked Jacket item (damage returned to an enemy that hit the player). */
 	SpikedJacket,
+	/** Prompt 83: the Trample item (enemies the fast player runs through). */
+	Trample,
 	/** Anything untagged (debug damage such as gs.KillAll). */
 	Other,
 	Count

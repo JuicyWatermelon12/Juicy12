@@ -385,6 +385,15 @@ public:
 	FGameplayAttributeData Momentum;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Momentum)
 
+	/**
+	 * Prompt 83 (the Trample item, Legendary only): damage (x the player's Damage) each enemy the player runs through at
+	 * DA_CrowdSettings.TrampleSpeedScale x running speed or more takes; light guards are also knocked down
+	 * (UGSCrowdSubsystem::UpdateTrample). +30 per grant. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Trample;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Trample)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

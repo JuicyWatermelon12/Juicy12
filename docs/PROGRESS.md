@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Momentum" (Prompt 82), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Trample" (Prompt 83), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -20,17 +20,16 @@ and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards
 Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77), items (78: the seven
 abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
 first gambling event and the only source of items; they end the cards-and-items block), then the new movement items:
-Wall Kick (80), Wall Run (81) and Momentum (82). The game starts in the hub
+Wall Kick (80), Wall Run (81), Momentum (82) and Trample (83): Prompt 70's design (71–83) is built. The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 82 ran the Items tests, `Balance.TimeToKill` and `Upgrades.StatUpgrades` (all pass).
+(Prompt 77's run cash). Prompt 83 ran the Items and Crowd tests (all pass).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-83. **Trample.**
-- **Then** the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
+- **Next** (Prompt 70's design is built): the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
   roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
 - **Later, not in this block:** the Black Market sells starting movement items, a wider starting pull range, extra rerolls
@@ -65,6 +64,11 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   camera close to the wall it can sit tight against it (the camera wasn't changed); a run along a wall that curves away
   or has gaps ends there; enemies under the run don't stop it; the run is set locally (`TODO(co-op)`: not predicted);
   the start check runs 48 rays a frame while airborne with the item.
+- **Trample (Prompt 83):** the knock-down is the instance tipped over about its feet with the run pose frozen (no fall
+  or get-up animation, no dust or sound); a guard knocked down mid-crowd still blocks the others (they walk round it); the
+  player passes through the crowd as before (only specials block a slide-hop chain); several frames of a chain each show
+  their own number, so a pass through a crowd shows a string of them; the specials check walks every full enemy each frame
+  while trampling (60 at most).
 - **Momentum (Prompt 82):** the bonus has no cap (a dash or a long slide-hop chain at 18 m/s: +18% per Common); a
   projectile's or a thrown stick's hit reads the speed when it lands, not when it left; the item's HUD icon is lit by a
   tint and frame color only (no animation or sound); no run-summary line for the extra damage.
@@ -147,38 +151,14 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   (81c); one run per Wall Run grant per jump, the same wall included (0.3 s after leaving it), refilled on landing (81d); the run cycle with a tilt (feet toward the wall, 81b).
 - **Momentum** (Prompt 82): an item (+2% damage per m/s over running speed per Common, × rarity, adding up; no limit; a
   movement item); on every source of the player's damage, × the Damage stat, read at each hit; its HUD icon lights up.
+- **Trample** (Prompt 83): a Legendary-only item (+30 damage × Damage per grant, no limit, a movement item); at 1.5 ×
+  running speed every light guard within 1 m is knocked down for 1 s (no move, no touch) and hurt, not again for 1 s;
+  specials in reach are hurt, not knocked down; it runs in the crowd's update and costs nothing below the speed.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 81d — Wall run per item
-The user wanted to go back to the same wall and run it again after jumping off, stepping off or kicking off it, when
-holding several Wall Run items; the Prompt 81 rule allowed a wall again only after landing or another wall. They chose
-(asked first): one run per Wall Run item per jump, on any wall, and a short wait before the same wall takes a run again.
-- **Runs per jump:** a new attribute `WallRuns`, +1 per Wall Run grant (`GE_Upgrade_WallRun` now also has a picks
-  modifier, `Data.UpgradePicks`). `AGSCharacter` counts the runs started since landing (`GetWallRunsSinceLanded`) and a
-  run starts only while it is below `GetWallRunsPerJump()`; landing sets it back to 0. Each run lasts as before (1 s +
-  0.5 s per grant × rarity: two Commons 2.0 s each).
-- **The same wall:** the old block ("not until landing or another wall") is gone. After a run ends (a push-off, a sidestep,
-  the time, anything) or a kick off a wall, a new run on that same wall waits `WallRunReattachDelay` 0.3 s
-  (`DA_PlayerMovementSettings`), so the player doesn't snap straight back on; another wall has no wait. Landing clears it.
-- Unchanged: the push-off, the sidestep and Wall Kicks use no run; a run uses no air jump or Wall Kick.
-- **A change with one item:** one Wall Run now gives one run per jump (before, a second wall in the same jump could be
-  run). This follows the choice.
-- **Debug:** the `[jump] wall run N (i of n this jump)` log line.
-- **Test** `Movement.WallRunRepeat` (three checks, see `docs/reference/tests.md`). Measured with two Wall Runs: back at the
-  same wall 0.4 s after a push-off, a second run (2 of 2 this jump); after the second push-off, no third run; after landing,
-  runs at 0 and a run again. The first try failed check 2 on the test's timing: it held the input 0.5 s, long enough to
-  fall 3 m to the floor and land (which rightly gave the runs back); the window is now 0.25 s and watches for a landing.
-- **Tests run:** Movement (4) and Items (2): all pass. `Movement.WallRun` unchanged (each of its tries starts from the
-  floor).
-- **PIE check** (the Strip, the Diamonds corner tower's plaza face, two Wall Runs): a run at 4.5 m, a jump off 0.2 s in
-  (up to 6.3 m, away from the wall), the input back toward the wall and along it: a second run on the same wall at 6.3 m
-  ("2 of 2 this jump", 832 cm/s along it).
-- **Decided here, to confirm:** the wait is 0.3 s and applies only to the wall just left; runs can now climb a tower
-  (each push-off rises about 2 m before the next run), up to one run per Wall Run held.
 
 ### Prompt 81e — Wall run diagonal start
 The user, coming back to a wall after a jump-off with W+A (wall on the left) or W+D (wall on the right), got no new run;
@@ -235,3 +215,39 @@ A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so th
   - It multiplies the hit before a riot shield or Armor (on an enemy: none; Armor is the player's only).
   - The bar is the current MoveSpeed (the Move Speed card included), as the prompt says.
   - The icon lights by color only; no "Momentum +X%" readout on the HUD.
+
+### Prompt 83 — Trample
+A new Legendary-only movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it
+(on a Legendary result, 1 time in 4 a Legendary-only item: Second Wind or Trample).
+- **The item** (`DA_Upgrade_Trample`, a copy of Momentum's data): "Trample", "+{Value} damage to every enemy you run
+  through at speed" (`BaseValue` 30, Legendary only, no limit, a movement item). Effect `GE_Upgrade_Trample`
+  (`UGSUpgradeEffect_Trample`: additive on the new attribute `Trample`); each grant adds 30. DA_ItemPool holds 12 items.
+  New tag `Damage.Source.Trample` and run-stats source "Trample".
+- **The trample** (`UGSCrowdSubsystem::UpdateTrample`, in the crowd's tick before the step; `DA_CrowdSettings`, Trample):
+  it returns at once unless the player has Trample and moves (flat) at `TrampleSpeedScale` 1.5 × the current MoveSpeed or
+  more. Then every light guard within `TrampleRadius` 100 cm (spatial hash, the player's level) not immune is knocked
+  down for `KnockDownTime` 1 s and takes Trample × Damage through `DamageCop` (one total number per frame,
+  `FAreaHitScope`), immune for `TrampleImmuneTime` 1 s. Specials within 1 m of their capsule's edge take the same
+  damage through GE_Damage (their own 1 s per enemy), not knocked down. Kills are the player's (`HandleCrowdKill`).
+- **Knocked down:** no move (not steered, not pushed apart), no touch hit (and the trample runs before the step, so no
+  touch that frame), in the frozen loop too. The look: the instance tips over about its feet away from the player
+  (`KnockTipAngle` 80°, falling in `KnockFallTime` 0.15 s, rising in the last `KnockRiseTime` 0.3 s) with the run loop's
+  play rate 0; no new bake, no ragdoll.
+- **Debug:** `gs.Item.Grant Trample` (always Legendary).
+- **Test** `Items.Trample` (four checks, see `docs/reference/tests.md`): no trample at 1.4 ×; at 1.6 × the two near
+  guards take exactly 30 × Damage and stay down (no move, no touch) for the second, the far one untouched; no second
+  trample 0.5 s later, one at 1.1 s; a Heavy takes 30 × Damage and still walks.
+- **Tests run:** Items (4) and Crowd (5), while working and once before the commit: all pass. No test changed.
+- **PIE check** (the Strip, `gs.Round.Set 20`: 1,500 guards, about 2,100 alive as round 21 opened, and 23 specials;
+  `gs.Item.Grant Trample`, an editor script holding the input, the slide key and jumping on each landing through the
+  crowd): 10 s of `gs.Perf` while trampling: 1,201 frames, 8.33 ms average (120 fps, the editor's cap), p95 8.33 ms,
+  worst 8.48 ms; game thread 4.15 ms average (6.19 worst), render 2.98, GPU 3.17. Trample dealt 4,012 damage (about 134
+  hits) and killed 1 Runner (round 20's guards have far more health than 30). Before the chain, standing in the crowd:
+  113 fps average.
+- **Decided here, to confirm:**
+  - The trample damage can't crit (it is a body hit, not a weapon); Momentum applies (it is the player's damage).
+  - The 1 s immunity counts from the trample, so a guard can be trampled again as it gets up.
+  - Specials' reach is 1 m from their capsule's edge (a Heavy's wide capsule is reached as soon as it is touched), with
+    their own 1 s per enemy; they are hurt only.
+  - A knocked-down guard still takes room (the others walk round it, it isn't pushed).
+  - One damage number per frame of trampling (all guards hit that frame), not one per pass.

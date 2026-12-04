@@ -1863,3 +1863,31 @@ is), with a small sidestep away.
 - **Decided here, to confirm:** the 30° and the half running speed are in `DA_PlayerMovementSettings` (`WallRunLeaveAngle`,
   `WallRunLeaveSpeedScale`); the stepped-off wall stays blocked until landing or another wall.
 
+
+### Prompt 81d — Wall run per item
+The user wanted to go back to the same wall and run it again after jumping off, stepping off or kicking off it, when
+holding several Wall Run items; the Prompt 81 rule allowed a wall again only after landing or another wall. They chose
+(asked first): one run per Wall Run item per jump, on any wall, and a short wait before the same wall takes a run again.
+- **Runs per jump:** a new attribute `WallRuns`, +1 per Wall Run grant (`GE_Upgrade_WallRun` now also has a picks
+  modifier, `Data.UpgradePicks`). `AGSCharacter` counts the runs started since landing (`GetWallRunsSinceLanded`) and a
+  run starts only while it is below `GetWallRunsPerJump()`; landing sets it back to 0. Each run lasts as before (1 s +
+  0.5 s per grant × rarity: two Commons 2.0 s each).
+- **The same wall:** the old block ("not until landing or another wall") is gone. After a run ends (a push-off, a sidestep,
+  the time, anything) or a kick off a wall, a new run on that same wall waits `WallRunReattachDelay` 0.3 s
+  (`DA_PlayerMovementSettings`), so the player doesn't snap straight back on; another wall has no wait. Landing clears it.
+- Unchanged: the push-off, the sidestep and Wall Kicks use no run; a run uses no air jump or Wall Kick.
+- **A change with one item:** one Wall Run now gives one run per jump (before, a second wall in the same jump could be
+  run). This follows the choice.
+- **Debug:** the `[jump] wall run N (i of n this jump)` log line.
+- **Test** `Movement.WallRunRepeat` (three checks, see `docs/reference/tests.md`). Measured with two Wall Runs: back at the
+  same wall 0.4 s after a push-off, a second run (2 of 2 this jump); after the second push-off, no third run; after landing,
+  runs at 0 and a run again. The first try failed check 2 on the test's timing: it held the input 0.5 s, long enough to
+  fall 3 m to the floor and land (which rightly gave the runs back); the window is now 0.25 s and watches for a landing.
+- **Tests run:** Movement (4) and Items (2): all pass. `Movement.WallRun` unchanged (each of its tries starts from the
+  floor).
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, two Wall Runs): a run at 4.5 m, a jump off 0.2 s in
+  (up to 6.3 m, away from the wall), the input back toward the wall and along it: a second run on the same wall at 6.3 m
+  ("2 of 2 this jump", 832 cm/s along it).
+- **Decided here, to confirm:** the wait is 0.3 s and applies only to the wall just left; runs can now climb a tower
+  (each push-off rises about 2 m before the next run), up to one run per Wall Run held.
+

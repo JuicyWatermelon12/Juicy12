@@ -151,7 +151,7 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
     `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
   - Since Prompt 76: Raise the Stakes +10% guards in every round that starts after the pick (the specials budget follows); no cap.
-- **Items** (Prompt 78; DA_ItemPool, 11 items since Prompt 82; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
+- **Items** (Prompt 78; DA_ItemPool, 12 items since Prompt 83; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
   rarity gives the Common value x1 / x1.5 / x2 / x3 (the cards' DA_UpgradePool multipliers), whole units +1 / +1 / +2 / +3;
   Legendary-only items only as Legendary. Dash +1 dash charge (movement item, limit 12; the first gives the dash), Extra
   Jump +1 air jump (movement item, limit 12), Floating Shield +1, Piercing Rounds +1, Leech +1 health per kill, Powder Keg
@@ -183,6 +183,14 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     the player's damage, × the Damage stat, read at each hit; running gives nothing (the bonus comes from slides, hops,
     ramps, the dash, wall runs). The HUD item icon is lit (frame `LitFrameColor` (1, 0.95, 0.45), icon tint `LitIconTint`
     (1.8, 1.7, 1.2), on WBP_UpgradeIcon's class defaults) while the bonus is above zero.
+  - **Trample** (Prompt 83; `DA_Upgrade_Trample`, `GE_Upgrade_Trample`, attribute `Trample`): Legendary only (the slot
+    machines give it only on a Legendary result: a Legendary-only item 1 time in 4, shared with Second Wind), +30 damage per
+    grant, no limit, a movement item. At `DA_CrowdSettings.TrampleSpeedScale` 1.5 × running speed (the current MoveSpeed)
+    or more, every light guard whose centre is within `TrampleRadius` 100 cm (flat, on the player's level) takes Trample ×
+    Damage (no crit; Momentum applies where the hit lands) and is knocked down for `KnockDownTime` 1 s (no move, no touch),
+    then can't be trampled for `TrampleImmuneTime` 1 s from the trample; a special within the same gap from its capsule's
+    edge takes it too, once per 1 s, never knocked down. The look: `KnockTipAngle` 80° away from the player in
+    `KnockFallTime` 0.15 s, standing up in the last `KnockRiseTime` 0.3 s, the run pose frozen meanwhile.
 - **Slot machines** (Prompt 79; `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`; `MachineClass`
   BP_GSSlotMachine): `MachineCount` 5 per run on the run map's event spots (one per suit quarter first), `MinSpacing` 80 m
   where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Bets`, low / mid / high): `StartPrice`

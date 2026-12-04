@@ -54,6 +54,7 @@ UGSAttributeSet::UGSAttributeSet()
 	InitWallRunTime(0.f);
 	InitWallRuns(0.f);
 	InitMomentum(0.f);
+	InitTrample(0.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -116,7 +117,8 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetWallKicksAttribute()
 		|| Attribute == GetWallRunTimeAttribute()
 		|| Attribute == GetWallRunsAttribute()
-		|| Attribute == GetMomentumAttribute())
+		|| Attribute == GetMomentumAttribute()
+		|| Attribute == GetTrampleAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}

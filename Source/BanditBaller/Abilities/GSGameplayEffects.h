@@ -550,3 +550,13 @@ class BANDITBALLER_API UGSUpgradeEffect_Momentum : public UGSUpgradeEffect
 public:
 	UGSUpgradeEffect_Momentum(const FObjectInitializer& ObjectInitializer);
 };
+
+/** Prompt 83, the Trample item (Legendary only): +30 Trample (damage per enemy run through) per grant (GE_Upgrade_Trample). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Trample : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Trample(const FObjectInitializer& ObjectInitializer);
+};

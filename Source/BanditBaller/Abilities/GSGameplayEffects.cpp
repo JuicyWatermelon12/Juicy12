@@ -437,3 +437,9 @@ UGSUpgradeEffect_Momentum::UGSUpgradeEffect_Momentum(const FObjectInitializer& O
 {
 	AddAdditiveModifier(UGSAttributeSet::GetMomentumAttribute());
 }
+
+UGSUpgradeEffect_Trample::UGSUpgradeEffect_Trample(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetTrampleAttribute());
+}

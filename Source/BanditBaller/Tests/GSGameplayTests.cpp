@@ -24013,4 +24013,219 @@ bool FGSItemsMomentumTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Trample (Prompt 83): light guards in reach knocked down for 1 s and hurt; not twice in 1 s; specials hurt, not knocked
+// ---------------------------------------------------------------------------
+
+namespace GSTrampleTests
+{
+	struct FTrampleState
+	{
+		FVector Feet = FVector::ZeroVector;
+		TArray<int32> Near;     // two guards 95 cm from the player (inside the 1 m reach)
+		int32 Far = INDEX_NONE; // one 2 m away (outside)
+		float HealthNear0 = 0.f;
+		float HealthFar0 = 0.f;
+		float Expected = 0.f;
+		int32 TrampledBefore = 0;
+		double TrampleTime = 0.0;
+		FVector NearStart = FVector::ZeroVector;
+		float MaxMoveWhileDown = 0.f;
+		int32 TouchHitsAtTrample = 0;
+		int32 TouchHitsWhileDown = 0;
+		bool bDownAtHalf = false;
+		bool bUpAfter = false;
+		float HealthAtHalfTry = 0.f;
+		int32 TrampledAtHalfTry = 0;
+		TWeakObjectPtr<AGSEnemyCharacter> Heavy;
+		float HeavyHealth0 = 0.f;
+		float HeavyHealthAfter = 0.f;
+		FVector HeavyAt = FVector::ZeroVector;
+	};
+
+	/** The player's velocity, held while MOVE_None keeps the player in place: Scale x running speed along +X (0 = still). */
+	void SetTrampleTestSpeed(float Scale)
+	{
+		UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+		if (CMC->MovementMode != MOVE_None)
+		{
+			CMC->SetMovementMode(MOVE_None);
+		}
+		CMC->Velocity = FVector(Scale * GetAttr(UGSAttributeSet::GetMoveSpeedAttribute()), 0.f, 0.f);
+	}
+
+	/** Enqueue: Scale x running speed for one crowd tick, then still. */
+	void TrampleTestBurst(FAutomationTestBase* Test, float Scale)
+	{
+		Step([Scale]() { SetTrampleTestSpeed(Scale); });
+		WaitFrames(Test, 2);
+		Step([]() { SetTrampleTestSpeed(0.f); });
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsTrampleTest, "BanditBaller.Items.Trample", GSTests::TestFlags)
+bool FGSItemsTrampleTest::RunTest(const FString& Parameters)
+{
+	using namespace GSTrampleTests;
+	TSharedRef<FTrampleState> S = MakeShared<FTrampleState>();
+	BeginPIE(this);
+
+	// The open ring road; tough guards (100,000 health) and no orbs; a Legendary Trample (30 x Damage).
+	Step([this]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; C.HealthOrbDropChance = 0.f; });
+		GetPlayer()->TeleportTo(FVector(0.f, -8300.f, 150.f), FRotator::ZeroRotator);
+		GrantItemTimes(TEXT("Trample"), 1, EGSUpgradeRarity::Legendary);
+	});
+	WaitUntil(this, TEXT("the player on the ground"), []() { return GetPlayer() && GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); });
+	Step([this, S]()
+	{
+		S->Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		const TArray<int32> Ids = PlaceFrozenCrowd(this, { S->Feet + FVector(0.f, 95.f, 0.f), S->Feet + FVector(0.f, -95.f, 0.f), S->Feet + FVector(-200.f, 0.f, 0.f) });
+		if (Ids.Num() == 3)
+		{
+			S->Near = { Ids[0], Ids[1] };
+			S->Far = Ids[2];
+		}
+		S->HealthNear0 = CopHealthOf(Ids.Num() > 0 ? Ids[0] : INDEX_NONE);
+		S->HealthFar0 = CopHealthOf(S->Far);
+		S->Expected = 30.f * GetAttr(UGSAttributeSet::GetDamageAttribute());
+		S->TrampledBefore = GetCrowd()->GetTrampledCops();
+		AddInfo(FString::Printf(TEXT("Trample %.0f, Damage %.2f: %.0f a guard; guards at 95 cm (x2) and 2 m"), GetAttr(UGSAttributeSet::GetTrampleAttribute()),
+			GetAttr(UGSAttributeSet::GetDamageAttribute()), S->Expected));
+	});
+
+	// 1) Below the speed (1.4 x running) for 0.3 s: nothing happens.
+	Step([S]() { SetTrampleTestSpeed(1.4f); S->TrampleTime = GetPIEWorld()->GetTimeSeconds(); });
+	WaitUntil(this, TEXT("0.3 s at 1.4 x running speed"), [S]()
+	{
+		SetTrampleTestSpeed(1.4f);
+		return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 0.3;
+	});
+	Step([this, S]()
+	{
+		SetTrampleTestSpeed(0.f);
+		const float Health = CopHealthOf(S->Near.Num() > 0 ? S->Near[0] : INDEX_NONE);
+		AddInfo(FString::Printf(TEXT("At 1.4 x: health %.0f -> %.0f, knocked %d, trampled %d -> %d"), S->HealthNear0, Health,
+			S->Near.Num() > 0 && GetCrowd()->IsCopKnockedDown(S->Near[0]), S->TrampledBefore, GetCrowd()->GetTrampledCops()));
+		TestTrue(TEXT("1) Below 1.5 x running speed nothing happens"),
+			S->Near.Num() == 2 && Health == S->HealthNear0 && !GetCrowd()->IsCopKnockedDown(S->Near[0]) && GetCrowd()->GetTrampledCops() == S->TrampledBefore);
+	});
+
+	// 2) At 1.6 x running: the two near guards take 30 x Damage and lie still and harmless for 1 s; the far one is untouched.
+	TrampleTestBurst(this, 1.6f);
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		S->TrampleTime = GetPIEWorld()->GetTimeSeconds();
+		const bool bBothDown = S->Near.Num() == 2 && Crowd->IsCopKnockedDown(S->Near[0]) && Crowd->IsCopKnockedDown(S->Near[1]);
+		const float D0 = S->HealthNear0 - CopHealthOf(S->Near[0]);
+		const float D1 = S->HealthNear0 - CopHealthOf(S->Near[1]);
+		AddInfo(FString::Printf(TEXT("At 1.6 x: near guards took %.1f and %.1f (expected %.1f), down %d; far guard took %.1f, down %d"), D0, D1, S->Expected,
+			bBothDown, S->HealthFar0 - CopHealthOf(S->Far), Crowd->IsCopKnockedDown(S->Far)));
+		S->bDownAtHalf = bBothDown && FMath::IsNearlyEqual(D0, S->Expected, 0.01f) && FMath::IsNearlyEqual(D1, S->Expected, 0.01f)
+			&& CopHealthOf(S->Far) == S->HealthFar0 && !Crowd->IsCopKnockedDown(S->Far);
+		// The far guard goes (it would walk in and touch); the crowd moves again; the down ones should neither move nor hit.
+		Crowd->KillCop(S->Far, nullptr);
+		Crowd->SetFrozenForTest(false);
+		S->NearStart = CopCenterOf(S->Near[0]);
+		S->TouchHitsAtTrample = Crowd->GetTouchHits();
+	});
+	WaitUntil(this, TEXT("0.9 s after the trample"), [S]()
+	{
+		S->MaxMoveWhileDown = FMath::Max(S->MaxMoveWhileDown, FVector::Dist(CopCenterOf(S->Near[0]), S->NearStart));
+		return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 0.9;
+	});
+	Step([S]()
+	{
+		S->TouchHitsWhileDown = GetCrowd()->GetTouchHits() - S->TouchHitsAtTrample;
+		S->bDownAtHalf &= GetCrowd()->IsCopKnockedDown(S->Near[0]);
+	});
+	WaitUntil(this, TEXT("a touch hit after they get up"), [S]() { return GetCrowd()->GetTouchHits() > S->TouchHitsAtTrample; }, 3.0);
+	Step([this, S]()
+	{
+		const double UpAfter = GetPIEWorld()->GetTimeSeconds() - S->TrampleTime;
+		AddInfo(FString::Printf(TEXT("While down (0.9 s): moved %.1f cm, %d touch hits; first touch hit %.2f s after the trample"), S->MaxMoveWhileDown,
+			S->TouchHitsWhileDown, UpAfter));
+		TestTrue(TEXT("2) Above it, guards within 1 m take 30 x Damage and neither move nor hit for 1 s (the guard at 2 m is untouched)"),
+			S->bDownAtHalf && S->MaxMoveWhileDown < 0.5f && S->TouchHitsWhileDown == 0 && UpAfter >= 0.95); // the clock starts 2 frames after the trample
+	});
+
+	// 3) Not twice in 1 s: a second burst 0.5 s after a trample does nothing; one 1.1 s after tramples again.
+	Step([S]() { GetCrowd()->SetFrozenForTest(true); S->TrampledBefore = GetCrowd()->GetTrampledCops(); });
+	TrampleTestBurst(this, 1.6f);
+	Step([S]() { S->TrampleTime = GetPIEWorld()->GetTimeSeconds(); S->TrampledAtHalfTry = GetCrowd()->GetTrampledCops(); S->HealthAtHalfTry = CopHealthOf(S->Near[0]); });
+	WaitUntil(this, TEXT("0.5 s after"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 0.5; });
+	TrampleTestBurst(this, 1.6f);
+	Step([S]() { S->bUpAfter = GetCrowd()->GetTrampledCops() == S->TrampledAtHalfTry && CopHealthOf(S->Near[0]) == S->HealthAtHalfTry; });
+	WaitUntil(this, TEXT("1.1 s after"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 1.1; });
+	TrampleTestBurst(this, 1.6f);
+	Step([this, S]()
+	{
+		const int32 Now = GetCrowd()->GetTrampledCops();
+		AddInfo(FString::Printf(TEXT("Trampled: %d before, %d after the first burst, unchanged at 0.5 s: %d, %d after 1.1 s; health %.0f -> %.0f"),
+			S->TrampledBefore, S->TrampledAtHalfTry, S->bUpAfter, Now, S->HealthAtHalfTry, CopHealthOf(S->Near[0])));
+		TestTrue(TEXT("3) A guard isn't trampled twice inside 1 s (again after it)"),
+			S->TrampledAtHalfTry == S->TrampledBefore + 2 && S->bUpAfter && Now == S->TrampledAtHalfTry + 2
+			&& FMath::IsNearlyEqual(S->HealthAtHalfTry - CopHealthOf(S->Near[0]), S->Expected, 0.01f));
+		for (const int32 Id : S->Near)
+		{
+			GetCrowd()->KillCop(Id, nullptr);
+		}
+	});
+
+	// 4) A Heavy beside the player takes the damage but isn't knocked down: it walks on straight away (its move input driven).
+	Step([S]()
+	{
+		const FVector At = S->Feet + FVector(0.f, 100.f, 100.f);
+		S->Heavy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), UGSDebugLibrary::FindEnemyData(TEXT("Heavy")), At, GetPlayer()->GetActorLocation());
+	});
+	WaitFrames(this, 5);
+	Step([S]()
+	{
+		AGSEnemyCharacter* Heavy = S->Heavy.Get();
+		if (Heavy)
+		{
+			Heavy->SetActorLocation(S->Feet + FVector(0.f, 100.f, Heavy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f));
+			S->HeavyHealth0 = Heavy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		}
+	});
+	TrampleTestBurst(this, 1.6f);
+	Step([S]()
+	{
+		AGSEnemyCharacter* Heavy = S->Heavy.Get();
+		S->HeavyHealthAfter = Heavy ? Heavy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+		// The player leaves (8 m); a knocked-down enemy would stay put.
+		UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+		CMC->SetMovementMode(MOVE_Walking);
+		GetPlayer()->TeleportTo(GetPlayer()->GetActorLocation() + FVector(800.f, 0.f, 0.f), GetPlayer()->GetActorRotation());
+		S->HeavyAt = Heavy ? Heavy->GetActorLocation() : FVector::ZeroVector;
+		S->TrampleTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the Heavy to walk 1 m (or 2 s)"), [S]()
+	{
+		if (S->Heavy.IsValid())
+		{
+			S->Heavy->AddMovementInput(FVector::LeftVector * -1.f, 1.f); // walk on (+Y), as a moving enemy would
+		}
+		return !S->Heavy.IsValid() || FVector::Dist2D(S->Heavy->GetActorLocation(), S->HeavyAt) >= 100.f || GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 2.0;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const float Walked = S->Heavy.IsValid() ? FVector::Dist2D(S->Heavy->GetActorLocation(), S->HeavyAt) : 0.f;
+		const double After = GetPIEWorld()->GetTimeSeconds() - S->TrampleTime;
+		AddInfo(FString::Printf(TEXT("Heavy: took %.1f (expected %.1f), then walked %.0f cm in %.2f s; specials trampled %d"), S->HeavyHealth0 - S->HeavyHealthAfter,
+			S->Expected, Walked, After, GetCrowd()->GetTrampledSpecials()));
+		TestTrue(TEXT("4) A Heavy in reach takes the damage and keeps walking (not knocked down)"),
+			S->Heavy.IsValid() && FMath::IsNearlyEqual(S->HeavyHealth0 - S->HeavyHealthAfter, S->Expected, 0.01f) && Walked >= 100.f && After < 2.0);
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

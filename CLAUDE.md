@@ -62,7 +62,7 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     80; Wall Run, Prompt 81).
   - Levels are endless: 10 XP for level 2, then +5 per level; each level +2 MaxHealth, a 10% heal and one card offer.
   - **The design of Prompt 70** (archive: **Design update — movement, fast levels and items (2026-12-02)**; where
-    older text differs, it is right; built in Prompts 71–83, 71–82 done): level-up cards are numbers that make the player
+    older text differs, it is right; built in Prompts 71–83): level-up cards are numbers that make the player
     stronger; moves and abilities become **items** won from slot machines (Dash, Extra Jump, Wall Kick, Wall Run,
     Momentum, Trample, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind, Spiked Jacket; limits per item;
     the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked (built in Prompt 77).
@@ -72,11 +72,12 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       get 2% less likely per pick (at least a fifth of the start). Reload Speed and Bigger Mags are assets out of the pool.
     - **Weapons** (automatic attacks): Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk;
       at most 3 per run; the rifle and pistol aren't part of this.
-  - **Items** (Prompt 78; 11 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
+  - **Items** (Prompt 78; 12 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
     debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Wall Kick
     (Prompt 80; a movement item, +1 kick per jump, limit 5), Wall Run (Prompt 81; a movement item, one run per jump per grant, each 1 s + 0.5 s per grant
     × rarity, no limit), Momentum (Prompt 82; a movement item, +2% damage per m/s over running speed per grant × rarity, no
-    limit; the HUD icon lights while it works), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second
+    limit; the HUD icon lights while it works), Trample (Prompt 83; Legendary only, a movement item, +30 × Damage per
+    grant, no limit; see **Crowd**), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second
     Wind (Legendary only) and Spiked Jacket (15 × Damage to an enemy whose hit reaches the player, a guard's touch
     included; the kill is the player's).
     - **Wall Kick** (`AGSCharacter::TryWallKick`, first thing in `Jump()`; `DA_PlayerMovementSettings`, Wall Kick): in the
@@ -337,6 +338,11 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   kills, Powder Keg, `OnCrowdKilled`). Every Powder Keg chain stops after 3 links. At most 60 crowd damage numbers; an
   area attack shows one total (`GSTargets::FAreaHitScope`). A dead guard tips over and dither-fades. Actor getters on
   weapons (`GetTarget`, `FindTarget`, …) return only full enemies; the `…Any…` versions include light guards.
+- **Trample** (Prompt 83; `UpdateTrample`, first in the crowd's tick, before the step; `DA_CrowdSettings`, Trample): only
+  with the Trample item at 1.5 × running speed (it returns at once below it). Guards within 1 m (the spatial hash, the
+  player's level) are knocked down for 1 s (`KnockTimes`: no steering, no push, no touch; the instance tips over with the
+  loop's play rate 0) and take Trample × Damage through `DamageTarget` (one number per frame), immune for 1 s; specials in
+  reach take the damage only.
 - **Commands:** `gs.Crowd.Test`, `gs.Crowd.Stats`, `gs.Crowd.Hold` and the measuring aids (`docs/reference/commands.md`).
 - **Tests:** `Crowd.Test`, `Crowd.Combat`, `Crowd.Rounds`, `Crowd.Hold`, `Crowd.Strip`. `TODO(co-op)`: single-player
   only (local damage numbers, pile looks not replicated).

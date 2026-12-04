@@ -211,6 +211,15 @@ public:
 	void BeginAreaHit(const FVector& Center);
 	void EndAreaHit();
 
+	// --- Trample (Prompt 83) ---
+
+	/** The cop lies knocked down by a trample right now (doesn't move or touch the player). */
+	bool IsCopKnockedDown(int32 Id) const;
+	/** Trample frames that hit something this world, light guards and specials trampled in them (tests, gs.Crowd.Stats). */
+	int32 GetTrampleCount() const { return TrampleCount; }
+	int32 GetTrampledCops() const { return TrampledCops; }
+	int32 GetTrampledSpecials() const { return TrampledSpecials; }
+
 	bool IsCopAlive(int32 Id) const;
 	/** The hit capsule's centre (half its height above the feet). */
 	bool GetCopCenter(int32 Id, FVector& OutCenter) const;
@@ -429,7 +438,28 @@ private:
 	TArray<float> TouchDamages;
 	TArray<uint8> AnimStates;        // 0 run, 1 attack
 	TArray<int32> CopInstance;       // index in its type's instances
+	TArray<double> KnockTimes;       // Prompt 83: when the cop was last trampled (-1000 = never)
+	TArray<FVector2D> KnockDirs;     // Prompt 83: the way it tipped over (away from the player)
 	TMap<int32, int32> AliveByRound;
+
+	// --- Trample (Prompt 83) ---
+	/**
+	 * Inside the crowd's update, before the step (so the trampled cops neither move nor land a touch hit this frame): with
+	 * the Trample item and the player at TrampleSpeedScale x running speed or more, every light guard within TrampleRadius
+	 * (the spatial hash) is knocked down and takes Trample x Damage, and every special in reach takes it too. Costs a few
+	 * checks a frame below the speed (or without the item).
+	 */
+	void UpdateTrample(double Now, const APawn* Pawn);
+	/** The cop is down at Now (knocked within KnockDownTime). */
+	bool IsKnockedAt(int32 Index, double Now) const;
+	/** The time the simulation runs at this tick (the knock-down checks in the step). */
+	double SimNow = 0.0;
+	int32 TrampleCount = 0;
+	int32 TrampledCops = 0;
+	int32 TrampledSpecials = 0;
+	/** Specials trampled lately and when (each can't be trampled again for TrampleImmuneTime). */
+	TMap<TWeakObjectPtr<AActor>, double> TrampledEnemyTimes;
+	TArray<int32> TrampleScratch;
 	int32 NumRoundCops = 0;
 	int32 NumDeadPending = 0;
 	int32 CopsKilled = 0;

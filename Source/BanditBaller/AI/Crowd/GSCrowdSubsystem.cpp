@@ -37,6 +37,12 @@
 #include "GSCashPickupSubsystem.h"
 #include "GSHUDWidget.h"
 #include "GSWaveDirector.h"
+#include "Components/CapsuleComponent.h"
+#include "EngineUtils.h"
+#include "GSAttributeSet.h"
+#include "GSCombatSettings.h"
+#include "GSEnemyCharacter.h"
+#include "GSTarget.h"
 
 namespace GSCrowdLocal
 {
@@ -755,6 +761,8 @@ void UGSCrowdSubsystem::ResetCrowdArrays(int32 Reserve)
 	TouchDamages.Reset(Reserve);
 	AnimStates.Reset(Reserve);
 	CopInstance.Reset(Reserve);
+	KnockTimes.Reset(Reserve);
+	KnockDirs.Reset(Reserve);
 	for (TArray<int32>& Map : InstanceCop)
 	{
 		Map.Reset();
@@ -807,6 +815,8 @@ void UGSCrowdSubsystem::AddCop(const FVector& Location, FRandomStream& Stream, i
 	TouchDamages.Add(Type->TouchDamage * DamageMultiplier);
 	AnimStates.Add(0);
 	CopInstance.Add(INDEX_NONE);
+	KnockTimes.Add(-1000.0);
+	KnockDirs.Add(FVector2D::ZeroVector);
 	AliveByRound.FindOrAdd(Round) += 1;
 	HoldRushers += (Round == 0 && TypeIndex == 1) ? 1 : 0;
 	NumRoundCops += Round > 0 ? 1 : 0;
@@ -839,8 +849,9 @@ void UGSCrowdSubsystem::WriteInstanceAnim(int32 Index)
 	{
 		return;
 	}
-	const bool bAttack = AnimStates[Index] != 0;
-	const float PlayRate = bAttack ? 1.f : Speeds[Index] / FMath::Max(Type->AnimAuthoredSpeed, 1.f);
+	const bool bAttack = AnimStates[Index] == 1;
+	const bool bKnocked = AnimStates[Index] == 2; // Prompt 83: knocked down, the run pose stops
+	const float PlayRate = bKnocked ? 0.f : bAttack ? 1.f : Speeds[Index] / FMath::Max(Type->AnimAuthoredSpeed, 1.f);
 	const float Data[4] = { AnimOffsets[Index], PlayRate,
 		static_cast<float>(bAttack ? Type->AttackStartFrame : Type->RunStartFrame), static_cast<float>(bAttack ? Type->AttackEndFrame : Type->RunEndFrame) };
 	ISM->SetCustomData(Instance, MakeArrayView(Data, 4), /*bMarkRenderStateDirty*/ true);
@@ -1525,7 +1536,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 		const float Dist = ToPlayer.Size();
 		const bool bSameLevel = FMath::Abs(Positions[i].Z - FeetZ) <= SameLevel;
 		FVector2D Dir = FVector2D::ZeroVector;
-		if (Dead[i] || (Dist < StopDist && bSameLevel))
+		if (Dead[i] || IsKnockedAt(i, SimNow) || (Dist < StopDist && bSameLevel)) // Prompt 83: a knocked-down cop lies still
 		{
 			Dir = FVector2D::ZeroVector;
 		}
@@ -1583,9 +1594,10 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 		const int32 CY = C / GridW;
 		// The velocity this step: turn the current one toward the desired one (acceleration), then constrain *that*, so a
 		// cop never keeps moving into a neighbour just because its velocity lags behind the desired one.
-		if (Dead[i])
+		if (Dead[i] || IsKnockedAt(i, SimNow))
 		{
-			Desired[i] = FVector2D::ZeroVector; // a dead cop stops where it fell (it is removed next tick)
+			// A dead cop stops where it fell (it is removed next tick); a knocked-down one lies still, unpushed (Prompt 83).
+			Desired[i] = FVector2D::ZeroVector;
 			Push[i] = FVector2D::ZeroVector;
 			continue;
 		}
@@ -1738,7 +1750,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 
 		const FVector2D ToPlayer = Player2 - NewP;
 		const float PlayerDistSq = ToPlayer.SizeSquared();
-		if (!Dead[i] && PlayerDistSq <= TouchSq && FMath::Abs(Z - FeetZ) <= SameLevel) // Prompt 67b: on the player's level only
+		if (!Dead[i] && !IsKnockedAt(i, SimNow) && PlayerDistSq <= TouchSq && FMath::Abs(Z - FeetZ) <= SameLevel) // Prompt 67b: on the player's level only; Prompt 83: not while down
 		{
 			bTouching = true;
 			if (PlayerDistSq < NearestTouchDistSq)
@@ -1797,7 +1809,9 @@ void UGSCrowdSubsystem::UpdateInstances(const FVector& PlayerLocation)
 		const float DistSq = FMath::Abs(Positions[i].Z - PlayerFeetZ) <= Settings->SameLevelHeight
 			? FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y)) : MAX_flt;
 		const float SpeedSq = Velocities[i].SizeSquared();
-		const uint8 Want = AnimStates[i] ? (DistSq <= LeaveSq && SpeedSq < FMath::Square(250.f) ? 1 : 0) : (DistSq <= EnterSq && SpeedSq < FMath::Square(150.f) ? 1 : 0);
+		const uint8 Was = AnimStates[i] == 2 ? 0 : AnimStates[i];
+		uint8 Want = Was ? (DistSq <= LeaveSq && SpeedSq < FMath::Square(250.f) ? 1 : 0) : (DistSq <= EnterSq && SpeedSq < FMath::Square(150.f) ? 1 : 0);
+		Want = IsKnockedAt(i, SimNow) ? 2 : Want; // Prompt 83: knocked down, the pose stops
 		if (Want != AnimStates[i])
 		{
 			AnimStates[i] = Want;
@@ -1815,10 +1829,26 @@ void UGSCrowdSubsystem::UpdateInstances(const FVector& PlayerLocation)
 		const FGSCrowdCopType& Type = Settings->Types[T];
 		const FVector Scale(Type.DrawScale * Type.WidthScale, Type.DrawScale * Type.WidthScale, Type.DrawScale);
 		InstanceTransforms.SetNum(Map.Num(), EAllowShrinking::No);
+		const float KnockTime = Settings->KnockDownTime;
 		for (int32 k = 0; k < Map.Num(); ++k)
 		{
 			const int32 i = Map[k];
-			InstanceTransforms[k] = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(Yaws[i] + YawOffset)), Positions[i], Scale);
+			const FQuat Yaw(FVector::UpVector, FMath::DegreesToRadians(Yaws[i] + YawOffset));
+			const float KnockAge = static_cast<float>(SimNow - KnockTimes[i]);
+			if (KnockAge >= 0.f && KnockAge < KnockTime)
+			{
+				// Prompt 83: knocked down: it tips over about its feet away from the player, lies, then stands up again (no bake).
+				const float Fall = FMath::Clamp(KnockAge / Settings->KnockFallTime, 0.f, 1.f);
+				const float Rise = FMath::Clamp((KnockTime - KnockAge) / Settings->KnockRiseTime, 0.f, 1.f);
+				const float Alpha = FMath::Min(1.f - FMath::Square(1.f - Fall), Rise);
+				const FVector TipAxis = (FVector::UpVector ^ FVector(KnockDirs[i], 0.f)).GetSafeNormal();
+				const FQuat Tip = TipAxis.IsNearlyZero() ? FQuat::Identity : FQuat(TipAxis, FMath::DegreesToRadians(Settings->KnockTipAngle) * Alpha);
+				InstanceTransforms[k] = FTransform(Tip * Yaw, Positions[i], Scale);
+			}
+			else
+			{
+				InstanceTransforms[k] = FTransform(Yaw, Positions[i], Scale);
+			}
 		}
 		TypeInstances[T]->BatchUpdateInstancesTransforms(0, InstanceTransforms, /*bWorldSpace*/ false, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ false);
 	}
@@ -1925,6 +1955,12 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 		// Prompt 67b: the player's feet, for the same-level checks (touch, steering, stopping).
 		PlayerFeetZ = Pawn->GetActorLocation().Z - Pawn->GetSimpleCollisionHalfHeight();
 	}
+	SimNow = World->GetTimeSeconds();
+	if (!World->IsPaused() && Pawn && Settings && IsGridBuilt()) // specials are trampled with no guards about too
+	{
+		// Prompt 83: before the step and the touches, so the cops trampled now neither move nor land a touch hit this frame.
+		UpdateTrample(SimNow, Pawn);
+	}
 	if (!World->IsPaused() && Pawn && Positions.Num() > 0 && Settings && IsGridBuilt() && bFrozenForTest)
 	{
 		// Tests: the cops stay where they were placed; touching and the touch damage go on.
@@ -1934,7 +1970,7 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 		for (int32 i = 0; i < Positions.Num(); ++i)
 		{
 			const float DistSq = FVector2D::DistSquared(Player2, FVector2D(Positions[i].X, Positions[i].Y));
-			if (!Dead[i] && DistSq <= TouchSq && FMath::Abs(Positions[i].Z - PlayerFeetZ) <= Settings->SameLevelHeight)
+			if (!Dead[i] && !IsKnockedAt(i, SimNow) && DistSq <= TouchSq && FMath::Abs(Positions[i].Z - PlayerFeetZ) <= Settings->SameLevelHeight)
 			{
 				bAnyTouching = true;
 				if (DistSq < NearestTouchDistSq)
@@ -2467,6 +2503,8 @@ void UGSCrowdSubsystem::CompactDead(double Now)
 		TouchDamages.RemoveAtSwap(i, EAllowShrinking::No);
 		AnimStates.RemoveAtSwap(i, EAllowShrinking::No);
 		CopInstance.RemoveAtSwap(i, EAllowShrinking::No);
+		KnockTimes.RemoveAtSwap(i, EAllowShrinking::No);
+		KnockDirs.RemoveAtSwap(i, EAllowShrinking::No);
 		if (i < LastCop)
 		{
 			IdToIndex[Ids[i]] = i; // the last cop moved into this slot
@@ -3136,4 +3174,124 @@ void UGSCrowdSubsystem::PrepareForRun(const UGSCrowdSettings* InSettings)
 	}
 	EnsureDrawActor(); // the types' instanced meshes too
 	EnsureDyingActor();
+}
+
+// ---------------------------------------------------------------------------
+// Trample (Prompt 83, the Trample item)
+// ---------------------------------------------------------------------------
+
+bool UGSCrowdSubsystem::IsKnockedAt(int32 Index, double Now) const
+{
+	return Settings && KnockTimes.IsValidIndex(Index) && Now - KnockTimes[Index] < Settings->KnockDownTime;
+}
+
+bool UGSCrowdSubsystem::IsCopKnockedDown(int32 Id) const
+{
+	const int32 Index = GetCopIndex(Id);
+	return Index != INDEX_NONE && !Dead[Index] && IsKnockedAt(Index, SimNow);
+}
+
+void UGSCrowdSubsystem::UpdateTrample(double Now, const APawn* Pawn)
+{
+	// Below the speed (or without the item) this is all it costs: an attribute and a velocity.
+	UAbilitySystemComponent* ASC = Pawn ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn) : nullptr;
+	const FGameplayAttribute TrampleAttribute = UGSAttributeSet::GetTrampleAttribute();
+	if (!ASC || !Settings || !ASC->HasAttributeSetForAttribute(TrampleAttribute))
+	{
+		return;
+	}
+	const float PerHit = ASC->GetNumericAttribute(TrampleAttribute);
+	const float RunSpeed = ASC->GetNumericAttribute(UGSAttributeSet::GetMoveSpeedAttribute());
+	if (PerHit <= 0.f || Pawn->GetVelocity().Size2D() < Settings->TrampleSpeedScale * RunSpeed || ASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	const AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSCombatSettings* Combat = GameMode ? GameMode->GetCombatSettings() : nullptr;
+	if (!Combat || !Combat->BlastDamageEffect)
+	{
+		return;
+	}
+
+	// The light guards in reach: the spatial hash, on the player's level, not down or trampled lately.
+	const FVector Center = Pawn->GetActorLocation();
+	const FVector2D P(Center.X, Center.Y);
+	const float Radius = Settings->TrampleRadius;
+	const float RadiusSq = Radius * Radius;
+	TrampleScratch.Reset();
+	EnsureHash();
+	ForEachCopInBox(P - FVector2D(Radius, Radius), P + FVector2D(Radius, Radius), [this, &P, RadiusSq, Now](int32 i)
+	{
+		if (Dead[i] || Now - KnockTimes[i] < Settings->TrampleImmuneTime || FMath::Abs(Positions[i].Z - PlayerFeetZ) > Settings->SameLevelHeight
+			|| FVector2D::DistSquared(P, FVector2D(Positions[i].X, Positions[i].Y)) > RadiusSq)
+		{
+			return;
+		}
+		TrampleScratch.Add(i);
+	});
+
+	// The specials in reach (the same gap from their capsule's edge as a guard's centre); each one once per TrampleImmuneTime.
+	TArray<AGSEnemyCharacter*, TInlineAllocator<8>> Specials;
+	const float GuardRadius = TypeRadius.Num() > 0 ? TypeRadius[0] : 35.f;
+	for (TActorIterator<AGSEnemyCharacter> It(World); It; ++It)
+	{
+		AGSEnemyCharacter* Enemy = *It;
+		if (!IsValid(Enemy) || !Enemy->GetCapsuleComponent())
+		{
+			continue;
+		}
+		const float Reach = Radius + FMath::Max(Enemy->GetCapsuleComponent()->GetScaledCapsuleRadius() - GuardRadius, 0.f);
+		const FVector L = Enemy->GetActorLocation();
+		const double* Last = TrampledEnemyTimes.Find(Enemy);
+		if (FVector2D::DistSquared(P, FVector2D(L.X, L.Y)) <= Reach * Reach && FMath::Abs(L.Z - Center.Z) <= Settings->SameLevelHeight
+			&& (!Last || Now - *Last >= Settings->TrampleImmuneTime))
+		{
+			Specials.Add(Enemy);
+		}
+	}
+	if (TrampleScratch.Num() == 0 && Specials.Num() == 0)
+	{
+		return;
+	}
+
+	// Trample x the player's Damage (no crit), through the shared damage path: kills are the player's, Momentum applies
+	// where the hit lands, and the guards' numbers add up to one (an area hit).
+	FGSTargetHit Hit;
+	Hit.SourceASC = ASC;
+	Hit.DamageEffect = Combat->BlastDamageEffect;
+	Hit.Amount = PerHit * FMath::Max(ASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()), 0.f);
+	Hit.SourceTag = GSGameplayTags::Damage_Source_Trample;
+	{
+		GSTargets::FAreaHitScope Area(World, Center);
+		for (const int32 i : TrampleScratch)
+		{
+			// Knocked down first (it lies still and can't touch from this frame), then the damage (which may kill it).
+			KnockTimes[i] = Now;
+			const FVector2D Away = FVector2D(Positions[i].X, Positions[i].Y) - P;
+			KnockDirs[i] = Away.IsNearlyZero() ? FVector2D(FMath::Cos(FMath::DegreesToRadians(Yaws[i] + 180.f)), FMath::Sin(FMath::DegreesToRadians(Yaws[i] + 180.f))) : Away.GetSafeNormal();
+			Velocities[i] = FVector2D::ZeroVector;
+			GSTargets::DamageTarget(World, FGSTarget::FromCrowd(Ids[i]), Hit);
+		}
+	}
+	for (AGSEnemyCharacter* Enemy : Specials)
+	{
+		TrampledEnemyTimes.Add(Enemy, Now);
+		GSTargets::DamageTarget(World, FGSTarget::FromEnemy(Enemy), Hit); // damaged, not knocked down
+	}
+	// Forget specials trampled long ago (the map stays small).
+	if (TrampledEnemyTimes.Num() > 32)
+	{
+		for (auto It = TrampledEnemyTimes.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid() || Now - It.Value() >= Settings->TrampleImmuneTime)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	++TrampleCount;
+	TrampledCops += TrampleScratch.Num();
+	TrampledSpecials += Specials.Num();
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[crowd] trample: %d guards, %d specials, %.0f each"), TrampleScratch.Num(), Specials.Num(), Hit.Amount);
 }

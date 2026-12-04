@@ -38,6 +38,7 @@ namespace GSGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Source_Tomahawk, "Damage.Source.Tomahawk", "Damage from Tomahawks.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Source_DroneBlast, "Damage.Source.DroneBlast", "Damage from a shot-down Drone's explosion (Prompt 66; the player's damage).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Source_SpikedJacket, "Damage.Source.SpikedJacket", "Damage the Spiked Jacket item returns to an enemy that hit the player (Prompt 78).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_Source_Trample, "Damage.Source.Trample", "The Trample item: enemies the fast player runs through (Prompt 83).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Damage_PiercesTarget, "Damage.PiercesTarget", "A player shot that still has Pierce left at this target: it passes through a riot shield (Prompt 62).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Duration, "Data.Duration", "SetByCaller duration for timed state effects (Second Wind invulnerability).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Data_Cooldown, "Data.Cooldown", "SetByCaller duration for cooldown effects.");

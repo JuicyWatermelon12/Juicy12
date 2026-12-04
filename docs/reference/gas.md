@@ -50,6 +50,7 @@ from docs/PROGRESS.md in Prompt 67c.)
 | WallRunTime | Prompt 81 (the Wall Run item): seconds of wall run on top of `DA_PlayerMovementSettings.WallRunBaseTime` (1 s), +0.5 per Common grant, so one grant runs 1.5 s; 0 = no wall run (`AGSCharacter::GetWallRunDuration`). Default 0, min 0. Not replicated. |
 | WallRuns | Prompt 81d (the Wall Run item): wall runs per jump, +1 per grant (`GE_Upgrade_WallRun`'s picks modifier); runs started since landing are counted by `AGSCharacter` and reset on landing. Default 0, min 0. Not replicated. |
 | Momentum | Prompt 82 (the Momentum item): extra damage per 1 m/s the player moves (flat) faster than their MoveSpeed, +0.02 (2%) per Common grant × rarity. Read at each hit by `GSCombat::GetMomentumMultiplier` (1 + Momentum × m/s over running speed) where damage lands: `UGSAttributeSet` for GE_Damage on a full enemy, `UGSCrowdSubsystem::DamageCop` for a light guard. Default 0, min 0. Not replicated. |
+| Trample | Prompt 83 (the Trample item, Legendary only): damage (× the player's Damage, no crit) every enemy takes when the player runs through it at `DA_CrowdSettings.TrampleSpeedScale` 1.5 × running speed or more; light guards are also knocked down (`UGSCrowdSubsystem::UpdateTrample`). +30 per grant. Source tag `Damage.Source.Trample` (run stats "Trample"). Default 0, min 0. Not replicated. |
 | IncomingDamage | Meta attribute: GE_Damage writes it, the set converts it to Health loss and records the instigator. |
 
 **Gameplay tags** (native, `Abilities/GSGameplayTags.*`; none in config):
@@ -58,7 +59,7 @@ from docs/PROGRESS.md in Prompt 67c.)
 - Ability: `Ability.Fire`, `Ability.Reload`, `Ability.Slide`, `Ability.Dash`, `Ability.SwapWeapon`,
   `Ability.Attack.Melee`, `Ability.Attack.Ranged`
 - Cooldown: `Cooldown.Slide`, `Cooldown.Dash`
-- Damage source (run stats, damage numbers): `Damage.Source.*`, one per weapon and attack; Prompt 78 adds `Damage.Source.SpikedJacket`
+- Damage source (run stats, damage numbers): `Damage.Source.*`, one per weapon and attack; Prompt 78 adds `Damage.Source.SpikedJacket`, Prompt 83 `Damage.Source.Trample`
 - SetByCaller data: `Data.UpgradeValue` / `Data.UpgradeMultiplier` / `Data.UpgradePicks` (level-up upgrade effects: total value, 1 + total, picks), `Data.Damage`, `Data.Critical` (1 on a critical hit's damage spec, 2 on a triple hit), `Data.Heal` (health orbs), `Data.Duration` (timed state effects: Second Wind invulnerability), `Data.Cooldown`,
   `Data.HealthMultiplier`, `Data.DamageMultiplier`
 
@@ -109,6 +110,7 @@ from docs/PROGRESS.md in Prompt 67c.)
 | `GE_Upgrade_WallKick` | `UGSUpgradeEffect_WallKick` | Prompt 80 (an item): Additive total on WallKicks (+1 per Common grant; whole units). |
 | `GE_Upgrade_WallRun` | `UGSUpgradeEffect_WallRun` | Prompt 81 (an item): Additive total on WallRunTime (+0.5 s per Common grant, × the rarity multiplier); since Prompt 81d also +1 WallRuns per grant (Data.UpgradePicks). |
 | `GE_Upgrade_Momentum` | `UGSUpgradeEffect_Momentum` | Prompt 82 (an item): Additive total on Momentum (+0.02 per Common grant, × the rarity multiplier). |
+| `GE_Upgrade_Trample` | `UGSUpgradeEffect_Trample` | Prompt 83 (a Legendary-only item): Additive total on Trample (+30 per grant). |
 
 Since Prompt 78 `GE_Upgrade_DashCharge`, `_ExtraJump`, `_FloatingShield`, `_PiercingRounds`, `_Leech`, `_PowderKeg`, `_SecondWind` and `_SpikedJacket` (and since Prompts 80–81 `_WallKick` and `_WallRun`) are item effects: UGSItemComponent (on the PlayerState) applies them with the same SetByCaller totals as the upgrades (`UGSUpgradeComponent::ApplyStackEffect`).
 | (native, no asset) | `UGSHealEffect` | Instant; Health + SetByCaller `Data.Heal`, clamped to MaxHealth. AGSGameMode::AwardHealthPickup applies it when a health orb is collected (DA_CashSettings `HealthOrbHealEffect` can replace it). |

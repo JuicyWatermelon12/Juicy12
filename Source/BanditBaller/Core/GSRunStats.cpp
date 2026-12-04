@@ -18,6 +18,7 @@ EGSDamageSource GSDamageSource::FromTags(const FGameplayTagContainer& Tags)
 	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_Tomahawk)) { return EGSDamageSource::Tomahawk; }
 	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_DroneBlast)) { return EGSDamageSource::DroneBlast; }
 	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_SpikedJacket)) { return EGSDamageSource::SpikedJacket; }
+	if (Tags.HasTagExact(GSGameplayTags::Damage_Source_Trample)) { return EGSDamageSource::Trample; }
 	return EGSDamageSource::Other;
 }
 
@@ -36,6 +37,7 @@ const TCHAR* GSDamageSource::GetName(EGSDamageSource Source)
 	case EGSDamageSource::Tomahawk: return TEXT("Tomahawk");
 	case EGSDamageSource::DroneBlast: return TEXT("Drone blast");
 	case EGSDamageSource::SpikedJacket: return TEXT("Spiked Jacket");
+	case EGSDamageSource::Trample: return TEXT("Trample");
 	default: return TEXT("other");
 	}
 }
