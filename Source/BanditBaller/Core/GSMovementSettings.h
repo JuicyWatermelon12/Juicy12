@@ -149,7 +149,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "cm"))
 	float WallRunMinWallHeight = 300.f;
 
-	/** It starts at a speed along the wall of at least this x the running speed (MaxWalkSpeed); "running speed or more", with a little slack. */
+	/** It starts at an air speed of at least this x the running speed (MaxWalkSpeed; Prompt 81e: the whole speed, not only the part along the wall); "running speed or more", with a little slack. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
 	float WallRunStartSpeedScale = 0.9f;
 
@@ -157,9 +157,20 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
 	float WallRunEndSpeedScale = 0.6f;
 
-	/** It starts only with the move input within this angle of the run direction (deg); it ends when the input is let go or turns back past 80 deg. */
+	/**
+	 * It starts only with the move input within this angle of the run direction toward the wall (deg; Prompt 81e: 70, so W+A
+	 * with the wall on the left starts it even with the camera a bit off); away from the wall, WallRunLeaveAngle. It ends
+	 * when the input is let go or turns back past 80 deg.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
-	float WallRunMaxInputAngle = 50.f;
+	float WallRunMaxInputAngle = 70.f;
+
+	/**
+	 * Prompt 81e: it starts only when moving along the wall, at most this far into it (deg; 70: at least a third of the speed
+	 * along it). The run goes at the whole air speed (at least WallRunStartSpeedScale x running), turned along the wall.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "89", Units = "deg"))
+	float WallRunMaxApproachAngle = 70.f;
 
 	/** A jump during a wall run pushes off: away at this x the running speed, up at WallRunPushZVelocity (0 = the jump's), the speed along the wall kept. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))

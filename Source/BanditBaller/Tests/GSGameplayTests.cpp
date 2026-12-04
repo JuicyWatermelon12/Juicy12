@@ -23814,6 +23814,46 @@ bool FGSMovementWallRunRepeatTest::RunTest(const FString& Parameters)
 			S->RunsBeforeThird, Player->GetWallRunCount()));
 		TestTrue(TEXT("3) Landing gives the runs back"), S->SinceLandedAtLanding == 0 && W->bSawRun && Player->GetWallRunCount() == S->RunsBeforeThird + 1);
 	});
+
+	// 4) Prompt 81e: jump off, then come back diagonally into the wall (W+A: +X and +Y, the wall at +Y), moving 45 deg into
+	// it at running speed (only ~70% of it along the wall): the next run starts, at the whole speed along the wall.
+	Step([S]()
+	{
+		GetPlayer()->Jump();
+		GetPlayer()->StopJumping();
+		S->PushTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("0.4 s after the push-off"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->PushTime >= 0.4; }, 3.0);
+	Step([W, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->TeleportTo(W->Start, FRotator::ZeroRotator);
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->SetMovementMode(MOVE_Falling);
+		CMC->Velocity = FVector(1.f, 1.f, 0.f).GetSafeNormal() * CMC->MaxWalkSpeed;
+		W->bSawRun = false;
+		W->RunStartTime = GetPIEWorld()->GetTimeSeconds();
+		S->RunsBeforeThird = Player->GetWallRunCount();
+	});
+	WaitUntil(this, TEXT("a run from the diagonal approach (or 1 s)"), [W]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector(1.f, 1.f, 0.f).GetSafeNormal(), 1.f);
+		return Player->IsWallRunning() || GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 1.0;
+	}, 5.0);
+	WaitFrames(this, 2);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector(1.f, 1.f, 0.f).GetSafeNormal(), 1.f);
+		const UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		AddInfo(FString::Printf(TEXT("Diagonal return: running %d, runs %d -> %d, %d of %d this jump, velocity (%.0f, %.0f, %.0f) (running %.0f)"),
+			Player->IsWallRunning(), S->RunsBeforeThird, Player->GetWallRunCount(), Player->GetWallRunsSinceLanded(), Player->GetWallRunsPerJump(),
+			CMC->Velocity.X, CMC->Velocity.Y, CMC->Velocity.Z, CMC->MaxWalkSpeed));
+		TestTrue(TEXT("4) Back diagonally into the wall (W+A toward it), the next run starts at the whole speed along the wall"),
+			Player->IsWallRunning() && Player->GetWallRunCount() == S->RunsBeforeThird + 1 && Player->GetWallRunsSinceLanded() == 2
+			&& CMC->Velocity.X >= 0.95f * CMC->MaxWalkSpeed && FMath::Abs(CMC->Velocity.Z) < 50.f);
+	});
 	EndPIE();
 	return true;
 }

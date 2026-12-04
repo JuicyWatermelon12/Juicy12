@@ -169,8 +169,10 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     WallRunTime (one Common grant: 1.5 s, two: 2.0 s; an Epic first grant: 2.0 s). The run (`DA_PlayerMovementSettings`,
     Wall Run): starts in the air with a wall steeper than `WallRunMinSteepness` 80° within `WallRunReach` 60 cm of the
     capsule's side, at least `WallRunMinWallHeight` 3 m of wall around the character's height (1.5 m below and above
-    its centre), a speed along the wall of at least `WallRunStartSpeedScale` 0.9 × the running speed and the move input
-    within `WallRunMaxInputAngle` 50° of the run direction; keeps that speed and the height; ends at the time, the wall's
+    its centre), an air speed of at least `WallRunStartSpeedScale` 0.9 × the running speed (since Prompt 81e the whole
+    speed, moving along the wall at most `WallRunMaxApproachAngle` 70° into it) and the move input within
+    `WallRunMaxInputAngle` 70° (50 before Prompt 81e) of the run direction toward the wall, `WallRunLeaveAngle` 30° away
+    from it; runs at that whole speed turned along the wall and keeps it and the height; ends at the time, the wall's
     end, the speed along it below `WallRunEndSpeedScale` 0.6 × running, the input let go (or turned back past 80°), the input away from the wall (since Prompt 81c: over `WallRunLeaveAngle` 30° off the run direction, toward the wall's normal; a sidestep away at `WallRunLeaveSpeedScale` 0.5 × running, no lift, the speed along the wall kept; a run doesn't start with the input already that far away),
     a dash or the ground. A jump pushes off: away at `WallRunPushAwaySpeedScale` 1 × running, up at
     `WallRunPushZVelocity` 0 = the jump's (800), the speed along the wall kept. Tilt `WallRunLeanAngle` 20° about the capsule's centre

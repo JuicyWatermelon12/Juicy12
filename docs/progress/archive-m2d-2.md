@@ -1827,3 +1827,16 @@ A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so th
     tilts the whole mesh at the feet.
   - The push-off uses the wall kick's puff and sound.
 
+
+### Prompt 81b — Wall run tilt
+The user saw the body tilt the wrong way during a wall run: the head into the wall and the feet away from it.
+- `AGSCharacter::TickWallRunLean` now tilts the mesh the other way and about the capsule's centre instead of the feet: the
+  body's up turns toward the wall's normal (away from the wall), and the mesh's place (ACharacter's `BaseTranslationOffset`,
+  which follows crouching) turns with it, so the feet swing in toward the wall and the head leans out. 20° as before
+  (`WallRunLeanAngle`), eased in and out at 120°/s; upright again (place and rotation) after the run.
+- **Tests run:** Movement (3): all pass (no test checks the tilt).
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, a Legendary Wall Run): mid-run, the feet were at the
+  wall and the head leaned out (the wall on the left of the camera). Screenshot: `Saved/Screenshots/Prompt81/WallRunTilt.png`.
+- **Decided here, to confirm:** the pivot is the capsule's centre, so at 20° the feet come about 30 cm toward the wall
+  (still clear of it: the capsule's side runs 0–60 cm off the wall).
+

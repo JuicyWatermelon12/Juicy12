@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Wall run per item" (Prompt 81d), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Wall run diagonal start" (Prompt 81e), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -24,7 +24,7 @@ Wall Kick (80) and Wall Run (81). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 81 and 81d ran the Movement and Items tests, 81b and 81c the Movement tests (all pass).
+(Prompt 77's run cash). Prompt 81, 81d and 81e ran the Movement and Items tests, 81b and 81c the Movement tests (all pass).
 
 ## Next up
 
@@ -138,7 +138,8 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   than 70° within 60 cm to kick away and up; before any air jump, never using one; kicks reset on landing; not off the
   map boundary.
 - **Wall Run** (Prompt 81): an item (1.5 s, +0.5 s a grant × rarity, no limit, a movement item); in the air at running
-  speed along a tall wall with the input along it, the character runs along it at its height and speed; a jump pushes
+  speed moving along a tall wall (straight or diagonally into it, W+A with it on the left: 81e) with the input along it
+  or into it, the character runs along it at its height and whole speed; a jump pushes
   off (no Wall Kick, no air jump); input away from the wall (W+A or A with it on the right) steps off with a sidestep
   (81c); one run per Wall Run grant per jump, the same wall included (0.3 s after leaving it), refilled on landing (81d); the run cycle with a tilt (feet toward the wall, 81b).
 - **Still open:** more `DA_LevelRewards` entries.
@@ -146,18 +147,6 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 81b — Wall run tilt
-The user saw the body tilt the wrong way during a wall run: the head into the wall and the feet away from it.
-- `AGSCharacter::TickWallRunLean` now tilts the mesh the other way and about the capsule's centre instead of the feet: the
-  body's up turns toward the wall's normal (away from the wall), and the mesh's place (ACharacter's `BaseTranslationOffset`,
-  which follows crouching) turns with it, so the feet swing in toward the wall and the head leans out. 20° as before
-  (`WallRunLeanAngle`), eased in and out at 120°/s; upright again (place and rotation) after the run.
-- **Tests run:** Movement (3): all pass (no test checks the tilt).
-- **PIE check** (the Strip, the Diamonds corner tower's plaza face, a Legendary Wall Run): mid-run, the feet were at the
-  wall and the head leaned out (the wall on the left of the camera). Screenshot: `Saved/Screenshots/Prompt81/WallRunTilt.png`.
-- **Decided here, to confirm:** the pivot is the capsule's centre, so at 20° the feet come about 30 cm toward the wall
-  (still clear of it: the capsule's side runs 0–60 cm off the wall).
 
 ### Prompt 81c — Wall run sidestep
 The user felt stuck to the wall: only a jump or the end of the time took them off it. They chose (asked first): any move
@@ -207,3 +196,24 @@ holding several Wall Run items; the Prompt 81 rule allowed a wall again only aft
   ("2 of 2 this jump", 832 cm/s along it).
 - **Decided here, to confirm:** the wait is 0.3 s and applies only to the wall just left; runs can now climb a tower
   (each push-off rises about 2 m before the next run), up to one run per Wall Run held.
+
+### Prompt 81e — Wall run diagonal start
+The user, coming back to a wall after a jump-off with W+A (wall on the left) or W+D (wall on the right), got no new run;
+only W alone started one. Cause: in the air the speed is capped at running speed, so a 45° approach has only ~70% of it
+along the wall, under the 90% a start needed. They chose (asked first): the whole air speed counts and the run goes at
+that whole speed along the wall; input up to 70° into the wall; for every start.
+- **The start** (`AGSCharacter::TryStartWallRun`): an air speed of at least `WallRunStartSpeedScale` 0.9 × running (the
+  whole horizontal speed, no longer only the part along the wall), moving along the wall at most `WallRunMaxApproachAngle`
+  70° into it (new; so the run has a direction: at least a third of the speed along it), and the move input within
+  `WallRunMaxInputAngle` 70° of the run direction toward the wall (was 50°) or `WallRunLeaveAngle` 30° away from it.
+- **The run** goes at that whole speed turned along the wall (`WallRunSpeed`; slide-hop speed included as before).
+- For every start: the first run of a jump and the repeat runs.
+- Unchanged: the run count per jump, the 0.3 s wait on the wall just left, the sidestep, the push-off, the time.
+- **Test changed:** `Movement.WallRunRepeat` gets check 4: back beside the wall moving 45° into it with W+A, a run starts
+  at the whole speed. Measured: 2 of 2 this jump, velocity (897, −4, 0) against a running speed of 900.
+- **Tests run:** Movement (4) and Items (2): all pass.
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, the wall on the left, two Wall Runs): a run, a jump
+  off, then W+A back toward the wall: the second run started while still coming in, at 891 cm/s along the wall (832 with
+  the same moves before the fix).
+- **Decided here, to confirm:** the 70° approach limit (`WallRunMaxApproachAngle`); a run started from a slower diagonal
+  approach after a slide-hop keeps the whole hop speed along the wall.

@@ -83,8 +83,9 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       left: away at running speed (the speed along the wall kept) and up at the jump's speed, before any air jump and
       without using one; 0.2 s between kicks, 0.4 s with no air braking after one; kicks reset on landing.
     - **Wall Run** (`AGSCharacter::TickWallRun`; `DA_PlayerMovementSettings`, Wall Run): in the air at 0.9 × running speed
-      or more along a wall steeper than 80° within 60 cm, with 3 m of wall around the character and the input within 50°
-      of the run, it runs in the Flying mode (no gravity; the anim plays the run cycle) at its speed (slide-hop speed
+      or more (the whole air speed), moving along a wall (at most 70° into it) steeper than 80° within 60 cm, with 3 m of
+      wall around the character and the input within 70° of the run toward the wall (W+A with it on the left) or 30° away,
+      it runs in the Flying mode (no gravity; the anim plays the run cycle) at that whole speed turned along the wall (slide-hop speed
       kept) and height, the body tilted 20° (feet toward the wall, head away). Ends at the time, the wall's end, below 0.6 × running, the
       input let go, a dash or the ground; input pointing away from the wall (over 30° off the run: W+A or A with the wall on the right) steps off with a sidestep away (half running speed, no lift); a jump pushes off away and up (both part of the run: no Wall Kick, no air jump). The
       jump count is kept across the mode change. Runs per jump: one per Wall Run grant (`WallRuns`), any wall, the same one included, refilled on landing; a run on the wall just left (a run's end or a kick) waits 0.3 s (Prompt 81d).

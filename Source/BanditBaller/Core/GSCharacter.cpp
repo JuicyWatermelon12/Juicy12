@@ -1634,20 +1634,24 @@ bool AGSCharacter::TryStartWallRun()
 	const FVector Normal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
 	const FVector Flat(CMC->Velocity.X, CMC->Velocity.Y, 0.f);
 	const FVector Along = Flat - Normal * FVector::DotProduct(Flat, Normal);
+	// Prompt 81e: the whole air speed counts (a diagonal approach into the wall caps the part along it at ~70%), and the
+	// run goes at that full speed along the wall. The approach must still be along it: at most WallRunMaxApproachAngle
+	// into the wall, so the run has a direction.
+	const float FlatSpeed = Flat.Size();
 	const float AlongSpeed = Along.Size();
-	if (AlongSpeed < MovementSettings->WallRunStartSpeedScale * CMC->MaxWalkSpeed)
+	if (FlatSpeed < MovementSettings->WallRunStartSpeedScale * CMC->MaxWalkSpeed
+		|| AlongSpeed < FlatSpeed * FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunMaxApproachAngle)))
 	{
-		return false; // not running along it
+		return false; // too slow, or straight into the wall
 	}
 	const FVector Dir = Along / AlongSpeed;
-	if (FVector::DotProduct(Input, Dir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunMaxInputAngle)))
+	// The input: up to WallRunMaxInputAngle off the run toward the wall (W+A with the wall on the left), at most
+	// WallRunLeaveAngle away from it (any further would step off at once, Prompt 81c).
+	const bool bInputAway = FVector::DotProduct(Input, Normal) > 0.f;
+	const float InputAngleLimit = bInputAway ? MovementSettings->WallRunLeaveAngle : MovementSettings->WallRunMaxInputAngle;
+	if (FVector::DotProduct(Input, Dir) < FMath::Cos(FMath::DegreesToRadians(InputAngleLimit)))
 	{
-		return false; // the input isn't along the wall
-	}
-	if (FVector::DotProduct(Input, Normal) > 0.f
-		&& FVector::DotProduct(Input, Dir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunLeaveAngle)))
-	{
-		return false; // steering away from it: this run would step off at once (Prompt 81c)
+		return false; // the input isn't along the wall (or into it)
 	}
 
 	// Tall enough: wall all the way from half the minimum height below the centre to half above.
@@ -1676,7 +1680,7 @@ bool AGSCharacter::TryStartWallRun()
 	bWallRunning = true;
 	WallRunStartTime = GetWorld()->GetTimeSeconds();
 	WallRunLimit = Limit;
-	WallRunSpeed = AlongSpeed;
+	WallRunSpeed = FlatSpeed; // Prompt 81e: the whole speed, turned along the wall
 	WallRunHeight = Centre.Z;
 	WallRunNormal = Normal;
 	WallRunLeanNormal = Normal;
@@ -1686,17 +1690,17 @@ bool AGSCharacter::TryStartWallRun()
 	WallRunItem = Hit.Item;
 	SavedMaxFlySpeed = CMC->MaxFlySpeed;
 	SavedBrakingDecelerationFlying = CMC->BrakingDecelerationFlying;
-	CMC->MaxFlySpeed = AlongSpeed; // the kept speed: the move input adds nothing on top (and nothing lower clamps it)
+	CMC->MaxFlySpeed = FlatSpeed; // the kept speed: the move input adds nothing on top (and nothing lower clamps it)
 	CMC->BrakingDecelerationFlying = 0.f;
 	SaveAndClearFriction();
 	CMC->SetMovementMode(MOVE_Flying);
 	JumpCurrentCount = SavedJumpCount; // the engine resets it when leaving Falling; a run uses no jumps
 	JumpCurrentCountPreJump = SavedJumpCountPreJump;
-	CMC->Velocity = Dir * AlongSpeed;
+	CMC->Velocity = Dir * FlatSpeed;
 	++WallRunCount;
 	++WallRunsSinceLanded;
 	UE_LOG(LogBanditBaller, Log, TEXT("[jump] wall run %d (%d of %d this jump): %.0f cm/s along %s, %.1f s"), WallRunCount, WallRunsSinceLanded, GetWallRunsPerJump(),
-		AlongSpeed, *GetNameSafe(Hit.GetActor()), Limit);
+		FlatSpeed, *GetNameSafe(Hit.GetActor()), Limit);
 	return true;
 }
 
