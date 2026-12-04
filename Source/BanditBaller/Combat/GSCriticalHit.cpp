@@ -3,6 +3,7 @@
 #include "GSCriticalHit.h"
 #include "AbilitySystemComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "GSAttributeSet.h"
 #include "GSCombatSettings.h"
 #include "GSGameMode.h"
@@ -85,4 +86,28 @@ int32 GSCombat::RollExtraProjectiles(const UAbilitySystemComponent* Source)
 		++Whole;
 	}
 	return Whole;
+}
+
+float GSCombat::GetMomentumBonus(const UAbilitySystemComponent* Source)
+{
+	const FGameplayAttribute Attribute = UGSAttributeSet::GetMomentumAttribute();
+	if (!Source || !Source->HasAttributeSetForAttribute(Attribute))
+	{
+		return 0.f;
+	}
+	const float PerMetrePerSecond = Source->GetNumericAttribute(Attribute);
+	const AActor* Avatar = Source->GetAvatarActor();
+	if (PerMetrePerSecond <= 0.f || !Avatar)
+	{
+		return 0.f;
+	}
+	// Running speed is the current MoveSpeed (the Move Speed card included), so plain running gives nothing.
+	const float RunSpeed = FMath::Max(Source->GetNumericAttribute(UGSAttributeSet::GetMoveSpeedAttribute()), 0.f);
+	const float ExtraMetresPerSecond = FMath::Max(Avatar->GetVelocity().Size2D() - RunSpeed, 0.f) / 100.f;
+	return PerMetrePerSecond * ExtraMetresPerSecond;
+}
+
+float GSCombat::GetMomentumMultiplier(const UAbilitySystemComponent* Source)
+{
+	return 1.f + GetMomentumBonus(Source);
 }

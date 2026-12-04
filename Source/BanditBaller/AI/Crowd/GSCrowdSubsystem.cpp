@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSCrowdSubsystem.h"
+#include "GSCriticalHit.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -2326,8 +2327,10 @@ float UGSCrowdSubsystem::DamageCop(int32 Id, const FGSCrowdHit& Hit)
 		return 0.f;
 	}
 	UAbilitySystemComponent* SourceASC = Hit.SourceASC.Get();
+	// Prompt 82, Momentum: the attacker's speed over running speed at this moment, as for a full enemy (UGSAttributeSet).
+	const float Amount = Hit.Amount * GSCombat::GetMomentumMultiplier(SourceASC);
 	const float Before = Healths[Index];
-	Healths[Index] = FMath::Max(Before - Hit.Amount, 0.f);
+	Healths[Index] = FMath::Max(Before - Amount, 0.f);
 	const float Applied = Before - Healths[Index]; // health actually removed (no overkill), as for a full enemy
 	const bool bKilled = Healths[Index] <= 0.f;
 	const FVector Center(Positions[Index].X, Positions[Index].Y, CopsCenterZ(Index));
@@ -2344,13 +2347,13 @@ float UGSCrowdSubsystem::DamageCop(int32 Id, const FGSCrowdHit& Hit)
 	if (AreaStack.Num() > 0 && Hit.CritLevel == 0)
 	{
 		FAreaHit& Area = AreaStack.Last();
-		Area.Total += Hit.Amount;
+		Area.Total += Amount;
 		Area.Source = Hit.SourceASC;
 	}
 	else if (AGSPlayerController* PC = CrowdHitController(SourceASC))
 	{
 		const FVector NumberAt = Hit.Location.IsSet() ? Hit.Location.GetValue() : Center + FVector(0.f, 0.f, CopHalfHeightAt(Index) * 0.6f);
-		PC->NotifyCrowdDamage(NumberAt, Hit.Amount, Hit.CritLevel, bKilled, /*bHitMarker*/ AreaStack.Num() == 0);
+		PC->NotifyCrowdDamage(NumberAt, Amount, Hit.CritLevel, bKilled, /*bHitMarker*/ AreaStack.Num() == 0);
 	}
 
 	if (bKilled)

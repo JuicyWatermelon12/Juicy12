@@ -431,3 +431,9 @@ UGSUpgradeEffect_WallRun::UGSUpgradeEffect_WallRun(const FObjectInitializer& Obj
 	AddAdditiveModifier(UGSAttributeSet::GetWallRunTimeAttribute());
 	AddPicksModifier(UGSAttributeSet::GetWallRunsAttribute()); // Prompt 81d: one wall run per jump per grant
 }
+
+UGSUpgradeEffect_Momentum::UGSUpgradeEffect_Momentum(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetMomentumAttribute());
+}

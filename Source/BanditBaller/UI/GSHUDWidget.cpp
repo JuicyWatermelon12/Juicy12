@@ -17,6 +17,9 @@
 #include "GSSecondWindComponent.h"
 #include "GSUpgradeComponent.h"
 #include "GSUpgradeIconWidget.h"
+#include "GSCriticalHit.h"
+#include "GSGameplayEffects.h"
+#include "GSUpgradeData.h"
 #include "GSUpgradePool.h"
 #include "GSGameMode.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -1634,6 +1637,19 @@ void UGSHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TryBindGameState();
 
 	UpdateWeaponDisplay();
+	// Prompt 82: the Momentum item's icon is lit while its bonus is above zero (faster than running speed).
+	if (ItemIcons.Num() > 0)
+	{
+		const float MomentumBonus = GSCombat::GetMomentumBonus(BoundAbilitySystem.Get());
+		for (UGSUpgradeIconWidget* Icon : ItemIcons)
+		{
+			const UGSUpgradeData* Item = Icon ? Icon->GetUpgrade() : nullptr;
+			if (Item && Item->Effect && Item->Effect->IsChildOf(UGSUpgradeEffect_Momentum::StaticClass()))
+			{
+				Icon->SetLit(MomentumBonus > 0.f);
+			}
+		}
+	}
 	TickLevelUpFeedback(InDeltaTime);
 	TickXPPopupPairing(InDeltaTime);
 	TickCombo(InDeltaTime);

@@ -151,7 +151,7 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
     `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
   - Since Prompt 76: Raise the Stakes +10% guards in every round that starts after the pick (the specials budget follows); no cap.
-- **Items** (Prompt 78; DA_ItemPool, 10 items since Prompt 81; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
+- **Items** (Prompt 78; DA_ItemPool, 11 items since Prompt 82; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
   rarity gives the Common value x1 / x1.5 / x2 / x3 (the cards' DA_UpgradePool multipliers), whole units +1 / +1 / +2 / +3;
   Legendary-only items only as Legendary. Dash +1 dash charge (movement item, limit 12; the first gives the dash), Extra
   Jump +1 air jump (movement item, limit 12), Floating Shield +1, Piercing Rounds +1, Leech +1 health per kill, Powder Keg
@@ -177,6 +177,12 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     a dash or the ground. A jump pushes off: away at `WallRunPushAwaySpeedScale` 1 × running, up at
     `WallRunPushZVelocity` 0 = the jump's (800), the speed along the wall kept. Tilt `WallRunLeanAngle` 20° about the capsule's centre
     (feet toward the wall, head away; since Prompt 81b) at `WallRunLeanSpeed` 120°/s. Since Prompt 81d: one run per Wall Run grant per jump (attribute `WallRuns`), on any wall, the same one included, refilled on landing; a run on the wall just left (a run's end or a kick off it) waits `WallRunReattachDelay` 0.3 s (another wall: none).
+  - **Momentum** (Prompt 82; `DA_Upgrade_Momentum`, `GE_Upgrade_Momentum`, attribute `Momentum`): +2% damage per 1 m/s
+    the player moves (flat) faster than their current MoveSpeed (`BaseValue` 0.02, `DisplayScale` 100; × the rarity
+    multiplier; grants add up), no limit, a movement item (not one of the slot machines' first items). On every source of
+    the player's damage, × the Damage stat, read at each hit; running gives nothing (the bonus comes from slides, hops,
+    ramps, the dash, wall runs). The HUD item icon is lit (frame `LitFrameColor` (1, 0.95, 0.45), icon tint `LitIconTint`
+    (1.8, 1.7, 1.2), on WBP_UpgradeIcon's class defaults) while the bonus is above zero.
 - **Slot machines** (Prompt 79; `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`; `MachineClass`
   BP_GSSlotMachine): `MachineCount` 5 per run on the run map's event spots (one per suit quarter first), `MinSpacing` 80 m
   where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Bets`, low / mid / high): `StartPrice`

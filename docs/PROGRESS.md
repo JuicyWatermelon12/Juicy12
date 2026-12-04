@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Wall run diagonal start" (Prompt 81e), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Momentum" (Prompt 82), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -20,16 +20,16 @@ and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards
 Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77), items (78: the seven
 abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
 first gambling event and the only source of items; they end the cards-and-items block), then the new movement items:
-Wall Kick (80) and Wall Run (81). The game starts in the hub
+Wall Kick (80), Wall Run (81) and Momentum (82). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 81, 81d and 81e ran the Movement and Items tests, 81b and 81c the Movement tests (all pass).
+(Prompt 77's run cash). Prompt 82 ran the Items tests, `Balance.TimeToKill` and `Upgrades.StatUpgrades` (all pass).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-82. **Momentum.** 83. **Trample.**
+83. **Trample.**
 - **Then** the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
   roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
@@ -65,6 +65,9 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   camera close to the wall it can sit tight against it (the camera wasn't changed); a run along a wall that curves away
   or has gaps ends there; enemies under the run don't stop it; the run is set locally (`TODO(co-op)`: not predicted);
   the start check runs 48 rays a frame while airborne with the item.
+- **Momentum (Prompt 82):** the bonus has no cap (a dash or a long slide-hop chain at 18 m/s: +18% per Common); a
+  projectile's or a thrown stick's hit reads the speed when it lands, not when it left; the item's HUD icon is lit by a
+  tint and frame color only (no animation or sound); no run-summary line for the extra damage.
 - **Crowd:** the touch hit is one crowd hit every 0.5 s, not timed to the attack loop; guards bunch at a roof's 4 m ramp;
   a death is a tip-over and fade from the loop's first frame; no motion vectors on the instances; a breather round's
   queued guards arrive after it; Dynamite's neighbour count over a big crowd is the likely worst-frame cost; unexplained
@@ -142,33 +145,13 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   or into it, the character runs along it at its height and whole speed; a jump pushes
   off (no Wall Kick, no air jump); input away from the wall (W+A or A with it on the right) steps off with a sidestep
   (81c); one run per Wall Run grant per jump, the same wall included (0.3 s after leaving it), refilled on landing (81d); the run cycle with a tilt (feet toward the wall, 81b).
+- **Momentum** (Prompt 82): an item (+2% damage per m/s over running speed per Common, × rarity, adding up; no limit; a
+  movement item); on every source of the player's damage, × the Damage stat, read at each hit; its HUD icon lights up.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 81c — Wall run sidestep
-The user felt stuck to the wall: only a jump or the end of the time took them off it. They chose (asked first): any move
-input pointing away from the wall ends the run, judged on the world direction of the input (camera-relative, as movement
-is), with a small sidestep away.
-- **The sidestep** (`AGSCharacter::TickWallRun`, `IsWallRunLeaveInput`): while running, move input that points away from
-  the wall (toward its normal) and more than `WallRunLeaveAngle` 30° off the run direction ends the run ("Leave"). With the
-  camera behind the player that is W+A or A alone for a wall on the right, W+D or D for one on the left; the gamepad stick
-  the same. The player leaves at the speed along the wall plus `WallRunLeaveSpeedScale` 0.5 × the running speed away from
-  it, with no lift, then falls as normal. It uses no Wall Kick, no air jump and no push-off. The wall stays blocked until
-  landing or another wall, as for any end of a run.
-- A run doesn't start with the input already pointing that far away from the wall (it would step off at once).
-- Unchanged: holding the input along the wall or a little toward it keeps running; letting go or turning back past 80°
-  still ends it with no sidestep; a jump still pushes off.
-- **Test changed:** `Movement.WallRun` gets check 5: W+A (away from the wall) 0.3 s into a run ends it with the sidestep.
-  Measured: "Leave", velocity (883, −457, −14) against a running speed of 900, nothing else used.
-- **Tests run:** Movement (3): all pass.
-- **PIE check** (the Strip, the Diamonds corner tower's plaza face, the wall on the player's left, a Legendary Wall Run):
-  0.35 s into the run the input turned to forward-right (W+D); the run ended ("Leave") and the player moved 2.7 m off
-  the wall while falling and landed.
-- **Decided here, to confirm:** the 30° and the half running speed are in `DA_PlayerMovementSettings` (`WallRunLeaveAngle`,
-  `WallRunLeaveSpeedScale`); the stepped-off wall stays blocked until landing or another wall.
 
 ### Prompt 81d — Wall run per item
 The user wanted to go back to the same wall and run it again after jumping off, stepping off or kicking off it, when
@@ -217,3 +200,38 @@ that whole speed along the wall; input up to 70° into the wall; for every start
   the same moves before the fix).
 - **Decided here, to confirm:** the 70° approach limit (`WallRunMaxApproachAngle`); a run started from a slower diagonal
   approach after a slide-hop keeps the whole hop speed along the wall.
+
+### Prompt 82 — Momentum
+A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
+- **The item** (`DA_Upgrade_Momentum`, a copy of Wall Run's data): "Momentum", "+{Value}% damage per m/s over running
+  speed" (`BaseValue` 0.02, `DisplayScale` 100: "+2%"), × the rarity multiplier, grants add up, no limit, a movement item.
+  Effect `GE_Upgrade_Momentum` (`UGSUpgradeEffect_Momentum`: additive on the new attribute `Momentum`). DA_ItemPool holds
+  11 items.
+- **The bonus** (`GSCombat::GetMomentumBonus` / `GetMomentumMultiplier`, `Combat/GSCriticalHit`): Momentum × every 1 m/s
+  the player's avatar moves (flat) faster than their current MoveSpeed attribute, so plain running gives nothing (the Move
+  Speed card raises the bar too); slides, hops, ramps, the dash and wall runs give it.
+- **Where it applies:** where every hit lands, at that moment, so the speed is read when the hit lands (a bullet, a card or
+  a stick in flight uses the speed at impact): `UGSAttributeSet::PostGameplayEffectExecute` multiplies the incoming damage
+  by the attacker's multiplier (from the effect's instigator ASC; never for damage to oneself) before the shields and
+  Armor, and `UGSCrowdSubsystem::DamageCop` does the same for a light guard. So every source of the player's damage gets
+  it (the gun, the seven weapons, Powder Keg, Spiked Jacket), × the Damage stat already in the amount; crits multiply as
+  before. Enemies have no Momentum (×1). The damage numbers and run stats show the boosted amount.
+- **HUD:** `UGSUpgradeIconWidget::SetLit` (a bright frame and icon tint, `LitFrameColor`, `LitIconTint`); the HUD lights
+  the Momentum item's icon every frame while the bonus is above zero.
+- **Debug:** `gs.Item.Grant Momentum [Rarity]`.
+- **Test** `Items.Momentum` (three checks, see `docs/reference/tests.md`). Measured: pistol 45 and Dynamite 40 without the
+  item, standing; the same standing and at running speed with one Momentum; at 9 m/s over running speed 53.10 (×1.180) and
+  47.20 (×1.180); with two, 61.20 and 54.40 (×1.360).
+- **Tests run:** Items (3), `Balance.TimeToKill` and `Upgrades.StatUpgrades`, while working and once before the commit: all
+  pass. No test changed.
+- **PIE check** (L_Town_Graybox, its centre target dummy, one Common Momentum, an editor script holding the input, the
+  slide key and jumping on each landing): a pistol hit standing 35 m away dealt 45; then a slide-hop chain toward it reached
+  1,800 cm/s (9 m/s over running), and a hit 25 m away dealt 53.1 (×1.18). The first tries on the Strip had no target
+  (neither Python nor `summon` could place a dummy there), so the check moved to the town, which has dummies.
+- **Decided here, to confirm:**
+  - The multiplier is applied where the hit lands (the attribute set and `DamageCop`), not where each weapon computes its
+    damage, so the speed is the one at impact, and every source, the Spiked Jacket and Powder Keg included, gets it
+    without changes to each weapon.
+  - It multiplies the hit before a riot shield or Armor (on an enemy: none; Armor is the player's only).
+  - The bar is the current MoveSpeed (the Move Speed card included), as the prompt says.
+  - The icon lights by color only; no "Momentum +X%" readout on the HUD.

@@ -540,3 +540,13 @@ class BANDITBALLER_API UGSUpgradeEffect_WallRun : public UGSUpgradeEffect
 public:
 	UGSUpgradeEffect_WallRun(const FObjectInitializer& ObjectInitializer);
 };
+
+/** Prompt 82, the Momentum item: +0.02 Momentum (+2% damage per m/s over running speed) per Common grant (GE_Upgrade_Momentum). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Momentum : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Momentum(const FObjectInitializer& ObjectInitializer);
+};

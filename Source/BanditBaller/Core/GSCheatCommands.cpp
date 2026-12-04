@@ -231,7 +231,7 @@ namespace GSCheats
 
 	FAutoConsoleCommandWithWorldAndArgs ItemGrantCommand(
 		TEXT("gs.Item.Grant"),
-		TEXT("Prompt 78: grant an item (DA_ItemPool: Dash, ExtraJump, WallKick, WallRun, FloatingShield, PiercingRounds, Leech, PowderKeg, SecondWind, SpikedJacket) at a rarity (a limit cuts it; Second Wind only as Legendary). Usage: gs.Item.Grant <Name> [Rarity=Common]"),
+		TEXT("Prompt 78: grant an item (DA_ItemPool: Dash, ExtraJump, WallKick, WallRun, Momentum, FloatingShield, PiercingRounds, Leech, PowderKeg, SecondWind, SpikedJacket) at a rarity (a limit cuts it; Second Wind only as Legendary). Usage: gs.Item.Grant <Name> [Rarity=Common]"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("ItemGrant"), Args, World); }),
 		ECVF_Cheat);
 

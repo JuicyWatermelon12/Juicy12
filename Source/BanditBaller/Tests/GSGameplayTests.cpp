@@ -23857,4 +23857,160 @@ bool FGSMovementWallRunRepeatTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Momentum (Prompt 82): +2% damage per m/s over running speed per Common, read at each hit, on every source
+// ---------------------------------------------------------------------------
+
+namespace GSMomentumTests
+{
+	struct FMomentumState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		FVector Home = FVector::ZeroVector;
+		float HealthBefore = 0.f;
+		/** Pistol: 0 no item standing, 1 item standing, 2 item running, 3 one Common +9 m/s, 4 two Commons +9 m/s. */
+		float Pistol[5] = { 0.f, 0.f, 0.f, 0.f, 0.f };
+		/** Dynamite: 0 no item standing, 1 item standing, 3 one Common +9 m/s, 4 two Commons +9 m/s. */
+		float Dynamite[5] = { 0.f, 0.f, 0.f, 0.f, 0.f };
+		float BonusAtShot = 0.f;
+	};
+
+	/** Moving sideways (+Y) at SpeedOver cm/s above running speed (Flying: no braking, no gravity), or standing (SpeedOver < 0). */
+	void SetMomentumTestSpeed(float SpeedOver)
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		if (SpeedOver < 0.f)
+		{
+			CMC->Velocity = FVector::ZeroVector;
+			return;
+		}
+		CMC->SetMovementMode(MOVE_Flying);
+		const float Run = GetAttr(UGSAttributeSet::GetMoveSpeedAttribute());
+		CMC->Velocity = FVector(0.f, Run + SpeedOver, 0.f);
+	}
+
+	/** Enqueue: back home standing, aim at the cop, then one pistol shot at SpeedOver; its damage into S->Pistol[Slot]. */
+	void MomentumPistolShot(FAutomationTestBase* Test, TSharedRef<FMomentumState> S, float SpeedOver, int32 Slot)
+	{
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(S->Home, Player->GetActorRotation());
+			if (S->Cop.IsValid())
+			{
+				AimAt(*S->Cop);
+			}
+		});
+		WaitWorldSeconds(Test, 0.6); // the camera swings round; the pistol is ready again
+		Step([S, SpeedOver]()
+		{
+			if (!S->Cop.IsValid())
+			{
+				return;
+			}
+			AimAt(*S->Cop);
+			S->HealthBefore = S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+			SetMomentumTestSpeed(SpeedOver);
+			S->BonusAtShot = GSCombat::GetMomentumBonus(GetPlayerASC());
+			GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Fire);
+			GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Fire);
+		});
+		WaitUntil(Test, TEXT("the shot to land"), [S, SpeedOver]()
+		{
+			if (!S->Cop.IsValid())
+			{
+				return true;
+			}
+			SetMomentumTestSpeed(SpeedOver); // the speed held until the hit
+			return S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) < S->HealthBefore;
+		}, 2.0);
+		Step([S, Slot]()
+		{
+			S->Pistol[Slot] = S->Cop.IsValid() ? S->HealthBefore - S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+			SetMomentumTestSpeed(-1.f);
+		});
+	}
+
+	/** One Dynamite blast (40 damage) on the cop at SpeedOver; its damage into S->Dynamite[Slot]. */
+	void MomentumDynamiteBlast(TSharedRef<FMomentumState> S, float SpeedOver, int32 Slot)
+	{
+		AGSEnemyCharacter* Cop = S->Cop.Get();
+		if (!Cop)
+		{
+			return;
+		}
+		const float Before = Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		SetMomentumTestSpeed(SpeedOver);
+		GetDynamite()->ExplodeAt(Cop->GetActorLocation(), 300.f, 40.f, FGSTarget::FromEnemy(Cop));
+		S->Dynamite[Slot] = Before - Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		SetMomentumTestSpeed(-1.f);
+		GetPlayer()->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsMomentumTest, "BanditBaller.Items.Momentum", GSTests::TestFlags)
+bool FGSItemsMomentumTest::RunTest(const FString& Parameters)
+{
+	using namespace GSMomentumTests;
+	TSharedRef<FMomentumState> S = MakeShared<FMomentumState>();
+	BeginPIE(this);
+
+	// A tough frozen guard 8 m in front; no XP (no level-up pause).
+	Step([S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		AGSCharacter* Player = GetPlayer();
+		S->Home = Player->GetActorLocation();
+		S->Cop = SpawnToughCop(S->Home + Player->GetActorForwardVector() * 800.f);
+	});
+	WaitFrames(this, 5);
+
+	// No Momentum yet: the normal pistol hit and Dynamite blast, standing.
+	MomentumPistolShot(this, S, -1.f, 0);
+	Step([S]() { MomentumDynamiteBlast(S, -1.f, 0); });
+	Step([]() { GrantItemTimes(TEXT("Momentum")); });
+	// 1) One Common Momentum, standing and at running speed: the normal damage.
+	MomentumPistolShot(this, S, -1.f, 1);
+	MomentumPistolShot(this, S, 0.f, 2);
+	Step([S]() { MomentumDynamiteBlast(S, -1.f, 1); });
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Normal: pistol %.2f, Dynamite %.2f; one Momentum standing: pistol %.2f, Dynamite %.2f; at running speed: pistol %.2f"),
+			S->Pistol[0], S->Dynamite[0], S->Pistol[1], S->Dynamite[1], S->Pistol[2]));
+		TestTrue(TEXT("1) Standing or running, a hit deals its normal damage (one Momentum held)"),
+			S->Pistol[0] > 0.f && S->Dynamite[0] > 0.f && FMath::IsNearlyEqual(S->Pistol[1], S->Pistol[0], 0.01f)
+			&& FMath::IsNearlyEqual(S->Pistol[2], S->Pistol[0], 0.01f) && FMath::IsNearlyEqual(S->Dynamite[1], S->Dynamite[0], 0.01f));
+	});
+
+	// 2) One Common, 9 m/s over running speed: +18%, the pistol and Dynamite.
+	MomentumPistolShot(this, S, 900.f, 3);
+	Step([S]() { MomentumDynamiteBlast(S, 900.f, 3); });
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("One Momentum at +9 m/s (bonus %.3f at the shot): pistol %.2f (x%.3f), Dynamite %.2f (x%.3f)"), S->BonusAtShot,
+			S->Pistol[3], S->Pistol[3] / FMath::Max(S->Pistol[0], 0.01f), S->Dynamite[3], S->Dynamite[3] / FMath::Max(S->Dynamite[0], 0.01f)));
+		TestTrue(TEXT("2) One Common Momentum at 9 m/s over running speed: a hit deals 18% more (pistol and Dynamite)"),
+			FMath::IsNearlyEqual(S->Pistol[3], S->Pistol[0] * 1.18f, S->Pistol[0] * 0.005f) && FMath::IsNearlyEqual(S->Dynamite[3], S->Dynamite[0] * 1.18f, S->Dynamite[0] * 0.005f));
+	});
+
+	// 3) Two Commons: +36%.
+	Step([]() { GrantItemTimes(TEXT("Momentum")); });
+	MomentumPistolShot(this, S, 900.f, 4);
+	Step([S]() { MomentumDynamiteBlast(S, 900.f, 4); });
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Two Momentum at +9 m/s: pistol %.2f (x%.3f), Dynamite %.2f (x%.3f)"), S->Pistol[4], S->Pistol[4] / FMath::Max(S->Pistol[0], 0.01f),
+			S->Dynamite[4], S->Dynamite[4] / FMath::Max(S->Dynamite[0], 0.01f)));
+		TestTrue(TEXT("3) Two Commons: 36% more"),
+			FMath::IsNearlyEqual(S->Pistol[4], S->Pistol[0] * 1.36f, S->Pistol[0] * 0.005f) && FMath::IsNearlyEqual(S->Dynamite[4], S->Dynamite[0] * 1.36f, S->Dynamite[0] * 0.005f));
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

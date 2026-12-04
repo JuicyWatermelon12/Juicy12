@@ -49,6 +49,7 @@ from docs/PROGRESS.md in Prompt 67c.)
 | WallKicks | Prompt 80 (the Wall Kick item): wall kicks per jump. In the air, the jump input with a steep wall in reach kicks off it before any air jump (`AGSCharacter::TryWallKick`); kicks reset on landing. Default 0, min 0. Not replicated. |
 | WallRunTime | Prompt 81 (the Wall Run item): seconds of wall run on top of `DA_PlayerMovementSettings.WallRunBaseTime` (1 s), +0.5 per Common grant, so one grant runs 1.5 s; 0 = no wall run (`AGSCharacter::GetWallRunDuration`). Default 0, min 0. Not replicated. |
 | WallRuns | Prompt 81d (the Wall Run item): wall runs per jump, +1 per grant (`GE_Upgrade_WallRun`'s picks modifier); runs started since landing are counted by `AGSCharacter` and reset on landing. Default 0, min 0. Not replicated. |
+| Momentum | Prompt 82 (the Momentum item): extra damage per 1 m/s the player moves (flat) faster than their MoveSpeed, +0.02 (2%) per Common grant × rarity. Read at each hit by `GSCombat::GetMomentumMultiplier` (1 + Momentum × m/s over running speed) where damage lands: `UGSAttributeSet` for GE_Damage on a full enemy, `UGSCrowdSubsystem::DamageCop` for a light guard. Default 0, min 0. Not replicated. |
 | IncomingDamage | Meta attribute: GE_Damage writes it, the set converts it to Health loss and records the instigator. |
 
 **Gameplay tags** (native, `Abilities/GSGameplayTags.*`; none in config):
@@ -107,6 +108,7 @@ from docs/PROGRESS.md in Prompt 67c.)
 | `GE_Upgrade_SpikedJacket` | `UGSUpgradeEffect_SpikedJacket` | Prompt 78 (an item): Additive total on SpikedJacket (+15 per Common grant). |
 | `GE_Upgrade_WallKick` | `UGSUpgradeEffect_WallKick` | Prompt 80 (an item): Additive total on WallKicks (+1 per Common grant; whole units). |
 | `GE_Upgrade_WallRun` | `UGSUpgradeEffect_WallRun` | Prompt 81 (an item): Additive total on WallRunTime (+0.5 s per Common grant, × the rarity multiplier); since Prompt 81d also +1 WallRuns per grant (Data.UpgradePicks). |
+| `GE_Upgrade_Momentum` | `UGSUpgradeEffect_Momentum` | Prompt 82 (an item): Additive total on Momentum (+0.02 per Common grant, × the rarity multiplier). |
 
 Since Prompt 78 `GE_Upgrade_DashCharge`, `_ExtraJump`, `_FloatingShield`, `_PiercingRounds`, `_Leech`, `_PowderKeg`, `_SecondWind` and `_SpikedJacket` (and since Prompts 80–81 `_WallKick` and `_WallRun`) are item effects: UGSItemComponent (on the PlayerState) applies them with the same SetByCaller totals as the upgrades (`UGSUpgradeComponent::ApplyStackEffect`).
 | (native, no asset) | `UGSHealEffect` | Instant; Health + SetByCaller `Data.Heal`, clamped to MaxHealth. AGSGameMode::AwardHealthPickup applies it when a health orb is collected (DA_CashSettings `HealthOrbHealEffect` can replace it). |

@@ -1840,3 +1840,26 @@ The user saw the body tilt the wrong way during a wall run: the head into the wa
 - **Decided here, to confirm:** the pivot is the capsule's centre, so at 20° the feet come about 30 cm toward the wall
   (still clear of it: the capsule's side runs 0–60 cm off the wall).
 
+
+### Prompt 81c — Wall run sidestep
+The user felt stuck to the wall: only a jump or the end of the time took them off it. They chose (asked first): any move
+input pointing away from the wall ends the run, judged on the world direction of the input (camera-relative, as movement
+is), with a small sidestep away.
+- **The sidestep** (`AGSCharacter::TickWallRun`, `IsWallRunLeaveInput`): while running, move input that points away from
+  the wall (toward its normal) and more than `WallRunLeaveAngle` 30° off the run direction ends the run ("Leave"). With the
+  camera behind the player that is W+A or A alone for a wall on the right, W+D or D for one on the left; the gamepad stick
+  the same. The player leaves at the speed along the wall plus `WallRunLeaveSpeedScale` 0.5 × the running speed away from
+  it, with no lift, then falls as normal. It uses no Wall Kick, no air jump and no push-off. The wall stays blocked until
+  landing or another wall, as for any end of a run.
+- A run doesn't start with the input already pointing that far away from the wall (it would step off at once).
+- Unchanged: holding the input along the wall or a little toward it keeps running; letting go or turning back past 80°
+  still ends it with no sidestep; a jump still pushes off.
+- **Test changed:** `Movement.WallRun` gets check 5: W+A (away from the wall) 0.3 s into a run ends it with the sidestep.
+  Measured: "Leave", velocity (883, −457, −14) against a running speed of 900, nothing else used.
+- **Tests run:** Movement (3): all pass.
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, the wall on the player's left, a Legendary Wall Run):
+  0.35 s into the run the input turned to forward-right (W+D); the run ended ("Leave") and the player moved 2.7 m off
+  the wall while falling and landed.
+- **Decided here, to confirm:** the 30° and the half running speed are in `DA_PlayerMovementSettings` (`WallRunLeaveAngle`,
+  `WallRunLeaveSpeedScale`); the stepped-off wall stays blocked until landing or another wall.
+

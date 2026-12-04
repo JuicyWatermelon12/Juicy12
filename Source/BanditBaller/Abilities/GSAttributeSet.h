@@ -376,6 +376,15 @@ public:
 	FGameplayAttributeData WallRuns;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallRuns)
 
+	/**
+	 * Prompt 82 (the Momentum item): extra damage per 1 m/s the player moves faster than their MoveSpeed (0.02 = +2% per
+	 * m/s per Common grant), read at each hit (GSCombat::GetMomentumMultiplier). Default 0, clamped to >= 0.
+	 * TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Momentum;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Momentum)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

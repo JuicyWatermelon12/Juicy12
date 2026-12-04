@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GameFramework/PlayerState.h"
 #include "GameplayEffectExtension.h"
 #include "GSEnemyCharacter.h"
@@ -52,6 +53,7 @@ UGSAttributeSet::UGSAttributeSet()
 	InitWallKicks(0.f);
 	InitWallRunTime(0.f);
 	InitWallRuns(0.f);
+	InitMomentum(0.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -113,7 +115,8 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetSpikedJacketAttribute()
 		|| Attribute == GetWallKicksAttribute()
 		|| Attribute == GetWallRunTimeAttribute()
-		|| Attribute == GetWallRunsAttribute())
+		|| Attribute == GetWallRunsAttribute()
+		|| Attribute == GetMomentumAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}
@@ -168,6 +171,13 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 		// here) -> a ready Floating Shield cancels the whole hit -> Armor takes its share of what reaches Health (Prompt 74)
 		// -> Health -> Second Wind if the hit would kill.
 		const AGSPlayerState* OwnerPS = Cast<AGSPlayerState>(GetOwningActor());
+		// Prompt 82, Momentum: the attacker's speed over running speed at this moment, on every source of a player's damage
+		// (1 for enemies, who have no Momentum, and for damage to oneself). On top of the Damage stat already in the amount.
+		const UAbilitySystemComponent* AttackerASC = Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent();
+		if (LocalDamage > 0.f && AttackerASC && AttackerASC != &Data.Target)
+		{
+			LocalDamage *= GSCombat::GetMomentumMultiplier(AttackerASC);
+		}
 		if (LocalDamage > 0.f)
 		{
 			UGSShieldComponent* ShieldComponent = OwnerPS ? OwnerPS->GetShieldComponent() : nullptr;
