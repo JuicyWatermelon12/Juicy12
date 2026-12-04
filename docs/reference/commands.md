@@ -32,6 +32,9 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Bookie.Show [0\|1]` | Prompt 86: mark this run's bookies (a 30 m cylinder in the quarter's colour over each, with its number and bet prices; no argument toggles) and list them with their position, distance and their three offers (stake, bets taken, challenge, item), or "not rolled yet". |
 | `gs.Bookie.Take <easy\|medium\|hard>` | Prompt 86: take a bet at the bookie nearest the player (any distance, no screen; his offers rolled first if he has none), paid from run cash as the screen does. Refused while a bet runs, without the cash or without an offer. Also `1` / `2` / `3`. |
 | `gs.Bookie.Finish <win\|lose>` | Prompt 86: end the player's running bookie bet now: won gives the offer's item (pop-up), lost keeps nothing; the bookie rolls new offers. |
+| `gs.Poker.Show [0\|1]` | Prompt 87: mark the poker cards on the map (a 20 m cylinder in the quarter's colour with the card) and the hand-in places (30 m), and list them with their position and distance, then the hand and its name. No argument toggles. |
+| `gs.Poker.Give <card>` | Prompt 87: put a card into the poker hand (rank `A`, `2`–`10`, `J`, `Q`, `K` and suit `S` / `H` / `D` / `C`: `AS`, `10H`). Refused with a full hand or a card already held; the same card lying on the map is removed. |
+| `gs.Poker.HandIn` | Prompt 87: hand in a full poker hand now, anywhere: its prize (logged as `[poker]`), an empty hand and eight new cards. |
 | `gs.Run.AddCash <N>` | Prompt 77: add N to the local player's run cash (in a run only; banked when the run ends; not counted as cash earned). |
 | `gs.Profile.Reset` | Wipe the profile: delete the save file, cash 0. |
 | `gs.Profile.Save` | Save the profile now. |

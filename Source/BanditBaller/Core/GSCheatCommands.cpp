@@ -31,6 +31,7 @@
 //   gs.Slots.Show [0|1] / gs.Slots.Spin <low|mid|high> [N]  mark the slot machines / spin at the nearest (Prompt 79)
 //   gs.Blackjack.Show [0|1] / gs.Blackjack.Deck <cards>  mark the blackjack tables / set the next deal's cards (Prompt 85)
 //   gs.Bookie.Show [0|1] / gs.Bookie.Take <easy|medium|hard> / gs.Bookie.Finish <win|lose>  the bookies (Prompt 86)
+//   gs.Poker.Show [0|1] / gs.Poker.Give <card> / gs.Poker.HandIn             the poker hand (Prompt 87)
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -283,6 +284,24 @@ namespace GSCheats
 		TEXT("gs.Bookie.Finish"),
 		TEXT("Prompt 86: end the player's running bookie bet now, won (the item) or lost. Usage: gs.Bookie.Finish <win|lose>"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BookieFinish"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs PokerShowCommand(
+		TEXT("gs.Poker.Show"),
+		TEXT("Prompt 87: mark the poker cards on the map and the hand-in places, and list them with the hand. Usage: gs.Poker.Show [0|1] (no argument toggles)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("PokerShow"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs PokerGiveCommand(
+		TEXT("gs.Poker.Give"),
+		TEXT("Prompt 87: put a card into the poker hand (a free place needed; the same card on the map goes). Usage: gs.Poker.Give <card> (AS, 10H, QD, 7C)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("PokerGive"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs PokerHandInCommand(
+		TEXT("gs.Poker.HandIn"),
+		TEXT("Prompt 87: hand in a full poker hand now, anywhere (the prize, an empty hand, a new deal)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("PokerHandIn"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

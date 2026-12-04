@@ -16,6 +16,12 @@
 #include "GSBookie.h"
 #include "GSBookieBetComponent.h"
 #include "GSBookieSettings.h"
+#include "GSPoker.h"
+#include "GSPokerCard.h"
+#include "GSPokerHandComponent.h"
+#include "GSPokerHandIn.h"
+#include "GSPokerSettings.h"
+#include "GSBlackjack.h"
 #include "GSSlotMachine.h"
 #include "GSSlotMachineSettings.h"
 #include "GSEventSpot.h"
@@ -527,7 +533,7 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 
 	// TODO(co-op): M6 shows the other players who is choosing while the party is paused.
 	// Prompt 79: an open slot machine screen pauses the game too (always).
-	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen() || IsAnyBlackjackTableOpen() || IsAnyBookieOpen(); // Prompt 85: a table too; 86: a bookie
+	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen() || IsAnyBlackjackTableOpen() || IsAnyBookieOpen() || IsAnyPokerScreenOpen(); // Prompt 85: a table too; 86: a bookie; 87: poker
 	if (bWantPause == bPausedForUpgradeChoice)
 	{
 		return;
@@ -542,7 +548,7 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 		bPausedForUpgradeChoice = false;
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] Game %s for the upgrade choice%s."), bPausedForUpgradeChoice ? TEXT("paused") : TEXT("unpaused"),
-		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : IsAnyBlackjackTableOpen() ? TEXT(" / a blackjack table") : IsAnyBookieOpen() ? TEXT(" / a bookie") : TEXT(""));
+		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : IsAnyBlackjackTableOpen() ? TEXT(" / a blackjack table") : IsAnyBookieOpen() ? TEXT(" / a bookie") : IsAnyPokerScreenOpen() ? TEXT(" / a poker screen") : TEXT(""));
 }
 
 void AGSGameMode::SetPlayerLevelForDebug(AGSPlayerState* Player, int32 Level)
@@ -1010,6 +1016,10 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 				{
 					Bets->DropBet(); // Prompt 86: a running bet doesn't outlive its run
 				}
+				if (UGSPokerHandComponent* Poker = MutablePS->GetPokerHandComponent())
+				{
+					Poker->ResetForRun(); // Prompt 87: a new run starts with an empty hand
+				}
 			}
 		}
 	}
@@ -1020,6 +1030,9 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 	PlaceBlackjackTables();
 	// Prompt 86: this run's bookies, on Clubs spots the machines and tables left free.
 	PlaceBookies();
+	// Prompt 87: the poker hand's hand-in places (Hearts) and the first deal of cards, on the spots left free.
+	PlacePokerHandIns();
+	DealPokerCards();
 	// The light cops don't outlive a run (Prompt 61g); the crowd's grid is built now (Prompt 61h: not in the frame round 1
 	// starts, ~130 ms in the town).
 	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
@@ -1064,6 +1077,7 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 				CloseSlotMachine(MutablePS); // Prompt 79: no spins after the run
 				CloseBlackjackTable(MutablePS, true); // Prompt 85: nor deals
 				CloseBookie(MutablePS); // Prompt 86
+				ClosePokerScreen(MutablePS); // Prompt 87
 				if (UGSBookieBetComponent* Bets = MutablePS->GetBookieBetComponent())
 				{
 					Bets->EndBet(false, TEXT("died")); // dying loses the bet
@@ -1680,7 +1694,7 @@ bool AGSGameMode::OpenSlotMachine(AGSPlayerState* Player, AGSSlotMachine* Machin
 	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
 	if (!Player || !IsValid(Machine) || !Pawn || (Health && Health->IsDead()) || !Machine->IsInUseRange(Pawn)
-		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable() || Player->GetActiveBookie())
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->IsAnyCasinoScreenOpen())
 	{
 		return false;
 	}
@@ -1800,7 +1814,7 @@ bool AGSGameMode::OpenBlackjackTable(AGSPlayerState* Player, AGSBlackjackTable* 
 	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
 	if (!Player || !IsValid(Table) || !Pawn || (Health && Health->IsDead()) || !Table->IsInUseRange(Pawn)
-		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable() || Player->GetActiveBookie())
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->IsAnyCasinoScreenOpen())
 	{
 		return false;
 	}
@@ -1927,8 +1941,7 @@ bool AGSGameMode::OpenBookie(AGSPlayerState* Player, AGSBookie* Bookie)
 	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
 	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
 	if (!Player || !IsValid(Bookie) || !Pawn || (Health && Health->IsDead()) || !Bookie->IsInUseRange(Pawn)
-		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine() || Player->GetActiveBlackjackTable()
-		|| Player->GetActiveBookie())
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->IsAnyCasinoScreenOpen())
 	{
 		return false;
 	}
@@ -2017,4 +2030,280 @@ void AGSGameMode::NotifyGunFired(AActor* Shooter)
 			Bets->NotifyGunFired();
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// The poker hand (Prompt 87)
+// ---------------------------------------------------------------------------
+
+namespace
+{
+	/** The spots every placed event stands on (the slot machines, the blackjack tables, the bookies, the hand-in places). */
+	TArray<const AGSEventSpot*> GetPokerUsedSpots(const UWorld* World)
+	{
+		TArray<const AGSEventSpot*> Used;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World)) { Used.Add(Machine->GetSpot()); }
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World)) { Used.Add(Table->GetSpot()); }
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(World)) { Used.Add(Bookie->GetSpot()); }
+		for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World)) { Used.Add(Place->GetSpot()); }
+		return Used;
+	}
+
+	/** Spot's ground (spots sit on flat open ground) and a facing toward the plaza. */
+	FTransform GetPokerSpotTransform(const UWorld* World, const AGSEventSpot* Spot)
+	{
+		FVector Location = Spot->GetActorLocation();
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSPokerGround), false);
+		if (World->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 300.f), Location - FVector(0.f, 0.f, 500.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			Location = Hit.ImpactPoint;
+		}
+		const FVector ToCentre = FVector(-Location.X, -Location.Y, 0.f);
+		const FRotator Rotation = ToCentre.SizeSquared() > FMath::Square(500.f) ? ToCentre.Rotation() : Spot->GetActorRotation();
+		return FTransform(Rotation, Location);
+	}
+}
+
+void AGSGameMode::PlacePokerHandIns()
+{
+	UWorld* World = GetWorld();
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			ClosePokerScreen(Cast<AGSPlayerState>(PS));
+		}
+	}
+	for (AGSPokerHandIn* Old : AGSPokerHandIn::GetAll(World))
+	{
+		Old->Destroy();
+	}
+	const UGSPokerSettings* Settings = GetPokerSettings();
+	const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+	if (!Settings || !Settings->HandInClass || Settings->HandInCount <= 0 || Spots.IsEmpty())
+	{
+		return;
+	}
+	const TArray<AGSEventSpot*> Picked = AGSEventSpot::PickFreeInQuarter(Spots, GetPokerUsedSpots(World), RunStream, Settings->HandInCount,
+		Settings->HandInMinSpacing, Settings->HandInQuarter);
+	FString Placed;
+	for (int32 i = 0; i < Picked.Num(); ++i)
+	{
+		const FTransform Transform = GetPokerSpotTransform(World, Picked[i]);
+		AGSPokerHandIn* Place = World->SpawnActorDeferred<AGSPokerHandIn>(Settings->HandInClass, Transform, nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Place)
+		{
+			continue;
+		}
+		Place->InitHandIn(Settings, Picked[i], i + 1);
+		Place->FinishSpawning(Transform);
+		Placed += FString::Printf(TEXT("%s%s at (%.0f, %.0f)"), Placed.IsEmpty() ? TEXT("") : TEXT(", "), *Place->Describe(), Transform.GetLocation().X,
+			Transform.GetLocation().Y);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] %d hand-in place(s): %s"), Picked.Num(), *Placed);
+}
+
+void AGSGameMode::DealPokerCards()
+{
+	UWorld* World = GetWorld();
+	for (AGSPokerCard* Old : AGSPokerCard::GetAll(World))
+	{
+		Old->Destroy();
+	}
+	const UGSPokerSettings* Settings = GetPokerSettings();
+	const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+	if (!Settings || !Settings->CardClass || Settings->CardsPerQuarter <= 0 || Spots.IsEmpty())
+	{
+		return;
+	}
+	// One fresh deck on the run stream; the cards are drawn from its top, so a deal never repeats a card.
+	TArray<uint8> Deck = GSBlackjack::MakeDeck();
+	GSBlackjack::Shuffle(Deck, RunStream);
+	TArray<const AGSEventSpot*> Used = GetPokerUsedSpots(World);
+	int32 Next = 0;
+	FString Dealt;
+	for (const EGSQuarter Suit : { EGSQuarter::Diamonds, EGSQuarter::Hearts, EGSQuarter::Clubs, EGSQuarter::Spades })
+	{
+		const TArray<AGSEventSpot*> Picked = AGSEventSpot::PickFreeInQuarter(Spots, Used, RunStream, Settings->CardsPerQuarter, Settings->CardMinSpacing, Suit);
+		for (AGSEventSpot* Spot : Picked)
+		{
+			Used.Add(Spot);
+			if (!Deck.IsValidIndex(Next))
+			{
+				break;
+			}
+			const FTransform Transform = GetPokerSpotTransform(World, Spot);
+			AGSPokerCard* Card = World->SpawnActorDeferred<AGSPokerCard>(Settings->CardClass, Transform, nullptr, nullptr,
+				ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			if (!Card)
+			{
+				continue;
+			}
+			Card->InitCard(Settings, Spot, Deck[Next++]);
+			Card->FinishSpawning(Transform);
+			Dealt += FString::Printf(TEXT("%s%s at (%.0f, %.0f)"), Dealt.IsEmpty() ? TEXT("") : TEXT(", "), *Card->Describe(), Transform.GetLocation().X,
+				Transform.GetLocation().Y);
+		}
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] dealt %d card(s): %s"), Next, *Dealt);
+}
+
+bool AGSGameMode::PickUpPokerCard(AGSPlayerState* Player, AGSPokerCard* Card)
+{
+	const UGSPokerSettings* Settings = GetPokerSettings();
+	UGSPokerHandComponent* Hand = Player ? Player->GetPokerHandComponent() : nullptr;
+	if (!Settings || !Hand || !IsValid(Card) || Hand->GetCards().Num() >= Settings->HandSize)
+	{
+		return false;
+	}
+	const uint8 Value = Card->GetCard();
+	Hand->AddCard(Value);
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] %s picked up %s: %d card(s), %s."), *Player->GetName(), *Card->Describe(), Hand->GetCards().Num(),
+		*GSPoker::GetHandName(Hand->GetBestHand()));
+	Card->Destroy();
+	return true;
+}
+
+bool AGSGameMode::OpenPokerSwap(AGSPlayerState* Player, AGSPokerCard* Card)
+{
+	const UGSPokerSettings* Settings = GetPokerSettings();
+	UGSPokerHandComponent* Hand = Player ? Player->GetPokerHandComponent() : nullptr;
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	if (!Settings || !Hand || !IsValid(Card) || Hand->GetCards().Num() < Settings->HandSize || Player->IsAnyCasinoScreenOpen()
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver))
+	{
+		return false;
+	}
+	const UGSUpgradeComponent* Upgrades = Player->GetUpgradeComponent();
+	if (Upgrades && Upgrades->HasOpenOffer())
+	{
+		return false;
+	}
+	Hand->SetOpenScreen(EGSPokerScreen::Swap, Card);
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] %s: swap screen for %s."), *Player->GetName(), *Card->Describe());
+	UpdateUpgradeChoicePause();
+	return true;
+}
+
+bool AGSGameMode::SwapPokerCard(AGSPlayerState* Player, int32 DropIndex)
+{
+	UGSPokerHandComponent* Hand = Player ? Player->GetPokerHandComponent() : nullptr;
+	AGSPokerCard* Card = Hand && Hand->GetOpenScreen() == EGSPokerScreen::Swap ? Cast<AGSPokerCard>(Hand->GetScreenTarget()) : nullptr;
+	if (!Card || !Hand->GetCards().IsValidIndex(DropIndex))
+	{
+		return false;
+	}
+	const FString Taken = Card->Describe();
+	const uint8 Dropped = Hand->ReplaceCard(DropIndex, Card->GetCard());
+	Card->SetCard(Dropped); // the dropped card lies where the new one was
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] %s swapped: took %s, left %s there; %s."), *Player->GetName(), *Taken, *Card->Describe(),
+		*GSPoker::GetHandName(Hand->GetBestHand()));
+	ClosePokerScreen(Player);
+	return true;
+}
+
+bool AGSGameMode::OpenPokerHandIn(AGSPlayerState* Player, AGSPokerHandIn* Place)
+{
+	const UGSPokerSettings* Settings = GetPokerSettings();
+	UGSPokerHandComponent* Hand = Player ? Player->GetPokerHandComponent() : nullptr;
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	if (!Settings || !Hand || !IsValid(Place) || Hand->GetCards().Num() < Settings->HandSize || Player->IsAnyCasinoScreenOpen()
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver))
+	{
+		return false;
+	}
+	const UGSUpgradeComponent* Upgrades = Player->GetUpgradeComponent();
+	if (Upgrades && Upgrades->HasOpenOffer())
+	{
+		return false;
+	}
+	Hand->SetOpenScreen(EGSPokerScreen::HandIn, Place);
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] %s: hand-in screen at %s (%s)."), *Player->GetName(), *Place->Describe(), *GSPoker::GetHandName(Hand->GetBestHand()));
+	UpdateUpgradeChoicePause();
+	return true;
+}
+
+bool AGSGameMode::HandInPokerHand(AGSPlayerState* Player, FGSPokerHandInResult& OutResult)
+{
+	OutResult = FGSPokerHandInResult();
+	const UGSPokerSettings* Settings = GetPokerSettings();
+	UGSPokerHandComponent* Hand = Player ? Player->GetPokerHandComponent() : nullptr;
+	if (!Settings || !Hand || Hand->GetCards().Num() < Settings->HandSize)
+	{
+		return false;
+	}
+	OutResult.Cards = Hand->GetCards();
+	OutResult.Hand = Hand->GetBestHand();
+	UGSItemComponent* Items = Player->GetItemComponent();
+	const UGSItemPool* Pool = GetItemPool();
+	FString Given;
+	if (const FGSPokerPrize* Prize = Settings->GetPrize(OutResult.Hand))
+	{
+		for (int32 i = 0; i < Prize->Count; ++i)
+		{
+			const UGSUpgradeData* Item = Pool && Items ? Pool->PickPrize(RunStream, *Items, Prize->Rarity) : nullptr;
+			const float Value = Item ? Items->GrantItem(Item, Prize->Rarity, TEXT("Poker")) : 0.f;
+			if (Item && Value > 0.f)
+			{
+				OutResult.Items.Add(Item);
+				OutResult.Rarities.Add(Prize->Rarity);
+				Given += FString::Printf(TEXT("%s%s %s (%s)"), Given.IsEmpty() ? TEXT("") : TEXT(", "), *UGSUpgradeData::GetRarityName(Prize->Rarity),
+					*GetNameSafe(Item), *Item->FormatValue(Value));
+			}
+			else
+			{
+				OutResult.Cash += Settings->NoItemCash; // every item at its limit
+			}
+		}
+	}
+	if (OutResult.Cash > 0)
+	{
+		Player->AddRunCash(OutResult.Cash, TEXT("Poker"));
+	}
+	if (UGSRunStats* Stats = GetRunStats())
+	{
+		Stats->RecordPokerHandIn(static_cast<int32>(OutResult.Hand));
+	}
+	FString Cards;
+	for (const uint8 Card : OutResult.Cards)
+	{
+		Cards += GSBlackjack::GetCardName(Card) + TEXT(" ");
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[poker] %s handed in %s(%s) -> %s%s"), *Player->GetName(), *Cards, *GSPoker::GetHandName(OutResult.Hand),
+		Given.IsEmpty() ? TEXT("no item") : *Given, OutResult.Cash > 0 ? *FString::Printf(TEXT(", $%d"), OutResult.Cash) : TEXT(""));
+	Hand->ClearCards();
+	Hand->RecordHandIn(OutResult);
+	DealPokerCards(); // every card still on the map goes; eight new ones from a fresh deck
+	return true;
+}
+
+void AGSGameMode::ClosePokerScreen(AGSPlayerState* Player)
+{
+	UGSPokerHandComponent* Hand = Player ? Player->GetPokerHandComponent() : nullptr;
+	if (!Hand || Hand->GetOpenScreen() == EGSPokerScreen::None)
+	{
+		return;
+	}
+	Hand->SetOpenScreen(EGSPokerScreen::None, nullptr);
+	UpdateUpgradeChoicePause();
+}
+
+bool AGSGameMode::IsAnyPokerScreenOpen() const
+{
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
+			const UGSPokerHandComponent* Hand = GSPS ? GSPS->GetPokerHandComponent() : nullptr;
+			if (Hand && Hand->GetOpenScreen() != EGSPokerScreen::None)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

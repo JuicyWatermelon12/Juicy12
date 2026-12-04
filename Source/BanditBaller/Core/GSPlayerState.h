@@ -17,6 +17,7 @@ class UGSShieldComponent;
 class UGSSecondWindComponent;
 class UGSItemComponent;
 class UGSBookieBetComponent;
+class UGSPokerHandComponent;
 
 /** Prompt 77: run cash changed (new amount, change). */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGSOnRunCashChanged, int32 /*NewRunCash*/, int32 /*Delta*/);
@@ -70,6 +71,12 @@ public:
 
 	/** Prompt 86: the bookie bet (run state; UGSBookieBetComponent). */
 	UGSBookieBetComponent* GetBookieBetComponent() const { return BookieBets; }
+
+	/** Prompt 87: the poker hand (run state; UGSPokerHandComponent). */
+	UGSPokerHandComponent* GetPokerHandComponent() const { return PokerHand; }
+
+	/** Prompt 87: a slot machine, blackjack table, bookie or poker screen is open (they pause the game; one at a time). */
+	bool IsAnyCasinoScreenOpen() const;
 
 	/**
 	 * Prompt 61g, Leech on light cops: count one crowd kill; true on every KillsPerHeal-th (the kill that heals once), the
@@ -154,6 +161,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Casino")
 	TObjectPtr<UGSBookieBetComponent> BookieBets;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Casino")
+	TObjectPtr<UGSPokerHandComponent> PokerHand;
 
 private:
 	FGSAbilitySetGrantedHandles StartupAbilitySetHandles;

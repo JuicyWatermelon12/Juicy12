@@ -23,6 +23,11 @@
 #include "GSBlackjackWidget.h"
 #include "GSBookie.h"
 #include "GSBookieWidget.h"
+#include "GSPokerCard.h"
+#include "GSPokerHandComponent.h"
+#include "GSPokerHandIn.h"
+#include "GSPokerSettings.h"
+#include "GSPokerWidget.h"
 #include "GSUsable.h"
 #include "GSPlayerState.h"
 #include "HAL/IConsoleManager.h"
@@ -118,6 +123,12 @@ void AGSPlayerController::BeginPlay()
 		if (BookieWidget)
 		{
 			BookieWidget->AddToPlayerScreen(5);
+		}
+		// Prompt 87: the poker prompts, the HUD hand and the swap and hand-in screens.
+		PokerWidget = CreateWidget<UGSPokerWidget>(this, PokerWidgetClass ? PokerWidgetClass.Get() : UGSPokerWidget::StaticClass());
+		if (PokerWidget)
+		{
+			PokerWidget->AddToPlayerScreen(5);
 		}
 	}
 }
@@ -432,6 +443,46 @@ bool AGSPlayerController::UseBookie(AGSBookie* Bookie)
 	if (BookieWidget)
 	{
 		BookieWidget->OpenScreen();
+	}
+	return true;
+}
+
+bool AGSPlayerController::UsePokerCard(AGSPokerCard* Card)
+{
+	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
+	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSPokerSettings* Settings = GameMode ? GameMode->GetPokerSettings() : nullptr;
+	const UGSPokerHandComponent* Hand = PS ? PS->GetPokerHandComponent() : nullptr;
+	if (!Card || !Settings || !Hand)
+	{
+		return false;
+	}
+	if (Hand->GetCards().Num() < Settings->HandSize)
+	{
+		return GameMode->PickUpPokerCard(PS, Card);
+	}
+	if (!GameMode->OpenPokerSwap(PS, Card))
+	{
+		return false;
+	}
+	if (PokerWidget)
+	{
+		PokerWidget->OpenScreen();
+	}
+	return true;
+}
+
+bool AGSPlayerController::UsePokerHandIn(AGSPokerHandIn* Place)
+{
+	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
+	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	if (!PS || !Place || !GameMode || !GameMode->OpenPokerHandIn(PS, Place))
+	{
+		return false;
+	}
+	if (PokerWidget)
+	{
+		PokerWidget->OpenScreen();
 	}
 	return true;
 }

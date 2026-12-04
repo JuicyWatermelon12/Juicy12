@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "The bookie" (Prompt 86), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "The poker hand" (Prompt 87), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -23,16 +23,17 @@ first gambling event and the only source of items; they end the cards-and-items 
 Wall Kick (80), Wall Run (81), Momentum (82) and Trample (83): Prompt 70's design (71–83) is built; since Prompt 84 a dash
 keeps the speed it began with. Prompt 85 added the second gambling event, three blackjack tables a run in Diamonds (the
 item pick is now shared on DA_ItemPool; the Use input takes the nearest usable thing and has a gamepad button), and Prompt
-86 the third, two bookies a run in Clubs whose bets pay items for meeting a timed challenge. The game starts in the hub
+86 the third, two bookies a run in Clubs whose bets pay items for meeting a timed challenge, and Prompt 87 the fourth,
+a poker hand: eight cards across the Strip, five collected and handed in at Hearts for items. The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 86 ran the Casino and Items tests (all pass).
+(Prompt 77's run cash). Prompt 87 ran the Casino and Items tests and `Economy.CashPickups` (all pass).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-- **Next** (Prompt 70's design is built): the other gambling games (the poker hand handed in in Hearts, the roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
+- **Next** (Prompt 70's design is built): the last gambling game (the roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
 - **Later, not in this block:** the Black Market sells starting movement items, a wider starting pull range, extra rerolls
   and banishes, and a grapple hook as a loadout gadget; Ground Slam maybe.
@@ -123,6 +124,11 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   WBP_HUD); the challenges' numbers and stakes are the prompt's first pass (no balance; Body count's 10 kills is easy in a
   crowd, Headhunter waits for specials); Hands off and Body count count kills by any source of the player's; the prompt
   says "[E]" on a gamepad too; booths block pawns but are not in the NavMesh (as the machines and tables).
+- **The poker hand (Prompt 87):** the card's rank is the default lit text (darker than the glowing face at night) and at the
+  default camera distance a 60 cm card reads small (clear from about 3 m, in the aim view); no sound or animation for a
+  pick-up, a swap or a hand-in; the screens' layouts are built in C++; the hand-in dealer is the blackjack dealer's mesh;
+  a card can lie behind a car or a planter (spots are open ground, but the Strip's props were not checked against them);
+  the prize numbers are the prompt's first pass; the prompt says "[E]" on a gamepad too.
 - **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
@@ -183,46 +189,15 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   three different challenges (Body count, Untouchable, Headhunter from round 5, Speed, Hands off; numbers in data), kept
   until one is taken and rolled again when it is over; one bet at a time in the whole run; a won bet gives the item at
   once, a lost one (time out, the condition broken, death) loses the stake; the bet's timer stops while the game is paused.
+- **The poker hand** (Prompt 87): eight cards a deal, two per suit quarter, from one deck on the run stream, on spots no other
+  event uses; picked up only with E (never by touch or pull); at most five held, a sixth swaps one out (the dropped card
+  stays there); two hand-in places in Hearts; prizes from high card (one Common) to a straight flush (two Legendaries),
+  an ace high or low in a straight; after a hand-in, an empty hand and a new deal; no stake.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 84 — A dash keeps your speed
-Before, a dash always ended at its own exit speed (running speed), so a dash in a slide-hop chain or after a ramp threw
-the speed away and a dash during a hop ended the hop's carry.
-- **The exit speed** (`AGSCharacter::GetDashExitSpeedFor`, fixed in `StartDash`): the larger of today's (min(ExitSpeed,
-  the dash speed) × the Move Speed ratio, 900) and the horizontal speed the dash began with (read before a slide ends,
-  and after a dash it interrupts), pointed along the dash, the kept part never past the ramp cap (GA_Slide's
-  `MaxRampSpeed` 2,250 × the ratio). `StopDash` sets it. Getters `GetDashEntrySpeed` / `GetDashExitSpeed`.
-- **In the air during a slide-hop** the dash no longer ends the hop (`DidDashKeepHop`): its friction override stays (the
-  dash adds and gives back its own), so there is no air braking above running speed until the landing, and a held or
-  just-pressed slide chains on at the landing. On the ground a dash still ends the hop.
-- **The chain slide after a late air dash:** GA_Dash keeps `State.Dashing` until its i-frames end (0.25 s, 0.1 s after
-  the move), which blocked a chain slide on a landing just after a dash. `UGSGameplayAbility_Slide::
-  DoesAbilitySatisfyTagRequirements` now lets a chain slide start through that tag once the dash's move is over (the other
-  blocks still apply). An ordinary slide press is blocked as before.
-- Unchanged: the distance, 0.15 s, the i-frames, charges and recharge, a dash ending a slide or a wall run; the dash
-  moves with the character's sweep, so walls and the map boundary still stop it.
-- **Test** `Movement.DashKeepsSpeed` (three checks, see `docs/reference/tests.md`). Measured: from a standstill 900; an air
-  dash during a hop at 1,800: exit 1,800.0 along the dash, the hop kept, landed at 1,800.0 and slid on; begun at the cap
-  2,250: exit 2,250.0 (and 2,250 from 3,250).
-- **Tests run:** Movement (5), Abilities (1), `Upgrades.DashCharge`, `Upgrades.MoveSpeedSlideDash`, while working and
-  once before the commit: all pass. No test changed.
-- **PIE check** (the Strip, `gs.Item.Grant Dash Legendary`, an editor script holding the input, the slide key and jumping
-  on each landing along the boulevard): an air dash at the top of a hop at 1,705 cm/s left the dash at 1,705, landed at
-  1,705 and slid on (crouched from the next frame); a second at 1,800 left at 1,800 and the chain went on at 1,800.
-  Before this change both would have ended at 900.
-- **Decided here, to confirm:**
-  - Only a dash in the air keeps a hop; a dash before the hop has left the ground ends it (a slide ends as the prompt
-    says). A plain air dash (no hop: a fall, a jump, a wall run) keeps its speed at the exit but the air brakes
-    it as before.
-  - The entry speed is the whole horizontal speed in any direction, turned along the dash (a dash backwards from 1,800
-    goes back at 1,800).
-  - The cap is read from GA_Slide's settings (`MaxRampSpeed` × the ratio), not a new dash setting, so the two can't drift;
-    without a slide ability the dash keeps nothing.
-  - A chain slide on a landing during the dash's last 0.1 s of i-frames is allowed (the change in GA_Slide above).
 
 ### Prompt 85 — Blackjack tables
 The second gambling event in a run, after the slot machines, and built the same way: placed on event spots on the run
@@ -357,3 +332,56 @@ run stream, E, run cash and the shared item pick of Prompt 85.
   - A won bet whose item reached its limit since the offer pays the stake × 2 in run cash.
   - The tracker sits at the top right under the cash; the pop-up in the upper middle for 3 s (real time). The prompt says
     "[E]" on a gamepad too.
+
+### Prompt 87 — The poker hand
+The fourth gambling event in a run: playing cards lie across the Strip, the player collects five and hands them in at
+Hearts for a prize. No stake. It follows the other events (event spots, the run stream, E, the shared item pick).
+- **The cards** (`AGSGameMode::DealPokerCards`, at `StartRun` after the hand-in places and after every hand-in): two cards
+  in each suit quarter (8), the top of one fresh 52-card deck shuffled on the run stream, on event spots no other event uses
+  (`PickFreeInQuarter`); the same seed, the same deal. A card (`AGSPokerCard`, `BP_GSPokerCard`): a Blender placeholder
+  `SM_PokerCard` (42 × 60 cm, white with a red frame) standing face up 80 cm off the ground and turning 30°/s; each face
+  shows the rank as text and the suit (`SM_PokerPipHearts` / `Diamonds` / `Clubs` / `Spades`), red or black; a thin, 6 m
+  warm-white neon column above it (the other events': 50 cm, 16 m) and a small light.
+- **Picking up:** never by touching (no collision, no pickup, no pull): a card is an `IGSUsable`; within 2.5 m the prompt
+  names it ("[E] Pick up the 9 of hearts") and E takes it (`AGSPlayerController::UsePokerCard` → `PickUpPokerCard`). At
+  most five (`HandSize`). With five held, E on another card ("[E] Swap in ...") opens the swap screen (paused): the new card,
+  the five held and under each what the hand becomes without it; a card (1–5) drops it and the dropped card lies where the
+  new one was (`SwapPokerCard`); E or Esc backs out, nothing changes. The hand (`UGSPokerHandComponent` on the
+  PlayerState) shows on the HUD as five card slots with the best hand so far (bottom left, in a run with the poker hand).
+- **Handing in:** two hand-in places (`AGSPokerHandIn`, `BP_GSPokerHandIn`) on Hearts spots no other event uses: a small card
+  table (`SM_PokerTable`) with a static dealer (`SM_BlackjackDealer` reused), under a tall orange neon column with a turning
+  heart. "[E] Hand in your cards" shows only with five held (`IsInUseRange`); the screen (paused) shows the hand, its name
+  and the prize; Confirm (Enter, Space, gamepad A) gives it (`HandInPokerHand`): items by `PickPrize` at the prize's rarity
+  (`DA_PokerSettings` Prizes: high card one Common, a pair one Rare, two pair or trips one Epic, a straight or a flush one
+  Legendary, a full house, quads or a straight flush two Legendaries), then the hand is empty, every card on the map goes
+  and eight new ones are dealt. An ace is high or low in a straight (`GSPoker::EvaluateHand`, `Casino/GSPoker.h`).
+- **Run state:** the cards, the hand and the deals belong to the run: `StartRun` empties the hand and deals anew. Death closes
+  a poker screen. All four casino screens share one check (`AGSPlayerState::IsAnyCasinoScreenOpen`): one at a time.
+- **Run stats and summary:** hands handed in and the best hand (`RecordPokerHandIn`, `gs.Run.Stats`); WBP_RunSummary has a
+  **Poker** row (`PokerValue`: "1 hand, best: Two pair") after Bookie.
+- **Debug:** `gs.Poker.Show`, `gs.Poker.Give <card>`, `gs.Poker.HandIn`.
+- **Test** `Casino.PokerHand` (five checks, see `docs/reference/tests.md`). Measured: seed 8701 dealt 6♣ 4♠ (Clubs), K♦ 6♦
+  (Spades), 8♥ 3♣ (Hearts), A♦ 8♣ (Diamonds), the same again for 8701, two hand-ins on free Hearts spots; standing on the
+  6♣ 0.4 s left it there, Use took it; the swap screen opened (paused) for the K♦, backing out changed nothing, dropping the
+  2♠ left it on the ground in the K♦'s place; the eleven sample hands named and priced right (A-2-3-4-5 and 10-J-Q-K-A
+  straights); a full house gave two Legendaries (Dash, Floating Shield), an empty hand and eight new cards.
+- **Tests run:** the Casino tests (3), the Items tests (4) and `Economy.CashPickups`, while working and once before the
+  commit: all pass. No test changed.
+- **PIE check** (the Strip, seed 1155264957, god mode, round held): the deal put two cards in each quarter and the
+  hand-ins at (2500, −8500) and (6100, −19000). At the 9♥ the prompt read "[E] Pick up the 9 of hearts" and the card's 9
+  and heart were readable from about 3 m (aim view); E picked up the 9♥, 4♦, 4♥, 9♣ and 8♠ (the HUD: one pair, then
+  two pair). E on the J♠ with five held opened the swap screen (paused) showing each drop's result; key 5 dropped the
+  8♠, which then lay where the J♠ had been (unpaused). At Hand-in 1, "[E] Hand in your cards" opened the screen: "TWO
+  PAIR, Prize: one Epic item"; Enter gave an Epic Extra Jump, emptied the hand and dealt eight new cards; E left
+  (unpaused). The hand-in screen first greyed the cards (disabled buttons) and wrapped the prize line narrowly: fixed.
+  Screenshots: `Saved/Screenshots/Prompt87/PokerCard.png` and `PokerSwap.png`.
+- **Decided here, to confirm:**
+  - The cards are dealt after the other events' places (machines, tables, bookies, then the hand-ins), so they never share
+    a spot; a new deal may use the spots the last deal's cards stood on.
+  - With five held the prompt says "[E] Swap in the …" instead of "Pick up".
+  - The HUD hand shows only in a run with the poker hand (the Strip) or while cards are held, bottom left above health.
+  - The hand-in screen stays open after Confirm to show what was won, until E or Esc.
+  - A prize item that can't be given (every item at its limit) pays $300 run cash instead.
+  - The hand-in dealer is the blackjack dealer's mesh reused; the hand-in heart is the hearts pip scaled ×10.
+  - A card's rank is a text component (not a mesh), and it is the default lit text material, so it reads darker than the
+    glowing card face at night.

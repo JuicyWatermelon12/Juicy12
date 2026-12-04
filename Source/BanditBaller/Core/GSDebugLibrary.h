@@ -169,6 +169,15 @@ public:
 	/** Prompt 86, gs.Bookie.Finish: end the player's running bet as won or lost. */
 	static bool FinishBookieBet(AGSPlayerController* PC, bool bWin);
 
+	/** Prompt 87, gs.Poker.Show: mark the cards and hand-in places (bShow < 0 toggles) and list them with the hand. */
+	static void ShowPoker(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 87, gs.Poker.Give: put CardName ("AS", "10H") into the hand (a free place needed; the same card on the map goes). */
+	static bool GivePokerCard(AGSPlayerController* PC, const FString& CardName);
+
+	/** Prompt 87, gs.Poker.HandIn: hand in a full hand now (anywhere). */
+	static bool HandInPokerNow(AGSPlayerController* PC);
+
 	/** Log + screen PC's open offer, queued offers and rerolls left (gs.Upgrade.Offer / Choose / Reroll). */
 	static void PrintUpgradeOffer(AGSPlayerController* PC);
 

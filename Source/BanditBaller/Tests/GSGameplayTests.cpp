@@ -141,6 +141,11 @@
 #include "GSBookieBetComponent.h"
 #include "GSBookieSettings.h"
 #include "GSBookieWidget.h"
+#include "GSPoker.h"
+#include "GSPokerCard.h"
+#include "GSPokerHandComponent.h"
+#include "GSPokerHandIn.h"
+#include "GSPokerSettings.h"
 #include "GSSlotMachineSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -24901,6 +24906,264 @@ bool FGSCasinoBookieTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("5) The bet's timer doesn't run while the game is paused (and runs again after)"),
 			S->bTimerStoodStill && BookieTestBets()->IsBetRunning() && S->TimeLeftAtPause > 29.f && After < S->TimeLeftAtPause);
 		BookieTestBets()->EndBet(false, TEXT("test"));
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// The poker hand (Prompt 87): the deal, picking up by Use only, the swap, the hands and prizes, the hand-in
+// ---------------------------------------------------------------------------
+
+namespace GSPokerTests
+{
+	struct FPokerState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+		TWeakObjectPtr<AGSPokerCard> WalkCard;
+		uint8 WalkCardValue = 0;
+		FVector WalkCardLocation = FVector::ZeroVector;
+	};
+
+	UGSPokerHandComponent* PokerTestHand()
+	{
+		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		return PS ? PS->GetPokerHandComponent() : nullptr;
+	}
+
+	TArray<uint8> PokerTestCards(const TCHAR* Text)
+	{
+		TArray<uint8> Cards;
+		GSBlackjack::ParseCards(Text, Cards);
+		return Cards;
+	}
+
+	/** Put the player Offset in front of Actor (its facing: toward the plaza), at standing height. */
+	void PutPlayerBeside(const AActor* Actor, float Offset = 60.f)
+	{
+		GetPlayer()->SetActorLocation(Actor->GetActorLocation() + Actor->GetActorForwardVector() * Offset + FVector(0.f, 0.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		GetPlayer()->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	}
+
+	/** The cards on the map and where, in their fixed order. */
+	FString DescribePokerDeal(TArray<uint8>* OutValues = nullptr, TArray<const AGSEventSpot*>* OutSpots = nullptr)
+	{
+		FString Text;
+		for (const AGSPokerCard* Card : AGSPokerCard::GetAll(GetPIEWorld()))
+		{
+			Text += Card->Describe() + TEXT(" ");
+			if (OutValues) { OutValues->Add(Card->GetCard()); }
+			if (OutSpots) { OutSpots->Add(Card->GetSpot()); }
+		}
+		return Text;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoPokerHandTest, "BanditBaller.Casino.PokerHand", GSTests::TestFlags)
+bool FGSCasinoPokerHandTest::RunTest(const FString& Parameters)
+{
+	using namespace GSPokerTests;
+	TSharedRef<FPokerState> S = MakeShared<FPokerState>();
+	BeginPIE(this);
+
+	// 1) Eight different cards, two per quarter, and two hand-in places in Hearts; the same seed gives the same.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		// Eight spots in each suit quarter (spread over a 4 x 2 grid of 30 m cells) and one in the plaza.
+		const struct { EGSQuarter Quarter; float SX; float SY; } Quarters[] = {
+			{ EGSQuarter::Diamonds, 1.f, 1.f }, { EGSQuarter::Hearts, 1.f, -1.f }, { EGSQuarter::Clubs, -1.f, 1.f }, { EGSQuarter::Spades, -1.f, -1.f } };
+		for (const auto& Q : Quarters)
+		{
+			for (int32 i = 0; i < 8; ++i)
+			{
+				const FVector Location((3000.f + 3000.f * (i % 4)) * Q.SX, (3000.f + 4000.f * (i / 4)) * Q.SY, 0.f);
+				AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(Location));
+				Spot->Quarter = Q.Quarter;
+				S->Spots.Add(Spot);
+			}
+		}
+		AGSEventSpot* Plaza = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector::ZeroVector));
+		Plaza->Quarter = EGSQuarter::Plaza;
+		S->Spots.Add(Plaza);
+
+		GameMode->RestartRunWithSeed(8701);
+		GameMode->SetRoundTimerPaused(true);
+		TArray<uint8> Values;
+		TArray<const AGSEventSpot*> CardSpots;
+		const FString First = DescribePokerDeal(&Values, &CardSpots);
+		TArray<const AGSEventSpot*> Used;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World)) { Used.Add(Machine->GetSpot()); }
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World)) { Used.Add(Table->GetSpot()); }
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(World)) { Used.Add(Bookie->GetSpot()); }
+		TArray<const AGSEventSpot*> HandInSpots;
+		bool bHandInsOk = AGSPokerHandIn::GetAll(World).Num() == 2;
+		for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World))
+		{
+			bHandInsOk &= Place->GetSpot() && Place->GetSpot()->GetQuarter() == EGSQuarter::Hearts && !Used.Contains(Place->GetSpot());
+			HandInSpots.Add(Place->GetSpot());
+		}
+		TMap<EGSQuarter, int32> PerQuarter;
+		bool bCardsFree = true;
+		for (const AGSEventSpot* Spot : CardSpots)
+		{
+			PerQuarter.FindOrAdd(Spot ? Spot->GetQuarter() : EGSQuarter::Plaza)++;
+			bCardsFree &= Spot && !Used.Contains(Spot) && !HandInSpots.Contains(Spot);
+		}
+		const bool bDistinct = TSet<uint8>(Values).Num() == Values.Num();
+		GameMode->RestartRunWithSeed(8702);
+		const FString Other = DescribePokerDeal();
+		GameMode->RestartRunWithSeed(8701);
+		GameMode->SetRoundTimerPaused(true);
+		const FString Again = DescribePokerDeal();
+		TArray<const AGSEventSpot*> HandInSpotsAgain;
+		for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World)) { HandInSpotsAgain.Add(Place->GetSpot()); }
+		AddInfo(FString::Printf(TEXT("Seed 8701: %s; per quarter D %d, H %d, C %d, S %d; hand-ins in Hearts on free spots: %s; seed 8702 %s; 8701 again the same: %s"),
+			*First, PerQuarter.FindRef(EGSQuarter::Diamonds), PerQuarter.FindRef(EGSQuarter::Hearts), PerQuarter.FindRef(EGSQuarter::Clubs),
+			PerQuarter.FindRef(EGSQuarter::Spades), bHandInsOk ? TEXT("yes") : TEXT("no"), Other == First ? TEXT("the same") : TEXT("different"),
+			Again == First && HandInSpotsAgain == HandInSpots ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Eight different cards, two per quarter, on free spots, and two hand-in places in Hearts; the same seed gives the same"),
+			Values.Num() == 8 && bDistinct && bCardsFree && PerQuarter.FindRef(EGSQuarter::Diamonds) == 2 && PerQuarter.FindRef(EGSQuarter::Hearts) == 2
+			&& PerQuarter.FindRef(EGSQuarter::Clubs) == 2 && PerQuarter.FindRef(EGSQuarter::Spades) == 2 && bHandInsOk && Again == First
+			&& HandInSpotsAgain == HandInSpots);
+	});
+
+	// 2) Walking over a card doesn't pick it up; Use does.
+	Step([S]()
+	{
+		const TArray<AGSPokerCard*> Cards = AGSPokerCard::GetAll(GetPIEWorld());
+		if (Cards.Num() > 0)
+		{
+			S->WalkCard = Cards[0];
+			S->WalkCardValue = Cards[0]->GetCard();
+			S->WalkCardLocation = Cards[0]->GetActorLocation();
+			GetPlayer()->SetActorLocation(S->WalkCardLocation + FVector(0.f, 0.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	});
+	WaitRealSeconds(this, 0.4);
+	Step([this, S]()
+	{
+		const bool bStillThere = S->WalkCard.IsValid() && PokerTestHand()->GetCards().IsEmpty();
+		const bool bUsed = GetPC()->TryUse();
+		const UGSPokerHandComponent* Hand = PokerTestHand();
+		AddInfo(FString::Printf(TEXT("Standing on %s for 0.4 s: %s; Use: %s, hand %d card(s), the card %s"), *GSPoker::GetCardLongName(S->WalkCardValue),
+			bStillThere ? TEXT("not picked up") : TEXT("picked up"), bUsed ? TEXT("yes") : TEXT("no"), Hand->GetCards().Num(),
+			S->WalkCard.IsValid() && !S->WalkCard->IsActorBeingDestroyed() ? TEXT("still there") : TEXT("gone")));
+		TestTrue(TEXT("2) Walking over a card doesn't pick it up, and Use does"),
+			bStillThere && bUsed && Hand->GetCards().Num() == 1 && Hand->GetCards()[0] == S->WalkCardValue
+			&& (!S->WalkCard.IsValid() || S->WalkCard->IsActorBeingDestroyed()));
+	});
+
+	// 3) With five held, Use on a sixth opens the swap screen; backing out changes nothing; a swap leaves the dropped card there.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSPokerHandComponent* Hand = PokerTestHand();
+		// Four more cards that aren't on the map.
+		TSet<uint8> OnMap;
+		for (const AGSPokerCard* Card : AGSPokerCard::GetAll(GetPIEWorld())) { OnMap.Add(Card->GetCard()); }
+		for (uint8 Card = 0; Card < 52 && Hand->GetCards().Num() < 5; ++Card)
+		{
+			if (!OnMap.Contains(Card) && !Hand->HasCard(Card))
+			{
+				Hand->AddCard(Card);
+			}
+		}
+		const TArray<uint8> Before = Hand->GetCards();
+		AGSPokerCard* Sixth = AGSPokerCard::GetAll(GetPIEWorld())[0];
+		const uint8 SixthValue = Sixth->GetCard();
+		const FVector SixthLocation = Sixth->GetActorLocation();
+		PutPlayerBeside(Sixth);
+		const bool bOpened = GetPC()->TryUse() && Hand->GetOpenScreen() == EGSPokerScreen::Swap && GetPIEWorld()->IsPaused();
+		GameMode->ClosePokerScreen(PS); // back out
+		const bool bBackOk = Hand->GetCards() == Before && Sixth->GetCard() == SixthValue && Hand->GetOpenScreen() == EGSPokerScreen::None
+			&& !GetPIEWorld()->IsPaused();
+		const bool bReopened = GetPC()->TryUse() && Hand->GetOpenScreen() == EGSPokerScreen::Swap;
+		const bool bSwapped = GameMode->SwapPokerCard(PS, 2);
+		AddInfo(FString::Printf(TEXT("Hand %s; Use on %s: swap screen %s; backed out unchanged: %s; dropped %s for it: hand[2] %s, the card on the ground %s, at the same place: %s"),
+			*FString::JoinBy(Before, TEXT(" "), [](uint8 C) { return GSBlackjack::GetCardName(C); }), *GSPoker::GetCardLongName(SixthValue),
+			bOpened ? TEXT("open (paused)") : TEXT("not open"), bBackOk ? TEXT("yes") : TEXT("no"), *GSBlackjack::GetCardName(Before[2]),
+			*GSBlackjack::GetCardName(Hand->GetCards()[2]), *GSBlackjack::GetCardName(Sixth->GetCard()),
+			Sixth->GetActorLocation().Equals(SixthLocation) ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("3) With five held, Use on a sixth swaps the chosen card onto the ground in its place, and backing out changes nothing"),
+			Before.Num() == 5 && bOpened && bBackOk && bReopened && bSwapped && Hand->GetCards()[2] == SixthValue && Sixth->GetCard() == Before[2]
+			&& Sixth->GetActorLocation().Equals(SixthLocation) && Hand->GetOpenScreen() == EGSPokerScreen::None && !GetPIEWorld()->IsPaused());
+	});
+
+	// 4) One sample hand of each rank (A-2-3-4-5 and 10-J-Q-K-A included) is named correctly and has the prize above.
+	Step([this]()
+	{
+		const UGSPokerSettings* Settings = GetGameMode()->GetPokerSettings();
+		struct FSample { const TCHAR* Cards; EGSPokerHand Hand; const TCHAR* Name; EGSUpgradeRarity Rarity; int32 Count; };
+		const FSample Samples[] = {
+			{ TEXT("2S 5H 9D JC KS"), EGSPokerHand::HighCard, TEXT("High card"), EGSUpgradeRarity::Common, 1 },
+			{ TEXT("2S 2H 9D JC KS"), EGSPokerHand::OnePair, TEXT("One pair"), EGSUpgradeRarity::Rare, 1 },
+			{ TEXT("2S 2H 9D 9C KS"), EGSPokerHand::TwoPair, TEXT("Two pair"), EGSUpgradeRarity::Epic, 1 },
+			{ TEXT("2S 2H 2D 9C KS"), EGSPokerHand::ThreeOfAKind, TEXT("Three of a kind"), EGSUpgradeRarity::Epic, 1 },
+			{ TEXT("5S 6H 7D 8C 9S"), EGSPokerHand::Straight, TEXT("Straight"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("AS 2H 3D 4C 5S"), EGSPokerHand::Straight, TEXT("Straight"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("10S JH QD KC AS"), EGSPokerHand::Straight, TEXT("Straight"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("2H 5H 9H JH KH"), EGSPokerHand::Flush, TEXT("Flush"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("2S 2H 9D 9C 9S"), EGSPokerHand::FullHouse, TEXT("Full house"), EGSUpgradeRarity::Legendary, 2 },
+			{ TEXT("9S 9H 9D 9C KS"), EGSPokerHand::FourOfAKind, TEXT("Four of a kind"), EGSUpgradeRarity::Legendary, 2 },
+			{ TEXT("5H 6H 7H 8H 9H"), EGSPokerHand::StraightFlush, TEXT("Straight flush"), EGSUpgradeRarity::Legendary, 2 },
+		};
+		bool bAll = Settings != nullptr;
+		FString Shown;
+		for (const FSample& Sample : Samples)
+		{
+			const EGSPokerHand Hand = GSPoker::EvaluateHand(PokerTestCards(Sample.Cards));
+			const FGSPokerPrize* Prize = Settings ? Settings->GetPrize(Hand) : nullptr;
+			const bool bOk = Hand == Sample.Hand && GSPoker::GetHandName(Hand) == Sample.Name && Prize && Prize->Rarity == Sample.Rarity && Prize->Count == Sample.Count;
+			bAll &= bOk;
+			Shown += FString::Printf(TEXT("%s%s = %s (%d %s)%s"), Shown.IsEmpty() ? TEXT("") : TEXT("; "), Sample.Cards, *GSPoker::GetHandName(Hand),
+				Prize ? Prize->Count : 0, Prize ? *UGSUpgradeData::GetRarityName(Prize->Rarity) : TEXT("-"), bOk ? TEXT("") : TEXT(" WRONG"));
+		}
+		// A 4-straight with a gap and A-K-Q-J-9 aren't straights.
+		bAll &= GSPoker::EvaluateHand(PokerTestCards(TEXT("AS KH QD JC 9S"))) == EGSPokerHand::HighCard
+			&& GSPoker::EvaluateHand(PokerTestCards(TEXT("QS KH AD 2C 3S"))) == EGSPokerHand::HighCard;
+		AddInfo(Shown);
+		TestTrue(TEXT("4) One sample hand of each rank, A-2-3-4-5 included, is named correctly and has the prize above"), bAll);
+	});
+
+	// 5) A hand-in gives the prize, empties the hand and deals eight new cards.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSPokerHandComponent* Hand = PokerTestHand();
+		Hand->SetCardsForTest(PokerTestCards(TEXT("2S 2H 9D 9C 9S"))); // a full house: two Legendaries
+		const TArray<AGSPokerCard*> OldCards = AGSPokerCard::GetAll(GetPIEWorld());
+		const int32 Grants = GetPlayerItems()->GetRunGrants();
+		AGSPokerHandIn* Place = AGSPokerHandIn::GetAll(GetPIEWorld())[0];
+		PutPlayerBeside(Place, 160.f);
+		const bool bOpened = GetPC()->TryUse() && Hand->GetOpenScreen() == EGSPokerScreen::HandIn;
+		FGSPokerHandInResult Result;
+		const bool bHandedIn = GameMode->HandInPokerHand(PS, Result);
+		GameMode->ClosePokerScreen(PS);
+		const TArray<AGSPokerCard*> NewCards = AGSPokerCard::GetAll(GetPIEWorld());
+		TSet<uint8> NewValues;
+		bool bAllNew = true;
+		for (const AGSPokerCard* Card : NewCards)
+		{
+			NewValues.Add(Card->GetCard());
+			bAllNew &= !OldCards.Contains(Card);
+		}
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		bool bLegendaries = Result.Rarities.Num() == 2;
+		for (const EGSUpgradeRarity Rarity : Result.Rarities) { bLegendaries &= Rarity == EGSUpgradeRarity::Legendary; }
+		AddInfo(FString::Printf(TEXT("Hand-in screen opened: %s; %s -> %d item(s): %s; grants %d -> %d; hand %d card(s); %d new card(s) on the map (%d different); stats %d hand(s), best %s"),
+			bOpened ? TEXT("yes") : TEXT("no"), *GSPoker::GetHandName(Result.Hand), Result.Items.Num(),
+			*FString::JoinBy(Result.Items, TEXT(", "), [](const TObjectPtr<const UGSUpgradeData>& I) { return GetNameSafe(I); }), Grants, GetPlayerItems()->GetRunGrants(),
+			Hand->GetCards().Num(), NewCards.Num(), NewValues.Num(), Stats ? Stats->GetPokerHands() : 0,
+			Stats ? *GSPoker::GetHandName(static_cast<EGSPokerHand>(Stats->GetBestPokerHand())) : TEXT("-")));
+		TestTrue(TEXT("5) A hand-in gives the prize, empties the hand and deals eight new cards"),
+			bOpened && bHandedIn && Result.Hand == EGSPokerHand::FullHouse && bLegendaries && Result.Items.Num() == 2
+			&& GetPlayerItems()->GetRunGrants() == Grants + 2 && Hand->GetCards().IsEmpty() && NewCards.Num() == 8 && NewValues.Num() == 8 && bAllNew
+			&& Stats && Stats->GetPokerHands() == 1 && Stats->GetBestPokerHand() == static_cast<int32>(EGSPokerHand::FullHouse));
 	});
 	EndPIE();
 	return true;

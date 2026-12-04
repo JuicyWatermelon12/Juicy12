@@ -4,6 +4,7 @@
 #include "GSBlackjackTable.h"
 #include "GSBookie.h"
 #include "GSBookieBetComponent.h"
+#include "GSPokerHandComponent.h"
 #include "GSSlotMachine.h"
 #include "GSAbilitySystemComponent.h"
 #include "GSAttributeSet.h"
@@ -33,6 +34,7 @@ AGSPlayerState::AGSPlayerState()
 	SecondWind = CreateDefaultSubobject<UGSSecondWindComponent>(TEXT("SecondWind"));
 	Items = CreateDefaultSubobject<UGSItemComponent>(TEXT("Items"));
 	BookieBets = CreateDefaultSubobject<UGSBookieBetComponent>(TEXT("BookieBets")); // Prompt 86
+	PokerHand = CreateDefaultSubobject<UGSPokerHandComponent>(TEXT("PokerHand")); // Prompt 87
 
 	// ASC on a PlayerState needs a higher update rate than the PlayerState default.
 	SetNetUpdateFrequency(100.f);
@@ -151,4 +153,10 @@ AGSBookie* AGSPlayerState::GetActiveBookie() const
 void AGSPlayerState::SetActiveBookie(AGSBookie* Bookie)
 {
 	ActiveBookie = Bookie;
+}
+
+bool AGSPlayerState::IsAnyCasinoScreenOpen() const
+{
+	return GetActiveSlotMachine() || GetActiveBlackjackTable() || GetActiveBookie()
+		|| (PokerHand && PokerHand->GetOpenScreen() != EGSPokerScreen::None);
 }

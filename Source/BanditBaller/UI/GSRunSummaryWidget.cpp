@@ -6,6 +6,7 @@
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBoxSlot.h"
+#include "GSPoker.h"
 #include "Engine/World.h"
 #include "GSGameState.h"
 #include "GSItemComponent.h"
@@ -170,6 +171,7 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(SlotsValue, GetSlotsText());
 	SetText(BlackjackValue, GetBlackjackText());
 	SetText(BookieValue, GetBookieText());
+	SetText(PokerValue, GetPokerText());
 	SetText(ItemsValue, GetItemsText());
 	RefreshUpgrades();
 }
@@ -438,4 +440,17 @@ FText UGSRunSummaryWidget::GetBookieText() const
 	}
 	return FText::Format(NSLOCTEXT("GSRunSummary", "Bookie", "{0} bets, {1} won, ${2} staked"),
 		FText::AsNumber(Stats->GetBookieBets()), FText::AsNumber(Stats->GetBookieBetsWon()), FText::AsNumber(Stats->GetBookieCashStaked()));
+}
+
+FText UGSRunSummaryWidget::GetPokerText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetPokerHands() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoPoker", "None");
+	}
+	const FText Format = Stats->GetPokerHands() == 1 ? NSLOCTEXT("GSRunSummary", "PokerOne", "{0} hand, best: {1}")
+		: NSLOCTEXT("GSRunSummary", "Poker", "{0} hands, best: {1}");
+	return FText::Format(Format, FText::AsNumber(Stats->GetPokerHands()),
+		FText::FromString(GSPoker::GetHandName(static_cast<EGSPokerHand>(Stats->GetBestPokerHand()))));
 }

@@ -232,6 +232,20 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   behind the origin, a box blocks pawns; the column SM_SlotBeacon with MI_Bookie_Neon (violet, EmissiveStrength 20) 95 cm
   behind, 16 m tall, scaled 2.5 × 2.5; SM_BookieClub (96 triangles) ×1.5 at 17.3 m, turning 60°/s (`ClubTurnSpeed`); a
   violet point light 8,000 with a 9 m radius, no shadows.
+- **The poker hand** (Prompt 87; `DA_PokerSettings` on BP_GSGameMode as `PokerSettings`; `CardClass` BP_GSPokerCard,
+  `HandInClass` BP_GSPokerHandIn): `CardsPerQuarter` 2 cards in each suit quarter (8 a deal) from one shuffled 52-card deck,
+  on event spots no other event uses, `CardMinSpacing` 40 m within a quarter where the spots allow; `HandSize` 5;
+  `HandInCount` 2 hand-in places in `HandInQuarter` Hearts, `HandInMinSpacing` 40 m; use within `UseRadius` 2.5 m and
+  `UseHeight` 2 m. `Prizes`: high card one Common; one pair one Rare; two pair or three of a kind one Epic; a straight or a
+  flush one Legendary; a full house, four of a kind or a straight flush two Legendaries (items by the shared pick);
+  `NoItemCash` $300 for a prize item that can't be given. The card (`BP_GSPokerCard`): SM_PokerCard 42 × 60 × 2.4 cm (108
+  triangles), its centre 80 cm up, turning 30°/s (`SpinSpeed`); on each face the rank as text (22 cm, red 200,10,10 /
+  black 15,15,18) and the suit (`SM_PokerPip*`, 12–120 triangles, ×1.2, `MI_Poker_PipRed` / `_PipBlack`); a 20 cm × 6 m
+  neon column (SM_SlotBeacon with MI_Poker_Neon, scaled 1 × 1 × 0.375) from 1.5 m; a warm point light 3,000 with a 5 m
+  radius. The hand-in place (`BP_GSPokerHandIn`): SM_PokerTable (1.24 m round, 0.93 m tall, 172 triangles) and
+  SM_BlackjackDealer 75 cm behind, a box blocks pawns; the column SM_SlotBeacon with MI_Poker_HandInNeon (orange,
+  EmissiveStrength 20) 1.25 m behind, 16 m tall; the heart SM_PokerPipHearts ×10 at 16.9 m, turning 60°/s; an orange
+  point light 8,000 with a 9 m radius.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color

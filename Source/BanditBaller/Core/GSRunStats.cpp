@@ -3,6 +3,7 @@
 #include "GSRunStats.h"
 #include "GameFramework/GameStateBase.h"
 #include "GSGameplayTags.h"
+#include "GSPoker.h"
 #include "Net/UnrealNetwork.h"
 
 EGSDamageSource GSDamageSource::FromTags(const FGameplayTagContainer& Tags)
@@ -115,6 +116,8 @@ void UGSRunStats::ResetStats(double InRunStartTime)
 	BookieBets = 0;
 	BookieBetsWon = 0;
 	BookieCashStaked = 0;
+	PokerHands = 0;
+	BestPokerHand = 0;
 	DamageDealt = 0.f;
 	DamageTaken = 0.f;
 	XPEarned = 0;
@@ -488,6 +491,7 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Slot machines:  %d spins, $%d bet, $%d won, %d items\n")
 		TEXT("Blackjack:      %d deals, $%d staked, $%d won, %d items\n")
 		TEXT("Bookie:         %d bets, %d won, $%d staked\n")
+		TEXT("Poker:          %d hands, best %s\n")
 		TEXT("Damage dealt:   %.0f\n")
 		TEXT("Damage taken:   %.0f\n")
 		TEXT("XP earned:      %d\n")
@@ -496,7 +500,7 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Damage by source: %s\n")
 		TEXT("Health orbs:    %d dropped, %d collected, %.0f health healed%s"),
 		FMath::FloorToInt(Seconds / 60.f), FMath::FloorToInt(FMath::Fmod(Seconds, 60.f)), Seconds, RunEndTime > 0.0 ? TEXT(" [ended]") : TEXT(""),
-		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, BlackjackDeals, BlackjackCashStaked, BlackjackCashWon, BlackjackItemsWon, BookieBets, BookieBetsWon, BookieCashStaked, DamageDealt, DamageTaken, XPEarned, LevelReached,
+		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, BlackjackDeals, BlackjackCashStaked, BlackjackCashWon, BlackjackItemsWon, BookieBets, BookieBetsWon, BookieCashStaked, PokerHands, *GSPoker::GetHandName(static_cast<EGSPokerHand>(BestPokerHand)), DamageDealt, DamageTaken, XPEarned, LevelReached,
 		BestCombo, *DescribeDamageBySource(DamageDealtBySource), HealthOrbsDropped, HealthOrbsCollected, HealthHealedByOrbs, *RoundLines);
 }
 
@@ -515,6 +519,16 @@ void UGSRunStats::RecordBookieResult(bool bWon)
 	if (CanWrite())
 	{
 		BookieBetsWon += bWon ? 1 : 0;
+		Changed();
+	}
+}
+
+void UGSRunStats::RecordPokerHandIn(int32 Hand)
+{
+	if (CanWrite())
+	{
+		++PokerHands;
+		BestPokerHand = FMath::Max(BestPokerHand, Hand);
 		Changed();
 	}
 }

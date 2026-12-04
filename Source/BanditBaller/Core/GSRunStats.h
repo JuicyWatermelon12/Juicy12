@@ -205,6 +205,8 @@ public:
 	void RecordBookieBet(int32 Stake);
 	/** Prompt 86: a bookie bet ended, won or lost. */
 	void RecordBookieResult(bool bWon);
+	/** Prompt 87: a poker hand was handed in (Hand: an EGSPokerHand value). */
+	void RecordPokerHandIn(int32 Hand);
 	/** Health the players removed from enemies, from Source (run total, by source, and that round by source). */
 	void AddDamageDealt(float Amount, EGSDamageSource Source = EGSDamageSource::Other, int32 Round = 0);
 	/** An enemy dropped a health orb (run and round). */
@@ -268,6 +270,10 @@ public:
 	int32 GetBookieBets() const { return BookieBets; }
 	int32 GetBookieBetsWon() const { return BookieBetsWon; }
 	int32 GetBookieCashStaked() const { return BookieCashStaked; }
+
+	/** Prompt 87: poker hands handed in this run and the best of them (an EGSPokerHand value; 0 = none) (TODO(co-op): not replicated). */
+	int32 GetPokerHands() const { return PokerHands; }
+	int32 GetBestPokerHand() const { return BestPokerHand; }
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetDamageDealt() const { return DamageDealt; }
@@ -375,6 +381,10 @@ protected:
 	int32 BookieBets = 0;
 	int32 BookieBetsWon = 0;
 	int32 BookieCashStaked = 0;
+
+	/** Prompt 87 (not replicated, TODO(co-op)). */
+	int32 PokerHands = 0;
+	int32 BestPokerHand = 0;
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	float DamageDealt = 0.f;

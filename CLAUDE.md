@@ -31,8 +31,8 @@ light guards and automatic weapons; **gambling events in the run are the highlig
   suit (**Diamonds** NE, **Hearts** NW, **Clubs** SE, **Spades** SW), towers through the ceiling, low buildings with roof
   ramps, 52 event spots (`AGSEventSpot`). The 300 × 300 m `L_Town_Graybox` is only the automation tests' map.
 - **Events in a run**: they pay mostly in items. Built: the **slot machines** (Prompt 79), the **blackjack tables** in Diamonds
-  (Prompt 85) and the **bookies** in Clubs (Prompt 86; see all three below). Planned: a poker hand collected across the map
-  and handed in in Hearts; the roulette plaza. Every gambling game picks its prize items with `UGSItemPool::PickPrize` (the rules on
+  (Prompt 85), the **bookies** in Clubs (Prompt 86) and the **poker hand** (Prompt 87: cards across the map, handed in at
+  Hearts; see all four below). Planned: the roulette plaza. Every gambling game picks its prize items with `UGSItemPool::PickPrize` (the rules on
   `DA_ItemPool`), and the Use input (E, gamepad D-pad up; `IGSUsable`, `UGSUseSubsystem`, `AGSPlayerController::TryUse`)
   uses the nearest usable thing in reach; a game's prompt shows only while it is that nearest one.
 - **Run:** PreRound (round 1's 3 s countdown) → Combat, where rounds roll over (a 10 s Breather after every 10th) … until
@@ -141,10 +141,23 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       `UGSBookieChallenge` subclass each (`Casino/GSBookieChallenge.h`): Body count, Untouchable, Headhunter (round 5+),
       Speed, Hands off. Run stats and the run summary count bets, wins and cash staked.
     - `gs.Bookie.Show`, `gs.Bookie.Take <easy|medium|hard>`, `gs.Bookie.Finish <win|lose>`.
+  - **The poker hand** (Prompt 87; `Casino/`, numbers in `DA_PokerSettings`; no stake): 8 cards a deal, 2 per suit quarter,
+    from one deck on the run stream, on event spots no other event uses (`AGSGameMode::DealPokerCards` after the hand-in
+    places); each an `AGSPokerCard` (`BP_GSPokerCard`: a standing, turning 60 cm card from Blender, the rank as text, the suit
+    as a mesh, a thin 6 m neon column). 2 hand-in places (`AGSPokerHandIn`, `BP_GSPokerHandIn`: a card table and the dealer,
+    an orange column with a heart) on free Hearts spots.
+    - Never picked up by touch or pull: E within 2.5 m takes a card ("[E] Pick up the 9 of hearts"); at most five
+      (`UGSPokerHandComponent` on the PlayerState; HUD: five slots and the best hand so far). With five, E on another card
+      opens the swap screen (paused): drop one (it stays where the new card was) or back out.
+    - With five held, "[E] Hand in your cards" opens the hand-in screen (paused): the prize by hand (`GSPoker::EvaluateHand`,
+      `Casino/GSPoker.h`; ace high or low) from one Common (high card) to two Legendaries (full house and up), items by
+      `PickPrize`; then an empty hand and eight new cards. Run stats and the run summary count hands and the best.
+    - `gs.Poker.Show`, `gs.Poker.Give <card>`, `gs.Poker.HandIn`. The four casino screens share
+      `AGSPlayerState::IsAnyCasinoScreenOpen` (one at a time).
   - **Offers:** three cards (the first offer of a run has a weapon card); 3 rerolls plus one every 10 levels; 3 banishes
     per run (an owned weapon can't be banished); no skip; the game pauses; level-ups earned together are picked back to
     back.
-- **Current block: M2d** (Prompts 54–86 and on, before the market, M3): the House theme, Blender placeholders, the
+- **Current block: M2d** (Prompts 54–87 and on, before the market, M3): the House theme, Blender placeholders, the
   enemies, roll-over rounds, the crowd, the Strip, then Prompt 70's design (71–83), the other gambling games, the
   rebalance, the placeholder remake and the M2d checkpoint, whose income numbers set the M3 prices.
 
@@ -196,17 +209,19 @@ Source/BanditBaller/
               marker; AI/Crowd/ the crowd (UGSCrowdSubsystem + settings)
   Economy/    enemy-drop pickups: cash, XP orbs, health orbs (actor, pool subsystem, settings)
   UI/         UMG C++ bases (HUD with the round-clear pop-up, run summary, ability icon, enemy health bar, upgrade
-              choice screen + card, upgrade icon, the slot machine, blackjack and bookie prompts and screens, the bet tracker)
+              choice screen + card, upgrade icon, the slot machine, blackjack, bookie and poker prompts and screens, the bet tracker, the HUD poker hand)
   Tests/      GSGameplayTests.cpp (editor-only, PIE-based)
   Market/     hub actors (Start Run portal; shop later)
   Casino/     in-run gambling events: the slot machines (AGSSlotMachine + UGSSlotMachineSettings), the blackjack
               tables (AGSBlackjackTable + UGSBlackjackSettings, the rules in GSBlackjack.h), the bookies (AGSBookie +
-              UGSBookieSettings, UGSBookieBetComponent, the challenges in GSBookieChallenge.h)
+              UGSBookieSettings, UGSBookieBetComponent, the challenges in GSBookieChallenge.h), the poker hand (AGSPokerCard,
+              AGSPokerHandIn, UGSPokerHandComponent, UGSPokerSettings, the hands in GSPoker.h)
   Variant_*/  template sample code, reference only
 Content/BanditBaller/
   Core (framework BPs), Abilities (GA_/GE_/ability sets), Data (DA_/DT_ tuning), Enemies, Weapons, Input,
   UI (WBP_), Materials, Maps (L_Hub_Graybox, L_Strip_Graybox the run map, L_Town_Graybox the tests' map), Characters,
-  Hub (hub actors: BP_GSStartRunPortal), Casino (run events: BP_GSSlotMachine, BP_GSBlackjackTable, BP_GSBookie)
+  Hub (hub actors: BP_GSStartRunPortal), Casino (run events: BP_GSSlotMachine, BP_GSBlackjackTable, BP_GSBookie,
+  BP_GSPokerCard, BP_GSPokerHandIn)
 Content/Art/Placeholders/  Blender placeholders: Characters, Props, Enemies, Weapons, City (the Strip's pieces),
                            Materials (M_LowPoly + MI_; Materials/Strip: the Strip's MI_Strip_* and M_StripNightSky)
 Content/Python/   init_unreal.py + banditballer_toolset/ (project MCP toolset; restart the editor after edits)
@@ -409,7 +424,7 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   cvars.
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[xp]`,
   `[profile]`, `[upgrade]`, `[item]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
-  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[blackjack]`, `[bookie]`, `[jump]`, `[round]` one line per finished round).
+  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[blackjack]`, `[bookie]`, `[poker]`, `[jump]`, `[round]` one line per finished round).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub) and points
   Start Run at the town for the test; only `Map.StartRunPortal` and `Map.Strip` clear that and go to the Strip.
@@ -496,7 +511,7 @@ More on the editor, PIE and measuring: `docs/reference/environment.md`.
 - **Names:** meshes `SM_<Name>` / `SK_<Name>`, materials `MI_<Name>` (instances of `M_LowPoly`). A Blender material's
   name becomes the Unreal slot name (`Rubber`, `Top`, …).
 - **Folders:** Blender sources `Art/Blender/<Group>.blend`, one file per group (`Props.blend`, `LowPolyBody.blend`, the
-  per-enemy files, `HouseSecurity.blend`, `Strip.blend`, `CrowdBeatCop.blend`, `Casino.blend` (the slot machine, the blackjack table and dealer, the bookie's booth and figure), …; a new group's file is made by opening
+  per-enemy files, `HouseSecurity.blend`, `Strip.blend`, `CrowdBeatCop.blend`, `Casino.blend` (the slot machine, the blackjack table and dealer, the bookie's booth and figure, the poker card, suits and table), …; a new group's file is made by opening
   an existing one and saving it as the new file); exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal
   `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props, Enemies, Weapons or City, and
   `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.

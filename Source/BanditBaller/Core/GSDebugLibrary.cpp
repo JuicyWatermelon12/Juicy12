@@ -42,6 +42,11 @@
 #include "GSBlackjackTable.h"
 #include "GSBookie.h"
 #include "GSBookieBetComponent.h"
+#include "GSPoker.h"
+#include "GSPokerCard.h"
+#include "GSPokerHandComponent.h"
+#include "GSPokerHandIn.h"
+#include "GSPokerSettings.h"
 #include "GSGameplayAbility_Dash.h"
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
@@ -481,6 +486,94 @@ bool UGSDebugLibrary::FinishBookieBet(AGSPlayerController* PC, bool bWin)
 		return false;
 	}
 	Bets->EndBet(bWin, TEXT("gs.Bookie.Finish"));
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::ShowPoker(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSPokerCard::AreMarkersShown() : bShow != 0;
+	AGSPokerCard::SetShowMarkers(bNewShow);
+	const UWorld* World = PC ? PC->GetWorld() : nullptr;
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	const UGSPokerHandComponent* Hand = PS ? PS->GetPokerHandComponent() : nullptr;
+	const TArray<AGSPokerCard*> Cards = AGSPokerCard::GetAll(World);
+	FString Text = FString::Printf(TEXT("gs.Poker.Show %d: %d card(s) on the map"), bNewShow ? 1 : 0, Cards.Num());
+	for (const AGSPokerCard* Card : Cards)
+	{
+		const FVector L = Card->GetActorLocation();
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away"), *Card->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f);
+	}
+	for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World))
+	{
+		const FVector L = Place->GetActorLocation();
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away"), *Place->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f);
+	}
+	FString Held;
+	for (const uint8 Card : Hand ? Hand->GetCards() : TArray<uint8>())
+	{
+		Held += GSBlackjack::GetCardName(Card) + TEXT(" ");
+	}
+	Text += FString::Printf(TEXT("\n  Hand: %s(%s)"), Held.IsEmpty() ? TEXT("empty ") : *Held, Hand ? *GSPoker::GetHandName(Hand->GetBestHand()) : TEXT("-"));
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(255, 150, 60), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::GivePokerCard(AGSPlayerController* PC, const FString& CardName)
+{
+#if !UE_BUILD_SHIPPING
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSPokerSettings* Settings = GameMode ? GameMode->GetPokerSettings() : nullptr;
+	UGSPokerHandComponent* Hand = PS ? PS->GetPokerHandComponent() : nullptr;
+	TArray<uint8> Parsed;
+	if (!Hand || !Settings || !GSBlackjack::ParseCards(CardName, Parsed) || Parsed.Num() != 1)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.Give %s: give one card, rank A 2..10 J Q K and suit S H D C (AS, 10H, QD)."), *CardName);
+		return false;
+	}
+	if (Hand->GetCards().Num() >= Settings->HandSize || Hand->HasCard(Parsed[0]))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.Give %s: the hand is full or holds it already."), *CardName);
+		return false;
+	}
+	for (AGSPokerCard* Card : AGSPokerCard::GetAll(PC->GetWorld()))
+	{
+		if (Card->GetCard() == Parsed[0])
+		{
+			Card->Destroy(); // no card twice
+		}
+	}
+	Hand->AddCard(Parsed[0]);
+	UE_LOG(LogBanditBaller, Log, TEXT("gs.Poker.Give: %s into the hand (%d card(s), %s)."), *GSBlackjack::GetCardName(Parsed[0]), Hand->GetCards().Num(),
+		*GSPoker::GetHandName(Hand->GetBestHand()));
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool UGSDebugLibrary::HandInPokerNow(AGSPlayerController* PC)
+{
+#if !UE_BUILD_SHIPPING
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	FGSPokerHandInResult Result;
+	if (!GameMode || !GameMode->HandInPokerHand(PS, Result))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.HandIn: the hand isn't full."));
+		return false;
+	}
 	return true;
 #else
 	return false;
@@ -1528,6 +1621,18 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	else if (Command == TEXT("BookieFinish"))
 	{
 		FinishBookieBet(PC, Args.Num() == 0 || !Args[0].Equals(TEXT("lose"), ESearchCase::IgnoreCase));
+	}
+	else if (Command == TEXT("PokerShow"))
+	{
+		ShowPoker(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("PokerGive"))
+	{
+		GivePokerCard(PC, Args.Num() > 0 ? Args[0] : FString());
+	}
+	else if (Command == TEXT("PokerHandIn"))
+	{
+		HandInPokerNow(PC);
 	}
 	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{

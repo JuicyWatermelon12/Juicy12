@@ -35,6 +35,10 @@ class UGSBlackjackSettings;
 class AGSBlackjackTable;
 class UGSBookieSettings;
 class AGSBookie;
+class UGSPokerSettings;
+class AGSPokerCard;
+class AGSPokerHandIn;
+struct FGSPokerHandInResult;
 struct FGSSlotResult;
 class AGSPlayerState;
 class AGSPlayerState;
@@ -497,6 +501,49 @@ public:
 	/** Prompt 86: the player's gun fired a shot (GA_Fire, authority): the bettor's challenge hears it (Hands off). */
 	void NotifyGunFired(AActor* Shooter);
 
+	// --- The poker hand (Prompt 87) ---
+
+	/** The poker hand's settings (DA_PokerSettings, or the test override); null = no poker hand. */
+	const UGSPokerSettings* GetPokerSettings() const { return PokerSettingsOverride ? PokerSettingsOverride.Get() : PokerSettings.Get(); }
+	void SetPokerSettingsOverride(const UGSPokerSettings* Settings) { PokerSettingsOverride = Settings; }
+
+	/**
+	 * Remove the last run's hand-in places and put this run's on the event spots of HandInQuarter (Hearts) no other event
+	 * uses (run stream). StartRun calls it right after PlaceBookies, then DealPokerCards.
+	 */
+	void PlacePokerHandIns();
+
+	/**
+	 * Remove every card on the map and deal CardsPerQuarter new ones in each suit quarter, from a fresh 52-card deck shuffled
+	 * on the run stream, on event spots no other event uses (the run's start and after every hand-in).
+	 */
+	void DealPokerCards();
+
+	/** Player takes Card into the hand (a free place in it; Card leaves the map). False if the hand is full or Card is gone. */
+	bool PickUpPokerCard(AGSPlayerState* Player, AGSPokerCard* Card);
+
+	/** Player has a full hand and uses Card: the swap screen opens (paused) for it. */
+	bool OpenPokerSwap(AGSPlayerState* Player, AGSPokerCard* Card);
+
+	/** On the swap screen: drop the hand's card at DropIndex for the screen's card, which takes its place; the dropped card
+	 * lies where the new one was. The screen closes. False if no swap screen is open. */
+	bool SwapPokerCard(AGSPlayerState* Player, int32 DropIndex);
+
+	/** Player has a full hand at Place: the hand-in screen opens (paused). */
+	bool OpenPokerHandIn(AGSPlayerState* Player, AGSPokerHandIn* Place);
+
+	/**
+	 * Hand in Player's full hand (on the hand-in screen, or from gs.Poker.HandIn): the prize for its hand (DA_PokerSettings
+	 * Prizes: items by the shared pick at that rarity), then an empty hand and a new deal. False if the hand isn't full.
+	 */
+	bool HandInPokerHand(AGSPlayerState* Player, FGSPokerHandInResult& OutResult);
+
+	/** Close Player's poker screen (backing out changes nothing). */
+	void ClosePokerScreen(AGSPlayerState* Player);
+
+	/** True while any player has a poker screen open. */
+	bool IsAnyPokerScreenOpen() const;
+
 	/**
 	 * Pause the game while any player has an open upgrade offer or a slot machine's screen open (Prompt 79), unpause when
 	 * none is left (called by UGSUpgradeComponent on every offer change and by Open/CloseSlotMachine). Only undoes a pause it
@@ -626,6 +673,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UGSBookieSettings> BookieSettingsOverride;
+
+	/** Prompt 87: the poker hand (DA_PokerSettings). */
+	UPROPERTY(EditDefaultsOnly, Category = "Casino")
+	TObjectPtr<UGSPokerSettings> PokerSettings;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSPokerSettings> PokerSettingsOverride;
 
 	/** Pause the game while an upgrade is being chosen (design rule; the choice screen relies on it). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")

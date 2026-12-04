@@ -1985,3 +1985,39 @@ A new Legendary-only movement item, built like the items of Prompt 78 and in DA_
   - A knocked-down guard still takes room (the others walk round it, it isn't pushed).
   - One damage number per frame of trampling (all guards hit that frame), not one per pass.
 
+
+### Prompt 84 — A dash keeps your speed
+Before, a dash always ended at its own exit speed (running speed), so a dash in a slide-hop chain or after a ramp threw
+the speed away and a dash during a hop ended the hop's carry.
+- **The exit speed** (`AGSCharacter::GetDashExitSpeedFor`, fixed in `StartDash`): the larger of today's (min(ExitSpeed,
+  the dash speed) × the Move Speed ratio, 900) and the horizontal speed the dash began with (read before a slide ends,
+  and after a dash it interrupts), pointed along the dash, the kept part never past the ramp cap (GA_Slide's
+  `MaxRampSpeed` 2,250 × the ratio). `StopDash` sets it. Getters `GetDashEntrySpeed` / `GetDashExitSpeed`.
+- **In the air during a slide-hop** the dash no longer ends the hop (`DidDashKeepHop`): its friction override stays (the
+  dash adds and gives back its own), so there is no air braking above running speed until the landing, and a held or
+  just-pressed slide chains on at the landing. On the ground a dash still ends the hop.
+- **The chain slide after a late air dash:** GA_Dash keeps `State.Dashing` until its i-frames end (0.25 s, 0.1 s after
+  the move), which blocked a chain slide on a landing just after a dash. `UGSGameplayAbility_Slide::
+  DoesAbilitySatisfyTagRequirements` now lets a chain slide start through that tag once the dash's move is over (the other
+  blocks still apply). An ordinary slide press is blocked as before.
+- Unchanged: the distance, 0.15 s, the i-frames, charges and recharge, a dash ending a slide or a wall run; the dash
+  moves with the character's sweep, so walls and the map boundary still stop it.
+- **Test** `Movement.DashKeepsSpeed` (three checks, see `docs/reference/tests.md`). Measured: from a standstill 900; an air
+  dash during a hop at 1,800: exit 1,800.0 along the dash, the hop kept, landed at 1,800.0 and slid on; begun at the cap
+  2,250: exit 2,250.0 (and 2,250 from 3,250).
+- **Tests run:** Movement (5), Abilities (1), `Upgrades.DashCharge`, `Upgrades.MoveSpeedSlideDash`, while working and
+  once before the commit: all pass. No test changed.
+- **PIE check** (the Strip, `gs.Item.Grant Dash Legendary`, an editor script holding the input, the slide key and jumping
+  on each landing along the boulevard): an air dash at the top of a hop at 1,705 cm/s left the dash at 1,705, landed at
+  1,705 and slid on (crouched from the next frame); a second at 1,800 left at 1,800 and the chain went on at 1,800.
+  Before this change both would have ended at 900.
+- **Decided here, to confirm:**
+  - Only a dash in the air keeps a hop; a dash before the hop has left the ground ends it (a slide ends as the prompt
+    says). A plain air dash (no hop: a fall, a jump, a wall run) keeps its speed at the exit but the air brakes
+    it as before.
+  - The entry speed is the whole horizontal speed in any direction, turned along the dash (a dash backwards from 1,800
+    goes back at 1,800).
+  - The cap is read from GA_Slide's settings (`MaxRampSpeed` × the ratio), not a new dash setting, so the two can't drift;
+    without a slide ability the dash keeps nothing.
+  - A chain slide on a landing during the dash's last 0.1 s of i-frames is allowed (the change in GA_Slide above).
+

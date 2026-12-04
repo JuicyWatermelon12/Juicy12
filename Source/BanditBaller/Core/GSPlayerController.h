@@ -17,6 +17,9 @@ class AGSSlotMachine;
 class AGSBlackjackTable;
 class AGSBookie;
 class UGSBookieWidget;
+class AGSPokerCard;
+class AGSPokerHandIn;
+class UGSPokerWidget;
 class UUserWidget;
 
 /**
@@ -75,6 +78,9 @@ public:
 	/** Prompt 86: the bookie prompt, screen, bet tracker and result pop-up (local player; created at BeginPlay). */
 	UGSBookieWidget* GetBookieWidget() const { return BookieWidget; }
 
+	/** Prompt 87: the poker prompts, the HUD hand and the swap and hand-in screens (local player; created at BeginPlay). */
+	UGSPokerWidget* GetPokerWidget() const { return PokerWidget; }
+
 	/**
 	 * The Use input (E, gamepad D-pad up; Prompt 85): use the nearest usable thing in reach (UGSUseSubsystem::FindUsable: a
 	 * slot machine or a blackjack table). False if none is in reach or it was refused.
@@ -92,6 +98,12 @@ public:
 
 	/** Prompt 86: open Bookie (AGSGameMode::OpenBookie pauses the game) and show his screen. False if refused. TODO(co-op). */
 	bool UseBookie(AGSBookie* Bookie);
+
+	/** Prompt 87: take Card into the hand, or with a full hand open the swap screen for it (paused). False if refused. TODO(co-op). */
+	bool UsePokerCard(AGSPokerCard* Card);
+
+	/** Prompt 87: with a full hand, open the hand-in screen at Place (paused). False if refused. TODO(co-op). */
+	bool UsePokerHandIn(AGSPokerHandIn* Place);
 
 	/** The run summary after death (local player; null until ClientShowRunSummary). */
 	UGSRunSummaryWidget* GetRunSummaryWidget() const { return RunSummaryWidget; }
@@ -177,6 +189,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGSBookieWidget> BookieWidget;
+
+	/** Prompt 87: the poker widget (UGSPokerWidget builds its own layout). */
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UGSPokerWidget> PokerWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGSPokerWidget> PokerWidget;
 
 	/** Damage GE used by gs.Damage.Self and gs.KillAll (GE_Damage, SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Debug")

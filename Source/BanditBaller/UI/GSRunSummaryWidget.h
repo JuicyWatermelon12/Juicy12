@@ -68,6 +68,8 @@ public:
 	FText GetBlackjackText() const;
 	/** Prompt 86: "3 bets, 2 won, $950 staked", or "None". */
 	FText GetBookieText() const;
+	/** Prompt 87: "2 hands, best: Flush", or "None". */
+	FText GetPokerText() const;
 	/** Prompt 79: the items held at the run's end, "Dash x3, Leech x1" (whole units: the total, else the grants), or "None". */
 	FText GetItemsText() const;
 	int32 GetUpgradeIconCount() const { return UpgradeIcons.Num(); }
@@ -144,6 +146,10 @@ protected:
 	/** Prompt 86: the bookie bets this run (GetBookieText). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> BookieValue;
+
+	/** Prompt 87: the poker hands this run (GetPokerText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PokerValue;
 
 	/** Prompt 79: the items held at the end (GetItemsText). */
 	UPROPERTY(meta = (BindWidgetOptional))
