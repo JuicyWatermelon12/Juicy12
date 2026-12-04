@@ -9,7 +9,8 @@
      limiter. Lifts give the blow-off and the pops. Plain numbers too.
    - voice(context, out, profile): the synth. The engine is a looped buffer of a few engine cycles, built from one
      pulse per cylinder, played faster as the revs rise, then clipped and shaped; on top come the turbo whistle or
-     supercharger whine, the blow-off, pops and bangs, tyre squeal and wind. */
+     supercharger whine, the blow-off, pops and bangs, tyre squeal and wind.
+   - the venue: every car on the track has a lighter voice of its own, mixed by where it is in the player's view. */
 (function (root) {
   'use strict';
   const DT = (root.DT = root.DT || {});
@@ -67,12 +68,13 @@
   function driver(P, rng) {
     const rand = rng || Math.random;
     const s = { rpm: P.idle, thr: 0, spool: 0, gear: 0, lift: 0, feather: 1.5, sign: 0, limT: 0, anti: 0 };
-    /* One step. input: { speed, slip, maxSlip, drifting, hold (countdown left, s), count (its full length), done }.
+    /* One step. input: { speed, slip, maxSlip, drifting, hold (countdown left, s), count (its full length), done, cruise }.
        Returns { rpm, throttle (0..1, what is heard), spool (0..1), events: [{ type, ... }] }. */
     function step(dt, i) {
       const events = [];
       let thr = 1, target;
       if (i.done) { thr = 0; target = P.idle; }
+      else if (i.cruise) { thr = 0.3; target = lerp(P.idle * 1.25, P.redline * 0.42, clamp(i.speed / 12, 0, 1)); }   // trundling along a pit lane on part throttle
       else if (i.hold > 0) {   // on the line: a blip of the throttle with every count
         const seg = (i.count || 2.4) / 3, ph = (seg - (i.hold % seg)) / seg;
         thr = ph < 0.32 ? 1 : 0;
@@ -152,8 +154,11 @@
     const w = c.createWaveShaper(); w.curve = curve; return w;
   }
 
-  /* A car's voice. set(values, t) moves it; fire(event, t) plays a one-off; stop(t, fade) ends it. */
-  function voice(c, out, P) {
+  /* A car's voice. set(values, t) moves it; fire(event, t) plays a one-off; stop(t, fade) ends it.
+     opt.light: a lighter voice for a car heard from a distance (the venue): the engine, its low copy and one band of
+     tyre squeal, with the blow-off and pops as one-offs; no snarl, intake, whistle, whine, hiss or wind. */
+  function voice(c, out, P, opt) {
+    const light = !!(opt && opt.light);
     const K = DT.audio.kit, gain = (v, to) => { const g = c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
     const filter = (type, f, q, to, db) => { const x = c.createBiquadFilter(); x.type = type; x.frequency.value = f; if (q != null) x.Q.value = q; if (db != null) x.gain.value = db; if (to) x.connect(to); return x; };
     const noise = (to) => { const s = c.createBufferSource(); s.buffer = K.noiseBuffer(c); s.loop = true; s.connect(to); s.start(0, Math.random() * 1.5); return s; };
@@ -166,18 +171,19 @@
     if (P.deep) node = filter('lowshelf', 180, null, node, P.deep * 0.5);
     const clip = clipper(c); clip.connect(node);
     // the snarl: the engine's upper half clipped hard a second time, for bite without a higher pitch
-    const snAmp = gain(0, eAmp), snBP = filter('bandpass', 1300, 0.6, snAmp), snClip = clipper(c);
-    snClip.connect(snBP); clip.connect(filter('highpass', 500, 0.7, gain(5, snClip)));
+    let snAmp = null;
+    if (!light) { snAmp = gain(0, eAmp); const snBP = filter('bandpass', 1300, 0.6, snAmp), snClip = clipper(c); snClip.connect(snBP); clip.connect(filter('highpass', 500, 0.7, gain(5, snClip))); }
     const drive = gain(P.drive, clip), eng = c.createBufferSource();
     eng.buffer = engineBuffer(c, P); eng.loop = true; eng.playbackRate.value = (P.idle / R0) * PITCH; eng.connect(drive); eng.start(); stops.push(eng);
     // the same engine an octave down, kept to its low end and clipped together with the main one
     const sub = c.createBufferSource(), subLP = filter('lowpass', 320, 0.7, gain(P.sub || SUB * Math.pow(P.cyl / 4, 0.8), drive));   // more cylinders fire higher, so they get more of it
     sub.buffer = eng.buffer; sub.loop = true; sub.playbackRate.value = (P.idle / R0) * PITCH * 0.5; sub.connect(subLP); sub.start(); stops.push(sub);
     // intake roar: noise that follows the revs and the throttle
-    const inAmp = gain(0, main), inBP = filter('bandpass', 700, 0.8, inAmp); stops.push(noise(inBP));
+    let inAmp = null, inBP = null;
+    if (!light) { inAmp = gain(0, main); inBP = filter('bandpass', 700, 0.8, inAmp); stops.push(noise(inBP)); }
     // forced induction
     let whistles = [], wAmp = null, whBP = null, whAmp = null, sAmp = null, sOsc = [];
-    if (P.induction === 'turbo') {
+    if (light) { /* heard only as one-offs */ } else if (P.induction === 'turbo') {
       wAmp = gain(0, main);
       for (let i = 0; i < P.turbos; i++) { const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = 1800; o.connect(gain(i ? 0.8 : 1, wAmp)); o.start(); whistles.push(o); stops.push(o); }
       whAmp = gain(0, main); whBP = filter('bandpass', 2500, 5, whAmp); stops.push(noise(whBP));
@@ -188,9 +194,12 @@
       });
     }
     // tyres: a squeal (two narrow bands) and a hiss; and the wind
-    const tyAmp = gain(0, main), tyA = filter('bandpass', 1100, 16, tyAmp), tyB = filter('bandpass', 1650, 12, gain(0.6, tyAmp)), hsAmp = gain(0, main), hsHP = filter('highpass', 2600, 0.5, hsAmp);
-    const tyN = noise(tyA); tyN.connect(tyB); tyN.connect(hsHP); stops.push(tyN);
-    const wdAmp = gain(0, main), wdLP = filter('lowpass', 420, 0.5, wdAmp); stops.push(noise(wdLP));
+    const tyAmp = gain(0, main), tyA = filter('bandpass', 1100, 16, tyAmp), tyN = noise(tyA); stops.push(tyN);
+    let tyB = null, hsAmp = null, wdAmp = null;
+    if (!light) {
+      tyB = filter('bandpass', 1650, 12, gain(0.6, tyAmp)); hsAmp = gain(0, main); tyN.connect(tyB); tyN.connect(filter('highpass', 2600, 0.5, hsAmp));
+      wdAmp = gain(0, main); stops.push(noise(filter('lowpass', 420, 0.5, wdAmp)));
+    }
     let wob = 0, live = true;
     const to = (param, v, t, tau) => param.setTargetAtTime(v, t, tau || 0.03);
 
@@ -202,9 +211,8 @@
       to(eLP.frequency, lerp(P.straightPipe ? 800 : 480, P.bright * BRIGHT * (P.straightPipe ? 1.25 : 1), thr) * (0.5 + 0.5 * rev), t, 0.02);
       to(drive.gain, P.drive * (0.45 + 0.55 * thr), t, 0.015);
       to(eAmp.gain, 0.3 * P.level * Math.sqrt(2 / P.drive) * (0.3 + 0.7 * thr) * (0.5 + 0.5 * rev), t, 0.015);   // more drive is harsher, not just louder
-      to(snAmp.gain, (0.26 + 0.2 * P.rasp + 0.03 * P.deep + (P.straightPipe ? 0.25 : 0)) * thr * (0.4 + 0.6 * rev), t, 0.02);
-      to(inBP.frequency, 450 + 1500 * rev, t);
-      to(inAmp.gain, 0.05 * P.intake * thr * rev * rev, t);
+      if (snAmp) to(snAmp.gain, (0.26 + 0.2 * P.rasp + 0.03 * P.deep + (P.straightPipe ? 0.25 : 0)) * thr * (0.4 + 0.6 * rev), t, 0.02);
+      if (inAmp) { to(inBP.frequency, 450 + 1500 * rev, t); to(inAmp.gain, 0.05 * P.intake * thr * rev * rev, t); }
       const sp = v.spool, lv = Math.pow(P.boost, 0.8);
       if (wAmp) {
         const f = 1800 + (4300 + 1400 * P.boost) * Math.pow(sp, 0.7);
@@ -220,10 +228,10 @@
       }
       wob += (Math.random() - 0.5) * 0.25; wob *= 0.9;
       const sl = clamp(v.slip, 0, 1), spd = clamp(v.speed, 0, 1.2), f = (950 + 500 * spd) * (1 + 0.12 * wob - 0.1 * sl);
-      to(tyA.frequency, f, t, 0.05); to(tyB.frequency, f * 1.5, t, 0.05);
+      to(tyA.frequency, f, t, 0.05); if (tyB) to(tyB.frequency, f * 1.5, t, 0.05);
       to(tyAmp.gain, 0.9 * P.tyre * Math.pow(sl, 1.3) * Math.min(1, spd * 1.6), t, 0.05 + 0.02 * P.tyre);
-      to(hsAmp.gain, 0.08 * P.tyre * sl * Math.min(1, spd * 1.6), t, 0.06);
-      to(wdAmp.gain, 0.12 * spd * spd, t, 0.1);
+      if (hsAmp) to(hsAmp.gain, 0.08 * P.tyre * sl * Math.min(1, spd * 1.6), t, 0.06);
+      if (wdAmp) to(wdAmp.gain, 0.12 * spd * spd, t, 0.1);
     }
     /* One-offs. A lift of the throttle: the blow-off (by how much boost there was), and pops. A bang: anti-lag. */
     function fire(ev, t) {
@@ -234,20 +242,21 @@
       if (P.induction === 'turbo' && ev.spool > 0.25) {
         if (P.flutter) {   // the fluttering "stu-tu-tu" of a big turbo
           let at = 0, gap = 0.042;
-          for (let i = 0; i < 7; i++) { K.hiss(c, main, t + at, { f: 3200 - i * 180, q: 1.6, dur: 0.03, vol: 0.34 * str * (1 - i * 0.11), a: 0.002 }); at += gap; gap *= 1.13; }
-          if (P.turbos === 2) for (let i = 0, at2 = 0.02; i < 5; i++) { K.hiss(c, main, t + at2, { f: 3800 - i * 200, q: 1.6, dur: 0.028, vol: 0.2 * str, a: 0.002 }); at2 += 0.05 + i * 0.008; }
+          for (let i = 0; i < (light ? 4 : 7); i++) { K.hiss(c, main, t + at, { f: 3200 - i * 180, q: 1.6, dur: 0.03, vol: 0.34 * str * (1 - i * 0.11), a: 0.002 }); at += gap; gap *= 1.13; }   // (a light voice: fewer of everything)
+          if (P.turbos === 2 && !light) for (let i = 0, at2 = 0.02; i < 5; i++) { K.hiss(c, main, t + at2, { f: 3800 - i * 200, q: 1.6, dur: 0.028, vol: 0.2 * str, a: 0.002 }); at2 += 0.05 + i * 0.008; }
         } else if (P.blowOff) {   // "pssh"
           K.hiss(c, main, t, { f: 5200, to: 1800, q: 1.1, dur: 0.24 + 0.2 * P.boost, vol: 0.36 * str, a: 0.004 });
-          if (P.turbos === 2) K.hiss(c, main, t + 0.035, { f: 6000, to: 2200, q: 1.1, dur: 0.22, vol: 0.24 * str, a: 0.004 });
-        } else K.hiss(c, main, t, { f: 3500, to: 1500, q: 1, dur: 0.12, vol: 0.14 * str, a: 0.01 });   // a small sigh
+          if (P.turbos === 2 && !light) K.hiss(c, main, t + 0.035, { f: 6000, to: 2200, q: 1.1, dur: 0.22, vol: 0.24 * str, a: 0.004 });
+        } else if (!light) K.hiss(c, main, t, { f: 3500, to: 1500, q: 1, dur: 0.12, vol: 0.14 * str, a: 0.01 });   // a small sigh
       }
       if (P.pops && ev.rev > 0.55) {
-        const count = Math.round(1 + P.pops * 4 * Math.random() + P.pops);
+        const count = light ? 1 + (Math.random() < P.pops ? 1 : 0) : Math.round(1 + P.pops * 4 * Math.random() + P.pops);
         for (let i = 0, at = 0.05; i < count; i++) { pop(t + at, 0.25 + 0.3 * P.pops, false); at += 0.045 + Math.random() * 0.09; }
       }
     }
     function pop(t, vol, bang) {
       K.hiss(c, main, t, { filter: 'lowpass', f: bang ? 2600 : 1800, to: 400, dur: bang ? 0.06 : 0.04, vol, a: 0.001 });
+      if (light) return;
       K.tone(c, main, t, { f: 150, to: 60, dur: 0.05, vol: vol * 0.7, a: 0.001 });
       if (bang || P.straightPipe) K.hiss(c, main, t, { filter: 'highpass', f: 2200, dur: 0.012, vol: vol * 0.5, a: 0.001 });
     }
@@ -287,6 +296,118 @@
     cur = null;
   }
 
+
+  /* ---------- The venue: every car on the track, heard from where the player is looking ----------
+     Each car with a driver has a light voice of its own (so a Kumo, a Hachi and a Kaze sound like three cars), its
+     revs worked out from what it is doing on the track. How loud, how far left or right and how muffled each one is
+     comes from where it is in the view and how far the view is zoomed in. */
+  const VENUE = {
+    level: 0.5,       // one car in the middle of the view at normal zoom, against 1 for your own car in Drift mode
+    max: 0.75,        // however close
+    idle: 0.5,        // a car standing in the pits, zoomed right in; much less at normal zoom
+    inside: 0.3,      // the whole venue from inside the Garage, through the wall (and muffled)
+    top: 22,          // m/s: a venue car's speed at its fastest, for the tyres
+  };
+  /* What the rev model is told for a venue car. v: { state, speed (m/s), slip (radians, signed by the way it is
+     turning), maxSlip }. States: run; pitdrive, merge and queue (trundling in the pit lane or waiting to join);
+     spin (a crash); wait and repair (standing in the pits). */
+  function venueInput(v) {
+    if (v.state === 'run') return { speed: v.speed, slip: v.slip, maxSlip: v.maxSlip, drifting: Math.abs(v.slip) > 0.1 };
+    if (v.state === 'pitdrive' || v.state === 'merge' || v.state === 'queue') return { cruise: true, speed: v.speed };
+    return { done: true, speed: 0 };
+  }
+  /* How one car is heard: { gain, pan (-1 left .. 1 right), cutoff (Hz: lower is more muffled) }.
+     v: { state, sx, sy }: where it is in the view, -1..1 across and up the screen (beyond that: off screen).
+     o: { zoom (1 = the normal framing), n (cars making a sound) }. A parked car (no driver) is silent. */
+  function venueMix(v, o) {
+    if (v.state === 'parked') return { gain: 0, pan: 0, cutoff: 700 };
+    const z = clamp((o && o.zoom) || 1, 0.3, 4), d = Math.hypot(v.sx, v.sy * 0.8);
+    const near = 1 / (1 + Math.pow(d / 0.75, 2));                       // 1 in the middle of the view, about 0.36 at its edge, fading out beyond it
+    const idle = v.state === 'wait' || v.state === 'repair';
+    const each = 1 / Math.pow(Math.max(1, (o && o.n) || 1), 0.3);       // more cars: each a little quieter, all of them together still louder
+    const g = VENUE.level * near * Math.pow(z, 0.8) * each * (idle ? VENUE.idle * clamp((z - 0.85) / 0.9, 0.12, 1) : 1);
+    return { gain: Math.min(g, VENUE.max), pan: clamp(v.sx * 0.75, -0.85, 0.85), cutoff: lerp(700, 7000, clamp(near * z / 1.6, 0, 1)) };
+  }
+  /* A mechanic's air wrench: a short rattle. */
+  function wrench(c, out, t, rand) {
+    const K = DT.audio.kit, n = 6 + Math.floor((rand || Math.random)() * 6), gap = 0.036;
+    for (let i = 0; i < n; i++) K.hiss(c, out, t + i * gap, { f: 2500 + (i % 2) * 600, q: 3, dur: 0.02, vol: 0.5, a: 0.001 });
+    K.tone(c, out, t, { type: 'sawtooth', f: 250, to: 340, dur: n * gap, vol: 0.1, a: 0.01 });
+  }
+  const sigOf = (car) => [car.model, car.kit, car.parts.engine, car.parts.turbo, car.parts.tires, car.parts.angle].join('|');
+  /* The venue's mixer on a context, playing into dest. update(dt, list, o, t): one frame, at the context's time t.
+     list: [{ id, car, state, speed, slip, maxSlip, sx, sy }] (world.soundCars()); o: { inside (heard from the
+     Garage), zoom }. stop(t): every voice dies away. */
+  function venueMixer(c, dest, rand) {
+    const rnd = rand || Math.random, voices = new Map();
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.connect(dest);
+    const bus = c.createGain(); bus.connect(lp);
+    function drop(e, t) { e.v.stop(t, 0.25); if (root.setTimeout) root.setTimeout(() => { try { e.g.disconnect(); e.lp.disconnect(); if (e.pan) e.pan.disconnect(); } catch (err) { /* gone */ } }, 700); }
+    function update(dt, list, o, t) {
+      bus.gain.setTargetAtTime(o.inside ? VENUE.inside : 1, t, 0.12);
+      lp.frequency.setTargetAtTime(o.inside ? 650 : 18000, t, 0.12);
+      let n = 0, made = false;
+      for (const v of list) if (v.state !== 'parked') n++;
+      const seen = new Set();
+      for (const v of list) {
+        if (v.state === 'parked') continue;
+        seen.add(v.id);
+        let e = voices.get(v.id);
+        const sig = sigOf(v.car);
+        if (e && e.sig !== sig) { drop(e, t); voices.delete(v.id); e = null; }   // its build changed: a new voice
+        if (!e) {
+          if (made && !o.all) continue;   // one new voice a frame: making one takes a moment
+          made = true;
+          const P = profile(v.car), g = c.createGain(), flt = c.createBiquadFilter(), pan = c.createStereoPanner ? c.createStereoPanner() : null;
+          g.gain.value = 0; flt.type = 'lowpass'; flt.frequency.value = 2000;
+          g.connect(flt); if (pan) { flt.connect(pan); pan.connect(bus); } else flt.connect(bus);
+          e = { sig, P, d: driver(P, rnd), v: voice(c, g, P, { light: true }), g, lp: flt, pan, wr: 0.4 };
+          e.v.level(1, t, 0.05);
+          voices.set(v.id, e);
+        }
+        const mix = venueMix(v, { zoom: o.zoom, n });
+        e.g.gain.setTargetAtTime(mix.gain, t, 0.12); e.lp.frequency.setTargetAtTime(mix.cutoff, t, 0.15);
+        if (e.pan) e.pan.pan.setTargetAtTime(mix.pan, t, 0.1);
+        const out = e.d.step(dt, venueInput(v)), run = v.state === 'run';
+        const slide = run ? clamp((Math.abs(v.slip) - 0.08) / (v.maxSlip - 0.08), 0, 1) : v.state === 'spin' ? 1 : 0;
+        e.v.set({ rpm: out.rpm, throttle: out.throttle, spool: out.spool, slip: slide, speed: v.speed / VENUE.top }, t);
+        if (mix.gain > 0.03) out.events.forEach((ev) => e.v.fire(ev, t + 0.005));   // too quiet to hear: not played
+        if (v.state === 'repair') { e.wr -= dt; if (e.wr <= 0) { if (mix.gain > 0.01) wrench(c, e.g, t + 0.01, rnd); e.wr = 1.1 + rnd() * 1.7; } }   // a mechanic at work on it
+        else e.wr = 0.25 + rnd() * 0.4;
+      }
+      voices.forEach((e, id) => { if (!seen.has(id)) { drop(e, t); voices.delete(id); } });
+    }
+    function stop(t) { voices.forEach((e) => drop(e, t)); voices.clear(); }
+    return { update, stop, size: () => voices.size };
+  }
+  let ven = null;   // { ctx, m }: the live one
+  function venueStop() { if (ven && ven.m.size()) ven.m.stop(ven.ctx.currentTime); }
+  /* Every frame the venue runs. o: { on (the venue is where the player is), inside, zoom }. */
+  function venueUpdate(dt, list, o) {
+    const A = DT.audio, c = A.context(), s = A.settings();
+    if (!o.on || !c || c.state !== 'running' || s.mute || s.sfx <= 0) { venueStop(); return; }   // nothing to hear: nothing is played
+    if (!ven || ven.ctx !== c) ven = { ctx: c, m: venueMixer(c, A.nodes().cars) };
+    ven.m.update(dt, list, o, c.currentTime);
+  }
+  /* Render the venue offline from recorded frames, for checks. frames: [{ dt, list }] (copies of world.soundCars()).
+     Resolves to { peak, rms, left, right (rms each side), data: [left, right] }. */
+  function venueRender(frames, o) {
+    const OC = root.OfflineAudioContext || root.webkitOfflineAudioContext, sr = 44100;
+    let secs = 0.3; frames.forEach((f) => { secs += f.dt; });
+    const c = new OC(2, Math.floor(sr * secs), sr);
+    let seed = 11;
+    const m = venueMixer(c, c.destination, () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; });
+    let t = 0;
+    frames.forEach((f) => { m.update(f.dt, f.list, Object.assign({ all: true }, o), t); t += f.dt; });
+    return c.startRendering().then((buf) => {
+      const L = buf.getChannelData(0), R = buf.getChannelData(1), from = Math.min(L.length - 1, Math.floor(sr * 0.5));   // past the fade-in
+      let peak = 0, sl = 0, sr2 = 0;
+      for (let i = from; i < L.length; i++) { peak = Math.max(peak, Math.abs(L[i]), Math.abs(R[i])); sl += L[i] * L[i]; sr2 += R[i] * R[i]; }
+      const n = L.length - from, left = Math.sqrt(sl / n), right = Math.sqrt(sr2 / n);
+      return { peak, rms: Math.sqrt((left * left + right * right) / 2), left, right, data: [L, R] };
+    });
+  }
+
   /* Render a car's voice offline through a short scripted drive, for checks: an idle and countdown blips, a pull
      through the gears, a long slide one way, a flick the other way, then off the throttle.
      Resolves to { peak, rms, data, log: [{ t, rpm, throttle, spool }], events }. */
@@ -314,5 +435,5 @@
     });
   }
 
-  DT.carSound = { ENGINES, profile, describe, driver, voice, start, update, stop, render };
+  DT.carSound = { ENGINES, profile, describe, driver, voice, start, update, stop, render, VENUE, venueInput, venueMix, venueMixer, venueUpdate, venueStop, venueRender, wrench, venueVoices: () => (ven ? ven.m.size() : 0) };
 })(typeof window !== 'undefined' ? window : globalThis);

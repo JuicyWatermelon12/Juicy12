@@ -2049,6 +2049,50 @@ test('car sound: the rev model blips on the line, climbs through the gears, spin
   assert.equal(slide.events.filter((e) => e.type === 'bang').length, 0);
 });
 
+test('venue sound: a car is heard by where it is in the view, how far the view is zoomed in and what it is doing', () => {
+  const mix = (v, o) => CS.venueMix(Object.assign({ state: 'run', sx: 0, sy: 0 }, v), Object.assign({ zoom: 1, n: 1 }, o));
+  // the middle of the view is loudest; it fades towards the edge and beyond, but never to nothing
+  const mid = mix({}), edge = mix({ sx: 1 }), off = mix({ sx: 2.5 });
+  assert.ok(Math.abs(mid.gain - CS.VENUE.level) < 1e-9, 'one car in the middle at normal zoom is the venue level');
+  assert.ok(mid.gain < 0.7, 'well under your own car in Drift mode (1)');
+  assert.ok(edge.gain < mid.gain * 0.5 && off.gain < edge.gain * 0.5 && off.gain > 0);
+  // left of the view is in the left ear, right in the right, the middle in both
+  assert.ok(mix({ sx: -0.8 }).pan < -0.4 && mix({ sx: 0.8 }).pan > 0.4 && mid.pan === 0);
+  assert.ok(Math.abs(mix({ sx: 9 }).pan) <= 0.85, 'never hard to one side');
+  // far cars are muffled, near ones clear
+  assert.ok(off.cutoff < edge.cutoff && edge.cutoff < mid.cutoff);
+  // zoomed in: louder and clearer; zoomed out: softer; never past the cap
+  assert.ok(mix({}, { zoom: 2 }).gain > mid.gain * 1.4 && mix({}, { zoom: 0.5 }).gain < mid.gain * 0.7);
+  assert.ok(mix({}, { zoom: 2 }).cutoff > mid.cutoff);
+  assert.ok(mix({}, { zoom: 3.5 }).gain <= CS.VENUE.max);
+  // more cars: each a little quieter, all of them together still louder
+  const six = mix({}, { n: 6 });
+  assert.ok(six.gain < mid.gain && six.gain * Math.sqrt(6) > mid.gain);
+  // a car with no driver is silent; one standing in the pits only idles softly, and is heard properly zoomed in
+  assert.equal(mix({ state: 'parked' }).gain, 0);
+  for (const st of ['wait', 'repair']) {
+    assert.ok(mix({ state: st }).gain < mid.gain * 0.1, st + ' is faint at normal zoom');
+    assert.ok(mix({ state: st }, { zoom: 2 }).gain > mix({ state: st }).gain * 5, st + ' comes up when zoomed in');
+    assert.ok(mix({ state: st }, { zoom: 2 }).gain < mix({}, { zoom: 2 }).gain, 'an idle is quieter than a car at work');
+  }
+  // what the rev model is told: sliding on the track, trundling in the pit lane, standing still
+  const run = CS.venueInput({ state: 'run', speed: 18, slip: -0.5, maxSlip: 0.8 });
+  assert.ok(run.drifting && run.slip === -0.5 && run.speed === 18 && !run.done && !run.cruise);
+  assert.ok(!CS.venueInput({ state: 'run', speed: 18, slip: 0.05, maxSlip: 0.8 }).drifting);
+  for (const st of ['pitdrive', 'merge', 'queue']) assert.ok(CS.venueInput({ state: st, speed: 6 }).cruise, st);
+  for (const st of ['wait', 'repair', 'spin']) assert.ok(CS.venueInput({ state: st, speed: 3 }).done, st);
+  // the rev model in the pit lane: part throttle, revs between idle and half way; pulling in off the track is a lift
+  const P = sounds('kumo', { turbo: 6 }), d = CS.driver(P, G.seeded(9)), dt = 1 / 60;
+  for (let t = 0; t < 2; t += dt) d.step(dt, { speed: 20, slip: 0.7, drifting: true, maxSlip: 0.8 });
+  while (d.state.lift > 0 || !d.state.thr) d.step(dt, { speed: 20, slip: 0.7, drifting: true, maxSlip: 0.8 });
+  let lifts = 0, last = null;
+  for (let t = 0; t < 3; t += dt) { last = d.step(dt, CS.venueInput({ state: 'pitdrive', speed: 6 })); lifts += last.events.filter((e) => e.type === 'lift').length; }
+  assert.equal(lifts, 1, 'one lift as it comes off the track');
+  assert.ok(last.rpm > P.idle * 1.1 && last.rpm < P.redline * 0.5 && last.throttle > 0 && last.throttle < 0.5);
+  for (let t = 0; t < 3; t += dt) last = d.step(dt, CS.venueInput({ state: 'wait', speed: 0 }));
+  assert.ok(last.rpm < P.idle * 1.1 && last.throttle === 0, 'idling in the pits');
+});
+
 test('car models: every part of every shaped car and body kit sits on the car, above the ground and clear of the wheels', () => {
   require('../src/carbody.js');
   const CB = globalThis.DT.carBody;

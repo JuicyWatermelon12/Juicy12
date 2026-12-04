@@ -80,6 +80,7 @@
         G.earn(state, G.expectedIncome(state) * dt);
         G.awayXP(state, dt);
         touge.frame(dt);
+        DT.carSound.venueUpdate(dt, [], { on: false });   // the venue is not heard from the pass
         saveT += dt;
         if (saveT > 5) { saveT = 0; writeSave(state); }
         root.requestAnimationFrame(frame);
@@ -97,6 +98,7 @@
       G.tickFx(state, dt);
       world.hype = G.boost(state).crowd > 1 ? 1 : inc.cap ? Math.min(1, inc.style / inc.cap) : 0;
       ui.frame(inc, dt);
+      DT.carSound.venueUpdate(dt, world.soundCars(), { on: true, inside: garage.active(), zoom: world.zoom() });   // every car's engine, from where you are looking
       if (garage.active()) { const ins = ui.insets(); garage.frame(dt, ins.top, ins.bottom); }   // the venue runs on, unseen
       else world.render();
       saveT += dt;

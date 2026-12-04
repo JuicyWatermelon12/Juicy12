@@ -582,7 +582,30 @@ Planned next: more venues. Not built yet: sound.
       150 Hz from 2% to about 60%. The turbo, supercharger and intake are not touched by this.
     - `DT.carSound.profile(car)` and the rev model are plain data and are covered by tests;
       `DT.carSound.render(car)` renders a scripted drive offline for checks.
-  - Part 4 (not built yet): the venue's blended car sound and a rev in the Garage.
+  - **Part 4, step 1 (built): the venue's car sound.** Every car with a driver has a voice of its own, so a venue
+    with a Kumo, a Hachi and a Kaze sounds like three different cars. The Garage idle and rev are step 2 (not built
+    yet).
+    - **A lighter voice** (`voice(..., { light: true })`): the same engine synth as in Drift mode (the engine, its
+      low copy and one band of tyre squeal), without the snarl, intake, whistle, whine, hiss and wind, so six run
+      easily. Blow-offs, flutter and pops are still played as one-offs, with fewer pieces.
+    - **Revs follow each car** through the same rev model (`venueInput`): on the track, its speed and slide (the
+      revs climb in a slide and lift on a flick; the flick is taken from the way the car is turning in, the same
+      moment its exhaust flame shows); in the pit lane, part throttle (`cruise`); standing in the pits or after a
+      crash, an idle. Pulling off the track is a lift, so a turbo car blows off as it comes in.
+    - **Where you are listening from** (`venueMix`, plain numbers): each car is panned by where it is across the
+      screen (never hard to one side), loudest in the middle of the view, fading towards its edge and beyond, and
+      more muffled the further out it is. Zooming in makes it louder and clearer, zooming out softer. More cars:
+      each a little quieter, all together still louder. One car in the middle at normal zoom is 0.5 of your own
+      car in Drift mode (`VENUE.level`); the cap is 0.75.
+    - **The pits:** a car standing in the pits idles softly (faint at normal zoom, heard properly zoomed in), and
+      while a mechanic works on it an air wrench rattles every second or two. A car with no driver is silent.
+    - **When:** only at the venue. From inside the Garage the whole mix is muffled and about 10 dB quieter, as if
+      through the wall. Nothing is played in Drift mode, while muted or with the Sounds slider at zero; it goes
+      through the Sounds slider like every other car sound.
+    - **Measured** (offline, from car movements recorded in the game, at the default slider positions): three
+      stock Hachis at normal zoom come out about 6 dB under the venue music, six Kaijus about 3 dB under it; your
+      own car in Drift mode is about 3 dB over the music. `DT.carSound.venueRender(frames)` renders the mix offline
+      for checks. Six voices took about 6% of real time to render on the build machine; not measured on a phone.
 
 ## Layout
 
@@ -592,7 +615,7 @@ src/data.js       every tuning number (parts, cars, rarities, costs, crash and r
 src/game.js       rules: income, costs, purchases, drivers, save and load. No DOM, no Three.js
 src/audio.js      sound, made in the browser with the Web Audio API (no audio files): the mixer and the game sounds
 src/music.js      the music: two code-made tracks (house for the venue, drift for Drift mode) and their scheduler
-src/carsound.js   car sounds: the profile from a car's build, the rev model, and the engine, turbo and tyre synth
+src/carsound.js   car sounds: the profile from a car's build, the rev model, the engine, turbo and tyre synth, and the venue's mix
 src/tracks.js     venue track layouts, drawn from straights and arcs. No DOM, no Three.js
 src/carbody.js    shaped car bodies and wheels, as flat-shaded triangles. No DOM, no Three.js
 src/tougecore.js  Drift mode rules: the endless street, lapped tracks, handling, scoring, payout. No DOM, no Three.js

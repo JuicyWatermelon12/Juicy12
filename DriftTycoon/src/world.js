@@ -2237,6 +2237,7 @@
       if (m.px !== undefined) {
         const dx = c.x - m.px, dz = c.z - m.pz, d = Math.hypot(dx, dz);
         spinWheels(m, dx * Math.cos(c.heading) - dz * Math.sin(c.heading) < 0 ? -d : d, c.slip, dt);
+        c.spd = dt > 0 ? d / dt : 0;   // how fast it is moving, for its sound
       }
       m.px = c.x; m.pz = c.z;
       m.g.position.set(c.x, 0, c.z);
@@ -2438,6 +2439,19 @@
       cars.forEach((c) => { if (c.state === 'run') out.push(c.id); });
       return out;
     }
+    /* What each car is doing and where it is in the view (-1..1 across and up the screen), for the venue's sound. */
+    const soundList = [], soundV = new THREE.Vector3();
+    function soundCars() {
+      soundList.length = 0;
+      cars.forEach((c) => {
+        if (!c.m) return;
+        soundV.set(c.x, 1, c.z).project(camera);
+        soundList.push({ id: c.id, car: c.sc, state: c.sc.driver == null ? 'parked' : c.state, speed: (c.spd || 0) / BIG_SPEED,
+          slip: Math.abs(c.slip) * (c.lastSign || 1),   // signed by the way it is turning in, so a flick is heard as its flame shows
+          maxSlip: (26 + c.sc.parts.angle * 6) * Math.PI / 180, sx: soundV.x, sy: soundV.y });
+      });
+      return soundList;
+    }
     function status(id) { const c = cars.get(id); return !c ? 'parked' : c.pit ? (c.state === 'repair' ? 'pitwork' : 'pit') : c.state === 'pitdrive' ? 'merge' : c.state; }
     function addEarnings(id, amount) { const c = cars.get(id); if (c) c.accrued += amount; }
     function pos(id) { const c = cars.get(id); return c ? { x: c.x, z: c.z } : null; }
@@ -2446,7 +2460,7 @@
     sync();
     Object.assign(world, { sync, update, render: () => renderer.render(scene, camera), setInsets, toScreen, indicators,
       resetView, viewMoved, setViewLocked, setFrame, showUpgrade, emptySeats, emptyPits, pitsNeedingMechanic, footprint: () => FS, _view: view, _placeView: placeView,
-      runningIds, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); } });
+      runningIds, soundCars, zoom: () => view.zoom, status, addEarnings, pos, renderer, resize, size: () => size, _movers: () => movers, _scene: scene, _cars: cars, _mechs: mechs, _crash: (id) => { const c = cars.get(id); if (c && c.state === 'run') startCrash(c); } });
     return world;
   }
 
