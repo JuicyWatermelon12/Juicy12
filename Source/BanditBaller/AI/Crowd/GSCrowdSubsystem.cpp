@@ -1744,6 +1744,7 @@ void UGSCrowdSubsystem::StepSimulation(float Dt, const FVector& PlayerLocation)
 			{
 				NearestTouchDistSq = PlayerDistSq; // one hit for the crowd: the nearest touching cop's damage
 				NearestTouchDamage = TouchDamages[i];
+					NearestTouchIndex = i;
 			}
 		}
 		float TargetYaw = Yaws[i];
@@ -1839,7 +1840,9 @@ void UGSCrowdSubsystem::ApplyTouchDamage(double Now)
 	if (Spec.IsValid())
 	{
 		Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, NearestTouchDamage);
+		TouchHitCopId = GetCopId(NearestTouchIndex); // Prompt 78: Spiked Jacket answers the cop that landed it
 		ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data);
+		TouchHitCopId = INDEX_NONE;
 	}
 	LastTouchTime = Now;
 	LastTouchDamage = NearestTouchDamage;
@@ -1915,6 +1918,7 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	NearestTouchDistSq = MAX_flt;
 	NearestTouchDamage = 0.f;
+	NearestTouchIndex = INDEX_NONE;
 	if (Pawn)
 	{
 		// Prompt 67b: the player's feet, for the same-level checks (touch, steering, stopping).
@@ -1936,6 +1940,7 @@ void UGSCrowdSubsystem::Tick(float DeltaTime)
 				{
 					NearestTouchDistSq = DistSq;
 					NearestTouchDamage = TouchDamages[i];
+					NearestTouchIndex = i;
 				}
 			}
 		}

@@ -11,22 +11,20 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Run cash and banked cash" (Prompt 77), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Items" (Prompt 78), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
 specials), the Strip as the run map, the pistol start with its animations, and from Prompt 70's design slide-hop chains
 and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards (74), Fire Rate / Projectile Count /
-Size on every weapon (75), Raise the Stakes (76) and run cash with banking at the run's end (77). The game starts in the hub (`L_Hub_Graybox`); the Start Run portal
+Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77) and items (78: the seven abilities moved off the cards onto items, plus Spiked Jacket; `gs.Item.Grant` until the slot machines). The game starts in the hub (`L_Hub_Graybox`); the Start Run portal
 opens the Strip (`L_Strip_Graybox`); the automation tests play in `L_Town_Graybox`. Death shows the run summary, then
-returns to the hub. The build is clean. Prompt 77 ran the Economy, Profile and Run tests and `UI.RoundHUD` (all pass); the last full suite ran in Prompt 66e (89 of 90; tests outside the areas run since Prompt 72 may stall on the
+returns to the hub. The build is clean. Prompt 78 ran the Items, Upgrades and Abilities tests and the 13 other tests whose grants changed (all pass); the last full suite ran in Prompt 66e (89 of 90; tests outside the areas run since Prompt 72 may stall on the
 level-up pause, see Open issues).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-78. **Items:** Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind and Spiked Jacket as items
-    (limits, the first item is Dash or Extra Jump).
 79. **Slot machines** on the Strip's event spots (the 2026-11-24 design; not written into these docs yet).
 80. **Wall Kick.** 81. **Wall Run.** 82. **Momentum.** 83. **Trample.**
 - **Then** the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
@@ -81,6 +79,9 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
 - **UI and feedback:** placeholder icons; no sound or animation on the choice screen, round banners, run summary, combo
   or crits; damage by source and health orbs aren't in the run summary; the Second Wind banner can overlap LEVEL UP!; the
   `[round] … died` line misses the killing blow's damage; the PreRound countdown reaches 0 under `gs.Round.Pause`.
+- **Items (Prompt 78):** only `gs.Item.Grant` gives them until the slot machines (79); "the first item of a run is Dash or
+  Extra Jump" is for the slot machines to do; the run summary lists no items; item icons are the placeholder like the
+  cards'; Spiked Jacket answers a ranged hit at any distance and has no hit effect of its own.
 - **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
@@ -110,60 +111,13 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Look:** low poly with high-quality shaders and lighting (reference RevenBlade); Blender placeholders until the art
   pass (M5); every map has a boundary that blocks pawns only.
 - **Floating Shield** blocks aren't damage taken; **Second Wind**'s saving hit is.
+- **Items** (Prompt 78): the seven abilities are items, never on a card (no Legendary ability roll); items reuse the
+  upgrade data and effects; limits on the total (Dash and Extra Jump 12); Second Wind only as Legendary; Spiked Jacket.
 - **Still open:** more `DA_LevelRewards` entries; the slot-machine design (2026-11-24) is to be written into the docs.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 76 — Raise the Stakes
-One new stat boost that changes the rounds.
-- **The card** (`DA_Upgrade_RaiseTheStakes`, `GE_Upgrade_RaiseTheStakes` / `UGSUpgradeEffect_RaiseTheStakes`, new attribute
-  `RaiseTheStakes`, +0.1 per Common pick, the rarity multiplying it as for the others): a Stat Boost, "+10% guards each
-  round", description "More guards every round. More guards, more XP and cash." Its "Now:" line shows the total. The
-  placeholder icon like every card. `DA_UpgradePool` holds 28 upgrades (14 Stat Boosts).
-- **Rounds that start after a pick** (`UGSWaveDirector`):
-  - When a round starts it takes the players' share (`GetStakesBonus`, the highest `RaiseTheStakes` of the players;
-    `TODO(co-op)`) and keeps it (`FGSRoundWave::StakesBonus`). Its light guards are `CopsByRound` x (1 + the share),
-    rounded (`UGSCrowdSettings::GetCopsForRound(Round, StakesBonus)`). Rounds already open keep their size.
-  - The specials budget is the round's light guards ÷ 25 as before, so it rises in step (round 10 at +50%: 750 guards,
-    budget 30).
-  - Only the count is scaled: the round stream draws the Runner share, the order and the specials exactly as before, so
-    the same seed and the same picks give the same wave.
-  - The `[wave]` round line starts with "Raise the Stakes +50%," when a round has it.
-- **The limits stay.** The crowd cap is the newest round's own count (with its share), at most
-  `DA_CrowdSettings.MaxRoundCopsAlive` 3,000 (new). The rest of a bigger round waits and comes in as others die (the
-  usual "held at the cap", nothing banked). At most 60 specials alive and each type's own limit, as before. The roll-over
-  rule (10% of the round's light guards left, or 45 s) is unchanged and counts the round's own bigger total.
-- No extra pay per guard: each still pays the type's flat cash and XP.
-- `gs.Upgrade.List`'s Stats line adds RaiseTheStakes.
-- **Test** `Round.RaiseTheStakes` (four checks, see the test table). Measured: round 10 at +50% 750 light guards, budget
-  30.00; round 5 kept its 250 after 10 picks while open (250 arrived), round 6 had 600 (300 x 2); round 30 at +100% had
-  6,000, at most 3,000 alive, and after 500 were killed 500 more came in (2,500 still to come).
-- **Tests changed** (one line each):
-  - `Upgrades.Offers`: it counted 27 upgrades and 26 even ones; now 28 and 27.
-  - `Upgrades.PickValues`: Raise the Stakes added to its list (30 checked).
-  - `Checkpoint.SevenWeapons`: 28 upgrades with Raise the Stakes.
-  - `Round.ClearBonus`: untrue since Prompt 72 (the cleared rounds' XP orbs level the player up and the offer's pause
-    stopped the vacuum); it now runs with a copy of the XP curve whose level 2 is out of reach (`OverrideXPCurveForTest`),
-    so the XP earned is still checked.
-  - `Round.WaveBudget`: untrue since Prompt 72 (the same pause stopped the waiting spawns); XPGain 0 (it checks no XP).
-- **Tests run:** the Round tests (14), `Crowd.Rounds`, `Upgrades.Offers`, `Upgrades.PickValues`,
-  `Checkpoint.SevenWeapons`: all pass.
-- **PIE check** (the Strip, god mode, seed 7606): five `gs.Upgrade.Grant RaiseTheStakes` in round 1 (the log read "total
-  +50% guards each round", `gs.Upgrade.List` "RaiseTheStakes 0.50"), then `gs.Round.Skip`. Round 2 started with "Raise
-  the Stakes +50%, crowd 150" (100 without it), specials budget 6 (3 Armed Guards; 2 without it), crowd cap 150; 12 s
-  later the HUD read "ROUND 2 / 91 guards · 3 specials" with the guards streaming in, and the x5 Raise the Stakes icon in
-  the upgrade row.
-- **Decided here, to confirm:**
-  - The share is read when a round starts (a pick between two rounds counts for the next one, also when it rolls in).
-  - The count is rounded to whole guards; Runners keep their 20–30% share of the bigger crowd.
-  - The 3,000 alive limit is a new setting (`MaxRoundCopsAlive`) rather than the `CopsByRound` value; `gs.Crowd.Test`
-    and `gs.Crowd.Hold` keep their own limits.
-  - Raise the Stakes can be picked any number of times (no cap); the alive limits hold however big a round gets, and
-    from round 30 a +100% round takes about twice as long to arrive in full.
-  - The specials budget follows the bigger crowd with no limit of its own, so `MaxGeneratedEnemies` 150 (a round's
-    purchase cap) can now be reached: round 30 at +100% bought 114 specials.
 
 ### Prompt 67c — Slim what every session loads
 Docs only; no code changed and no tests run. CLAUDE.md imports docs/PROGRESS.md, and it had grown to 794 KB and 8,193
@@ -266,3 +220,81 @@ Cash is split in two: a run has its own cash, and what is left goes to the bank 
   - A run restarted in place with `gs.Run.Seed` banks the old run's cash first; leaving the world any way banks what is
     left.
   - The placeholder icons are engine textures (a disc and a square); the summary's last row reads "Total in the bank".
+
+### Prompt 78 — Items
+The seven abilities become items, and one new item. An item is won during a run (until the slot machines of Prompt 79, only
+with `gs.Item.Grant`) and never appears on a level-up card.
+- **The system** (reused, not copied):
+  - Item data is the upgrade data: `UGSUpgradeData` with the new Category **Item** and three new fields, `ItemLimit` (on
+    the total, 0 = none), `bLegendaryOnly` and `bMovementItem`. The effects are the `GE_Upgrade_*` effects, and a grant's
+    value uses DA_UpgradePool's rarity multipliers (`UGSUpgradePool::GetItemValue`: ×1 / ×1.5 / ×2 / ×3, whole units
+    +1 / +1 / +2 / +3, a Legendary-only item only as Legendary). The seven assets keep their `DA_Upgrade_*` names.
+  - **`DA_ItemPool`** (`UGSItemPool`, on BP_GSGameMode as `ItemPool`) lists the eight items; `FindItem` takes the display
+    name without spaces, the asset name or the asset name without `DA_Upgrade_`.
+  - **`UGSItemComponent`** (on the PlayerState, run state; `TODO(co-op)`): `GrantItem(Item, Rarity, Source)` returns the
+    value added. An item at its limit is refused, and a grant that would pass the limit gives up to it. It also has
+    `CanGrantItem`, the total and grants per item, and `OnItemChanged`. `AGSGameMode::StartRun` resets it. The effect code
+    is shared with the upgrades (`UGSUpgradeComponent::ApplyStackEffect` / `CombinePicks`, now static).
+  - A used Second Wind takes one item grant back (`RemoveStackByEffect`).
+  - **HUD:** `ItemIconsBox` (WBP_HUD, in the top-left icon row after the upgrade icons, where the ability icons were) shows
+    one icon per item with its count (the total for whole units, else the grants) and the frame of its best rarity.
+- **The abilities are items now:** Dash (the old Dash Charge; display name "Dash"; a movement item, limit 12 charges, the
+  first grant gives the dash), Extra Jump (a movement item, limit 12), Floating Shield, Piercing Rounds, Leech, Powder Keg
+  and Second Wind (Legendary only, +1 charge). Their effects and numbers are unchanged.
+  - All seven left DA_UpgradePool, which holds 21 upgrades (14 Stat Boosts, 7 weapons). No card offers them.
+  - The 0.8% Legendary ability roll is gone (`LegendaryAbilityChance`, `bLegendaryAbility` removed).
+  - `gs.Upgrade.Grant` refuses an item, and `gs.Upgrade.List` lists Stat Boosts and Weapons only.
+- **Spiked Jacket** (new; `DA_Upgrade_SpikedJacket`, `GE_Upgrade_SpikedJacket` / `UGSUpgradeEffect_SpikedJacket`, new
+  attribute `SpikedJacket`, tag `Damage.Source.SpikedJacket`, run-stats source "Spiked Jacket"):
+  - Effect: an enemy whose hit reaches the player's Health takes 15 × the rarity multiplier × the player's Damage, with no
+    crit. It goes through `GSTargets::DamageTarget` with GE_Damage from the player, so its kills are the player's.
+  - Who is hurt: the guard whose touch landed (`UGSCrowdSubsystem::GetTouchHitCopId`), or the full enemy that hit (the
+    instigator, or the owner of the shot or grenade).
+  - What sets it off: only hits that reach `AGSGameMode::HandleDamageApplied`. Dash invulnerability and a Floating Shield
+    stop the hit before that, so they don't.
+- **Debug:** `gs.Item.Grant <Name> [Rarity]` (a Legendary-only item defaults to Legendary) and `gs.Item.List` (the items,
+  their limits, this run's grants and Spiked Jacket's hits).
+- **Test** `Items.Grant` (five checks, see `docs/reference/tests.md`). Measured: one Dash 0 → 1 charge, an Epic Dash → 3;
+  Legendary, Legendary, Epic, Legendary added 3, 3, 2, 1 (12, at the limit), a thirteenth refused; a guard's touch cost it
+  15 (30 → 15), its second touch killed it and paid $1; 500 real offers (1,500 cards), no item card.
+- **Tests changed** (one line each; the tests of the seven now grant items, `GrantItemTimes`):
+  - `Upgrades.Offers`: 21 upgrades and no item in the pool. 30,000 offers come up evenly over the 21 with no item card;
+    the Legendary ability checks are gone. An item put in a card pool is never offered, and the simulator counts Stat
+    Boost and Weapon only.
+  - `Upgrades.PickValues`: the seven are items in DA_ItemPool (Second Wind Legendary only), granted once per rarity as
+    items. A whole-unit Rare grant gives +1, so 7 shields and 1 + 7 jumps. `gs.Upgrade.Grant ExtraJump` is refused.
+    Second Wind's Common and Rare grants are refused.
+  - `Upgrades.ExtraJump`: "no cap, 25 more stacks" became the limit: 25 more grants stop at 12.
+  - `Upgrades.DashCharge`, `FloatingShield`, `PiercingRounds`, `PowderKeg`, `SecondWind`, `BiggerMagsAndLeech`: an item
+    in DA_ItemPool, not in DA_UpgradePool. Second Wind's HUD icon is in the item row.
+  - `Upgrades.NumberCards`: check 3 compares every offer; the Legendary ability chance check is gone (the field was
+    removed).
+  - `Checkpoint.SevenWeapons`: 21 upgrades; every upgrade asset but Reload Speed, Bigger Mags and the items is in the pool.
+  - `Checkpoint.WeaponPicksAndNewRun`: it also grants every item before the new run, which has no items or item icons.
+  - `Run.GameOver`: Extra Jump is an item, so the second hand-granted upgrade is Luck. The run summary's upgrades line
+    lists level-up upgrades only.
+  - `Run.NewRunResets`: "6 upgrade picks" became 4 upgrade picks and 2 Extra Jump items.
+  - `Crowd.Combat`: its upgrade-clearing helper clears items too (a Powder Keg left from an earlier check doubled the
+    chain).
+  - `Map.Boundary`, `Abilities.DashInvulnerabilityBlocksDamage`, `Economy.HealthOrbs`, `Economy.HealthOrbsAllSources`,
+    `Enemies.DodgeableShots`, `Enemies.Rusher`, `Crowd.Strip`, `Profile.PermanentCash`: only the grant call changed.
+- **Tests run:** Items (1), Upgrades (27) and Abilities (1), while working and once before the commit, and the 13 tests
+  outside those areas whose grants changed: all pass.
+- **PIE check** (the Strip, god mode): granted all eight items once. The row showed eight icons, x1 each, Second Wind in
+  the Legendary frame and an Epic Spiked Jacket in purple, and the DASH icon read READY. The attributes followed: ExtraJumps,
+  ExtraDashCharges, Shields, Pierce, HealthOnKill, PowderKeg and SecondWinds at 1, SpikedJacket 30. Then 12 s without god
+  mode among the guards:
+  - the Floating Shield blocked the first touch, and Spiked Jacket didn't answer it;
+  - Spiked Jacket answered 10 touches, and the guards it killed paid $10 run cash and 10 XP (level 2);
+  - Second Wind saved the player (back at 30%, none left).
+- **Decided here, to confirm:**
+  - Items reuse the upgrade data, effects and multipliers (Category Item and three fields), not a parallel copy. A separate
+    component holds them, so a card pick and an item grant never mix. The asset names stay `DA_Upgrade_*`
+    (`DA_Upgrade_DashCharge` is the Dash item).
+  - Second Wind at another rarity is refused, not turned into a Legendary; only the console command defaults it to
+    Legendary.
+  - The item icons share the top-left row with the weapon slots and the upgrade icons.
+  - Spiked Jacket cannot crit. It also answers ranged hits (the shooter is hurt wherever it is), and a hit that Armor
+    shrinks still sets it off for the full amount. It uses `DA_CombatSettings.BlastDamageEffect` (GE_Damage).
+  - The run summary lists no items yet (not asked).
+  - `AbilityRarityWeights` stay in DA_UpgradePool and the Ability category stays in the enum, both unused.

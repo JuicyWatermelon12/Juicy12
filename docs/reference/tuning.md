@@ -145,12 +145,18 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   100% (34 Common picks = 102%) double-size blasts.
   - Since Prompt 74 (Common picks; the rarity multiplies them): XP Gain +7%, Max Health +15 (healed at once), Regen +0.3 a
     second, Armor 5% less damage taken (picks multiply: 2 picks 9.75%, 20 picks 64.15%), Luck +5% (weights above Common and
-    the Legendary ability chance x 1 + Luck), Sticky Fingers +10% cash from kills. Reload Speed and Bigger Mags are out of
+    nothing else since Prompt 78), Sticky Fingers +10% cash from kills. Reload Speed and Bigger Mags are out of
     the pool. Move Speed, Magnet and XP Gain: 2% less likely per pick (x 0.98 each), at least a fifth of the start.
   - Since Prompt 75: Fire Rate divides every automatic weapon's time between attacks and Barbed Wire's between hits;
     Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
     `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
   - Since Prompt 76: Raise the Stakes +10% guards in every round that starts after the pick (the specials budget follows); no cap.
+- **Items** (Prompt 78; DA_ItemPool, 8 items; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
+  rarity gives the Common value x1 / x1.5 / x2 / x3 (the cards' DA_UpgradePool multipliers), whole units +1 / +1 / +2 / +3;
+  Legendary-only items only as Legendary. Dash +1 dash charge (movement item, limit 12; the first gives the dash), Extra
+  Jump +1 air jump (movement item, limit 12), Floating Shield +1, Piercing Rounds +1, Leech +1 health per kill, Powder Keg
+  +3% (no limit), Second Wind +1 (Legendary only), Spiked Jacket 15 damage x the player's Damage to an enemy whose hit
+  reaches the player (no limit). Their effects and numbers are the abilities' (above) and unchanged. None is on a card.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color
@@ -175,8 +181,8 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   the game). Visuals on BP_GSCharacter's `FloatingShields` component: engine cylinder at (0.45, 0.45, 0.06) with
   M_FloatingShield, orbit 85 cm, 40 cm above the capsule center (chest height), 120°/s; block flash ×1.8 over 0.15 s,
   return pop 0.35 s.
-- **Upgrade offers** (DA_UpgradePool, 21 upgrades since Prompt 52, seven of them weapons; placeholders): per card a 0.8% Legendary ability
-  chance, otherwise an upgrade by AppearanceWeight (all 1) and a rarity from its category's weights: Stat Boosts and
+- **Upgrade offers** (DA_UpgradePool, 21 upgrades since Prompt 78: 14 Stat Boosts and 7 weapons; the seven abilities are
+  items and the 0.8% Legendary ability chance is gone; placeholders): per card an upgrade by AppearanceWeight (all 1) and a rarity from its category's weights: Stat Boosts and
   Weapons 100 / 20 / 6 / 1, Abilities 100 / 10 / 3 / 0.5 (whole units: Rare → Common). 3 choices, 3 rerolls per run plus one at every 10th level (Prompt 73), 3 banishes per run.
   Pick values ×1 / ×1.5 / ×2 / ×3, whole units +1 / +2 / +3.
   - `simulate_upgrade_offers(10000, 1)` (Prompt 53, 21 upgrades): each weapon on 4.7–5.2% of cards (14.2–15.5% of offers); cards by category: Stat Boost 35.0%, Weapon 34.6% (in 74.2% of offers), Ability 29.7%, Legendary ability 0.77%. With three weapons owned (slots full): the three owned weapons on 5.9–6.2% of cards each, the other four on none; Weapon 18.2% of cards (48.1% of offers), Stat Boost 43.4%, Ability 37.6%. Earlier, Prompt 46 (16 upgrades): each of the 15 non-Legendary upgrades on 6.3–6.9% of cards

@@ -9,6 +9,9 @@
 #include "GSHealthComponent.h"
 #include "GSPlayerController.h"
 #include "GSPlayerState.h"
+#include "GSItemComponent.h"
+#include "GSItemPool.h"
+#include "GSTarget.h"
 #include "GSRoundSettings.h"
 #include "GSEnemyCharacter.h"
 #include "GSEnemyData.h"
@@ -700,11 +703,56 @@ void AGSGameMode::HandleDamageApplied(AActor* Victim, AActor* DamageInstigator, 
 		{
 			Combo->HandleDamageTaken(Amount);
 		}
+		TriggerSpikedJacket(Victim, DamageInstigator); // Prompt 78: only hits that reached Health get here
 	}
 	else if (Stats && IsPlayerActor(DamageInstigator))
 	{
 		Stats->AddDamageDealt(Amount, Source, GetEnemyStatsRound(Victim)); // by source and by the enemy's round
 	}
+}
+
+void AGSGameMode::TriggerSpikedJacket(AActor* PlayerActor, AActor* Attacker)
+{
+	const AGSPlayerState* PS = GetGSPlayerStateOf(PlayerActor);
+	UAbilitySystemComponent* ASC = PS ? PS->GetAbilitySystemComponent() : nullptr;
+	const float PerHit = ASC ? ASC->GetNumericAttribute(UGSAttributeSet::GetSpikedJacketAttribute()) : 0.f;
+	if (PerHit <= 0.f)
+	{
+		return;
+	}
+	// Who landed the hit: a light guard's touch (the crowd names it while it applies the touch), else a full enemy (the
+	// instigator, or the enemy that owns the shot or grenade that hit).
+	FGSTarget Target;
+	UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this);
+	if (Crowd && Crowd->GetTouchHitCopId() != INDEX_NONE)
+	{
+		Target = FGSTarget::FromCrowd(Crowd->GetTouchHitCopId());
+	}
+	else
+	{
+		AActor* Candidate = Attacker;
+		for (int32 Hop = 0; Candidate && Hop < 3 && !Cast<AGSEnemyCharacter>(Candidate); ++Hop)
+		{
+			Candidate = Candidate->GetInstigator() ? Candidate->GetInstigator() : Candidate->GetOwner();
+		}
+		Target = FGSTarget::FromEnemy(Cast<AGSEnemyCharacter>(Candidate));
+	}
+	if (!Target.IsSet() || !GSTargets::IsAlive(GetWorld(), Target))
+	{
+		return;
+	}
+	FGSTargetHit Hit;
+	Hit.SourceASC = ASC; // the player's: its kills are the player's (cash, XP orb, combo)
+	Hit.DamageEffect = GetCombatSettings() ? GetCombatSettings()->BlastDamageEffect : nullptr; // GE_Damage (as Powder Keg's blast)
+	if (!Hit.DamageEffect && !Target.IsCrowd())
+	{
+		return;
+	}
+	Hit.Amount = PerHit * FMath::Max(ASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()), 0.f); // no crit
+	Hit.SourceTag = GSGameplayTags::Damage_Source_SpikedJacket;
+	GSTargets::DamageTarget(GetWorld(), Target, Hit);
+	++SpikedJacketHits;
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[item] Spiked Jacket: %s took %.1f"), *GSTargets::Describe(Target), Hit.Amount);
 }
 
 const UGSComboSettings* AGSGameMode::GetComboSettings() const
@@ -912,6 +960,10 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 			if (UGSUpgradeComponent* Upgrades = GSPS ? GSPS->GetUpgradeComponent() : nullptr)
 			{
 				Upgrades->ResetUpgrades();
+			}
+			if (UGSItemComponent* Items = GSPS ? GSPS->GetItemComponent() : nullptr)
+			{
+				Items->ResetItems(); // Prompt 78: items are per run too
 			}
 			if (UGSComboComponent* Combo = GSPS ? GSPS->GetComboComponent() : nullptr)
 			{

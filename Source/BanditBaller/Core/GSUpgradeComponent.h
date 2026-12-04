@@ -118,6 +118,15 @@ public:
 	 */
 	bool GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgradeRarity Rarity, const TCHAR* Source = TEXT("Code"));
 
+	/**
+	 * Apply Entry's upgrade effect to ASC with its totals (SetByCaller Data.UpgradeValue / UpgradeMultiplier / UpgradePicks):
+	 * the first time a new active effect, later the same one updated in place. Shared with items (Prompt 78).
+	 */
+	static bool ApplyStackEffect(UAbilitySystemComponent* ASC, FGSUpgradeStack& Entry);
+
+	/** The total of Picks: summed, or for an upgrade whose picks multiply (Armor) 1 - the product of (1 - each pick). */
+	static float CombinePicks(const UGSUpgradeData* Upgrade, const TArray<FGSUpgradePick>& Picks);
+
 	/** One Common pick (what every offered pick is until the per-card rarity roll, Prompt 42). */
 	bool GrantUpgrade(const UGSUpgradeData* Upgrade, const TCHAR* Source = TEXT("Code"))
 	{
@@ -257,7 +266,7 @@ private:
 	const UGSUpgradePool* GetPoolOrDefault() const;
 
 	/** Apply Entry's effect with its totals, or update the active one in place. False if applying failed. */
-	bool ApplyEntryEffect(UAbilitySystemComponent* ASC, FGSUpgradeStack& Entry) const;
+
 	TArray<FGSUpgradeChoice> RollChoices() const;
 
 	/** Roll queued offers until one has choices (an offer with nothing available is dropped). */

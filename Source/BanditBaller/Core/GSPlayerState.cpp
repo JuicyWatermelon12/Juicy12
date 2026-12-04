@@ -6,6 +6,7 @@
 #include "BanditBaller.h"
 #include "GSComboComponent.h"
 #include "GSGameState.h"
+#include "GSItemComponent.h"
 #include "GSRunStats.h"
 #include "GSProgressionComponent.h"
 #include "GSSecondWindComponent.h"
@@ -26,6 +27,7 @@ AGSPlayerState::AGSPlayerState()
 	Combo = CreateDefaultSubobject<UGSComboComponent>(TEXT("Combo"));
 	Shields = CreateDefaultSubobject<UGSShieldComponent>(TEXT("Shields"));
 	SecondWind = CreateDefaultSubobject<UGSSecondWindComponent>(TEXT("SecondWind"));
+	Items = CreateDefaultSubobject<UGSItemComponent>(TEXT("Items"));
 
 	// ASC on a PlayerState needs a higher update rate than the PlayerState default.
 	SetNetUpdateFrequency(100.f);

@@ -19,16 +19,21 @@ enum class EGSUpgradeRarity : uint8
 	Legendary
 };
 
-/** The three kinds of level-up upgrade (M2c). */
+/** The kinds of level-up upgrade (M2c) and, since Prompt 78, items. */
 UENUM(BlueprintType)
 enum class EGSUpgradeCategory : uint8
 {
 	/** A bigger number on an existing stat (Damage, Fire Rate, ..., Loaded Dice). */
 	StatBoost,
-	/** Something new the player can do or that now happens (Extra Jump, ..., Powder Keg; Legendary abilities too). */
+	/** Something new the player can do (no card has it since Prompt 78: the abilities became items). */
 	Ability,
 	/** An automatic attack (Floating Gun). A run holds at most MaxWeapons of them (Prompt 42). */
-	Weapon
+	Weapon,
+	/**
+	 * Prompt 78: an item, won during a run (slot machines from Prompt 79), never on a level-up card. Listed in DA_ItemPool and
+	 * granted by UGSItemComponent::GrantItem.
+	 */
+	Item
 };
 
 /**
@@ -65,16 +70,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
 	TSoftObjectPtr<UTexture2D> Icon;
 
-	/** Stat Boost, Ability or Weapon. */
+	/** Stat Boost, Ability, Weapon or (Prompt 78) Item. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
 	EGSUpgradeCategory Category = EGSUpgradeCategory::StatBoost;
 
-	/**
-	 * A Legendary ability (Second Wind): no rarities, every pick adds BaseValue (one charge). From Prompt 42 a card has a
-	 * small fixed chance to be one.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (EditCondition = "Category == EGSUpgradeCategory::Ability"))
-	bool bLegendaryAbility = false;
+	// --- Prompt 78: items (Category Item) ---
+
+	/** Items: at most this total (BaseValue units: 12 dash charges). A grant that would pass it gives up to it. 0 = no limit. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0", EditCondition = "Category == EGSUpgradeCategory::Item"))
+	float ItemLimit = 0.f;
+
+	/** Items: only ever granted as Legendary (Second Wind, Trample); a grant adds BaseValue (one charge). Other rarities are refused. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (EditCondition = "Category == EGSUpgradeCategory::Item"))
+	bool bLegendaryOnly = false;
+
+	/** Items: a movement item (Dash, Extra Jump, Wall Kick, ...); the first item of a run is one of them (Prompt 79). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (EditCondition = "Category == EGSUpgradeCategory::Item"))
+	bool bMovementItem = false;
+
+	bool IsItem() const { return Category == EGSUpgradeCategory::Item; }
 
 	/** Relative chance to be the upgrade on a card within its category (used by the offer roll from Prompt 42). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0"))

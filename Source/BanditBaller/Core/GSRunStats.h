@@ -22,6 +22,8 @@ enum class EGSDamageSource : uint8
 	Tomahawk,
 	/** Prompt 66: a shot-down Drone's explosion (the kill was the player's). */
 	DroneBlast,
+	/** Prompt 78: the Spiked Jacket item (damage returned to an enemy that hit the player). */
+	SpikedJacket,
 	/** Anything untagged (debug damage such as gs.KillAll). */
 	Other,
 	Count

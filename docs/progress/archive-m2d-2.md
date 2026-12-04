@@ -1419,3 +1419,51 @@ Two new cards, and Fire Rate now reaches the automatic weapons.
   - Extra attacks are counted in the existing counters (a Razor Cards attack with an extra card counts two cards, one
     attack).
 
+### Prompt 76 — Raise the Stakes
+One new stat boost that changes the rounds.
+- **The card** (`DA_Upgrade_RaiseTheStakes`, `GE_Upgrade_RaiseTheStakes` / `UGSUpgradeEffect_RaiseTheStakes`, new attribute
+  `RaiseTheStakes`, +0.1 per Common pick, the rarity multiplying it as for the others): a Stat Boost, "+10% guards each
+  round", description "More guards every round. More guards, more XP and cash." Its "Now:" line shows the total. The
+  placeholder icon like every card. `DA_UpgradePool` holds 28 upgrades (14 Stat Boosts).
+- **Rounds that start after a pick** (`UGSWaveDirector`):
+  - When a round starts it takes the players' share (`GetStakesBonus`, the highest `RaiseTheStakes` of the players;
+    `TODO(co-op)`) and keeps it (`FGSRoundWave::StakesBonus`). Its light guards are `CopsByRound` x (1 + the share),
+    rounded (`UGSCrowdSettings::GetCopsForRound(Round, StakesBonus)`). Rounds already open keep their size.
+  - The specials budget is the round's light guards ÷ 25 as before, so it rises in step (round 10 at +50%: 750 guards,
+    budget 30).
+  - Only the count is scaled: the round stream draws the Runner share, the order and the specials exactly as before, so
+    the same seed and the same picks give the same wave.
+  - The `[wave]` round line starts with "Raise the Stakes +50%," when a round has it.
+- **The limits stay.** The crowd cap is the newest round's own count (with its share), at most
+  `DA_CrowdSettings.MaxRoundCopsAlive` 3,000 (new). The rest of a bigger round waits and comes in as others die (the
+  usual "held at the cap", nothing banked). At most 60 specials alive and each type's own limit, as before. The roll-over
+  rule (10% of the round's light guards left, or 45 s) is unchanged and counts the round's own bigger total.
+- No extra pay per guard: each still pays the type's flat cash and XP.
+- `gs.Upgrade.List`'s Stats line adds RaiseTheStakes.
+- **Test** `Round.RaiseTheStakes` (four checks, see the test table). Measured: round 10 at +50% 750 light guards, budget
+  30.00; round 5 kept its 250 after 10 picks while open (250 arrived), round 6 had 600 (300 x 2); round 30 at +100% had
+  6,000, at most 3,000 alive, and after 500 were killed 500 more came in (2,500 still to come).
+- **Tests changed** (one line each):
+  - `Upgrades.Offers`: it counted 27 upgrades and 26 even ones; now 28 and 27.
+  - `Upgrades.PickValues`: Raise the Stakes added to its list (30 checked).
+  - `Checkpoint.SevenWeapons`: 28 upgrades with Raise the Stakes.
+  - `Round.ClearBonus`: untrue since Prompt 72 (the cleared rounds' XP orbs level the player up and the offer's pause
+    stopped the vacuum); it now runs with a copy of the XP curve whose level 2 is out of reach (`OverrideXPCurveForTest`),
+    so the XP earned is still checked.
+  - `Round.WaveBudget`: untrue since Prompt 72 (the same pause stopped the waiting spawns); XPGain 0 (it checks no XP).
+- **Tests run:** the Round tests (14), `Crowd.Rounds`, `Upgrades.Offers`, `Upgrades.PickValues`,
+  `Checkpoint.SevenWeapons`: all pass.
+- **PIE check** (the Strip, god mode, seed 7606): five `gs.Upgrade.Grant RaiseTheStakes` in round 1 (the log read "total
+  +50% guards each round", `gs.Upgrade.List` "RaiseTheStakes 0.50"), then `gs.Round.Skip`. Round 2 started with "Raise
+  the Stakes +50%, crowd 150" (100 without it), specials budget 6 (3 Armed Guards; 2 without it), crowd cap 150; 12 s
+  later the HUD read "ROUND 2 / 91 guards · 3 specials" with the guards streaming in, and the x5 Raise the Stakes icon in
+  the upgrade row.
+- **Decided here, to confirm:**
+  - The share is read when a round starts (a pick between two rounds counts for the next one, also when it rolls in).
+  - The count is rounded to whole guards; Runners keep their 20–30% share of the bigger crowd.
+  - The 3,000 alive limit is a new setting (`MaxRoundCopsAlive`) rather than the `CopsByRound` value; `gs.Crowd.Test`
+    and `gs.Crowd.Hold` keep their own limits.
+  - Raise the Stakes can be picked any number of times (no cap); the alive limits hold however big a round gets, and
+    from round 30 a +100% round takes about twice as long to arrive in full.
+  - The specials budget follows the bigger crowd with no limit of its own, so `MaxGeneratedEnemies` 150 (a round's
+    purchase cap) can now be reached: round 30 at +100% bought 114 specials.

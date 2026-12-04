@@ -57,21 +57,29 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     pistol animations (`UGSWeaponAnimInstance`, a C++ anim instance playing `DA_PistolAnims`); a gun without an anim set
     keeps `ABP_Unarmed`.
   - Movement from the start: running, the slide, one jump, slide-hop chains (up to `MaxChainSpeed`) and ramp boost. The
-    dash and air jumps are earned (today through the Dash Charge and Extra Jump cards; items from Prompt 78).
+    dash and air jumps are earned (the Dash and Extra Jump items, Prompt 78).
   - Levels are endless: 10 XP for level 2, then +5 per level; each level +2 MaxHealth, a 10% heal and one card offer.
   - **The design of Prompt 70** (archive: **Design update — movement, fast levels and items (2026-12-02)**; where
-    older text differs, it is right; built in Prompts 71–83, 71–77 done): level-up cards are numbers that make the player
+    older text differs, it is right; built in Prompts 71–83, 71–78 done): level-up cards are numbers that make the player
     stronger; moves and abilities become **items** won from slot machines (Dash, Extra Jump, Wall Kick, Wall Run,
     Momentum, Trample, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind, Spiked Jacket; limits per item;
     the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked (built in Prompt 77).
-  - **Cards today** (28 in `DA_UpgradePool`; until Prompt 78 moves the abilities out):
+  - **Cards** (21 in `DA_UpgradePool`; since Prompt 78 no ability is a card):
     - **Stat Boosts:** Damage, Fire Rate (every automatic weapon too), Move Speed, Magnet, Loaded Dice, XP Gain, Max
       Health, Regen, Armor, Luck, Sticky Fingers, Projectile Count, Size, Raise the Stakes. Move Speed, Magnet and XP Gain
       get 2% less likely per pick (at least a fifth of the start). Reload Speed and Bigger Mags are assets out of the pool.
-    - **Abilities:** Extra Jump, Dash Charge, Floating Shield, Piercing Rounds, Leech, Powder Keg; **Legendary
-      abilities:** Second Wind.
     - **Weapons** (automatic attacks): Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk;
       at most 3 per run; the rifle and pistol aren't part of this.
+  - **Items** (Prompt 78; 8 in `DA_ItemPool`): won in a run, never on a card; until the slot machines (Prompt 79) only
+    `gs.Item.Grant`. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Floating Shield,
+    Piercing Rounds, Leech, Powder Keg, Second Wind (Legendary only) and Spiked Jacket (15 × Damage to an enemy whose hit
+    reaches the player, a guard's touch included; the kill is the player's).
+    - Item data reuses `UGSUpgradeData` (Category Item, `ItemLimit`, `bLegendaryOnly`, `bMovementItem`; the assets stay
+      `DA_Upgrade_*`), its `GE_Upgrade_*` effect and DA_UpgradePool's multipliers (`GetItemValue`).
+    - The run's items live in `UGSItemComponent` on the PlayerState (run state, reset by `StartRun`). `GrantItem(Item,
+      Rarity, Source)` gives ×1 / ×1.5 / ×2 / ×3, or +1 / +1 / +2 / +3 for whole units; an item at its limit is refused
+      and a grant past it gives up to it.
+    - HUD: the item row (`ItemIconsBox`) in the top-left icon row.
   - **Offers:** three cards (the first offer of a run has a weapon card); 3 rerolls plus one every 10 levels; 3 banishes
     per run (an owned weapon can't be banished); no skip; the game pauses; level-ups earned together are picked back to
     back.
@@ -115,7 +123,7 @@ Cop / Patrol Officer / Rusher (before 66e).
 Source/BanditBaller/
   Core/       GameMode (round loop, run seed, map travel), hub GameMode, GameState, PlayerState, PlayerController,
               character, settings data classes, run random/stats, progression (XP/levels/rewards, upgrades),
-              kill combo, floating shields, second wind, debug library + cheat commands, profile subsystem + save,
+              kill combo, floating shields, second wind, items (UGSItemComponent + UGSItemPool), debug library + cheat commands, profile subsystem + save,
               map boundary + collision channels, worn props (FGSMeshAttachment), the player's gun animations
               (UGSWeaponAnimInstance + UGSWeaponAnimSet), event spots (AGSEventSpot + EGSQuarter)
   Abilities/  GAS: ASC, AttributeSet, tags, abilities, effects, ability sets
@@ -181,14 +189,14 @@ docs/PROGRESS.md  the current state (imported above); docs/progress/ the archive
 - **Cash and XP per enemy are flat**: the same in every round, with no round scaling (the round clear bonus too).
   Income grows only through more enemies and faster kills.
 - **Level-up upgrades** (design: archive, **Design update — upgrade rework (M2c)** and Prompt 70's update):
-  - Every upgrade is a Stat Boost, an Ability (Legendary abilities are a sub-group) or a Weapon.
+  - Every upgrade (card) is a Stat Boost or a Weapon. Since Prompt 78 the abilities are items (see **Items** above):
+    never on a card, no Legendary ability roll.
   - Rarity is rolled for each card on the run stream. A pick's size is the upgrade's base value × the rarity
-    multiplier: ×1 / ×1.5 / ×2 / ×3 for Common / Rare / Epic / Legendary. Whole-unit upgrades (Extra Jump, Dash
-    Charge, Floating Shield, Piercing Rounds, Leech) give +1 / +2 / +3 and have no Rare version (a Rare roll counts as
-    Common). Luck raises the weights above Common, never a win or lose chance.
-  - Rarity weights per card: Stat Boosts and Weapons 100 / 20 / 6 / 1, Abilities 100 / 10 / 3 / 0.5. Weights,
-    multipliers and per-pick values live in data, never in code.
-  - Legendary abilities have no rarity: each card has a fixed chance (0.8%) to be one, and a pick adds one charge.
+    multiplier: ×1 / ×1.5 / ×2 / ×3 for Common / Rare / Epic / Legendary. A whole-unit upgrade gives +1 / +2 / +3 and
+    has no Rare version (a Rare roll counts as Common; a whole-unit item's Rare grant gives +1). Luck raises the weights
+    above Common, never a win or lose chance.
+  - Rarity weights per card: Stat Boosts and Weapons 100 / 20 / 6 / 1 (`AbilityRarityWeights` are kept, unused).
+    Weights, multipliers and per-pick values live in data, never in code.
   - **No pick caps.** A stat that reaches a natural limit gets a secondary effect instead (Loaded Dice past 100%: a
     chance of a triple-damage hit; Powder Keg past 100%: a chance of a double-size blast).
   - **Weapons:** at most `MaxWeapons` (3, in data) different weapons per run; after that only the owned ones are
@@ -210,6 +218,7 @@ docs/PROGRESS.md  the current state (imported above); docs/progress/ the archive
     the same crit roll, the same `Damage.Source.*` tag, and the kill credited to the player.
   - Weapons send each hit through `GSTargets::DamageTarget`, which picks the path. Never compute a crowd hit differently.
   - Attacks on the player go through, in order: dash invulnerability, a Floating Shield, Armor, Health, Second Wind.
+    A hit that reaches Health sets off Spiked Jacket (`AGSGameMode::TriggerSpikedJacket`).
 - **Art and placeholders:**
   - **The target look is low poly** (faceted, flat shaded, clean blocks of colour, no texture detail) with
     high-quality shaders and lighting: coloured rim light, glowing emissives with bloom, coloured shadows, soft
@@ -329,7 +338,7 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   `GSCheatCommands.cpp`. Clients forward them through `ServerExecDebugCommand`. Debug toggles are `gs.Debug.*`
   cvars.
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[xp]`,
-  `[profile]`, `[upgrade]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
+  `[profile]`, `[upgrade]`, `[item]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
   `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[round]` one line per finished round).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub) and points
@@ -375,8 +384,8 @@ More on the editor, PIE and measuring: `docs/reference/environment.md`.
   timing work, then restore it. Uncapped frame timing: `docs/reference/environment.md`.
 - Tests: stop PIE, then `AutomationTestToolset` → `DiscoverTests`, then `RunTests(["BanditBaller.Round.PhaseLoop", ...])`
   or `RunTestsByFilter("StartsWith:BanditBaller.Round")`. Full suite (only when a prompt asks):
-  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6.5 minutes. Tests that use the real dash input need a Dash Charge
-  pick first (`GrantFirstDashCharge`); tests that use the rifle give it first (`GiveWeaponTo`). Each result has a
+  `RunTestsByFilter("StartsWith:BanditBaller")`, about 6.5 minutes. Tests that use the real dash input need a Dash item
+  first (`GrantFirstDashCharge`); tests grant items with `GrantItemTimes`; tests that use the rifle give it first (`GiveWeaponTo`). Each result has a
   `duration`.
 - Playing in PIE through MCP is too slow to fight. Read live round state with `ObjectTools.get_properties` on the PIE
   GameState (`RoundPhase`, `WaveEnemiesTotal/Remaining/Alive`); clear rounds with `gs.God 1` + `gs.KillAll`; read results

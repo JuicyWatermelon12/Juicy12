@@ -142,6 +142,12 @@ public:
 	/** gs.Upgrade.List: log + screen every upgrade by category with this run's picks and total value, and the stats they change. */
 	static void ListUpgrades(AGSPlayerController* PC);
 
+	/** Prompt 78, gs.Item.Grant: grant the item called ItemName (DA_ItemPool: asset or display name) at Rarity. Returns the value added. */
+	static float GrantItemTo(AGSPlayerController* PC, const FString& ItemName, EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common);
+
+	/** Prompt 78, gs.Item.List: every item in DA_ItemPool with this run's grants, total, limit and description. */
+	static void ListItems(AGSPlayerController* PC);
+
 	/** Log + screen PC's open offer, queued offers and rerolls left (gs.Upgrade.Offer / Choose / Reroll). */
 	static void PrintUpgradeOffer(AGSPlayerController* PC);
 

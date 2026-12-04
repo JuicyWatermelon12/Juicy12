@@ -224,8 +224,20 @@ namespace GSCheats
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeListCommand(
 		TEXT("gs.Upgrade.List"),
-		TEXT("List every upgrade by category (Stat Boosts, Abilities, Legendary abilities, Weapons) with this run's picks by rarity, total value and description, plus the stats they change."),
+		TEXT("List every upgrade by category (Stat Boosts, Weapons; items: gs.Item.List) with this run's picks by rarity, total value and description, plus the stats they change."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("UpgradeList"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs ItemGrantCommand(
+		TEXT("gs.Item.Grant"),
+		TEXT("Prompt 78: grant an item (DA_ItemPool: Dash, ExtraJump, FloatingShield, PiercingRounds, Leech, PowderKeg, SecondWind, SpikedJacket) at a rarity (a limit cuts it; Second Wind only as Legendary). Usage: gs.Item.Grant <Name> [Rarity=Common]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("ItemGrant"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs ItemListCommand(
+		TEXT("gs.Item.List"),
+		TEXT("Prompt 78: list every item with this run's grants, totals and limits."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("ItemList"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

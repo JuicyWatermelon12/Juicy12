@@ -40,11 +40,12 @@ from docs/PROGRESS.md in Prompt 67c.)
 | TomahawkPower | Tomahawk weapon power (the first pick adds the rarity multiplier − 1, later picks the multiplier): each point adds DA_TomahawkSettings DamageBonusPerPower (+10%; fractions count), and every PowerPerTomahawk (3) full points add a tomahawk. Constructor default 0, min 0. Not replicated yet. |
 | HealthRegen | Prompt 74 (Regen): health a second during a run (AGSGameMode::TickRegen every DA_CombatSettings RegenInterval 0.5 s; not while dead or at full health). Default 0, min 0. Not replicated yet. |
 | Armor | Prompt 74 (Armor): the share of a hit removed after a Floating Shield and before Health / Second Wind, 0..0.99. Its picks multiply: two 5% picks = 0.0975. Default 0. Not replicated yet. |
-| Luck | Prompt 74 (Luck): card rarity weights above Common and the Legendary ability chance x (1 + Luck). Default 0, min 0. Not replicated yet. |
+| Luck | Prompt 74 (Luck): card rarity weights above Common x (1 + Luck) (the Legendary ability chance went with Prompt 78). Default 0, min 0. Not replicated yet. |
 | KillCashMultiplier | Prompt 74 (Sticky Fingers): cash from kills x this, the fraction carried to the next kill (AGSPlayerState::TakeKillCashBonus); not the round bonus. Default 1, min 0. Not replicated yet. |
 | ProjectileCount | Prompt 75: extra projectiles per attack, the whole part certain and the fraction a chance (GSCombat::RollExtraProjectiles, run stream); the gun, Floating Gun, Razor Cards, Lucky Coin, Tomahawk, Dynamite, Molotov. Default 0, min 0. Not replicated yet. |
 | Size | Prompt 75: x the radius of Dynamite and Powder Keg blasts, the Barbed Wire ring and the Molotov patch, and the sweep radius and look of cards, coins and tomahawks. Default 1, min 0.01. Not replicated yet. |
 | RaiseTheStakes | Prompt 76: extra guards as a share of a round's crowd: a round that starts gets `CopsByRound` x (1 + it) light guards (UGSWaveDirector, kept per round). Default 0, min 0. Not replicated yet. |
+| SpikedJacket | Prompt 78 (the Spiked Jacket item): damage returned to an enemy whose hit reaches the player's Health (after dash invulnerability, a Floating Shield and Armor), x the player's Damage, no crit, through GE_Damage (a crowd guard's touch: DamageCop) with `Damage.Source.SpikedJacket`; the kill is the player's. AGSGameMode::TriggerSpikedJacket. Default 0, min 0. Not replicated yet. |
 | IncomingDamage | Meta attribute: GE_Damage writes it, the set converts it to Health loss and records the instigator. |
 
 **Gameplay tags** (native, `Abilities/GSGameplayTags.*`; none in config):
@@ -53,6 +54,7 @@ from docs/PROGRESS.md in Prompt 67c.)
 - Ability: `Ability.Fire`, `Ability.Reload`, `Ability.Slide`, `Ability.Dash`, `Ability.SwapWeapon`,
   `Ability.Attack.Melee`, `Ability.Attack.Ranged`
 - Cooldown: `Cooldown.Slide`, `Cooldown.Dash`
+- Damage source (run stats, damage numbers): `Damage.Source.*`, one per weapon and attack; Prompt 78 adds `Damage.Source.SpikedJacket`
 - SetByCaller data: `Data.UpgradeValue` / `Data.UpgradeMultiplier` / `Data.UpgradePicks` (level-up upgrade effects: total value, 1 + total, picks), `Data.Damage`, `Data.Critical` (1 on a critical hit's damage spec, 2 on a triple hit), `Data.Heal` (health orbs), `Data.Duration` (timed state effects: Second Wind invulnerability), `Data.Cooldown`,
   `Data.HealthMultiplier`, `Data.DamageMultiplier`
 
@@ -99,6 +101,9 @@ from docs/PROGRESS.md in Prompt 67c.)
 | `GE_Upgrade_ProjectileCount` | `UGSUpgradeEffect_ProjectileCount` | Prompt 75: Additive total on ProjectileCount (+0.1 per Common pick). |
 | `GE_Upgrade_Size` | `UGSUpgradeEffect_Size` | Prompt 75: Multiply (Additive) 1 + total on Size (+8% per Common pick). |
 | `GE_Upgrade_RaiseTheStakes` | `UGSUpgradeEffect_RaiseTheStakes` | Prompt 76: Additive total on RaiseTheStakes (+0.1 per Common pick). |
+| `GE_Upgrade_SpikedJacket` | `UGSUpgradeEffect_SpikedJacket` | Prompt 78 (an item): Additive total on SpikedJacket (+15 per Common grant). |
+
+Since Prompt 78 `GE_Upgrade_DashCharge`, `_ExtraJump`, `_FloatingShield`, `_PiercingRounds`, `_Leech`, `_PowderKeg`, `_SecondWind` and `_SpikedJacket` are item effects: UGSItemComponent (on the PlayerState) applies them with the same SetByCaller totals as the upgrades (`UGSUpgradeComponent::ApplyStackEffect`).
 | (native, no asset) | `UGSHealEffect` | Instant; Health + SetByCaller `Data.Heal`, clamped to MaxHealth. AGSGameMode::AwardHealthPickup applies it when a health orb is collected (DA_CashSettings `HealthOrbHealEffect` can replace it). |
 | (native, no asset) | `UGSHealthOnKillEffect` | Instant; Health + the target's HealthOnKill (captured live). AGSGameMode applies it to the killer per enemy kill (`HealthOnKillEffect`). |
 

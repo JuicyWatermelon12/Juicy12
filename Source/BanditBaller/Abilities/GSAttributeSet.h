@@ -344,6 +344,14 @@ public:
 	FGameplayAttributeData RaiseTheStakes;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, RaiseTheStakes)
 
+	/**
+	 * Prompt 78 (the Spiked Jacket item): damage an enemy takes when its hit costs the player Health (x the player's Damage;
+	 * AGSGameMode::TriggerSpikedJacket). Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData SpikedJacket;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, SpikedJacket)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

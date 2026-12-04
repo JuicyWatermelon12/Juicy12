@@ -262,6 +262,8 @@ public:
 	int32 GetTouchHits() const { return TouchHits; }
 	double GetLastTouchHitTime() const { return LastTouchTime; }
 	float GetLastTouchDamage() const { return LastTouchDamage; }
+	/** Prompt 78: while the crowd applies its touch hit, the id of the light cop that landed it (the nearest touching); else INDEX_NONE. */
+	int32 GetTouchHitCopId() const { return TouchHitCopId; }
 	const UGSCrowdSettings* GetSettings() const { return Settings; }
 
 	// --- Heights and the bounded flow field (Prompt 67b) ---
@@ -483,6 +485,8 @@ private:
 	bool bAnyTouching = false;
 	float NearestTouchDistSq = 0.f;
 	float NearestTouchDamage = 0.f;
+	int32 NearestTouchIndex = INDEX_NONE;
+	int32 TouchHitCopId = INDEX_NONE;
 
 	// Look switches (gs.Crowd.Shadows / gs.Crowd.Draw), applied when they change.
 	int32 AppliedShadows = -1;

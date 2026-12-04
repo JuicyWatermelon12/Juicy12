@@ -4,6 +4,7 @@
 #include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Components/Image.h"
+#include "GSItemComponent.h"
 #include "Components/ProgressBar.h"
 #include "Engine/Texture2D.h"
 #include "Components/TextBlock.h"
@@ -183,6 +184,7 @@ void UGSHUDWidget::NativeDestruct()
 	UnbindSecondWind();
 	UnbindGameState();
 	UnbindUpgrades();
+	UnbindItems();
 	Super::NativeDestruct();
 }
 
@@ -593,6 +595,100 @@ void UGSHUDWidget::SetUpgradeIcon(const UGSUpgradeData* Upgrade, int32 Stacks)
 const UGSUpgradeIconWidget* UGSHUDWidget::FindUpgradeIcon(const UGSUpgradeData* Upgrade) const
 {
 	const TObjectPtr<UGSUpgradeIconWidget>* Found = UpgradeIcons.FindByPredicate([Upgrade](const UGSUpgradeIconWidget* Icon) { return Icon && Icon->GetUpgrade() == Upgrade; });
+	return Found ? Found->Get() : nullptr;
+}
+
+bool UGSHUDWidget::TryBindItems()
+{
+	const AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+	UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (Items == BoundItems.Get())
+	{
+		return Items != nullptr;
+	}
+	UnbindItems();
+	if (!Items)
+	{
+		return false;
+	}
+	BoundItems = Items;
+	ItemChangedHandle = Items->OnItemChanged.AddUObject(this, &UGSHUDWidget::HandleItemChanged);
+	for (const FGSUpgradeStack& Entry : Items->GetItems())
+	{
+		SetItemIcon(Entry.Upgrade, Entry.TotalValue);
+	}
+	return true;
+}
+
+void UGSHUDWidget::UnbindItems()
+{
+	if (UGSItemComponent* Items = BoundItems.Get())
+	{
+		Items->OnItemChanged.Remove(ItemChangedHandle);
+	}
+	ItemChangedHandle.Reset();
+	BoundItems.Reset();
+	for (UGSUpgradeIconWidget* Icon : ItemIcons)
+	{
+		if (Icon)
+		{
+			Icon->RemoveFromParent();
+		}
+	}
+	ItemIcons.Reset();
+}
+
+void UGSHUDWidget::HandleItemChanged(const UGSUpgradeData* Item, float NewTotal)
+{
+	SetItemIcon(Item, NewTotal);
+}
+
+void UGSHUDWidget::SetItemIcon(const UGSUpgradeData* Item, float Total)
+{
+	if (!Item)
+	{
+		return;
+	}
+	const UGSItemComponent* Items = BoundItems.Get();
+	const FGSUpgradeStack* Entry = Items ? Items->FindItem(Item) : nullptr;
+	// The count: whole units show the total (3 dash charges), the rest how many were granted.
+	const int32 Count = !Entry || Total <= 0.f ? 0 : (Item->bWholeUnits ? FMath::RoundToInt32(Total) : Entry->Stacks);
+	const int32 Index = ItemIcons.IndexOfByPredicate([Item](const UGSUpgradeIconWidget* Icon) { return Icon && Icon->GetUpgrade() == Item; });
+	if (Count <= 0)
+	{
+		if (Index != INDEX_NONE)
+		{
+			ItemIcons[Index]->RemoveFromParent();
+			ItemIcons.RemoveAt(Index);
+		}
+		return;
+	}
+	const EGSUpgradeRarity BestRarity = Entry->GetBestRarity();
+	if (Index != INDEX_NONE)
+	{
+		ItemIcons[Index]->SetUpgrade(Item, Count, BestRarity);
+		return;
+	}
+	if (!ItemIconsBox || !UpgradeIconWidgetClass)
+	{
+		return;
+	}
+	UGSUpgradeIconWidget* Icon = CreateWidget<UGSUpgradeIconWidget>(GetOwningPlayer(), UpgradeIconWidgetClass);
+	if (!Icon)
+	{
+		return;
+	}
+	Icon->SetUpgrade(Item, Count, BestRarity);
+	if (UHorizontalBoxSlot* IconSlot = Cast<UHorizontalBoxSlot>(ItemIconsBox->AddChild(Icon)))
+	{
+		IconSlot->SetPadding(FMargin(0.f, 0.f, UpgradeIconSpacing, 0.f));
+	}
+	ItemIcons.Add(Icon);
+}
+
+const UGSUpgradeIconWidget* UGSHUDWidget::FindItemIcon(const UGSUpgradeData* Item) const
+{
+	const TObjectPtr<UGSUpgradeIconWidget>* Found = ItemIcons.FindByPredicate([Item](const UGSUpgradeIconWidget* Icon) { return Icon && Icon->GetUpgrade() == Item; });
 	return Found ? Found->Get() : nullptr;
 }
 
@@ -1534,6 +1630,7 @@ void UGSHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TryBindCombo();
 	TryBindSecondWind();
 	TryBindUpgrades();
+	TryBindItems();
 	TryBindGameState();
 
 	UpdateWeaponDisplay();

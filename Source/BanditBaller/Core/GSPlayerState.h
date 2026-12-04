@@ -15,6 +15,7 @@ class UGSUpgradeComponent;
 class UGSComboComponent;
 class UGSShieldComponent;
 class UGSSecondWindComponent;
+class UGSItemComponent;
 
 /** Prompt 77: run cash changed (new amount, change). */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FGSOnRunCashChanged, int32 /*NewRunCash*/, int32 /*Delta*/);
@@ -62,6 +63,9 @@ public:
 
 	/** Second Winds: survive a killing blow (UGSAttributeSet's damage path), feedback event for the HUD. */
 	UGSSecondWindComponent* GetSecondWindComponent() const { return SecondWind; }
+
+	/** Prompt 78: the items this run (UGSItemComponent::GrantItem). */
+	UGSItemComponent* GetItemComponent() const { return Items; }
 
 	/**
 	 * Prompt 61g, Leech on light cops: count one crowd kill; true on every KillsPerHeal-th (the kill that heals once), the
@@ -128,6 +132,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Upgrades")
 	TObjectPtr<UGSSecondWindComponent> SecondWind;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Items")
+	TObjectPtr<UGSItemComponent> Items;
 
 private:
 	FGSAbilitySetGrantedHandles StartupAbilitySetHandles;

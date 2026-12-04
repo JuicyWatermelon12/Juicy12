@@ -413,3 +413,9 @@ UGSUpgradeEffect_RaiseTheStakes::UGSUpgradeEffect_RaiseTheStakes(const FObjectIn
 {
 	AddAdditiveModifier(UGSAttributeSet::GetRaiseTheStakesAttribute());
 }
+
+UGSUpgradeEffect_SpikedJacket::UGSUpgradeEffect_SpikedJacket(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetSpikedJacketAttribute());
+}

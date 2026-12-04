@@ -28,6 +28,8 @@ class UGSRoundClearSettings;
 class UGSXPCurve;
 class UGSLevelRewards;
 class UGSUpgradePool;
+class UGSItemPool;
+class AGSPlayerState;
 class AGSPlayerState;
 class UGameplayEffect;
 class AGSEnemyCharacter;
@@ -375,6 +377,18 @@ public:
 	/** Tests: use Pool instead of DA_UpgradePool until cleared (nullptr), e.g. a copy with a lower MaxWeapons. */
 	void SetUpgradePoolOverride(const UGSUpgradePool* Pool) { UpgradePoolOverride = Pool; }
 
+	/** Prompt 78: every item a run can win (DA_ItemPool). */
+	const UGSItemPool* GetItemPool() const { return ItemPool; }
+
+	/**
+	 * Prompt 78, Spiked Jacket: the player (PlayerState) lost Health to Attacker's hit: the attacker (a full enemy, or the
+	 * light guard whose touch landed it) takes the player's SpikedJacket x their Damage, from the player (its kill is the
+	 * player's). Called from HandleDamageApplied, so a hit a shield or dash invulnerability stopped never sets it off.
+	 */
+	void TriggerSpikedJacket(AActor* PlayerActor, AActor* Attacker);
+	/** Spiked Jacket hits this run (tests). */
+	int32 GetSpikedJacketHits() const { return SpikedJacketHits; }
+
 	/** Player takes choice Index of their open offer; the next queued offer opens. False if refused. */
 	bool ChooseUpgrade(AGSPlayerState* Player, int32 Index);
 
@@ -491,6 +505,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")
 	TObjectPtr<UGSUpgradePool> UpgradePool;
 
+	/** Prompt 78: the items a run can win (DA_ItemPool). */
+	UPROPERTY(EditDefaultsOnly, Category = "Progression")
+	TObjectPtr<UGSItemPool> ItemPool;
+
 	/** Pause the game while an upgrade is being chosen (design rule; the choice screen relies on it). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")
 	bool bPauseDuringUpgradeChoice = true;
@@ -542,6 +560,7 @@ private:
 
 	/** Logged once: remote players' cash pickups are not credited yet (co-op TODO). */
 	bool bWarnedRemoteCash = false;
+	int32 SpikedJacketHits = 0;
 
 	/** SetHealthOrbDropChanceOverride (tests); < 0 = use DA_CashSettings. */
 	float HealthOrbDropChanceOverride = -1.f;

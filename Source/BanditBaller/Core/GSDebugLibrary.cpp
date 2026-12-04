@@ -47,6 +47,8 @@
 #include "GSHubGameMode.h"
 #include "GSPlayerController.h"
 #include "GSPlayerState.h"
+#include "GSItemComponent.h"
+#include "GSItemPool.h"
 #include "GSProfileSubsystem.h"
 #include "GSProgressionComponent.h"
 #include "GSRunRandom.h"
@@ -227,6 +229,83 @@ int32 UGSDebugLibrary::GrantUpgradeTo(AGSPlayerController* PC, const FString& Up
 #endif
 }
 
+float UGSDebugLibrary::GrantItemTo(AGSPlayerController* PC, const FString& ItemName, EGSUpgradeRarity Rarity)
+{
+#if !UE_BUILD_SHIPPING
+	const AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSItemPool* Pool = GameMode ? GameMode->GetItemPool() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (!Pool || !Items)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Item.Grant: only in a run (no ItemPool or item component)."));
+		return 0.f;
+	}
+	const UGSUpgradeData* Item = Pool->FindItem(ItemName);
+	if (!Item)
+	{
+		FString Names;
+		for (const UGSUpgradeData* Each : Pool->Items)
+		{
+			Names += Each ? FString::Printf(TEXT("%s%s"), Names.IsEmpty() ? TEXT("") : TEXT(", "), *Each->DisplayName.ToString().Replace(TEXT(" "), TEXT(""))) : FString();
+		}
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Item.Grant: no item '%s'. Items: %s"), *ItemName, *Names);
+		return 0.f;
+	}
+	const float Added = Items->GrantItem(Item, Rarity, TEXT("Debug"));
+	if (Added > 0.f)
+	{
+		UE_LOG(LogBanditBaller, Log, TEXT("gs.Item.Grant: %s %s -> %s (now %s)."), *Item->DisplayName.ToString(), *UGSUpgradeData::GetRarityName(Rarity),
+			*Item->FormatValue(Added), *Item->FormatNowText(Items->GetItemTotal(Item)).ToString());
+	}
+	return Added;
+#else
+	return 0.f;
+#endif
+}
+
+void UGSDebugLibrary::ListItems(AGSPlayerController* PC)
+{
+#if !UE_BUILD_SHIPPING
+	const AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSItemPool* Pool = GameMode ? GameMode->GetItemPool() : nullptr;
+	const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	const UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (!Pool)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Item.List: no ItemPool (only in a run)."));
+		return;
+	}
+	FString Text = FString::Printf(TEXT("Items (DA_ItemPool, %d):"), Pool->Items.Num());
+	for (const UGSUpgradeData* Item : Pool->Items)
+	{
+		if (!Item)
+		{
+			continue;
+		}
+		const FGSUpgradeStack* Entry = Items ? Items->FindItem(Item) : nullptr;
+		Text += FString::Printf(TEXT("\n  %s (%s%s%s%s): %d grant(s), %s; %s %s; %s"), *Item->DisplayName.ToString(), *Item->GetCategoryName(),
+			Item->bWholeUnits ? TEXT(", whole units") : TEXT(""),
+			Item->ItemLimit > 0.f ? *FString::Printf(TEXT(", limit %s"), *Item->FormatValue(Item->ItemLimit)) : TEXT(""),
+			Items && Items->IsAtLimit(Item) ? TEXT(", AT LIMIT") : TEXT(""),
+			Entry ? Entry->Stacks : 0, *Item->FormatNowText(Entry ? Entry->TotalValue : 0.f).ToString(),
+			Item->bLegendaryOnly ? TEXT("Legendary") : TEXT("Common"), *Item->FormatValue(Item->BaseValue),
+			*Item->Description.ToString());
+	}
+	if (const UAbilitySystemComponent* ASC = GSDebug::GetPlayerASC(PC))
+	{
+		Text += FString::Printf(TEXT("\n  Spiked Jacket: %.1f per hit (x Damage %.2f), %d hit(s) returned this run"),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetSpikedJacketAttribute()), ASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()),
+			GameMode->GetSpikedJacketHits());
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Cyan, Text);
+	}
+#endif
+}
+
 void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 {
 #if !UE_BUILD_SHIPPING
@@ -245,16 +324,17 @@ void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 			All.Add(Upgrade);
 		}
 	}
+	// Prompt 78: items aren't upgrades any more (gs.Item.List).
 	auto GroupOf = [](const UGSUpgradeData* Upgrade)
 	{
 		switch (Upgrade->Category)
 		{
 		case EGSUpgradeCategory::StatBoost: return 0;
-		case EGSUpgradeCategory::Ability: return Upgrade->bLegendaryAbility ? 2 : 1;
-		default: return 3;
+		case EGSUpgradeCategory::Weapon: return 1;
+		default: return -1;
 		}
 	};
-	const TCHAR* GroupNames[] = { TEXT("Stat Boosts"), TEXT("Abilities"), TEXT("Legendary abilities"), TEXT("Weapons") };
+	const TCHAR* GroupNames[] = { TEXT("Stat Boosts"), TEXT("Weapons") };
 	for (int32 Group = 0; Group < UE_ARRAY_COUNT(GroupNames); ++Group)
 	{
 		Text += FString::Printf(TEXT("\n  %s:"), GroupNames[Group]);
@@ -692,7 +772,7 @@ FGSUpgradeOfferSimulation UGSDebugLibrary::SimulateUpgradeOffersOwning(int32 Cou
 	Result.ChoicesPerOffer = Pool->ChoicesPerOffer;
 
 	// Every rarity, category and pooled upgrade starts at 0, so ones that never come up are reported too.
-	auto CategoryKey = [](const UGSUpgradeData* Upgrade) { return Upgrade->GetCategoryName(); }; // Legendary abilities apart
+	auto CategoryKey = [](const UGSUpgradeData* Upgrade) { return Upgrade->GetCategoryName(); };
 	for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
 	{
 		Result.RarityChoices.Add(UGSUpgradeData::GetRarityName(Rarity), 0);
@@ -1213,6 +1293,27 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	else if (Command == TEXT("UpgradeList"))
 	{
 		ListUpgrades(PC);
+	}
+	else if (Command == TEXT("ItemGrant"))
+	{
+		EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common;
+		if (Args.Num() < 1 || (Args.Num() > 1 && !UGSUpgradeData::ParseRarity(Args[1], Rarity)))
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Item.Grant <ItemName> [Rarity=Common] (Common, Rare, Epic, Legendary; a Legendary-only item defaults to Legendary). gs.Item.List lists the items."));
+			return;
+		}
+		if (Args.Num() == 1)
+		{
+			// No rarity given: an item that comes only as Legendary (Second Wind) is granted as one.
+			const AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+			const UGSUpgradeData* Item = GameMode && GameMode->GetItemPool() ? GameMode->GetItemPool()->FindItem(Args[0]) : nullptr;
+			Rarity = Item && Item->bLegendaryOnly ? EGSUpgradeRarity::Legendary : Rarity;
+		}
+		GrantItemTo(PC, Args[0], Rarity);
+	}
+	else if (Command == TEXT("ItemList"))
+	{
+		ListItems(PC);
 	}
 	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{

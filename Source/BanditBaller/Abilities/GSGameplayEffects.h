@@ -510,3 +510,13 @@ class BANDITBALLER_API UGSUpgradeEffect_RaiseTheStakes : public UGSUpgradeEffect
 public:
 	UGSUpgradeEffect_RaiseTheStakes(const FObjectInitializer& ObjectInitializer);
 };
+
+/** Prompt 78, the Spiked Jacket item: +15 SpikedJacket per Common grant (GE_Upgrade_SpikedJacket). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_SpikedJacket : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_SpikedJacket(const FObjectInitializer& ObjectInitializer);
+};

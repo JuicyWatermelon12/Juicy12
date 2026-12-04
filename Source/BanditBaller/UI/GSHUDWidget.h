@@ -22,6 +22,7 @@ class UGSProgressionComponent;
 class UGSComboComponent;
 class UGSSecondWindComponent;
 class UGSUpgradeComponent;
+class UGSItemComponent;
 class UGSUpgradeData;
 class UGSUpgradeIconWidget;
 class UGSRunStats;
@@ -199,6 +200,9 @@ public:
 	const UGSUpgradeData* GetWeaponInSlot(int32 Index) const;
 	const UGSUpgradeIconWidget* GetWeaponSlot(int32 Index) const { return WeaponSlots.IsValidIndex(Index) ? WeaponSlots[Index].Get() : nullptr; }
 	const UGSUpgradeIconWidget* FindUpgradeIcon(const UGSUpgradeData* Upgrade) const;
+	/** Prompt 78 (tests): the item icons. */
+	int32 GetItemIconCount() const { return ItemIcons.Num(); }
+	const UGSUpgradeIconWidget* FindItemIcon(const UGSUpgradeData* Item) const;
 
 	// --- Safe area (tests) ---
 	/** The party is in the Market District (the hub): combat elements are hidden. */
@@ -329,6 +333,13 @@ protected:
 	/** Owned upgrade icons are created into this panel (a HorizontalBox). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> UpgradeIconsBox;
+
+	/**
+	 * Prompt 78: one icon per item held (WBP_UpgradeIcon), in the order first granted, with its count: the total for a
+	 * whole-unit item (dash charges, air jumps, shields), else the grants. Under the upgrade row (a HorizontalBox).
+	 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> ItemIconsBox;
 
 	/** The weapon slots (MaxWeapons of them, a HorizontalBox next to the upgrade icons): icon only, empty until a weapon is picked. */
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -668,6 +679,11 @@ private:
 	// Owned upgrade icons + open offers (UGSUpgradeComponent on the PlayerState).
 	bool TryBindUpgrades();
 	void UnbindUpgrades();
+	// Prompt 78: the item row (UGSItemComponent::OnItemChanged).
+	bool TryBindItems();
+	void UnbindItems();
+	void SetItemIcon(const UGSUpgradeData* Item, float Total);
+	void HandleItemChanged(const UGSUpgradeData* Item, float NewTotal);
 	void RebuildUpgradeIcons();
 	void SetUpgradeIcon(const UGSUpgradeData* Upgrade, int32 Stacks);
 	void RefreshWeaponSlots();
@@ -792,6 +808,10 @@ private:
 	int32 DisplayedCountdown = -1;
 
 	TWeakObjectPtr<UGSUpgradeComponent> BoundUpgrades;
+	TWeakObjectPtr<UGSItemComponent> BoundItems;
+	FDelegateHandle ItemChangedHandle;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UGSUpgradeIconWidget>> ItemIcons;
 	FDelegateHandle OfferChangedHandle;
 
 	UPROPERTY(Transient)

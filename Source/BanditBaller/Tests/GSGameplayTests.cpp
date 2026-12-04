@@ -128,6 +128,8 @@
 #include "GSSecondWindComponent.h"
 #include "GSShieldComponent.h"
 #include "GSUpgradeComponent.h"
+#include "GSItemComponent.h"
+#include "GSItemPool.h"
 #include "GSUpgradeData.h"
 #include "GSUpgradePool.h"
 #include "GSCollisionChannels.h"
@@ -147,6 +149,9 @@ namespace GSTests
 {
 	constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 	constexpr double DefaultTimeout = 15.0;
+
+	/** Prompt 78: grant an item Count times (defined with the upgrade helpers; declared here for the earlier tests). */
+	int32 GrantItemTimes(const TCHAR* Name, int32 Count = 1, EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common);
 
 	UWorld* GetPIEWorld()
 	{
@@ -1072,7 +1077,7 @@ bool FGSDashInvulnerabilityTest::RunTest(const FString& Parameters)
 	Step([]()
 	{
 		// Prompt 61d: the dash is earned; one Dash Charge pick gives the charge this test dashes with.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
+		GrantItemTimes(TEXT("DashCharge"));
 		UGSAbilitySystemComponent* ASC = GetPlayerASC();
 		ASC->AbilityInputTagPressed(GSGameplayTags::Ability_Dash);
 		ASC->AbilityInputTagReleased(GSGameplayTags::Ability_Dash);
@@ -3155,6 +3160,29 @@ namespace GSTests
 		return PS ? PS->GetUpgradeComponent() : nullptr;
 	}
 
+	/** Prompt 78: the player's items this run. */
+	UGSItemComponent* GetPlayerItems()
+	{
+		const AGSPlayerController* PC = GetPC();
+		const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+		return PS ? PS->GetItemComponent() : nullptr;
+	}
+
+	/**
+	 * Prompt 78: grant the item Name (DA_ItemPool) Count times at Rarity, as gs.Item.Grant does; returns the grants that added
+	 * something. The seven abilities (Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind) are
+	 * items now, so the tests that used gs.Upgrade.Grant for them grant items.
+	 */
+	int32 GrantItemTimes(const TCHAR* Name, int32 Count, EGSUpgradeRarity Rarity)
+	{
+		int32 Granted = 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Granted += UGSDebugLibrary::GrantItemTo(GetPC(), Name, Rarity) > 0.f ? 1 : 0;
+		}
+		return Granted;
+	}
+
 	float GetAttr(const FGameplayAttribute& Attribute)
 	{
 		const UGSAbilitySystemComponent* ASC = GetPlayerASC();
@@ -3494,7 +3522,7 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 		const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
 		struct FExpect { const TCHAR* Name; EGSUpgradeCategory Category; const TCHAR* Text; UClass* EffectClass; };
 		for (const FExpect& E : { FExpect{ TEXT("BiggerMags"), EGSUpgradeCategory::StatBoost, TEXT("+15%"), UGSUpgradeEffect_BiggerMags::StaticClass() },
-			FExpect{ TEXT("Leech"), EGSUpgradeCategory::Ability, TEXT("+1"), UGSUpgradeEffect_Leech::StaticClass() } })
+			FExpect{ TEXT("Leech"), EGSUpgradeCategory::Item, TEXT("+1"), UGSUpgradeEffect_Leech::StaticClass() } })
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(E.Name);
 			if (!TestNotNull(FString::Printf(TEXT("DA_Upgrade_%s exists"), E.Name), Upgrade))
@@ -3506,9 +3534,9 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s effect is GE_Upgrade_%s"), E.Name, E.Name), Upgrade->Effect && Upgrade->Effect->IsChildOf(E.EffectClass));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("%s description '%s' shows %s"), E.Name, *Description, E.Text), Description.Contains(E.Text));
-			// Since Prompt 74 Bigger Mags is kept but no longer offered (out of DA_UpgradePool); Leech still is.
-			const bool bOffered = FCString::Strcmp(E.Name, TEXT("BiggerMags")) != 0;
-			TestEqual(FString::Printf(TEXT("%s is %s DA_UpgradePool"), E.Name, bOffered ? TEXT("in") : TEXT("not in")), Pool && Pool->Upgrades.Contains(Upgrade), bOffered);
+			// Since Prompt 74 Bigger Mags is kept but no longer offered (out of DA_UpgradePool); since Prompt 78 Leech is an item
+			// (DA_ItemPool), never offered on a card either.
+			TestFalse(FString::Printf(TEXT("%s is not in DA_UpgradePool"), E.Name), Pool && Pool->Upgrades.Contains(Upgrade));
 		}
 
 		TestEqual(TEXT("MagazineSizeMultiplier starts at 1"), GetAttr(UGSAttributeSet::GetMagazineSizeMultiplierAttribute()), 1.f, 0.001f);
@@ -3581,12 +3609,12 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 		KillEnemyWithSource(this, ASC);
 		TestEqual(TEXT("No Leech: a kill heals nothing"), GetHealth(ASC), 70.f, 0.01f);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
+		GrantItemTimes(TEXT("Leech"));
 		TestEqual(TEXT("HealthOnKill = 1"), GetAttr(UGSAttributeSet::GetHealthOnKillAttribute()), 1.f, 0.001f);
 		KillEnemyWithSource(this, ASC);
 		TestEqual(TEXT("Leech x1: a kill heals 1"), GetHealth(ASC), 71.f, 0.01f);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech"), TEXT("4") });
+		GrantItemTimes(TEXT("Leech"), 4);
 		TestEqual(TEXT("HealthOnKill = 5"), GetAttr(UGSAttributeSet::GetHealthOnKillAttribute()), 5.f, 0.001f);
 		KillEnemyWithSource(this, ASC);
 		TestEqual(TEXT("Leech x5: a kill heals 5"), GetHealth(ASC), 76.f, 0.01f);
@@ -3938,12 +3966,12 @@ bool FGSPiercingRoundsTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("PiercingRounds"));
 		if (TestNotNull(TEXT("DA_Upgrade_PiercingRounds exists"), Upgrade))
 		{
-			TestTrue(TEXT("Piercing Rounds is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Piercing Rounds is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestTrue(TEXT("Effect is GE_Upgrade_PiercingRounds"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_PiercingRounds::StaticClass()));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
-			TestTrue(TEXT("Piercing Rounds is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Piercing Rounds is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GetGameMode()->GetItemPool() && GetGameMode()->GetItemPool()->Items.Contains(Upgrade));
 		}
 		TestEqual(TEXT("Pierce starts at 0"), GetAttr(UGSAttributeSet::GetPierceAttribute()), 0.f, 0.001f);
 
@@ -4024,7 +4052,7 @@ bool FGSPiercingRoundsTest::RunTest(const FString& Parameters)
 		Exact->HipSpread = 0.f;
 		Exact->ADSSpread = 0.f;
 		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PiercingRounds"), TEXT("2") });
+		GrantItemTimes(TEXT("PiercingRounds"), 2);
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("LoadedDice"), TEXT("10") });
 		TestEqual(TEXT("Pierce 2"), GetAttr(UGSAttributeSet::GetPierceAttribute()), 2.f, 0.001f);
 		GetPlayer()->TeleportTo(FVector(0.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f));
@@ -4186,7 +4214,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("PowderKeg"));
 		if (TestNotNull(TEXT("DA_Upgrade_PowderKeg exists"), Upgrade))
 		{
-			TestTrue(TEXT("Powder Keg is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Powder Keg is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestEqual(TEXT("Overflow shown past 100% (40 stacks)"), Upgrade->FormatNowText(40.f).ToString(),
 				FString(TEXT("+120% chance that a kill explodes (20% of blasts are double size)")));
 			TestEqual(TEXT("No overflow at 99%"), Upgrade->FormatNowText(33.f).ToString(), FString(TEXT("+99% chance that a kill explodes")));
@@ -4198,7 +4226,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("A Rare pick (1.5 stacks) reads +4.5%"), Upgrade->FormatValueText(1.5f).ToString().StartsWith(TEXT("+4.5% chance")));
 			TestTrue(TEXT("Effect is GE_Upgrade_PowderKeg"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_PowderKeg::StaticClass()));
 			const UGSUpgradePool* Pool = GameMode->GetUpgradePool();
-			TestTrue(TEXT("Powder Keg is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Powder Keg is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GameMode->GetItemPool() && GameMode->GetItemPool()->Items.Contains(Upgrade));
 		}
 		TestEqual(TEXT("PowderKeg starts at 0"), GetAttr(UGSAttributeSet::GetPowderKegAttribute()), 0.f, 0.001f);
 
@@ -4232,8 +4260,8 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg"), TEXT("34") });
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
+		GrantItemTimes(TEXT("PowderKeg"), 34);
+		GrantItemTimes(TEXT("Leech"));
 		TestEqual(TEXT("PowderKeg 34"), GetAttr(UGSAttributeSet::GetPowderKegAttribute()), 34.f, 0.001f);
 		// 34 stacks is 102%: a 2% double-size roll per blast. This part checks the normal blast's reach, so it uses a copy of
 		// the settings where a double-size blast has the same size.
@@ -4315,7 +4343,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		for (const int32 Stacks : { 1, 20 })
 		{
 			const int32 Have = FMath::RoundToInt(GetAttr(UGSAttributeSet::GetPowderKegAttribute()));
-			UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), Stacks - Have);
+			GrantItemTimes(TEXT("PowderKeg"), Stacks - Have);
 			TestEqual(FString::Printf(TEXT("PowderKeg %d"), Stacks), GetAttr(UGSAttributeSet::GetPowderKegAttribute()), static_cast<float>(Stacks), 0.001f);
 			const TWeakObjectPtr<AGSEnemyCharacter> Inside = SpawnFrozenCop(Ground + FVector(0.f, -290.f, 0.f));
 			const TWeakObjectPtr<AGSEnemyCharacter> Outside = SpawnFrozenCop(Ground + FVector(0.f, 310.f, 0.f));
@@ -4345,7 +4373,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		// No cap: 67 stacks (201%). Every blast is double size without a roll: twice the radius (6 m), the same damage.
 		GameMode->RestartRunWithSeed(64);
 		GameMode->SetRoundTimerPaused(true);
-		TestEqual(TEXT("67 picks granted (no cap)"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 67), 67);
+		TestEqual(TEXT("67 picks granted (no cap)"), GrantItemTimes(TEXT("PowderKeg"), 67), 67);
 		{
 			const TWeakObjectPtr<AGSEnemyCharacter> Inside = SpawnFrozenCop(Ground + FVector(0.f, -590.f, 0.f));
 			const TWeakObjectPtr<AGSEnemyCharacter> Outside = SpawnFrozenCop(Ground + FVector(0.f, 610.f, 0.f));
@@ -4368,7 +4396,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		// 40 stacks (120%): every kill explodes, and 1,000 blasts' size rolls come out close to 20% double, replayable.
 		GameMode->RestartRunWithSeed(65);
 		GameMode->SetRoundTimerPaused(true);
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 40);
+		GrantItemTimes(TEXT("PowderKeg"), 40);
 		TestEqual(TEXT("40 stacks: every kill explodes"), GameMode->GetPowderKegChance(GetPS()), 1.f);
 		{
 			const FRandomStream SavedSize = GameMode->GetRunStream();
@@ -4391,7 +4419,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		// 10 stacks: 1,000 kill rolls on the run stream come out close to 30%, and the same stream state replays them.
 		GameMode->RestartRunWithSeed(62);
 		GameMode->SetRoundTimerPaused(true);
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 10);
+		GrantItemTimes(TEXT("PowderKeg"), 10);
 		TestEqual(TEXT("10 stacks: 30% chance"), GameMode->GetPowderKegChance(GetPS()), 0.3f, 0.0001f);
 		const FRandomStream Saved = GameMode->GetRunStream();
 		auto CountExplosions = [GameMode, GetPS]()
@@ -4497,7 +4525,7 @@ bool FGSExtraJumpTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"));
 		if (TestNotNull(TEXT("DA_Upgrade_ExtraJump exists"), Upgrade))
 		{
-			TestTrue(TEXT("Extra Jump is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Extra Jump is a movement item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item && Upgrade->bMovementItem);
 			TestTrue(TEXT("Extra Jump effect is an upgrade effect"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect::StaticClass()));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
@@ -4529,11 +4557,11 @@ bool FGSExtraJumpTest::RunTest(const FString& Parameters)
 	{
 		for (int32 i = 0; i < 3; ++i)
 		{
-			UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("ExtraJump") });
+			GrantItemTimes(TEXT("ExtraJump"));
 		}
 		TestEqual(TEXT("ExtraJumps = 3"), GetAttr(UGSAttributeSet::GetExtraJumpsAttribute()), 3.f, 0.001f);
 		TestEqual(TEXT("JumpMaxCount = 1 + 3"), GetPlayer()->JumpMaxCount, 4);
-		TestEqual(TEXT("Stacks tracked"), GetPlayerUpgrades()->GetStacks(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
+		TestEqual(TEXT("Stacks tracked"), GetPlayerItems()->GetItemGrants(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
 	});
 
 	// Ground jump, then three air jumps: one while still rising, two while falling ever faster. Each sets the same Z.
@@ -4658,16 +4686,16 @@ bool FGSExtraJumpTest::RunTest(const FString& Parameters)
 	});
 	WaitLanded(this);
 
-	// No cap: many more stacks keep JumpMaxCount = 1 + stacks.
+	// Since Prompt 78 Extra Jump is an item with a limit of 12: 25 more grants stop there, and JumpMaxCount = 1 + the total.
 	Step([this]()
 	{
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"));
-		const int32 Before = GetPlayerUpgrades()->GetStacks(Upgrade);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("ExtraJump"), TEXT("25") });
-		const int32 Stacks = GetPlayerUpgrades()->GetStacks(Upgrade);
-		TestEqual(TEXT("No cap: 25 more stacks granted"), Stacks, Before + 25);
-		TestEqual(TEXT("No cap: ExtraJumps = stacks"), GetAttr(UGSAttributeSet::GetExtraJumpsAttribute()), static_cast<float>(Stacks), 0.001f);
-		TestEqual(TEXT("No cap: JumpMaxCount = 1 + stacks"), GetPlayer()->JumpMaxCount, 1 + Stacks);
+		AddExpectedMessage(TEXT("is at its limit"), EAutomationExpectedErrorFlags::Contains, 16); // 3 + 9 granted, 16 refused
+		GrantItemTimes(TEXT("ExtraJump"), 25);
+		const int32 Total = FMath::RoundToInt(GetPlayerItems()->GetItemTotal(Upgrade));
+		TestEqual(TEXT("Limit: 25 more grants stop at 12 extra jumps"), Total, 12);
+		TestEqual(TEXT("Limit: ExtraJumps = the total"), GetAttr(UGSAttributeSet::GetExtraJumpsAttribute()), static_cast<float>(Total), 0.001f);
+		TestEqual(TEXT("Limit: JumpMaxCount = 1 + the total"), GetPlayer()->JumpMaxCount, 1 + Total);
 	});
 
 	// A new run removes the extra jumps.
@@ -4771,7 +4799,7 @@ namespace GSTests
 	void GrantFirstDashCharge(FAutomationTestBase* Test)
 	{
 		Test->TestEqual(TEXT("No dash charge before the pick (the dash is earned)"), GetDashMaxCharges(), 0);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
+		GrantItemTimes(TEXT("DashCharge"));
 		Test->TestEqual(TEXT("One Dash Charge pick: one dash charge"), GetDashMaxCharges(), 1);
 	}
 }
@@ -4811,12 +4839,12 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = GetDashChargeUpgrade();
 		if (TestNotNull(TEXT("DA_Upgrade_DashCharge exists"), Upgrade))
 		{
-			TestTrue(TEXT("Dash Charge is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Dash Charge is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestTrue(TEXT("Dash Charge effect is GE_Upgrade_DashCharge"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_DashCharge::StaticClass()));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
-			TestTrue(TEXT("Dash Charge is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Dash Charge is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GetGameMode()->GetItemPool() && GetGameMode()->GetItemPool()->Items.Contains(Upgrade));
 
 			// The card text by picks owned (the Floating Gun's per-owned-picks text): with none it unlocks the dash, after
 			// that it reads as before (the Description).
@@ -4863,11 +4891,11 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		GetPlayerASC()->AbilityFailedCallbacks.Remove(S->FailedHandle);
 
 		// The first Common pick gives the first charge.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
+		GrantItemTimes(TEXT("DashCharge"));
 		TestEqual(TEXT("First pick: ExtraDashCharges 1"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 1.f, 0.001f);
 		TestEqual(TEXT("First pick: 1 max charge"), GetDashMaxCharges(), 1);
 		TestEqual(TEXT("First pick: 1 charge ready"), GetDashChargesReady(), 1);
-		TestEqual(TEXT("First pick: 1 stack"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 1);
+		TestEqual(TEXT("First pick: 1 stack"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 1);
 	});
 	WaitFrames(this, 2);
 	Step([this]()
@@ -4901,11 +4929,11 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 	// A pick during the recharge adds a charge at once: it is ready right away, and the icon switches to the count.
 	Step([this]()
 	{
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
+		GrantItemTimes(TEXT("DashCharge"));
 		TestEqual(TEXT("ExtraDashCharges = 2"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 2.f, 0.001f);
 		TestEqual(TEXT("Max charges = 0 + 2 at once"), GetDashMaxCharges(), 2);
 		TestEqual(TEXT("The new charge is ready at once"), GetDashChargesReady(), 1);
-		TestEqual(TEXT("Stacks tracked"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 2);
+		TestEqual(TEXT("Stacks tracked"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 2);
 	});
 	WaitFrames(this, 1);
 	Step([this]()
@@ -4950,8 +4978,8 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 	// gs.Upgrade.Grant DashCharge 2: 4 stacks, 4 charges, all ready. Four dashes in a row, the fifth refused.
 	Step([this]()
 	{
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("2") });
-		TestEqual(TEXT("4 stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 4);
+		GrantItemTimes(TEXT("DashCharge"), 2);
+		TestEqual(TEXT("4 stacks"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 4);
 		TestEqual(TEXT("ExtraDashCharges = 4"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 4.f, 0.001f);
 		TestEqual(TEXT("Max charges = 0 + 4"), GetDashMaxCharges(), 4);
 		TestEqual(TEXT("All 4 ready"), GetDashChargesReady(), 4);
@@ -4981,7 +5009,7 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		GetGameMode()->RestartRunWithSeed(5);
 		TestEqual(TEXT("New run: ExtraDashCharges 0"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 0.f, 0.001f);
 		TestEqual(TEXT("New run: 0 max charges"), GetDashMaxCharges(), 0);
-		TestEqual(TEXT("New run: no Dash Charge stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 0);
+		TestEqual(TEXT("New run: no Dash Charge stacks"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 0);
 	});
 	// The four charges spent before the restart recharge one after another (up to 4 x 3 s); once they are back the new
 	// run still has no dash.
@@ -4993,10 +5021,10 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("New run: the dash icon is hidden"), IsDashIconShown());
 
 		// An Epic first pick gives 2 charges.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("Epic") });
+		GrantItemTimes(TEXT("DashCharge"), 1, EGSUpgradeRarity::Epic);
 		TestEqual(TEXT("Epic first pick: 2 max charges"), GetDashMaxCharges(), 2);
 		TestEqual(TEXT("Epic first pick: both ready"), GetDashChargesReady(), 2);
-		TestEqual(TEXT("Epic first pick: 1 pick"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 1);
+		TestEqual(TEXT("Epic first pick: 1 pick"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 1);
 	});
 	WaitFrames(this, 2);
 	Step([this]()
@@ -5013,7 +5041,7 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 	WaitWorldSeconds(this, 3.5);
 	Step([this]()
 	{
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("Legendary") });
+		GrantItemTimes(TEXT("DashCharge"), 1, EGSUpgradeRarity::Legendary);
 		TestEqual(TEXT("Legendary first pick: 3 max charges"), GetDashMaxCharges(), 3);
 		TestEqual(TEXT("Legendary first pick: all 3 ready"), GetDashChargesReady(), 3);
 		RestoreWorldSpeed();
@@ -5039,7 +5067,7 @@ namespace GSTests
 	}
 
 	UGSUpgradeData* MakeTestUpgrade(const TCHAR* Name, EGSUpgradeCategory Category = EGSUpgradeCategory::StatBoost,
-		bool bWholeUnits = false, bool bLegendaryAbility = false)
+		bool bWholeUnits = false)
 	{
 		// Unique name: a fixed one would collide when the tests run again in the same editor session.
 		UGSUpgradeData* Upgrade = NewObject<UGSUpgradeData>(GetTransientPackage(),
@@ -5048,7 +5076,6 @@ namespace GSTests
 		Upgrade->BaseValue = 0.1f;
 		Upgrade->Category = Category;
 		Upgrade->bWholeUnits = bWholeUnits;
-		Upgrade->bLegendaryAbility = bLegendaryAbility;
 		return Upgrade;
 	}
 
@@ -5100,7 +5127,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestEqual(TEXT("Pool asset"), Pool->GetName(), FString(TEXT("DA_UpgradePool")));
-		TestEqual(TEXT("Pool has the 28 upgrades"), Pool->Upgrades.Num(), 28);
+		TestEqual(TEXT("Pool has the 21 upgrades (the seven abilities are items since Prompt 78)"), Pool->Upgrades.Num(), 21);
 		const float StatWeights[] = { 100.f, 20.f, 6.f, 1.f };
 		const float AbilityWeights[] = { 100.f, 10.f, 3.f, 0.5f };
 		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
@@ -5111,7 +5138,12 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("Weapon %s weight"), *Name), Pool->GetRarityWeight(EGSUpgradeCategory::Weapon, Rarity), StatWeights[R]);
 			TestEqual(FString::Printf(TEXT("Ability %s weight"), *Name), Pool->GetRarityWeight(EGSUpgradeCategory::Ability, Rarity), AbilityWeights[R]);
 		}
-		TestEqual(TEXT("Legendary ability chance 0.8%"), Pool->LegendaryAbilityChance, 0.008f, 0.00001f);
+		bool bNoItems = true;
+		for (const UGSUpgradeData* Upgrade : Pool->Upgrades)
+		{
+			bNoItems &= Upgrade && !Upgrade->IsItem();
+		}
+		TestTrue(TEXT("No item in DA_UpgradePool (Prompt 78)"), bNoItems);
 		TestEqual(TEXT("3 choices per offer"), Pool->ChoicesPerOffer, 3);
 		TestEqual(TEXT("3 rerolls per run"), Pool->RerollsPerRun, 3);
 		TestEqual(TEXT("Four rarities"), UGSUpgradePool::GetAllRarities().Num(), 4);
@@ -5125,15 +5157,15 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 
 		auto NoStacks = [](const UGSUpgradeData*) { return 0; };
 
-		// Real pool, 30,000 offers (90,000 cards): always 3 different upgrades; Legendary ability cards at the 0.8% chance
-		// (always "Legendary"); the other cards spread evenly over the 14 upgrades (AppearanceWeight 1 each) with their
-		// category's rarity split; a whole-unit upgrade never comes up Rare (its Rare roll counts as Common).
+		// Real pool, 30,000 offers (90,000 cards): always 3 different upgrades; the cards spread evenly over the 21 upgrades
+		// (AppearanceWeight 1 each) with their category's rarity split; a whole-unit upgrade never comes up Rare (its Rare
+		// roll counts as Common). Since Prompt 78 there are no ability cards (the abilities are items) and no Legendary roll.
 		FRandomStream Stream(7);
 		constexpr int32 NumOffers = 30000;
-		bool bAllFull = true, bAllDifferent = true, bLegendaryCardsLegendary = true, bWholeNeverRare = true;
-		int32 Cards = 0, LegendaryCards = 0, NormalCards = 0;
+		bool bAllFull = true, bAllDifferent = true, bWholeNeverRare = true, bNoItemCards = true;
+		int32 Cards = 0, NormalCards = 0;
 		TMap<const UGSUpgradeData*, int32> PerUpgrade;
-		// [kind][rarity]: 0 stat boosts, 1 abilities (not whole units: Powder Keg), 2 whole-unit abilities, 3 weapons
+		// [kind][rarity]: 0 stat boosts, 1 and 2 unused (abilities before Prompt 78), 3 weapons
 		int32 Split[4][4] = {};
 		for (int32 i = 0; i < NumOffers; ++i)
 		{
@@ -5143,12 +5175,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			for (const FGSUpgradeChoice& Choice : Offer)
 			{
 				++Cards;
-				if (Choice.Upgrade->bLegendaryAbility)
-				{
-					++LegendaryCards;
-					bLegendaryCardsLegendary &= Choice.Rarity == EGSUpgradeRarity::Legendary;
-					continue;
-				}
+				bNoItemCards &= !Choice.Upgrade->IsItem();
 				++NormalCards;
 				++PerUpgrade.FindOrAdd(Choice.Upgrade);
 				bWholeNeverRare &= !(Choice.Upgrade->bWholeUnits && Choice.Rarity == EGSUpgradeRarity::Rare);
@@ -5159,36 +5186,32 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("Every offer has 3 choices"), bAllFull);
 		TestTrue(TEXT("Choices in an offer are different"), bAllDifferent);
-		TestTrue(TEXT("Legendary ability cards are Legendary"), bLegendaryCardsLegendary);
+		TestTrue(TEXT("No card offers an item"), bNoItemCards);
 		TestTrue(TEXT("A whole-unit upgrade is never Rare"), bWholeNeverRare);
-		const double LegendaryShare = static_cast<double>(LegendaryCards) / Cards;
-		AddInfo(FString::Printf(TEXT("Legendary ability cards: %d of %d (%.3f%%, chance 0.8%% per card)"), LegendaryCards, Cards, 100.0 * LegendaryShare));
-		TestTrue(TEXT("Legendary ability cards at about 0.8% of cards"), FMath::Abs(LegendaryShare - 0.008) < 0.0015);
-		bool bEven = PerUpgrade.Num() == 27;
+		AddInfo(FString::Printf(TEXT("%d cards over %d upgrades"), Cards, PerUpgrade.Num()));
+		bool bEven = PerUpgrade.Num() == 21;
 		for (const TPair<const UGSUpgradeData*, int32>& Entry : PerUpgrade)
 		{
-			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 27.0) < 0.01;
+			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 21.0) < 0.01;
 		}
-		TestTrue(TEXT("The 27 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
+		TestTrue(TEXT("The 21 upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
 		auto Share = [&Split](int32 Kind, EGSUpgradeRarity Rarity)
 		{
 			const int32 Total = Split[Kind][0] + Split[Kind][1] + Split[Kind][2] + Split[Kind][3];
 			return Total > 0 ? static_cast<double>(Split[Kind][static_cast<int32>(Rarity)]) / Total : 0.0;
 		};
-		const TCHAR* KindNames[] = { TEXT("Stat Boost"), TEXT("Ability (Powder Keg)"), TEXT("Whole-unit ability"), TEXT("Weapon") };
-		for (int32 Kind = 0; Kind < 4; ++Kind)
+		const TCHAR* KindNames[] = { TEXT("Stat Boost"), TEXT("(unused)"), TEXT("(unused)"), TEXT("Weapon") };
+		for (const int32 Kind : { 0, 3 })
 		{
 			AddInfo(FString::Printf(TEXT("%s cards: Common %.2f%%, Rare %.2f%%, Epic %.2f%%, Legendary %.2f%%"), KindNames[Kind],
 				100.0 * Share(Kind, EGSUpgradeRarity::Common), 100.0 * Share(Kind, EGSUpgradeRarity::Rare),
 				100.0 * Share(Kind, EGSUpgradeRarity::Epic), 100.0 * Share(Kind, EGSUpgradeRarity::Legendary)));
 		}
-		// Expected: 100 / 20 / 6 / 1 of 127; 100 / 10 / 3 / 0.5 of 113.5; whole units (100 + 10) / 0 / 3 / 0.5 of 113.5.
+		// Expected: 100 / 20 / 6 / 1 of 127. No card is an ability any more (Prompt 78), so the ability split has nothing to
+		// measure here; its weights are checked above and used by the test pool below.
 		TestTrue(TEXT("Stat Boost Rare 15.7%"), FMath::Abs(Share(0, EGSUpgradeRarity::Rare) - 20.0 / 127.0) < 0.01);
 		TestTrue(TEXT("Stat Boost Epic 4.7%"), FMath::Abs(Share(0, EGSUpgradeRarity::Epic) - 6.0 / 127.0) < 0.006);
 		TestTrue(TEXT("Stat Boost Legendary 0.8%"), FMath::Abs(Share(0, EGSUpgradeRarity::Legendary) - 1.0 / 127.0) < 0.003);
-		TestTrue(TEXT("Ability Rare 8.8%"), FMath::Abs(Share(1, EGSUpgradeRarity::Rare) - 10.0 / 113.5) < 0.02);
-		TestTrue(TEXT("Whole-unit ability Common 96.9% (Rare counts as Common)"), FMath::Abs(Share(2, EGSUpgradeRarity::Common) - 110.0 / 113.5) < 0.006);
-		TestTrue(TEXT("Whole-unit ability Epic 2.6%"), FMath::Abs(Share(2, EGSUpgradeRarity::Epic) - 3.0 / 113.5) < 0.005);
 		TestTrue(TEXT("Weapon Rare 15.7%"), FMath::Abs(Share(3, EGSUpgradeRarity::Rare) - 20.0 / 127.0) < 0.02);
 
 		// Same seed -> same offers (upgrades and rarities).
@@ -5206,24 +5229,18 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Two upgrades -> offer of 2"), SmallOffer.Num(), 2);
 		TestTrue(TEXT("Small offer different"), AllDifferent(SmallOffer));
 
-		// A Legendary ability: at chance 1 the first card is one, the next cards fall back (it is already in the offer);
-		// at chance 0 it only comes up when nothing else is left.
-		UGSUpgradeData* TestLegendary = MakeTestUpgrade(TEXT("TestUp_Legendary"), EGSUpgradeCategory::Ability, false, true);
-		UGSUpgradePool* WithLegendary = MakeTestPool({ TestLegendary, MakeTestUpgrade(TEXT("TestUp_F")), MakeTestUpgrade(TEXT("TestUp_G")), MakeTestUpgrade(TEXT("TestUp_H")) });
-		WithLegendary->LegendaryAbilityChance = 1.f;
-		const TArray<FGSUpgradeChoice> Forced = WithLegendary->RollOffer(Stream, NoStacks);
-		TestTrue(TEXT("Chance 1: the first card is the Legendary ability, Legendary"), Forced.Num() == 3 && Forced[0].Upgrade == TestLegendary && Forced[0].Rarity == EGSUpgradeRarity::Legendary);
-		TestTrue(TEXT("Chance 1: it is on one card only"), Forced.Num() == 3 && Forced[1].Upgrade != TestLegendary && Forced[2].Upgrade != TestLegendary);
-		WithLegendary->LegendaryAbilityChance = 0.f;
-		bool bLegendaryNever = true;
+		// An item (Prompt 78) put in a card pool by mistake is never offered, not even to fill the offer.
+		UGSUpgradeData* TestItem = MakeTestUpgrade(TEXT("TestUp_Item"), EGSUpgradeCategory::Item);
+		UGSUpgradePool* WithItem = MakeTestPool({ TestItem, MakeTestUpgrade(TEXT("TestUp_F")), MakeTestUpgrade(TEXT("TestUp_G")), MakeTestUpgrade(TEXT("TestUp_H")) });
+		bool bItemNever = true;
 		for (int32 i = 0; i < 200; ++i)
 		{
-			bLegendaryNever &= !OfferContains(WithLegendary->RollOffer(Stream, NoStacks), TestLegendary);
+			bItemNever &= !OfferContains(WithItem->RollOffer(Stream, NoStacks), TestItem);
 		}
-		TestTrue(TEXT("Chance 0: never while three others are left"), bLegendaryNever);
-		UGSUpgradePool* OnlyLegendary = MakeTestPool({ TestLegendary, MakeTestUpgrade(TEXT("TestUp_I")) });
-		OnlyLegendary->LegendaryAbilityChance = 0.f;
-		TestTrue(TEXT("Chance 0 but nothing else left: it fills the offer"), OfferContains(OnlyLegendary->RollOffer(Stream, NoStacks), TestLegendary));
+		TestTrue(TEXT("An item in a card pool is never offered"), bItemNever);
+		UGSUpgradePool* OnlyItem = MakeTestPool({ TestItem, MakeTestUpgrade(TEXT("TestUp_I")) });
+		const TArray<FGSUpgradeChoice> ItemOffer = OnlyItem->RollOffer(Stream, NoStacks);
+		TestTrue(TEXT("Nothing else left: the offer is short rather than show the item"), ItemOffer.Num() == 1 && !OfferContains(ItemOffer, TestItem));
 
 		// The rarity roll: a pool that only rolls Rare gives Rare to a normal upgrade and Common to a whole-unit one.
 		UGSUpgradeData* Fractional = MakeTestUpgrade(TEXT("TestUp_Fractional"));
@@ -5382,9 +5399,9 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			CategoryCards += Entry.Value;
 		}
 		TestEqual(TEXT("Simulator: every card has a category"), CategoryCards, Sim1.TotalChoices);
-		TestTrue(TEXT("Simulator: all four categories counted"), Sim1.CategoryChoices.FindRef(TEXT("Stat Boost")) > 0 && Sim1.CategoryChoices.FindRef(TEXT("Ability")) > 0
-			&& Sim1.CategoryChoices.FindRef(TEXT("Weapon")) > 0 && Sim1.CategoryChoices.Contains(TEXT("Legendary ability")));
-		TestEqual(TEXT("Simulator: no Rare Legendary ability"), Sim1.CategoryRarityChoices.FindRef(TEXT("Legendary ability / Rare")), 0);
+		// Since Prompt 78 the cards are Stat Boosts and Weapons only (the abilities are items, never on a card).
+		TestTrue(TEXT("Simulator: the card categories counted (Stat Boost, Weapon; no ability or item)"), Sim1.CategoryChoices.FindRef(TEXT("Stat Boost")) > 0
+			&& Sim1.CategoryChoices.FindRef(TEXT("Weapon")) > 0 && Sim1.CategoryChoices.Num() == 2);
 	});
 	EndPIE();
 	return true;
@@ -5784,9 +5801,9 @@ bool FGSMapBoundaryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No damage from the ceiling"), GetHealth(GetPlayerASC()), S->HealthBefore, 0.01f);
 		TestTrue(TEXT("No teleport (same XY)"), FVector2D::Distance(FVector2D(GetPlayer()->GetActorLocation()), S->LaunchXY) < 50.f);
 
-		// Air jumps still work under the ceiling (gs.Upgrade.Grant with a count).
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("ExtraJump"), TEXT("3") });
-		TestEqual(TEXT("gs.Upgrade.Grant ExtraJump 3"), GetPlayerUpgrades()->GetStacks(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
+		// Air jumps still work under the ceiling (three Extra Jump items, Prompt 78).
+		GrantItemTimes(TEXT("ExtraJump"), 3);
+		TestEqual(TEXT("gs.Item.Grant ExtraJump, three times"), GetPlayerItems()->GetItemGrants(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
 		S->MaxPlayerTop = -1e9f;
 		GetPlayer()->Jump();
 	});
@@ -7108,7 +7125,8 @@ bool FGSRunGameOverTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("Its offer picked"), Picked, 1);
 		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("Damage"), TEXT("2") });
-		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("ExtraJump") });
+		// Prompt 78: Extra Jump is an item (not in the upgrades line); Luck is the second upgrade instead.
+		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("Luck") });
 		TestEqual(TEXT("4 upgrade picks"), PS->GetUpgradeComponent()->GetTotalPicks(), 4);
 
 		// Round 1: two kills (combo 2) and a pickup, then cleared with its bonus.
@@ -7271,7 +7289,7 @@ bool FGSRunGameOverTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Weapons line"), Summary->GetWeaponsText().ToString(), ExpectedWeapons.IsEmpty() ? FString(TEXT("None")) : FString::Join(ExpectedWeapons, TEXT(", ")));
 		TestEqual(TEXT("Upgrades line"), Summary->GetUpgradesText().ToString(), FString::Join(Expected, TEXT(", ")));
 		TestTrue(TEXT("Upgrades line has Damage"), Summary->GetUpgradesText().ToString().Contains(TEXT("Damage x")));
-		TestTrue(TEXT("Upgrades line has Extra Jump"), Summary->GetUpgradesText().ToString().Contains(TEXT("Extra Jump x")));
+		TestTrue(TEXT("Upgrades line has Luck"), Summary->GetUpgradesText().ToString().Contains(TEXT("Luck x")));
 		if (TestEqual(TEXT("One icon per upgrade"), Summary->GetUpgradeIconCount(), Stacks.Num()))
 		{
 			for (int32 Index = 0; Index < Stacks.Num(); ++Index)
@@ -7548,12 +7566,13 @@ bool FGSRunNewRunResetsTest::RunTest(const FString& Parameters)
 			++Picked;
 		}
 		TestEqual(TEXT("Both offers picked"), Picked, 2);
-		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("ExtraJump"), TEXT("2") });
+		GrantItemTimes(TEXT("ExtraJump"), 2);
 		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("Damage"), TEXT("2") });
 		GameMode->AdvancePhase(); // Combat
 		KillTestEnemyAsPlayer(this);
 		GameMode->AwardCash(PC, 77, PC->GetPawn()->GetActorLocation());
-		TestEqual(TEXT("6 upgrade picks"), Upgrades->GetTotalPicks(), 6);
+		// Prompt 78: the two Extra Jumps are items now, not upgrade picks.
+		TestTrue(TEXT("4 upgrade picks and 2 Extra Jump items"), Upgrades->GetTotalPicks() == 4 && GetPlayerItems()->GetItemGrants(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))) == 2);
 		TestEqual(TEXT("A reroll spent"), Upgrades->GetRerollsLeft(), S->RerollsPerRun - 1);
 		TestTrue(TEXT("Air jumps"), GetPlayer()->JumpMaxCount >= 3);
 		// Prompt 72: +2 MaxHealth per level (was +10); a level-up pick may add more (a Max Health card, Prompt 74).
@@ -7938,7 +7957,7 @@ bool FGSHealthOrbsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A kill that isn't the player's drops no health orb"), Pickups->GetNumActiveOfKind(EGSPickupKind::Health), 0);
 
 		// Powder Keg x34: every kill explodes (100%), so the shot kill's blast surely kills the neighbour.
-		TestEqual(TEXT("Powder Keg x34"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 34), 34);
+		TestEqual(TEXT("Powder Keg x34"), GrantItemTimes(TEXT("PowderKeg"), 34), 34);
 		AGSEnemyCharacter* Neighbour = SpawnFrozenMeleeAt(this, S->EnemyAt + FVector(0.f, 150.f, 0.f));
 		if (Neighbour)
 		{
@@ -8045,12 +8064,12 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingShield"));
 		if (TestNotNull(TEXT("DA_Upgrade_FloatingShield exists"), Upgrade))
 		{
-			TestTrue(TEXT("Floating Shield is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Floating Shield is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestTrue(TEXT("Effect is GE_Upgrade_FloatingShield"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_FloatingShield::StaticClass()));
 			TestTrue(FString::Printf(TEXT("Card says +1 shield: %s"), *Upgrade->FormatValueText(Upgrade->BaseValue).ToString()),
 				Upgrade->FormatValueText(Upgrade->BaseValue).ToString().Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GameMode->GetUpgradePool();
-			TestTrue(TEXT("Floating Shield is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Floating Shield is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GameMode->GetItemPool() && GameMode->GetItemPool()->Items.Contains(Upgrade));
 		}
 		const UGSCombatSettings* Combat = GameMode->GetCombatSettings();
 		TestTrue(TEXT("ShieldCooldown 10 s"), Combat && FMath::IsNearlyEqual(Combat->ShieldCooldown, 10.f));
@@ -8071,7 +8090,7 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No shield: the hit takes Health"), GetHealth(GetPlayerASC()), Before - 10.f, 0.01f);
 		TestEqual(TEXT("No shield: nothing blocked"), Shields->GetHitsBlocked(), 0);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield"), TEXT("2") });
+		GrantItemTimes(TEXT("FloatingShield"), 2);
 		TestEqual(TEXT("Shields 2"), GetAttr(UGSAttributeSet::GetShieldsAttribute()), 2.f, 0.001f);
 		TestEqual(TEXT("Two shields"), Shields->GetNumShields(), 2);
 		TestEqual(TEXT("Both ready"), Shields->GetNumReady(), 2);
@@ -8191,7 +8210,7 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 
 		// A pick while a shield recharges: the new one is ready at once; three shields 120 degrees apart.
 		ApplyDamage(GetPlayerASC(), 25.f, GetPlayerASC());
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield") });
+		GrantItemTimes(TEXT("FloatingShield"));
 		UGSShieldComponent* Shields = GetPlayerShields();
 		TestEqual(TEXT("Three shields"), Shields->GetNumShields(), 3);
 		TestEqual(TEXT("The new one is ready at once (2 of 3)"), Shields->GetNumReady(), 2);
@@ -8213,7 +8232,7 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 		}
 
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield"), TEXT("5") });
+		GrantItemTimes(TEXT("FloatingShield"), 5);
 		GetPlayerShields()->ResetShields(); // all 8 ready
 		S->Health = GetHealth(GetPlayerASC());
 		S->BlockedBefore = GetPlayerShields()->GetHitsBlocked();
@@ -8292,7 +8311,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 	auto Stacks = [S]()
 	{
 		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
-		return PS ? PS->GetUpgradeComponent()->GetStacks(S->Upgrade) : -1;
+		return PS ? PS->GetItemComponent()->GetItemGrants(S->Upgrade) : -1; // Prompt 78: Second Wind is an item
 	};
 
 	BeginPIE(this);
@@ -8311,12 +8330,12 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		TestTrue(TEXT("Second Wind is a Legendary ability"), S->Upgrade->Category == EGSUpgradeCategory::Ability && S->Upgrade->bLegendaryAbility);
+		TestTrue(TEXT("Second Wind is a Legendary-only item (Prompt 78)"), S->Upgrade->Category == EGSUpgradeCategory::Item && S->Upgrade->bLegendaryOnly);
 		TestTrue(TEXT("Effect is GE_Upgrade_SecondWind"), S->Upgrade->Effect && S->Upgrade->Effect->IsChildOf(UGSUpgradeEffect_SecondWind::StaticClass()));
 		TestTrue(FString::Printf(TEXT("Card says +1: %s"), *S->Upgrade->FormatValueText(S->Upgrade->BaseValue).ToString()),
 			S->Upgrade->FormatValueText(S->Upgrade->BaseValue).ToString().Contains(TEXT("+1")));
 		const UGSUpgradePool* Pool = GameMode->GetUpgradePool();
-		TestTrue(TEXT("Second Wind is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(S->Upgrade));
+		TestTrue(TEXT("Second Wind is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(S->Upgrade) && GameMode->GetItemPool() && GameMode->GetItemPool()->Items.Contains(S->Upgrade));
 		const UGSCombatSettings* Combat = GameMode->GetCombatSettings();
 		TestTrue(TEXT("Back at 30% Health"), Combat && FMath::IsNearlyEqual(Combat->SecondWindHealthFraction, 0.3f));
 		TestTrue(TEXT("Invulnerable for 2 s"), Combat && FMath::IsNearlyEqual(Combat->SecondWindInvulnerableTime, 2.f));
@@ -8329,7 +8348,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("SecondWinds starts at 0"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 0.f, 0.001f);
 		TestFalse(TEXT("No Second Wind: can't save"), SecondWind->CanSave());
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("SecondWind"), TEXT("2") });
+		GrantItemTimes(TEXT("SecondWind"), 2, EGSUpgradeRarity::Legendary);
 		TestEqual(TEXT("SecondWinds 2"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 2.f, 0.001f);
 		TestEqual(TEXT("Two stacks (Owned: 2)"), Stacks(), 2);
 
@@ -8366,7 +8385,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("SECOND WIND banner"), HUD->IsSecondWindBannerShowing());
 			TestEqual(TEXT("Banner title"), HUD->GetRoundBannerTitle().ToString(), FString(TEXT("SECOND WIND")));
 			TestEqual(TEXT("Banner subtitle"), HUD->GetRoundBannerSubtitle().ToString(), FString(TEXT("1 left")));
-			const UGSUpgradeIconWidget* Icon = HUD->FindUpgradeIcon(S->Upgrade);
+			const UGSUpgradeIconWidget* Icon = HUD->FindItemIcon(S->Upgrade); // Prompt 78: the item row
 			TestTrue(TEXT("The HUD icon shows 1 left"), Icon && Icon->GetStacks() == 1);
 		}
 
@@ -8390,7 +8409,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A hit that doesn't kill takes Health"), GetHealth(GetPlayerASC()), S->Restored - 10.f, 0.01f);
 		TestEqual(TEXT("... and uses no Second Wind"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 1.f, 0.001f);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield") });
+		GrantItemTimes(TEXT("FloatingShield"));
 		ApplyDamage(GetPlayerASC(), 9999.f, AttackerASC());
 		TestEqual(TEXT("Shield first: no Health lost"), GetHealth(GetPlayerASC()), S->Restored - 10.f, 0.01f);
 		TestEqual(TEXT("Shield first: the shield is used"), GetPlayerShields()->GetNumReady(), 0);
@@ -8403,7 +8422,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No stacks left (Owned: 0)"), Stacks(), 0);
 		const UGSHUDWidget* HUD = GetPC()->GetGSHUD();
 		TestEqual(TEXT("Banner: that was the last"), HUD->GetRoundBannerSubtitle().ToString(), FString(TEXT("THAT WAS YOUR LAST")));
-		TestNull(TEXT("The HUD icon is gone"), HUD->FindUpgradeIcon(S->Upgrade));
+		TestNull(TEXT("The HUD icon is gone"), HUD->FindItemIcon(S->Upgrade));
 		TestEqual(TEXT("Two sounds in all"), HUD->GetSecondWindSoundsPlayed(), 2);
 	});
 	WaitUntil(this, TEXT("the invulnerability to end"), []() { return !IsPlayerInvulnerable(); }, 10.0);
@@ -8411,7 +8430,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 	// Picking it again adds one; a new run clears it; without one, a killing blow kills.
 	Step([this, S, AttackerASC, Stacks]()
 	{
-		TestEqual(TEXT("Picked again"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("SecondWind"), 1), 1);
+		TestEqual(TEXT("Picked again"), GrantItemTimes(TEXT("SecondWind"), 1, EGSUpgradeRarity::Legendary), 1);
 		TestEqual(TEXT("Picked again: SecondWinds 1"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 1.f, 0.001f);
 		TestEqual(TEXT("Picked again: Owned 1"), Stacks(), 1);
 
@@ -8741,8 +8760,8 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		// Leave the safe zone. Kill credit: a weak cop, Leech, a sure health orb, Powder Keg at 100%.
 		GetPlayerASC()->RemoveActiveGameplayEffect(S->SafeZone);
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg"), TEXT("34") });
+		GrantItemTimes(TEXT("Leech"));
+		GrantItemTimes(TEXT("PowderKeg"), 34);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		ApplyDamage(GetPlayerASC(), 10.f);
 		S->PlayerHealthBefore = GetHealth(GetPlayerASC());
@@ -9213,7 +9232,7 @@ namespace GSTests
 	{
 		using A = UGSAttributeSet;
 		const EGSUpgradeCategory Stat = EGSUpgradeCategory::StatBoost;
-		const EGSUpgradeCategory Ability = EGSUpgradeCategory::Ability;
+		const EGSUpgradeCategory Item = EGSUpgradeCategory::Item; // Prompt 78: the seven abilities are items (DA_ItemPool)
 		return {
 			{ TEXT("Damage"), Stat, false, false, 0.10f, true, A::GetDamageAttribute() },
 			{ TEXT("FireRate"), Stat, false, false, 0.08f, true, A::GetFireRateAttribute() },
@@ -9233,13 +9252,13 @@ namespace GSTests
 			{ TEXT("ProjectileCount"), Stat, false, false, 0.1f, false, A::GetProjectileCountAttribute() },
 			{ TEXT("Size"), Stat, false, false, 0.08f, true, A::GetSizeAttribute() },
 			{ TEXT("RaiseTheStakes"), Stat, false, false, 0.1f, false, A::GetRaiseTheStakesAttribute() }, // Prompt 76
-			{ TEXT("ExtraJump"), Ability, false, true, 1.f, false, A::GetExtraJumpsAttribute() },
-			{ TEXT("DashCharge"), Ability, false, true, 1.f, false, A::GetExtraDashChargesAttribute() },
-			{ TEXT("FloatingShield"), Ability, false, true, 1.f, false, A::GetShieldsAttribute() },
-			{ TEXT("PiercingRounds"), Ability, false, true, 1.f, false, A::GetPierceAttribute() },
-			{ TEXT("Leech"), Ability, false, true, 1.f, false, A::GetHealthOnKillAttribute() },
-			{ TEXT("PowderKeg"), Ability, false, false, 1.f, false, A::GetPowderKegAttribute() },
-			{ TEXT("SecondWind"), Ability, true, false, 1.f, false, A::GetSecondWindsAttribute() },
+			{ TEXT("ExtraJump"), Item, false, true, 1.f, false, A::GetExtraJumpsAttribute(), false },
+			{ TEXT("DashCharge"), Item, false, true, 1.f, false, A::GetExtraDashChargesAttribute(), false },
+			{ TEXT("FloatingShield"), Item, false, true, 1.f, false, A::GetShieldsAttribute(), false },
+			{ TEXT("PiercingRounds"), Item, false, true, 1.f, false, A::GetPierceAttribute(), false },
+			{ TEXT("Leech"), Item, false, true, 1.f, false, A::GetHealthOnKillAttribute(), false },
+			{ TEXT("PowderKeg"), Item, false, false, 1.f, false, A::GetPowderKegAttribute(), false },
+			{ TEXT("SecondWind"), Item, true, false, 1.f, false, A::GetSecondWindsAttribute(), false },
 			{ TEXT("FloatingGun"), EGSUpgradeCategory::Weapon, false, false, 1.f, false, A::GetFloatingGunPowerAttribute() },
 			{ TEXT("RazorCards"), EGSUpgradeCategory::Weapon, false, false, 1.f, false, A::GetRazorCardsPowerAttribute() },
 			{ TEXT("BarbedWire"), EGSUpgradeCategory::Weapon, false, false, 1.f, false, A::GetBarbedWirePowerAttribute() },
@@ -9295,15 +9314,20 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			}
 			Seen.Add(Upgrade);
 			TestTrue(FString::Printf(TEXT("%s: category"), E.Name), Upgrade->Category == E.Category);
-			TestEqual(FString::Printf(TEXT("%s: Legendary ability"), E.Name), Upgrade->bLegendaryAbility, E.bLegendary);
+			TestEqual(FString::Printf(TEXT("%s: Legendary only"), E.Name), Upgrade->bLegendaryOnly, E.bLegendary);
 			TestEqual(FString::Printf(TEXT("%s: whole units"), E.Name), Upgrade->bWholeUnits, E.bWhole);
 			TestEqual(FString::Printf(TEXT("%s: BaseValue (one Common pick = one pick before Prompt 41)"), E.Name), Upgrade->BaseValue, E.BaseValue, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: AppearanceWeight 1"), E.Name), Upgrade->AppearanceWeight, 1.f, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: percent upgrade"), E.Name), Upgrade->IsPercentUpgrade(), E.bPercent);
-			TestEqual(FString::Printf(TEXT("%s: in DA_UpgradePool (Reload Speed and Bigger Mags out since Prompt 74)"), E.Name), Pool->Upgrades.Contains(Upgrade), E.bInPool);
+			TestEqual(FString::Printf(TEXT("%s: in DA_UpgradePool (Reload Speed and Bigger Mags out since Prompt 74, the items since 78)"), E.Name), Pool->Upgrades.Contains(Upgrade), E.bInPool);
+			if (E.Category == EGSUpgradeCategory::Item)
+			{
+				const UGSItemPool* Items = GameMode->GetItemPool();
+				TestTrue(FString::Printf(TEXT("%s: in DA_ItemPool"), E.Name), Items && Items->Items.Contains(Upgrade));
+			}
 			InPool += E.bInPool ? 1 : 0;
 		}
-		TestEqual(TEXT("All 30 upgrades checked (28 in the pool, Reload Speed and Bigger Mags out)"), Seen.Num(), 30);
+		TestEqual(TEXT("All 30 upgrades and items checked (21 in the pool; Reload Speed, Bigger Mags and the seven items out)"), Seen.Num(), 30);
 		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), InPool);
 		const UGSUpgradeData* Gun = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingGun"));
 		TestEqual(TEXT("Floating Gun: its first two picks give the guns"), Gun ? Gun->WeaponGivingPicks : 0, 2);
@@ -9352,9 +9376,13 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			{
 				continue;
 			}
-			// Picks after the weapon's guns, so the Floating Gun line shows its full multiplier.
+			// Picks after the weapon's guns, so the Floating Gun line shows its full multiplier. An item's lowest grant: Common,
+			// or Legendary for a Legendary-only item (Second Wind).
 			const int32 Before = Upgrade->Category == EGSUpgradeCategory::Weapon ? Upgrade->WeaponGivingPicks : 0;
-			TestEqual(FString::Printf(TEXT("%s Common card line"), E.Name), Upgrade->FormatValueText(Pool->GetPickValue(Upgrade, EGSUpgradeRarity::Common, Before)).ToString(), FString(E.Common));
+			const float CommonValue = Upgrade->IsItem()
+				? Pool->GetItemValue(Upgrade, Upgrade->bLegendaryOnly ? EGSUpgradeRarity::Legendary : EGSUpgradeRarity::Common)
+				: Pool->GetPickValue(Upgrade, EGSUpgradeRarity::Common, Before);
+			TestEqual(FString::Printf(TEXT("%s Common card line"), E.Name), Upgrade->FormatValueText(CommonValue).ToString(), FString(E.Common));
 			TestEqual(FString::Printf(TEXT("%s Legendary card line"), E.Name), Upgrade->FormatValueText(Pool->GetPickValue(Upgrade, EGSUpgradeRarity::Legendary, Before)).ToString(), FString(E.Legendary));
 			TestFalse(FString::Printf(TEXT("%s description has no numbers"), E.Name),
 				Upgrade->GetFormattedDescription(Before).ToString().Contains(TEXT("%")) || Upgrade->GetFormattedDescription(Before).ToString().Contains(TEXT("+")));
@@ -9367,10 +9395,12 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("ParseRarity Mythic"), UGSUpgradeData::ParseRarity(TEXT("Mythic"), Parsed));
 	});
 
-	// One pick of every rarity for each stat boost and ability: the values add up on one effect.
+	// One pick of every rarity for each stat boost, and one grant of every rarity for each item (Prompt 78): the values add
+	// up on one effect.
 	Step([this]()
 	{
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
+		UGSItemComponent* Items = GetPlayerItems();
 		for (const GSTests::FPickExpect& E : GSTests::GetPickExpectations())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(E.Name);
@@ -9378,6 +9408,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			{
 				continue;
 			}
+			const bool bItem = E.Category == EGSUpgradeCategory::Item;
 			const float Base = GetAttr(E.Attribute);
 			const float Tolerance = FMath::Max(0.001f, Base * 0.0001f);
 			float Total = 0.f;
@@ -9386,6 +9417,16 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			{
 				const int32 R = static_cast<int32>(Rarity);
 				const FString What = FString::Printf(TEXT("%s %s pick"), E.Name, *UGSUpgradeData::GetRarityName(Rarity));
+				if (bItem)
+				{
+					// An item's Rare grant of whole units gives +1, as a Common one (Prompt 78).
+					const float ItemValue = E.BaseValue * (E.bWhole ? PickWholeUnits[Rarity == EGSUpgradeRarity::Rare ? 0 : R] : PickMultipliers[R]);
+					TestEqual(What + TEXT(": granted"), Items->GrantItem(Upgrade, Rarity, TEXT("Test")), ItemValue, 0.0001f);
+					Total += ItemValue;
+					++Picks;
+					TestEqual(What + TEXT(": attribute"), GetAttr(E.Attribute), ExpectedAfter(E, Base, Total), Tolerance);
+					continue;
+				}
 				if (E.bWhole && Rarity == EGSUpgradeRarity::Rare)
 				{
 					AddExpectedMessage(TEXT("has no Rare version"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -9405,17 +9446,17 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 						E.bPercent ? Base * (1.f + E.BaseValue) : Base + E.BaseValue, Tolerance);
 				}
 			}
-			TestEqual(FString::Printf(TEXT("%s: picks"), E.Name), Upgrades->GetStacks(Upgrade), Picks);
-			TestEqual(FString::Printf(TEXT("%s: total value"), E.Name), Upgrades->GetTotalValue(Upgrade), Total, 0.0001f);
+			TestEqual(FString::Printf(TEXT("%s: picks"), E.Name), bItem ? Items->GetItemGrants(Upgrade) : Upgrades->GetStacks(Upgrade), Picks);
+			TestEqual(FString::Printf(TEXT("%s: total value"), E.Name), bItem ? Items->GetItemTotal(Upgrade) : Upgrades->GetTotalValue(Upgrade), Total, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: one active effect"), E.Name), GetActiveUpgradeEffectCount(Upgrade), 1);
-			const FGSUpgradeStack* Entry = Upgrades->FindEntry(Upgrade);
+			const FGSUpgradeStack* Entry = bItem ? Items->FindItem(Upgrade) : Upgrades->FindEntry(Upgrade);
 			TestEqual(FString::Printf(TEXT("%s: every pick recorded"), E.Name), Entry ? Entry->Picks.Num() : -1, Picks);
 		}
 
 		// What the totals mean in play.
 		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
-		TestEqual(TEXT("Floating shields follow (1 + 2 + 3)"), PS->GetShieldComponent()->GetNumShields(), 6);
-		TestEqual(TEXT("Air jumps follow"), GetPlayer()->JumpMaxCount, 7);
+		TestEqual(TEXT("Floating shields follow (1 + 1 + 2 + 3: an item's Rare gives +1)"), PS->GetShieldComponent()->GetNumShields(), 7);
+		TestEqual(TEXT("Air jumps follow (1 + 7)"), GetPlayer()->JumpMaxCount, 8);
 		TestEqual(TEXT("Powder Keg 7.5 stacks: 22.5% chance"), GetGameMode()->GetPowderKegChance(PS), 0.225f, 0.0001f);
 		TestEqual(TEXT("Loaded Dice: 5 + 7.5 + 10 + 15 = 37.5%"), GetAttr(UGSAttributeSet::GetCritChanceAttribute()), 0.375f, 0.0001f);
 
@@ -9427,8 +9468,8 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Damage"), TEXT("Legendary") });
 		TestEqual(TEXT("gs.Upgrade.Grant Damage Legendary: +30% more"), GetAttr(UGSAttributeSet::GetDamageAttribute()), DamageBefore + 0.7f, 0.0001f);
 		TestEqual(TEXT("Damage picks"), Upgrades->GetStacks(Damage), 7);
-		AddExpectedMessage(TEXT("has no Rare version"), EAutomationExpectedErrorFlags::Contains, 1);
-		TestEqual(TEXT("gs.Upgrade.Grant ExtraJump 1 Rare: refused"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("ExtraJump"), 1, EGSUpgradeRarity::Rare), 0);
+		AddExpectedMessage(TEXT("is an item, not an upgrade"), EAutomationExpectedErrorFlags::Contains, 1);
+		TestEqual(TEXT("gs.Upgrade.Grant ExtraJump: refused (an item since Prompt 78)"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("ExtraJump"), 1), 0);
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeList"), {});
 	});
 
@@ -9462,25 +9503,31 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Power 5.5: 1.5 x 1.55 x Fire Rate shots a second"), 1.0 / Right->GetShotInterval(), 1.5 * 1.55 * FireRate, 0.0001);
 		}
 
-		// Second Wind: no rarities, one charge per pick, and a used one takes one pick back. Ready shields would block
-		// the killing blow first, so this runs in a fresh run.
+		// Second Wind: an item granted only as Legendary (Prompt 78), one charge per grant, and a used one takes one grant
+		// back. Ready shields would block the killing blow first, so this runs in a fresh run.
 		GetGameMode()->RestartRunWithSeed(41);
 		const UGSUpgradeData* SecondWind = UGSDebugLibrary::FindUpgradeData(TEXT("SecondWind"));
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
-		TestTrue(TEXT("Second Wind Common pick"), Upgrades->GrantUpgrade(SecondWind, EGSUpgradeRarity::Common, TEXT("Test")));
-		TestTrue(TEXT("Second Wind Legendary pick"), Upgrades->GrantUpgrade(SecondWind, EGSUpgradeRarity::Legendary, TEXT("Test")));
-		TestTrue(TEXT("Second Wind Rare pick (no rarities: allowed)"), Upgrades->GrantUpgrade(SecondWind, EGSUpgradeRarity::Rare, TEXT("Test")));
-		TestEqual(TEXT("Three picks = three charges, whatever the rarity"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 3.f, 0.0001f);
+		UGSItemComponent* Items = GetPlayerItems();
+		AddExpectedMessage(TEXT("comes only as Legendary"), EAutomationExpectedErrorFlags::Contains, 2);
+		TestEqual(TEXT("Second Wind Common: refused (Legendary only)"), Items->GrantItem(SecondWind, EGSUpgradeRarity::Common, TEXT("Test")), 0.f);
+		TestEqual(TEXT("Second Wind Rare: refused (Legendary only)"), Items->GrantItem(SecondWind, EGSUpgradeRarity::Rare, TEXT("Test")), 0.f);
+		for (int32 i = 0; i < 3; ++i)
+		{
+			TestEqual(TEXT("Second Wind Legendary: +1 charge"), Items->GrantItem(SecondWind, EGSUpgradeRarity::Legendary, TEXT("Test")), 1.f);
+		}
+		TestEqual(TEXT("Three grants = three charges"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 3.f, 0.0001f);
 		ApplyDamage(GetPlayerASC(), 99999.f);
 		TestFalse(TEXT("The killing blow used a Second Wind"), GetPlayer()->GetHealthComponent()->IsDead());
 		TestEqual(TEXT("One charge used: 2 left"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 2.f, 0.0001f);
-		TestEqual(TEXT("One pick taken back"), Upgrades->GetStacks(SecondWind), 2);
-		TestEqual(TEXT("Total value 2"), Upgrades->GetTotalValue(SecondWind), 2.f, 0.0001f);
+		TestEqual(TEXT("One grant taken back"), Items->GetItemGrants(SecondWind), 2);
+		TestEqual(TEXT("Total value 2"), Items->GetItemTotal(SecondWind), 2.f, 0.0001f);
 		TestEqual(TEXT("Still one active effect"), GetActiveUpgradeEffectCount(SecondWind), 1);
 
 		// A new run removes everything.
 		GetGameMode()->RestartRunWithSeed(42);
 		TestEqual(TEXT("New run: no picks"), Upgrades->GetTotalPicks(), 0);
+		TestEqual(TEXT("New run: no items"), Items->GetItems().Num(), 0);
 		TestEqual(TEXT("New run: no Second Winds"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 0.f, 0.0001f);
 		TestEqual(TEXT("New run: no effects left"), GetActiveUpgradeEffectCount(SecondWind), 0);
 		TestEqual(TEXT("New run: Floating Gun power 0"), GetAttr(UGSAttributeSet::GetFloatingGunPowerAttribute()), 0.f, 0.0001f);
@@ -9622,14 +9669,14 @@ bool FGSWeaponSlotsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("After the first pick no more guaranteed weapon cards"), Upgrades->IsFirstOfferPending());
 		// Later offers: a weapon card only by chance, at the rate the pool gives three cards drawn without a weapon. The
 		// rate is worked out for each offer from the weapons that can be offered then: an all-weapon offer makes the
-		// player pick a weapon, and with MaxWeapons owned only those are offered. (Legendary ability cards are left out
-		// of the estimate: they only make a weapon-free offer a little likelier.)
+		// player pick a weapon, and with MaxWeapons owned only those are offered. (Since Prompt 78 there are no Legendary
+		// ability cards; items are never cards.)
 		const UGSUpgradePool* RealPool = GameMode->GetUpgradePool();
 		int32 NonWeapons = 0;
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const UGSUpgradeData* Upgrade : RealPool->Upgrades)
 		{
-			if (Upgrade->bLegendaryAbility)
+			if (Upgrade->IsItem())
 			{
 				continue;
 			}
@@ -10770,7 +10817,7 @@ bool FGSRazorCardsTest::RunTest(const FString& Parameters)
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
 		GetPlayer()->TeleportTo(S->PlayerSpot, (-S->Side).Rotation());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -11072,7 +11119,7 @@ bool FGSBarbedWireTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop inside, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -11239,6 +11286,20 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 			}
 		}
 		AddInfo(FString::Printf(TEXT("%d picks granted across %d upgrades"), Granted, GameMode->GetUpgradePool()->Upgrades.Num()));
+		// Prompt 78: the abilities are items now; every item at every rarity it has (Second Wind only as Legendary).
+		UGSItemComponent* Items = GetPlayerItems();
+		int32 ItemGrants = 0;
+		for (const UGSUpgradeData* Item : GameMode->GetItemPool()->Items)
+		{
+			for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
+			{
+				if (Items->CanGrantItem(Item, Rarity))
+				{
+					ItemGrants += Items->GrantItem(Item, Rarity, TEXT("Test")) > 0.f ? 1 : 0;
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d item grants across %d items"), ItemGrants, GameMode->GetItemPool()->Items.Num()));
 		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
 		GameMode->AwardXP(PS, static_cast<float>(GameMode->GetXPCurve()->GetTotalXPToReachLevel(4)), false);
 		TestTrue(TEXT("A reroll used"), GameMode->RerollUpgradeOffer(PS));
@@ -11296,6 +11357,8 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 		const UGSHUDWidget* HUD = GetHUD();
 		TestTrue(TEXT("New run: HUD weapon slots empty"), HUD && !HUD->GetWeaponInSlot(0) && !HUD->GetWeaponInSlot(1) && !HUD->GetWeaponInSlot(2));
 		TestEqual(TEXT("New run: no upgrade icons"), HUD ? HUD->GetUpgradeIconCount() : -1, 0);
+		TestEqual(TEXT("New run: no items"), GetPlayerItems()->GetItems().Num(), 0);
+		TestEqual(TEXT("New run: no item icons"), HUD ? HUD->GetItemIconCount() : -1, 0);
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
 	});
 	EndPIE();
@@ -11422,10 +11485,10 @@ bool FGSCheckpointWeaponLimitTest::RunTest(const FString& Parameters)
 		const TArray<FGSUpgradeChoice> WithWeapons = { Card(Damage, EGSUpgradeRarity::Epic), Card(Extra->Get(), EGSUpgradeRarity::Common), Card(Cards, EGSUpgradeRarity::Common) };
 		TestEqual(TEXT("Auto-pick, slots full: the owned weapon"), UGSDebugLibrary::ChooseUpgradeForAutoPick(WithWeapons, Upgrades, 3, true), 2);
 		TestEqual(TEXT("Auto-pick, a free slot: the new weapon"), UGSDebugLibrary::ChooseUpgradeForAutoPick(WithWeapons, Upgrades, 4, true), 1);
-		const TArray<FGSUpgradeChoice> Plain = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Leech")), EGSUpgradeRarity::Common) };
+		const TArray<FGSUpgradeChoice> Plain = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Magnet")), EGSUpgradeRarity::Common) };
 		TestEqual(TEXT("Auto-pick, all Common: reroll"), UGSDebugLibrary::ChooseUpgradeForAutoPick(Plain, Upgrades, 3, true), INDEX_NONE);
 		TestEqual(TEXT("Auto-pick, all Common, no rerolls: the first"), UGSDebugLibrary::ChooseUpgradeForAutoPick(Plain, Upgrades, 3, false), 0);
-		const TArray<FGSUpgradeChoice> Mixed = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Leech")), EGSUpgradeRarity::Legendary) };
+		const TArray<FGSUpgradeChoice> Mixed = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Magnet")), EGSUpgradeRarity::Legendary) };
 		TestEqual(TEXT("Auto-pick: the rarest"), UGSDebugLibrary::ChooseUpgradeForAutoPick(Mixed, Upgrades, 3, true), 1);
 
 		// One more slot: now the fourth weapon can be offered.
@@ -11477,7 +11540,7 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 		UGSCombatSettings* Sure = DuplicateObject<UGSCombatSettings>(GameMode->GetCombatSettings(), GetTransientPackage());
 		Sure->ChancePerStack = 1.f;
 		GameMode->SetCombatSettingsOverride(Sure);
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 1);
+		GrantItemTimes(TEXT("PowderKeg"), 1);
 		const FVector Ground(Lane.X, Lane.Y, 0.f);
 		for (int32 Index = 0; Index < 8; ++Index)
 		{
@@ -11586,7 +11649,7 @@ bool FGSHealthOrbsAllSourcesTest::RunTest(const FString& Parameters)
 				case ESource::FloatingGun: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("FloatingGun"), 1); break;
 				case ESource::RazorCards: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("RazorCards"), 1); break;
 				case ESource::BarbedWire: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("BarbedWire"), 1); break;
-				case ESource::PowderKeg: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 34); break;
+				case ESource::PowderKeg: GrantItemTimes(TEXT("PowderKeg"), 34); break;
 				default: break;
 				}
 				S->Cops.Add(SpawnFrozenCop(Near));
@@ -12228,7 +12291,7 @@ bool FGSDynamiteTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -12629,7 +12692,7 @@ bool FGSLuckyCoinTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -13146,7 +13209,7 @@ bool FGSMolotovTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -13481,7 +13544,7 @@ bool FGSTomahawkTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -13602,28 +13665,24 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		{
 			const TCHAR* Name;
 			EGSUpgradeCategory Category;
-			bool bLegendaryAbility;
 		};
 		const FExpected Expected[] = {
-			{ TEXT("Damage"), EGSUpgradeCategory::StatBoost, false }, { TEXT("FireRate"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("MoveSpeed"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Magnet"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("LoadedDice"), EGSUpgradeCategory::StatBoost, false },
+			{ TEXT("Damage"), EGSUpgradeCategory::StatBoost }, { TEXT("FireRate"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("MoveSpeed"), EGSUpgradeCategory::StatBoost }, { TEXT("Magnet"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("LoadedDice"), EGSUpgradeCategory::StatBoost },
 			// Prompt 74: the number cards in, Reload Speed and Bigger Mags out.
-			{ TEXT("XPGain"), EGSUpgradeCategory::StatBoost, false }, { TEXT("MaxHealth"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("Regen"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Armor"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("Luck"), EGSUpgradeCategory::StatBoost, false }, { TEXT("StickyFingers"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("ProjectileCount"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Size"), EGSUpgradeCategory::StatBoost, false }, // Prompt 75
-			{ TEXT("RaiseTheStakes"), EGSUpgradeCategory::StatBoost, false }, // Prompt 76
-			{ TEXT("ExtraJump"), EGSUpgradeCategory::Ability, false }, { TEXT("DashCharge"), EGSUpgradeCategory::Ability, false },
-			{ TEXT("FloatingShield"), EGSUpgradeCategory::Ability, false }, { TEXT("PiercingRounds"), EGSUpgradeCategory::Ability, false },
-			{ TEXT("Leech"), EGSUpgradeCategory::Ability, false }, { TEXT("PowderKeg"), EGSUpgradeCategory::Ability, false },
-			{ TEXT("SecondWind"), EGSUpgradeCategory::Ability, true },
-			{ TEXT("FloatingGun"), EGSUpgradeCategory::Weapon, false }, { TEXT("RazorCards"), EGSUpgradeCategory::Weapon, false },
-			{ TEXT("BarbedWire"), EGSUpgradeCategory::Weapon, false }, { TEXT("Dynamite"), EGSUpgradeCategory::Weapon, false },
-			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon, false }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon, false },
-			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon, false },
+			{ TEXT("XPGain"), EGSUpgradeCategory::StatBoost }, { TEXT("MaxHealth"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("Regen"), EGSUpgradeCategory::StatBoost }, { TEXT("Armor"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("Luck"), EGSUpgradeCategory::StatBoost }, { TEXT("StickyFingers"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("ProjectileCount"), EGSUpgradeCategory::StatBoost }, { TEXT("Size"), EGSUpgradeCategory::StatBoost }, // Prompt 75
+			{ TEXT("RaiseTheStakes"), EGSUpgradeCategory::StatBoost }, // Prompt 76
+			// Prompt 78: Extra Jump, Dash, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind are items.
+			{ TEXT("FloatingGun"), EGSUpgradeCategory::Weapon }, { TEXT("RazorCards"), EGSUpgradeCategory::Weapon },
+			{ TEXT("BarbedWire"), EGSUpgradeCategory::Weapon }, { TEXT("Dynamite"), EGSUpgradeCategory::Weapon },
+			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon },
+			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon },
 		};
-		TestEqual(TEXT("28 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+		TestEqual(TEXT("21 upgrades in DA_UpgradePool (the seven abilities are items since Prompt 78)"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const FExpected& E : Expected)
 		{
@@ -13638,9 +13697,8 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 				Count += InPool == Upgrade ? 1 : 0;
 			}
 			TestEqual(FString::Printf(TEXT("%s is in the pool once"), E.Name), Count, 1);
-			const TCHAR* CategoryName = E.Category == EGSUpgradeCategory::StatBoost ? TEXT("Stat Boost") : E.Category == EGSUpgradeCategory::Ability ? TEXT("Ability") : TEXT("Weapon");
+			const TCHAR* CategoryName = E.Category == EGSUpgradeCategory::StatBoost ? TEXT("Stat Boost") : TEXT("Weapon");
 			TestTrue(FString::Printf(TEXT("%s is a %s"), E.Name, CategoryName), Upgrade->Category == E.Category);
-			TestTrue(FString::Printf(TEXT("%s: Legendary ability %s"), E.Name, E.bLegendaryAbility ? TEXT("yes") : TEXT("no")), Upgrade->bLegendaryAbility == E.bLegendaryAbility);
 			if (E.Category == EGSUpgradeCategory::Weapon)
 			{
 				Weapons.Add(Upgrade);
@@ -13649,9 +13707,10 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		for (const FString& Name : UGSDebugLibrary::GetUpgradeDataNames())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(Name);
-			// Since Prompt 74 Reload Speed and Bigger Mags are kept as assets but not offered.
-			const bool bRetired = Name.Contains(TEXT("ReloadSpeed")) || Name.Contains(TEXT("BiggerMags"));
-			TestTrue(FString::Printf(TEXT("Every upgrade asset is in the pool, but Reload Speed and Bigger Mags: %s"), *Name), Upgrade && Pool->Upgrades.Contains(Upgrade) != bRetired);
+			// Since Prompt 74 Reload Speed and Bigger Mags are kept as assets but not offered; since Prompt 78 the items
+			// (DA_Upgrade_* assets with Category Item) are in DA_ItemPool instead.
+			const bool bRetired = Name.Contains(TEXT("ReloadSpeed")) || Name.Contains(TEXT("BiggerMags")) || (Upgrade && Upgrade->IsItem());
+			TestTrue(FString::Printf(TEXT("Every upgrade asset is in the pool, but Reload Speed, Bigger Mags and the items: %s"), *Name), Upgrade && Pool->Upgrades.Contains(Upgrade) != bRetired);
 		}
 		TestEqual(TEXT("Seven weapons"), Weapons.Num(), 7);
 		TestEqual(TEXT("MaxWeapons 3"), Pool->MaxWeapons, 3);
@@ -14422,7 +14481,7 @@ bool FGSEnemiesDodgeableShotsTest::RunTest(const FString& Parameters)
 
 		// Dash invulnerability (State.Invulnerable, what the dash's i-frames grant) comes first: no shield is used.
 		SetPlayerHealth(GetMaxHealth(GetPlayerASC()));
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield"), TEXT("2") });
+		GrantItemTimes(TEXT("FloatingShield"), 2);
 		GetPlayerShields()->ResetShields();
 		GetPlayerASC()->AddLooseGameplayTag(GSGameplayTags::State_Invulnerable);
 		S->Shooter = SpawnStillEnemy(GSpreadless, ShotTestBase);
@@ -14452,7 +14511,7 @@ bool FGSEnemiesDodgeableShotsTest::RunTest(const FString& Parameters)
 		RemoveAllEnemies(GetPIEWorld());
 
 		// Second Wind: a shot that would kill uses it (30% Health, invulnerable), so the rest of the burst does nothing.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("SecondWind") });
+		GrantItemTimes(TEXT("SecondWind"), 1, EGSUpgradeRarity::Legendary);
 		SetPlayerHealth(5.f);
 		S->Shooter = SpawnStillEnemy(GSpreadless, ShotTestBase);
 		Mark(S);
@@ -16265,7 +16324,7 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 		GetPlayerASC()->RemoveLooseGameplayTag(GSGameplayTags::State_Invulnerable);
 
 		// A Floating Shield takes it.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield") });
+		GrantItemTimes(TEXT("FloatingShield"));
 		GetPlayerShields()->ResetShields();
 		S->BlockedBefore = GetPlayerShields()->GetHitsBlocked();
 		TestTrue(TEXT("Shield: it swings"), Swing(S->Cop.Get()));
@@ -16277,7 +16336,7 @@ bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Shield: no damage"), GetHealth(GetPlayerASC()), S->Health, 0.01f);
 
 		// Second Wind saves a killing hit.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("SecondWind") });
+		GrantItemTimes(TEXT("SecondWind"), 1, EGSUpgradeRarity::Legendary);
 		GSEnemyShotTests::SetPlayerHealth(3.f);
 		TestTrue(TEXT("Second Wind: it swings"), Swing(S->Cop.Get()));
 	});
@@ -18215,6 +18274,7 @@ namespace GSTests
 		if (AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>())
 		{
 			PS->GetUpgradeComponent()->ResetUpgrades();
+			PS->GetItemComponent()->ResetItems(); // Prompt 78: the abilities are items
 		}
 	}
 
@@ -18489,7 +18549,7 @@ bool FGSCrowdCombatTest::RunTest(const FString& Parameters)
 		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; });
 		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 800.f, 120.f), CrowdSpot(*S, 800.f, -120.f) });
 		S->Enemy = SpawnToughCop(CrowdSpot(*S, 800.f, 0.f) + FVector(0.f, 0.f, 90.f));
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg") });
+		GrantItemTimes(TEXT("PowderKeg"));
 		S->EnemyBefore = GetActorHealth(S->Enemy.Get());
 		S->CopsBefore = { CopHealthOf(S->Cops[0]), CopHealthOf(S->Cops[1]) };
 		S->SourceBefore = DamageBySource(EGSDamageSource::PowderKeg);
@@ -18609,7 +18669,7 @@ bool FGSCrowdCombatTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
+		GrantItemTimes(TEXT("Leech"));
 		GetPC()->GetPlayerState<AGSPlayerState>()->ResetCrowdLeech();
 		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 50.f);
 		TArray<FVector> At;
@@ -18645,7 +18705,7 @@ bool FGSCrowdCombatTest::RunTest(const FString& Parameters)
 		Sure->ChancePerStack = 1.f; // one stack = exactly 100%: no dice, no double-size roll
 		GetGameMode()->SetCombatSettingsOverride(Sure);
 		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg") });
+		GrantItemTimes(TEXT("PowderKeg"));
 		TArray<FVector> At;
 		for (int32 i = 0; i < 10; ++i)
 		{
@@ -21642,7 +21702,7 @@ bool FGSCrowdStripTest::RunTest(const FString& Parameters)
 
 		// 4) A Powder Keg blast on the roof, among the cops standing there.
 		UGSCrowdSubsystem* Crowd = GetCrowd();
-		CrowdConsole(TEXT("gs.Upgrade.Grant PowderKeg")); // the blast needs a stack (its chance doesn't matter here: it is set off by hand)
+		CrowdConsole(TEXT("gs.Item.Grant PowderKeg")); // the blast needs a stack (its chance doesn't matter here: it is set off by hand)
 		Crowd->SetFrozenForTest(true);
 		const FVector Center = GetPlayer()->GetActorLocation() + FVector(150.f, 0.f, 0.f);
 		const float Radius = GetGameMode()->GetCombatSettings()->BlastRadius;
@@ -22313,11 +22373,10 @@ bool FGSNumberCardsTest::RunTest(const FString& Parameters)
 			FRandomStream Lucky(74000 + Roll);
 			const TArray<FGSUpgradeChoice> A = Pool->RollOffer(Plain, NoStacks, false, nullptr, 0.f);
 			const TArray<FGSUpgradeChoice> B = Pool->RollOffer(Lucky, NoStacks, false, nullptr, 1.f);
-			auto IsLegendaryAbility = [](const FGSUpgradeChoice& C) { return C.Upgrade && C.Upgrade->bLegendaryAbility; };
 			PlainRare += A.FilterByPredicate([](const FGSUpgradeChoice& C) { return C.Rarity != EGSUpgradeRarity::Common; }).Num();
 			LuckyRare += B.FilterByPredicate([](const FGSUpgradeChoice& C) { return C.Rarity != EGSUpgradeRarity::Common; }).Num();
-			if (!A.ContainsByPredicate(IsLegendaryAbility) && !B.ContainsByPredicate(IsLegendaryAbility))
 			{
+				// Since Prompt 78 no card is a Legendary ability (its 0.8% roll went with the abilities), so every offer compares.
 				++Compared;
 				for (int32 Card = 0; Card < FMath::Min(A.Num(), B.Num()); ++Card)
 				{
@@ -22329,8 +22388,7 @@ bool FGSNumberCardsTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("2,000 offers: %d non-Common cards without Luck, %d with Luck +100%%; %d offers compared card by card"),
 			PlainRare, LuckyRare, Compared));
 		TestTrue(TEXT("3) Luck +100% gives clearly more non-Common cards over 2,000 rolls, and the same upgrades in the same places"),
-			LuckyRare > PlainRare * 1.5f && bSameUpgrades && Compared > 1800
-			&& FMath::IsNearlyEqual(Pool->GetLegendaryAbilityChance(1.f), 2.f * Pool->LegendaryAbilityChance, 1.e-5f));
+			LuckyRare > PlainRare * 1.5f && bSameUpgrades && Compared > 1800);
 
 		// 4) The falling chance: 0.98^10 of its start after 10 XP Gain picks, a fifth after 100; back with a new run.
 		GameMode->RestartRunWithSeed(7403);
@@ -22815,6 +22873,168 @@ bool FGSEconomyRunCashTest::RunTest(const FString& Parameters)
 		TestTrue(*FString::Printf(TEXT("4) a new run starts at $0 run cash ($%d) with the bank kept ($%d)"), PS->GetRunCash(), BankCash()),
 			PS->GetRunCash() == 0 && !PS->IsRunCashBanked() && BankCash() == S->BankAfterDeath && PS->AddRunCash(5, TEXT("Test")) && PS->GetRunCash() == 5);
 		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Items (Prompt 78): the grant rules, the limit, no items on cards, Second Wind only as Legendary, Spiked Jacket
+// ---------------------------------------------------------------------------
+
+namespace GSItemGrantTests
+{
+	struct FItemGrantState
+	{
+		FVector Feet = FVector::ZeroVector;
+		int32 Cop = INDEX_NONE;
+		int32 TouchHits = 0;
+		int32 Cash = 0;
+		float SpikedBefore = 0.f;
+		float CopHealthBefore = 0.f;
+		float CopHealthAfterOne = -1.f;
+		float SpikedAfterOne = -1.f;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsGrantTest, "BanditBaller.Items.Grant", GSTests::TestFlags)
+bool FGSItemsGrantTest::RunTest(const FString& Parameters)
+{
+	using namespace GSItemGrantTests;
+	TSharedRef<FItemGrantState> S = MakeShared<FItemGrantState>();
+	BeginPIE(this);
+
+	// 1) Dash: the first grant gives the dash, an Epic one adds two charges. 2) The limit: 12 charges, a 13th is refused.
+	// 4) Second Wind only as Legendary.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true); // stay in PreRound: no wave
+		GameMode->SetHealthOrbDropChanceOverride(0.f);
+		UGSItemComponent* Items = GetPlayerItems();
+		const UGSItemPool* ItemPool = GameMode->GetItemPool();
+		if (!TestNotNull(TEXT("Item component"), Items) || !TestNotNull(TEXT("DA_ItemPool on the GameMode"), ItemPool))
+		{
+			return;
+		}
+		const UGSUpgradeData* Dash = ItemPool->FindItem(TEXT("Dash"));
+		const int32 NoDash = GetDashMaxCharges();
+		const float First = UGSDebugLibrary::GrantItemTo(GetPC(), TEXT("Dash"), EGSUpgradeRarity::Common);
+		const int32 AfterFirst = GetDashMaxCharges();
+		const float Epic = UGSDebugLibrary::GrantItemTo(GetPC(), TEXT("Dash"), EGSUpgradeRarity::Epic);
+		const int32 AfterEpic = GetDashMaxCharges();
+		AddInfo(FString::Printf(TEXT("Dash charges: %d, after one Dash %d (+%.0f), after an Epic Dash %d (+%.0f)"), NoDash, AfterFirst, First, AfterEpic, Epic));
+		TestTrue(TEXT("1) One Dash gives the dash (0 -> 1 charge); an Epic Dash adds two (3)"),
+			Dash && NoDash == 0 && AfterFirst == 1 && AfterEpic == 3 && FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 3.f));
+
+		// 3 + 3 + 3 = 9, + 2 = 11, then a Legendary gives only the 1 left to the limit; a 13th charge is refused.
+		TArray<float> Added;
+		for (const EGSUpgradeRarity Rarity : { EGSUpgradeRarity::Legendary, EGSUpgradeRarity::Legendary, EGSUpgradeRarity::Epic, EGSUpgradeRarity::Legendary })
+		{
+			Added.Add(Items->GrantItem(Dash, Rarity, TEXT("Test")));
+		}
+		AddExpectedMessage(TEXT("is at its limit"), EAutomationExpectedErrorFlags::Contains, 1);
+		const float Thirteenth = Items->GrantItem(Dash, EGSUpgradeRarity::Common, TEXT("Test"));
+		AddInfo(FString::Printf(TEXT("Dash grants added %.0f, %.0f, %.0f, %.0f, then %.0f; total %.0f, %d charges"),
+			Added[0], Added[1], Added[2], Added[3], Thirteenth, Items->GetItemTotal(Dash), GetDashMaxCharges()));
+		TestTrue(TEXT("2) The last grant stops at 12, a thirteenth charge is refused, the total stays 12"),
+			Added == TArray<float>({ 3.f, 3.f, 2.f, 1.f }) && Thirteenth == 0.f && FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 12.f)
+			&& GetDashMaxCharges() == 12 && Items->IsAtLimit(Dash));
+
+		const UGSUpgradeData* SecondWind = ItemPool->FindItem(TEXT("SecondWind"));
+		AddExpectedMessage(TEXT("comes only as Legendary"), EAutomationExpectedErrorFlags::Contains, 3);
+		float Refused = 0.f;
+		for (const EGSUpgradeRarity Rarity : { EGSUpgradeRarity::Common, EGSUpgradeRarity::Rare, EGSUpgradeRarity::Epic })
+		{
+			Refused += Items->GrantItem(SecondWind, Rarity, TEXT("Test"));
+		}
+		const float Legendary = Items->GrantItem(SecondWind, EGSUpgradeRarity::Legendary, TEXT("Test"));
+		TestTrue(TEXT("4) Second Wind: Common, Rare and Epic refused; Legendary gives one charge"),
+			SecondWind && Refused == 0.f && Legendary == 1.f && GetAttr(UGSAttributeSet::GetSecondWindsAttribute()) == 1.f && Items->GetItemGrants(SecondWind) == 1);
+	});
+
+	// 5) Spiked Jacket: a guard touching the player takes 15 x Damage; the kill is the player's.
+	Step([this, S]()
+	{
+		SpeedUpWorld(2.f);
+		GetGameMode()->RestartRunWithSeed(7801); // no Second Wind or dash left over
+		GetGameMode()->SetRoundTimerPaused(true);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		GetPlayer()->TeleportTo(FVector(0.f, -8300.f, 150.f), FRotator::ZeroRotator); // the open ring road (Crowd.Combat)
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GrantItemTimes(TEXT("SpikedJacket"));
+	});
+	WaitUntil(this, TEXT("the player on the ground"), []() { return GetPlayer() && GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); });
+	Step([this, S]()
+	{
+		S->Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		const TArray<int32> Cops = PlaceFrozenCrowd(this, { S->Feet + FVector(60.f, 0.f, 0.f) });
+		S->Cop = Cops.Num() == 1 ? Cops[0] : INDEX_NONE;
+		S->CopHealthBefore = CopHealthOf(S->Cop);
+		S->SpikedBefore = DamageBySource(EGSDamageSource::SpikedJacket);
+		S->Cash = GetPlayerCash();
+		GetCashSubsystem()->ReleaseAll();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetMaxHealth(GetPlayerASC()));
+		S->TouchHits = GetCrowd()->GetTouchHits();
+		UGSDebugLibrary::SetGodMode(GetPC(), false); // god mode stops the hit before Health, so Spiked Jacket too
+	});
+	WaitUntil(this, TEXT("the guard's first touch"), [S]() { return GetCrowd()->GetTouchHits() > S->TouchHits; }, 5.0);
+	Step([S]()
+	{
+		S->CopHealthAfterOne = CopHealthOf(S->Cop);
+		S->SpikedAfterOne = DamageBySource(EGSDamageSource::SpikedJacket) - S->SpikedBefore;
+	});
+	WaitUntil(this, TEXT("the guard to die of its own touches"), [S]() { return !GetCrowd()->IsCopAlive(S->Cop); }, 5.0);
+	Step([this]()
+	{
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("its cash to fly in"), []()
+	{
+		return GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash) + GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP) == 0;
+	});
+	Step([this, S]()
+	{
+		const float PerHit = 15.f * GetAttr(UGSAttributeSet::GetDamageAttribute());
+		AddInfo(FString::Printf(TEXT("Guard health %.1f -> %.1f after one touch; Spiked Jacket dealt %.1f (expected %.1f); cash +%d"),
+			S->CopHealthBefore, S->CopHealthAfterOne, S->SpikedAfterOne, PerHit, GetPlayerCash() - S->Cash));
+		TestTrue(TEXT("5) A guard that touches a player in Spiked Jacket takes 15 x Damage, and its death pays the player"),
+			S->Cop != INDEX_NONE && FMath::IsNearlyEqual(S->CopHealthBefore - S->CopHealthAfterOne, PerHit, 0.01f)
+			&& FMath::IsNearlyEqual(S->SpikedAfterOne, PerHit, 0.01f) && GetPlayerCash() > S->Cash);
+		GetCrowd()->SetFrozenForTest(false);
+		RestoreWorldSpeed();
+	});
+
+	// 3) None of the seven moved abilities (nor any item) is on a card in 500 level-up offers.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->RestartRunWithSeed(7802);
+		GameMode->SetRoundTimerPaused(true);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
+		TSet<const UGSUpgradeData*> Moved;
+		for (const TCHAR* Name : { TEXT("DashCharge"), TEXT("ExtraJump"), TEXT("FloatingShield"), TEXT("PiercingRounds"), TEXT("Leech"), TEXT("PowderKeg"), TEXT("SecondWind") })
+		{
+			Moved.Add(UGSDebugLibrary::FindUpgradeData(Name));
+		}
+		int32 Offers = 0, Cards = 0, ItemCards = 0;
+		for (int32 i = 0; i < 500; ++i)
+		{
+			GameMode->QueueUpgradeOfferForDebug(PS);
+			const TArray<FGSUpgradeChoice> Offer = Upgrades->GetCurrentOffer();
+			Offers += Offer.Num() > 0 ? 1 : 0;
+			for (const FGSUpgradeChoice& Choice : Offer)
+			{
+				++Cards;
+				ItemCards += !Choice.Upgrade || Moved.Contains(Choice.Upgrade) || Choice.Upgrade->IsItem() ? 1 : 0;
+			}
+			GameMode->ChooseUpgrade(PS, FirstNonWeaponCard(Offer));
+		}
+		AddInfo(FString::Printf(TEXT("%d offers, %d cards, %d item cards"), Offers, Cards, ItemCards));
+		TestTrue(TEXT("3) 500 level-up offers: no card is one of the seven moved abilities"), Moved.Num() == 7 && !Moved.Contains(nullptr) && Offers == 500 && ItemCards == 0);
+		GameMode->SetHealthOrbDropChanceOverride(-1.f);
 	});
 	EndPIE();
 	return true;

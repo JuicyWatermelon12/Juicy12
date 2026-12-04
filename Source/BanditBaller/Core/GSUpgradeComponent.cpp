@@ -57,7 +57,7 @@ const UGSUpgradePool* UGSUpgradeComponent::GetPoolOrDefault() const
 	return Pool ? Pool : GetDefault<UGSUpgradePool>();
 }
 
-bool UGSUpgradeComponent::ApplyEntryEffect(UAbilitySystemComponent* ASC, FGSUpgradeStack& Entry) const
+bool UGSUpgradeComponent::ApplyStackEffect(UAbilitySystemComponent* ASC, FGSUpgradeStack& Entry)
 {
 	TMap<FGameplayTag, float> Values;
 	Values.Add(GSGameplayTags::Data_UpgradeValue, Entry.TotalValue);
@@ -84,18 +84,14 @@ bool UGSUpgradeComponent::ApplyEntryEffect(UAbilitySystemComponent* ASC, FGSUpgr
 	return Entry.EffectHandle.IsValid();
 }
 
-namespace
+float UGSUpgradeComponent::CombinePicks(const UGSUpgradeData* Upgrade, const TArray<FGSUpgradePick>& Picks)
 {
-	/** The total of Picks: summed, or for an upgrade whose picks multiply (Armor) 1 - the product of (1 - each pick). */
-	float CombineUpgradePicks(const UGSUpgradeData* Upgrade, const TArray<FGSUpgradePick>& Picks)
+	float Total = 0.f;
+	for (const FGSUpgradePick& Pick : Picks)
 	{
-		float Total = 0.f;
-		for (const FGSUpgradePick& Pick : Picks)
-		{
-			Total = Upgrade ? Upgrade->AddPickToTotal(Total, Pick.Value) : Total + Pick.Value;
-		}
-		return Total;
+		Total = Upgrade ? Upgrade->AddPickToTotal(Total, Pick.Value) : Total + Pick.Value;
 	}
+	return Total;
 }
 
 bool UGSUpgradeComponent::GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgradeRarity Rarity, const TCHAR* Source)
@@ -109,6 +105,12 @@ bool UGSUpgradeComponent::GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgrade
 	if (!ASC || !Upgrade->Effect)
 	{
 		UE_LOG(LogBanditBaller, Warning, TEXT("[upgrade] %s: can't grant %s (no ASC or no Effect on the upgrade)."), *GetNameSafe(Owner), *GetNameSafe(Upgrade));
+		return false;
+	}
+	if (Upgrade->IsItem())
+	{
+		// Prompt 78: items never come from cards (UGSItemComponent::GrantItem, gs.Item.Grant).
+		UE_LOG(LogBanditBaller, Warning, TEXT("[upgrade] %s: %s is an item, not an upgrade; not granted (gs.Item.Grant)."), *GetNameSafe(Owner), *Upgrade->GetName());
 		return false;
 	}
 	const UGSUpgradePool* Pool = GetPoolOrDefault();
@@ -128,12 +130,12 @@ bool UGSUpgradeComponent::GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgrade
 	const FGSUpgradePick Pick{ Rarity, Pool->GetPickValue(Upgrade, Rarity, Current) };
 	Entry.Picks.Add(Pick);
 	Entry.Stacks = Current + 1;
-	Entry.TotalValue = CombineUpgradePicks(Upgrade, Entry.Picks);
-	if (!ApplyEntryEffect(ASC, Entry))
+	Entry.TotalValue = CombinePicks(Upgrade, Entry.Picks);
+	if (!ApplyStackEffect(ASC, Entry))
 	{
 		Entry.Picks.Pop();
 		Entry.Stacks = Current;
-		Entry.TotalValue = CombineUpgradePicks(Upgrade, Entry.Picks);
+		Entry.TotalValue = CombinePicks(Upgrade, Entry.Picks);
 		UE_LOG(LogBanditBaller, Warning, TEXT("[upgrade] %s: applying %s failed."), *GetNameSafe(Owner), *GetNameSafe(Upgrade->Effect));
 		return false;
 	}
@@ -180,7 +182,7 @@ const UGSUpgradeData* UGSUpgradeComponent::RemoveStackByEffect(TSubclassOf<UGame
 	FGSUpgradeStack& Entry = Stacks[Index];
 	const UGSUpgradeData* Upgrade = Entry.Upgrade;
 	const FGSUpgradePick Removed = Entry.Picks.Num() > 0 ? Entry.Picks.Pop() : FGSUpgradePick();
-	Entry.TotalValue = Upgrade ? CombineUpgradePicks(Upgrade, Entry.Picks) : 0.f;
+	Entry.TotalValue = Upgrade ? CombinePicks(Upgrade, Entry.Picks) : 0.f;
 	const int32 Left = --Entry.Stacks;
 	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner);
 	if (Left <= 0)
@@ -193,7 +195,7 @@ const UGSUpgradeData* UGSUpgradeComponent::RemoveStackByEffect(TSubclassOf<UGame
 	}
 	else if (ASC)
 	{
-		ApplyEntryEffect(ASC, Entry); // the same effect, one pick less
+		ApplyStackEffect(ASC, Entry); // the same effect, one pick less
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: %s used up (%s), %d left"), *GetNameSafe(Owner), *GetNameSafe(Upgrade), Reason, Left);
 	OnUpgradeStacksChanged.Broadcast(Upgrade, Left);

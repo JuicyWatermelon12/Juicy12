@@ -94,8 +94,9 @@ FString UGSUpgradeData::GetCategoryName() const
 	switch (Category)
 	{
 	case EGSUpgradeCategory::StatBoost: return TEXT("Stat Boost");
-	case EGSUpgradeCategory::Ability: return bLegendaryAbility ? TEXT("Legendary ability") : TEXT("Ability");
+	case EGSUpgradeCategory::Ability: return TEXT("Ability");
 	case EGSUpgradeCategory::Weapon: return TEXT("Weapon");
+	case EGSUpgradeCategory::Item: return bLegendaryOnly ? TEXT("Legendary item") : (bMovementItem ? TEXT("Movement item") : TEXT("Item"));
 	}
 	return TEXT("?");
 }
