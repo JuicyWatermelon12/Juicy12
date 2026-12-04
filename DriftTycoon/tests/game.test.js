@@ -2048,3 +2048,30 @@ test('car sound: the rev model blips on the line, climbs through the gears, spin
   assert.ok(bangs >= 1);
   assert.equal(slide.events.filter((e) => e.type === 'bang').length, 0);
 });
+
+test('car models: every part of every shaped car and body kit sits on the car, above the ground and clear of the wheels', () => {
+  require('../src/carbody.js');
+  const CB = globalThis.DT.carBody;
+  // the check itself: a part 5 cm above the bonnet floats, one in a tyre hits a wheel, one under the car reaches the ground
+  const T = CB.build('kumo', { kit: 'drift', track: true });
+  T.geo.tag = 'TEST';
+  T.geo.box('red', 1.1, T.topAt(1.1, 0) + 0.08, 0, 0.1, 0.05, 0.1);
+  T.geo.box('red', T.wheelX, T.wheelY, T.wheelZ + T.track, 0.05, 0.05, 0.05);
+  T.geo.box('red', 0, 0.01, 0, 0.3, 0.05, 0.3);
+  const caught = CB.problems(T).join(' | ');
+  assert.match(caught, /TEST.*floats/); assert.match(caught, /hits a wheel/); assert.match(caught, /reaches the ground/);
+  // every kit in the shop has a shaped build, and every shaped model with every kit passes
+  for (const k of D.KITS) assert.ok(CB.KITS[k.id], 'no shaped build for kit ' + k.id);
+  for (const model of Object.keys(CB.SHAPES)) {
+    for (const k of D.KITS) {
+      const B = CB.build(model, { kit: k.id, track: true });
+      assert.deepEqual(CB.problems(B, CB.pods(model, true)), [], model + ' with the ' + k.name);
+      // in proportion: no more than 0.6 m longer than the body (more for the Time Attack and Kaido kits), 0.45 m wider a side, 1.1 m above the roof
+      const b = B.geo.parts.reduce((m, P) => P.t.reduce((m2, t) => t.reduce((m3, v) => [Math.min(m3[0], v[0]), Math.max(m3[1], v[0]), Math.max(m3[2], Math.abs(v[2])), Math.max(m3[3], v[1])], m2), m), [Infinity, -Infinity, 0, 0]);
+      const len = B.front - B.rear;
+      assert.ok(b[1] - b[0] < len + ({ kaido: 1.9, timeattack: 0.85 }[k.id] || 0.6), model + ' ' + k.id + ' length ' + (b[1] - b[0]).toFixed(2));
+      assert.ok(b[2] < B.W + 0.45, model + ' ' + k.id + ' half width ' + b[2].toFixed(2));
+      assert.ok(b[3] < B.roofY + 1.1, model + ' ' + k.id + ' height ' + b[3].toFixed(2));
+    }
+  }
+});

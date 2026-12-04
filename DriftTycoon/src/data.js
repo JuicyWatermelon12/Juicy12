@@ -114,8 +114,8 @@
       { id: 'twinturbo', name: 'Twin Turbo kit', blurb: 'Two big turbos through the bonnet, a vented bumper, a short ducktail with a low wing and side-exit exhausts.', tier: 'amateur' },
       { id: 'boosted', name: 'Boosted kit', blurb: 'A big supercharger through the bonnet, with its drive belt and a scoop on top, a lip wing and red arch flares.', tier: 'amateur' },
       { id: 'pro', name: 'Pro kit', blurb: 'Full wide-body: canards, a bonnet scoop and a roof scoop, a diffuser and a big wing.', tier: 'pro' },
-      { id: 'widebody', name: 'Widebody', blurb: 'Bolt-on overfenders, a deep splitter, a carbon bonnet scoop, finned skirts and a ducktail with a tall wing.', tier: 'pro' },
-      { id: 'timeattack', name: 'Time Attack', blurb: 'A huge two-element wing on tall end plates, canards, a vented bonnet and a finned diffuser.', tier: 'top' },
+      { id: 'widebody', name: 'Widebody', blurb: 'Bolt-on overfenders, a front lip, a carbon bonnet scoop, finned skirts and a ducktail with a tall wing.', tier: 'pro' },
+      { id: 'timeattack', name: 'Time Attack', blurb: 'A huge two-element wing on tall end plates, a deep splitter, canards, a vented bonnet and a finned diffuser.', tier: 'top' },
       { id: 'kaido', name: 'Kaido Racer', blurb: 'A long chin spoiler, a big bonnet scoop, boxy flares, exhaust pipes raked up past the roof and a towering wing.', tier: 'top' },
     ],
     /* Underglow: a coloured light under the car. The rainbow cycles through every colour. */

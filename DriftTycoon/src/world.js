@@ -317,22 +317,17 @@
   const pilesOf = (geo) => { const p = geo.piles(); return { paint: pileGeo(p.paint), solid: pileGeo(p.solid), lit: pileGeo(p.lit) }; };
   const addPiles = (p, pm, parent, shadow) => {
     if (p.paint) mesh(p.paint, pm, 0, 0, 0, parent, shadow);
-    if (p.solid) mesh(p.solid, SOLID, 0, 0, 0, parent);
+    if (p.solid) mesh(p.solid, SOLID, 0, 0, 0, parent, shadow);
     if (p.lit) mesh(p.lit, LIT, 0, 0, 0, parent);
   };
   const bodyCache = new Map(), wheelCache = new Map();
-  /* A shaped body with the parts of its kit that follow the body (lip, skirts, arch flares) built in. */
-  function shapedBody(model, kitId, kit, late) {
+  /* A shaped body with its body kit built in (carbody.js), cached by model and kit. B keeps where things are. */
+  function shapedBody(model, kitId) {
     const key = model + '|' + kitId;
     let e = bodyCache.get(key);
     if (!e) {
-      const CB = DT.carBody, B = CB.build(model), clean = kitId === 'clean';
-      const out = late === 'widebody' ? 0.3 : late === 'kaido' ? 0.26 : kit >= 3 ? 0.19 : 0.12;
-      if (kit >= 1) { CB.lip(B, clean ? 'paint' : 'carbon', late === 'widebody' ? 0.26 : kit >= 3 ? 0.15 : clean ? 0.07 : 0.09, late === 'widebody' ? 0.06 : 0.05); CB.skirts(B, clean ? 'paint' : 'carbon', 0.05); }
-      if (kit >= 2) CB.flares(B, kitId === 'boosted' ? 'red' : 'paint', out, late === 'kaido' ? 0.2 : 0.11, { bolts: late === 'widebody' });
-      if (kit >= 2 && kitId !== 'twinturbo') CB.cooler(B);
-      const pods = CB.pods(model);
-      e = { B, piles: pilesOf(B.geo), pods: pods && pilesOf(pods), track: kit >= 2 ? out - 0.035 : 0 };
+      const CB = DT.carBody, B = CB.build(model, { kit: kitId }), pods = CB.pods(model);
+      e = { B, piles: pilesOf(B.geo), pods: pods && pilesOf(pods) };
       B.geo = null;
       bodyCache.set(key, e);
     }
@@ -365,18 +360,25 @@
     // top of the Drift kit's base. The stock body keeps whatever wing the model came with.
     // A kit's level is its base: 1 a lip and skirts (Street kits), 2 arches too (Amateur kits), 3 the Pro wide body
     // (Pro and Top kits). Each kit adds its own look on top of its base.
-    const KIT_LEVEL = { stock: 0, street: 1, rally: 1, trackday: 1, clean: 1, drift: 2, twinturbo: 2, boosted: 2, pro: 3, widebody: 3, timeattack: 3, kaido: 3 };
+    const KIT_LEVEL = DT.carBody.KIT_LEVEL;
     const kitId = KIT_LEVEL[c.kit] != null ? c.kit : 'stock', kit = KIT_LEVEL[kitId];
     const late = ['widebody', 'timeattack', 'kaido'].includes(kitId) ? kitId : null, dark = 0x1b2130, rear = -b.len / 2, front = b.len / 2;
     // the body: shaped (carbody.js) where the model has a shape, or the old one built from boxes.
     // A says where things are on it, for the kit parts and the wheels.
-    let A, pods = null;
-    if (shaped) {
-      const e = shapedBody(c.model, kitId, kit, late), B = e.B;
+    let A, pods = null, SB = null;
+    if (shaped) {   // the body and every part of its kit, in a few merged meshes
+      const e = shapedBody(c.model, kitId);
+      SB = e.B;
       addPiles(e.piles, pm, body, true);
       if (e.pods) { pods = new THREE.Group(); addPiles(e.pods, pm, pods); pods.visible = !!(opts && opts.lamps); body.add(pods); }
-      A = { hood: B.f.top, deck: B.f.top, roofX: B.roofX, roofY: B.roofY, cabFront: B.cowlX, tf: B.screenRun, cabH: B.screenRise,
-        archX: B.wheelX, wheelY: B.wheelY, wheelR: B.wheelR, wheelZ: B.wheelZ, track: e.track };
+      A = { archX: SB.wheelX, wheelY: SB.wheelY, wheelR: SB.wheelR, wheelZ: SB.wheelZ, track: SB.track };
+      if (kitId === 'trackday') {   // a racing number on each door, leaning with the side
+        const R = SB.roundel, tex = roundel(1 + (c.id * 7) % 98);
+        [-1, 1].forEach((sd) => {
+          const r = mesh(new THREE.CircleGeometry(R.r, 20), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4 }), R.x, R.y, sd * R.z, body);
+          r.rotation.set(sd > 0 ? -R.lean : R.lean, sd > 0 ? 0 : Math.PI, 0);
+        });
+      }
     } else {
       pbox(b.len, 0.6, b.wid, 0, 0.62, 0, true);
       box(b.len + 0.14, 0.2, b.wid + 0.06, 0x2a3142, 0, 0.3, 0, body);
@@ -392,7 +394,9 @@
       A = { hood: () => 0.92, deck: () => 0.98, roofX: b.cabOff + (b.tr - b.tf) / 2, roofY: 0.92 + b.cabH, cabFront: b.cabOff + b.cabLen / 2, tf: b.tf, cabH: b.cabH,
         archX: b.len * 0.31, wheelY: 0.4, wheelR: 0.4, wheelZ: b.wid / 2 - 0.02, track: kit >= 2 ? 0.07 : 0 };
     }
-    const roofX = A.roofX, roofY = A.roofY, cabFront = A.cabFront, archX = A.archX;
+    const archX = A.archX;
+    if (!shaped) {   // the old box kits, for models without a shape yet
+    const roofX = A.roofX, roofY = A.roofY, cabFront = A.cabFront;
     const bonnetX = (cabFront + front) / 2;   // the middle of the bonnet, ahead of the windscreen
     const hoodY = A.hood(bonnetX), deckY = A.deck(rear + 0.24), postY = deckY - 0.04;
     const chrome = mat(0xeef2f8), metal = mat(0x9aa3b2), flat = mat(dark);
@@ -542,8 +546,9 @@
         pbox(0.95, 0.42, 0.06, wx, wy + 0.04, s * (b.wid / 2 + 0.18));                                            // end plates, in the body colour
       });
     }
-    const flame = mesh(new THREE.ConeGeometry(0.2, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffa21f }),
-      -b.len / 2 - 0.5, 0.36, -b.wid * 0.25, body);
+    }
+    const ex = SB ? SB.exhaust : { x: -b.len / 2, y: 0.36, z: -b.wid * 0.25 };
+    const flame = mesh(new THREE.ConeGeometry(0.2, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffa21f }), ex.x - 0.45, ex.y, ex.z, body);
     flame.rotation.z = Math.PI / 2;
     flame.visible = false;
 

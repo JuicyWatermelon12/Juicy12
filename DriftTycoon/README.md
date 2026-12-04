@@ -351,14 +351,35 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
     - **Wheels** (`carBody.wheel`): a tyre with rounded shoulders and a sidewall, a rim with a lip, a barrel set back
       behind the face with a brake disc in it, then the rim design (spokes, deep dish, steel with holes). The rim
       designs and colours are the ones on sale.
-    - **Kits on a shaped car:** the lip follows the nose, the skirts run between the arches, the arch flares follow
-      the wheel arches (the wheels move out with them) and the intercooler sits in the bumper. These are built into
-      the body. The other kit parts are still the old boxes, placed from the new body's heights; refitting all 12
-      kits comes with the other seven models.
+    - **Kits on a shaped car** (`fitKit` in `carbody.js`): every kit part is a shaped piece placed from the body
+      itself (its nose, bonnet, roof, tail panel, sides and arches) and sized to the car, so the same kit fits any
+      model. All 12 kits are built this way on the Kumo:
+      - Fronts: a lip that tucks under the bumper and wraps round the corners, starting just ahead of the front
+        wheels. Time Attack has a deep splitter (a carbon blade well ahead of the nose on two struts); Widebody has
+        the smaller lip; Kaido a long body-coloured chin angled down and forward out of the bumper.
+      - Arch flares follow the wheel arches and the wheels move out with them. Kaido has boxy riveted overfenders in
+        five flat pieces; Widebody bolt heads; Boosted red flares. Skirts run between the arches and reach out to
+        the flares on wide kits.
+      - Wings stand on the tail panel behind the rear glass, never on the glass. Drift and Twin Turbo wings sit level
+        with the roof, Pro and Widebody a little above it, Time Attack and Kaido tall. A kit's own spoiler or wing
+        replaces the model's stock spoiler (a Street kit keeps a model's stock wing).
+      - Turbos and the supercharger are about 20% smaller than before and come up through dark openings that
+        follow the bonnet. Scoops rise out of the bonnet or roof with an open mouth; Time Attack's bonnet vents
+        have slats.
+      - Mud flaps hang behind each wheel inside the arch line; diffuser fins sit under the tail behind the rear
+        wheels; canards come off the front corners ahead of the arches; rally spotlights sit on a bar across the
+        bumper; the Track Day number roundels lean with the door.
+    - **Nothing floats** (a test): with `track`, every piece is kept as a part, and `carBody.problems` checks that
+      each part touches the body or a part that does (a corner within 1.2 cm, inside it, or an edge crossing it),
+      stays above the ground and keeps clear of the tyres with the fronts straight and steered. It also checks each
+      car-and-kit stays in proportion (no more than 0.6 m longer than the body, 1.9 m for Kaido's pipes and chin,
+      0.85 m for Time Attack; 0.45 m wider a side; up to 1.1 m above the roof). The check itself is tested with a
+      floating part, one in a tyre and one under the ground.
     - **Fewer pieces to draw.** A shaped car is three meshes (paint, everything else coloured per face, and the lamps,
       which glow) plus one mesh per wheel, and cars that look the same share their geometry. A stock Kumo on
-      five-spokes went from 44 meshes and about 1,050 triangles to 10 meshes and about 4,200 triangles. Frame rate on
-      a phone has not been measured.
+      five-spokes went from 44 meshes and about 1,050 triangles to 10 meshes and about 4,200 triangles; with a kit
+      it is still 10 meshes (12 with Track Day's number roundels) and 4,000 to 6,300 triangles (Widebody the most).
+      Frame rate on a phone has not been measured.
     - The other seven models still use the old box build (`makeCarMesh` in `world.js` picks by model). Car sizes,
       paints and finishes, underglow, and how cars drive or earn are unchanged.
 
