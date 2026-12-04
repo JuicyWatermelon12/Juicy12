@@ -47,6 +47,7 @@ UGSAttributeSet::UGSAttributeSet()
 	InitKillCashMultiplier(1.f);
 	InitProjectileCount(0.f);
 	InitSize(1.f);
+	InitRaiseTheStakes(0.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -103,7 +104,8 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetHealthRegenAttribute()
 		|| Attribute == GetLuckAttribute()
 		|| Attribute == GetKillCashMultiplierAttribute()
-		|| Attribute == GetProjectileCountAttribute())
+		|| Attribute == GetProjectileCountAttribute()
+		|| Attribute == GetRaiseTheStakesAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}

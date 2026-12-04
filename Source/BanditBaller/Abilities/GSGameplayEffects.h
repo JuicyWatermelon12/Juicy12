@@ -500,3 +500,13 @@ class BANDITBALLER_API UGSUpgradeEffect_Size : public UGSUpgradeEffect
 public:
 	UGSUpgradeEffect_Size(const FObjectInitializer& ObjectInitializer);
 };
+
+/** Prompt 76: +0.1 RaiseTheStakes per Common pick (GE_Upgrade_RaiseTheStakes): rounds that start after it bring more guards. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_RaiseTheStakes : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_RaiseTheStakes(const FObjectInitializer& ObjectInitializer);
+};

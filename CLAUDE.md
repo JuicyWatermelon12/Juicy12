@@ -60,7 +60,7 @@ MCP `spawn_enemies`) keep the code names.
   carbine; Shield, Heavy, Grenadier and Sniper keep their shapes in House black / dark grey with glowing red trim (the
   Grenadier lost its police cap); the Drone black with its red light. Details: `docs/PROGRESS.md`, **Prompt 66e**.
   - **Light guards** (the crowd; "light cops" in code; since Prompt 61h): every round's Bouncers and Runners are the
-    crowd's (see **Crowd**): 50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30; Runners (from round 4) are 20–30%.
+    crowd's (see **Crowd**): 50 in round 1, 500 in round 10, 1,500 in 20, 3,000 from 30 (more with Raise the Stakes, Prompt 76); Runners (from round 4) are 20–30%.
   - **Specials** are full enemy characters, bought each round with a budget of the round's light cops ÷ 25 (÷ 50 before
     Prompt 64b): the Armed Guard (carbine; drawn at 110%), since Prompt 62 the Shield (round 6; drawn at 125%) and since
     Prompt 63 the Heavy (round 10; drawn at 160%, at most 3 alive), since Prompt 64 the Grenadier (round 8; drawn at 115%,
@@ -128,7 +128,7 @@ MCP `spawn_enemies`) keep the code names.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
-    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–75 done); until each is built the code follows the
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–76 done); until each is built the code follows the
     lines after this list.
     - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
       slot machines (and later the other gambling games).
@@ -145,8 +145,10 @@ MCP `spawn_enemies`) keep the code names.
       one extra projectile per attack, Size +8%, Raise the Stakes +10% guards each round. Reload Speed and Bigger Mags
       are out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items.
       **Built in Prompt 74:** XP Gain, Max Health, Regen, Armor, Luck and Sticky Fingers; Reload Speed and Bigger Mags out;
-      the falling chance. **Built in Prompt 75:** Fire Rate on every automatic weapon, Projectile Count and Size (the rest
-      of the cards: 76; the items: 78).
+      the falling chance. **Built in Prompt 75:** Fire Rate on every automatic weapon, Projectile Count and Size. **Built in
+      Prompt 76:** Raise the Stakes (a round that starts after a pick has `CopsByRound` x (1 + the total) light guards,
+      kept for that round; its specials budget follows; at most 3,000 light guards alive, the rest come as others die)
+      (the items: 78).
       Each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely, never below a fifth of its start.
     - **Offers:** three cards, only the first offer's weapon card guaranteed; 3 rerolls plus one every 10 levels; 3
       banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back. **Built in
@@ -164,7 +166,7 @@ MCP `spawn_enemies`) keep the code names.
     level 2, +5 per level; starting pull range 6 m).
   - Today every upgrade is in one of three categories:
     - **Stat Boosts:** Damage, Fire Rate, Move Speed, Magnet, Loaded Dice, and since Prompt 74 XP Gain, Max Health,
-      Regen, Armor, Luck and Sticky Fingers, since Prompt 75 Projectile Count and Size (`DA_Upgrade_*`; Reload Speed and
+      Regen, Armor, Luck and Sticky Fingers, since Prompt 75 Projectile Count and Size, since Prompt 76 Raise the Stakes (`DA_Upgrade_*`; Reload Speed and
       Bigger Mags are kept as assets but out of the pool). Move Speed, Magnet and XP Gain get 2% less likely per pick, at least a fifth of the start
       (`UGSUpgradeData::ChanceFalloffPerPick` / `MinChanceShare`).
     - **Abilities:** Extra Jump, Dash Charge, Floating Shield, Piercing Rounds, Leech, Powder Keg. **Legendary
@@ -406,8 +408,9 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - **Rounds (61h):**
   - **Types** in `DA_CrowdSettings.Types` (0 = Beat Cop: 30 health, touch 12, 85%; 1 = Rusher: 15, touch 5, 780 cm/s,
     80% and lean, from round 4, 20–30% of a round). Health and touch × the round's `DA_DifficultyCurve` multipliers.
-  - **Count:** `CopsByRound` (50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, flat after); the newest round's count
-    also caps the light cops alive.
+  - **Count:** `CopsByRound` (50 / 500 / 1,500 / 3,000 at rounds 1 / 10 / 20 / 30, flat after), x (1 + Raise the Stakes)
+    for a round that starts after a pick (Prompt 76; kept per round). The newest round's count also caps the light cops
+    alive, at most `DA_CrowdSettings.MaxRoundCopsAlive` 3,000.
   - **Arrival:** evenly over 20 s, 35–60 m out on cells the flow field reaches, off camera first, no markers; a cop more
     than 90 m away is moved to a new spot.
   - **Its round:** every cop carries one (0 for `gs.Spawn` / `gs.Crowd.Test`); its kills, cash, XP, damage, piles and

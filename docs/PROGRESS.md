@@ -87,10 +87,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); the number cards (74); Fire Rate, Projectile Count and Size reach every weapon (75); **next is Raise the Stakes (76), then the items and slot machines (77–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); the number cards (74); Fire Rate, Projectile Count and Size reach every weapon (75); Raise the Stakes: more guards every round (76); **next is run cash and banked cash (77), then the items and slot machines (78–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Fire Rate, Projectile Count and Size on every weapon" (Prompt 75), not pushed. The build is clean; the Upgrades and Weapons tests and `Checkpoint.SevenWeapons` pass (Prompt 75); the Upgrades tests, `Economy.CashPickups` and `Checkpoint.SevenWeapons` pass (Prompt 74); the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Raise the Stakes" (Prompt 76), not pushed. The build is clean; the Round tests, `Crowd.Rounds`, `Upgrades.Offers`, `Upgrades.PickValues` and `Checkpoint.SevenWeapons` pass (Prompt 76); the Upgrades and Weapons tests and `Checkpoint.SevenWeapons` pass (Prompt 75); the Upgrades tests, `Economy.CashPickups` and `Checkpoint.SevenWeapons` pass (Prompt 74); the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -200,7 +200,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | Fix 72b | The portal opens the Strip after tests: the tests' run-map override clears itself when the test that set it ends (`OnTestEndEvent`), and the hub no longer reads `GIsAutomationTesting`; `Map.StartRunPortal` checks that the hub would open the Strip | fbf3af1 |
 | M2d 73 | Rerolls every 10 levels and Banish: one more reroll at level 10, 20, 30, … (`DA_UpgradePool.RerollEveryLevels`); 3 banishes per run (`BanishesPerRun`): a BANISH button under each card removes its upgrade from the run's offers and replaces the card at once (no reroll used; owned weapons can't be; the first offer keeps a weapon card); "Banish (N left)" on the choice screen; `gs.Upgrade.Banish`; `Upgrades.Banish`; `Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` set XPGain 0 (untrue since 72) | 7f02fd5 |
 | M2d 74 | The number cards: XP Gain (+7%), Max Health (+15, healed at once), Regen (+0.3 a second), Armor (5% less damage taken, picks multiply), Luck (+5%: rarer card rolls), Sticky Fingers (+10% cash from kills, fractions carried); Reload Speed and Bigger Mags out of the pool (25 upgrades); the falling chance (`ChanceFalloffPerPick`, `MinChanceShare`: Move Speed, Magnet, XP Gain 2% a pick, a fifth at least); shown values to 0.01; `Upgrades.NumberCards`; 5 tests updated | dff8007 |
-| M2d 75 | Fire Rate, Projectile Count and Size on every weapon: Fire Rate divides every automatic weapon's time between attacks (and Barbed Wire's between hits); Projectile Count (+10%: extra bullets, cards, coins, tomahawks, sticks and bottles at the next targets; not Barbed Wire); Size (+8%: blasts, ring, patch, and how wide cards, coins and tomahawks hit); 27 upgrades; `Upgrades.EveryWeaponStats`; 3 tests updated | (this commit) |
+| M2d 75 | Fire Rate, Projectile Count and Size on every weapon: Fire Rate divides every automatic weapon's time between attacks (and Barbed Wire's between hits); Projectile Count (+10%: extra bullets, cards, coins, tomahawks, sticks and bottles at the next targets; not Barbed Wire); Size (+8%: blasts, ring, patch, and how wide cards, coins and tomahawks hit); 27 upgrades; `Upgrades.EveryWeaponStats`; 3 tests updated | ad020dc |
+| M2d 76 | Raise the Stakes: a stat boost (+10% guards per Common pick, attribute `RaiseTheStakes`); a round that starts after a pick has `CopsByRound` x (1 + the total) light guards and keeps it, its specials budget rising in step; at most 3,000 light guards alive (`DA_CrowdSettings.MaxRoundCopsAlive`), the rest come as others die; 28 upgrades; `Round.RaiseTheStakes`; 5 tests updated (2 untrue since Prompt 72) | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6705,6 +6706,55 @@ Two new cards, and Fire Rate now reaches the automatic weapons.
   - Extra attacks are counted in the existing counters (a Razor Cards attack with an extra card counts two cards, one
     attack).
 
+### Prompt 76 — Raise the Stakes
+One new stat boost that changes the rounds.
+- **The card** (`DA_Upgrade_RaiseTheStakes`, `GE_Upgrade_RaiseTheStakes` / `UGSUpgradeEffect_RaiseTheStakes`, new attribute
+  `RaiseTheStakes`, +0.1 per Common pick, the rarity multiplying it as for the others): a Stat Boost, "+10% guards each
+  round", description "More guards every round. More guards, more XP and cash." Its "Now:" line shows the total. The
+  placeholder icon like every card. `DA_UpgradePool` holds 28 upgrades (14 Stat Boosts).
+- **Rounds that start after a pick** (`UGSWaveDirector`):
+  - When a round starts it takes the players' share (`GetStakesBonus`, the highest `RaiseTheStakes` of the players;
+    `TODO(co-op)`) and keeps it (`FGSRoundWave::StakesBonus`). Its light guards are `CopsByRound` x (1 + the share),
+    rounded (`UGSCrowdSettings::GetCopsForRound(Round, StakesBonus)`). Rounds already open keep their size.
+  - The specials budget is the round's light guards ÷ 25 as before, so it rises in step (round 10 at +50%: 750 guards,
+    budget 30).
+  - Only the count is scaled: the round stream draws the Runner share, the order and the specials exactly as before, so
+    the same seed and the same picks give the same wave.
+  - The `[wave]` round line starts with "Raise the Stakes +50%," when a round has it.
+- **The limits stay.** The crowd cap is the newest round's own count (with its share), at most
+  `DA_CrowdSettings.MaxRoundCopsAlive` 3,000 (new). The rest of a bigger round waits and comes in as others die (the
+  usual "held at the cap", nothing banked). At most 60 specials alive and each type's own limit, as before. The roll-over
+  rule (10% of the round's light guards left, or 45 s) is unchanged and counts the round's own bigger total.
+- No extra pay per guard: each still pays the type's flat cash and XP.
+- `gs.Upgrade.List`'s Stats line adds RaiseTheStakes.
+- **Test** `Round.RaiseTheStakes` (four checks, see the test table). Measured: round 10 at +50% 750 light guards, budget
+  30.00; round 5 kept its 250 after 10 picks while open (250 arrived), round 6 had 600 (300 x 2); round 30 at +100% had
+  6,000, at most 3,000 alive, and after 500 were killed 500 more came in (2,500 still to come).
+- **Tests changed** (one line each):
+  - `Upgrades.Offers`: it counted 27 upgrades and 26 even ones; now 28 and 27.
+  - `Upgrades.PickValues`: Raise the Stakes added to its list (30 checked).
+  - `Checkpoint.SevenWeapons`: 28 upgrades with Raise the Stakes.
+  - `Round.ClearBonus`: untrue since Prompt 72 (the cleared rounds' XP orbs level the player up and the offer's pause
+    stopped the vacuum); it now runs with a copy of the XP curve whose level 2 is out of reach (`OverrideXPCurveForTest`),
+    so the XP earned is still checked.
+  - `Round.WaveBudget`: untrue since Prompt 72 (the same pause stopped the waiting spawns); XPGain 0 (it checks no XP).
+- **Tests run:** the Round tests (14), `Crowd.Rounds`, `Upgrades.Offers`, `Upgrades.PickValues`,
+  `Checkpoint.SevenWeapons`: all pass.
+- **PIE check** (the Strip, god mode, seed 7606): five `gs.Upgrade.Grant RaiseTheStakes` in round 1 (the log read "total
+  +50% guards each round", `gs.Upgrade.List` "RaiseTheStakes 0.50"), then `gs.Round.Skip`. Round 2 started with "Raise
+  the Stakes +50%, crowd 150" (100 without it), specials budget 6 (3 Armed Guards; 2 without it), crowd cap 150; 12 s
+  later the HUD read "ROUND 2 / 91 guards · 3 specials" with the guards streaming in, and the x5 Raise the Stakes icon in
+  the upgrade row.
+- **Decided here, to confirm:**
+  - The share is read when a round starts (a pick between two rounds counts for the next one, also when it rolls in).
+  - The count is rounded to whole guards; Runners keep their 20–30% share of the bigger crowd.
+  - The 3,000 alive limit is a new setting (`MaxRoundCopsAlive`) rather than the `CopsByRound` value; `gs.Crowd.Test`
+    and `gs.Crowd.Hold` keep their own limits.
+  - Raise the Stakes can be picked any number of times (no cap); the alive limits hold however big a round gets, and
+    from round 30 a +100% round takes about twice as long to arrive in full.
+  - The specials budget follows the bigger crowd with no limit of its own, so `MaxGeneratedEnemies` 150 (a round's
+    purchase cap) can now be reached: round 30 at +100% bought 114 specials.
+
 ---
 
 ## Console commands and CVars
@@ -6823,6 +6873,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | KillCashMultiplier | Prompt 74 (Sticky Fingers): cash from kills x this, the fraction carried to the next kill (AGSPlayerState::TakeKillCashBonus); not the round bonus. Default 1, min 0. Not replicated yet. |
 | ProjectileCount | Prompt 75: extra projectiles per attack, the whole part certain and the fraction a chance (GSCombat::RollExtraProjectiles, run stream); the gun, Floating Gun, Razor Cards, Lucky Coin, Tomahawk, Dynamite, Molotov. Default 0, min 0. Not replicated yet. |
 | Size | Prompt 75: x the radius of Dynamite and Powder Keg blasts, the Barbed Wire ring and the Molotov patch, and the sweep radius and look of cards, coins and tomahawks. Default 1, min 0.01. Not replicated yet. |
+| RaiseTheStakes | Prompt 76: extra guards as a share of a round's crowd: a round that starts gets `CopsByRound` x (1 + it) light guards (UGSWaveDirector, kept per round). Default 0, min 0. Not replicated yet. |
 | IncomingDamage | Meta attribute: GE_Damage writes it, the set converts it to Health loss and records the instigator. |
 
 **Gameplay tags** (native, `Abilities/GSGameplayTags.*`; none in config):
@@ -6876,6 +6927,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | `GE_Upgrade_StickyFingers` | `UGSUpgradeEffect_StickyFingers` | Prompt 74: Multiply (Additive) 1 + total on KillCashMultiplier (+10% per Common pick). |
 | `GE_Upgrade_ProjectileCount` | `UGSUpgradeEffect_ProjectileCount` | Prompt 75: Additive total on ProjectileCount (+0.1 per Common pick). |
 | `GE_Upgrade_Size` | `UGSUpgradeEffect_Size` | Prompt 75: Multiply (Additive) 1 + total on Size (+8% per Common pick). |
+| `GE_Upgrade_RaiseTheStakes` | `UGSUpgradeEffect_RaiseTheStakes` | Prompt 76: Additive total on RaiseTheStakes (+0.1 per Common pick). |
 | (native, no asset) | `UGSHealEffect` | Instant; Health + SetByCaller `Data.Heal`, clamped to MaxHealth. AGSGameMode::AwardHealthPickup applies it when a health orb is collected (DA_CashSettings `HealthOrbHealEffect` can replace it). |
 | (native, no asset) | `UGSHealthOnKillEffect` | Instant; Health + the target's HealthOnKill (captured live). AGSGameMode applies it to the killer per enemy kill (`HealthOnKillEffect`). |
 
@@ -6884,7 +6936,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (97 since Prompt 75; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (98 since Prompt 76; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6932,6 +6984,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Upgrades.Banish` | Prompt 73: 2) banishing card 1 of a first offer replaces only that card (cards 0 and 2 the same, a new upgrade in 1), costs no reroll and one banish, and the upgrade is on the banished list; 1) a banished stat boost or ability is in none of the next 300 offers (each one taken, the next queued); 3) with Dynamite owned, its card can't be banished: refused, the offer and the banish count unchanged; 4) rerolls 3 at the start, 3 at level 9, 4 at 10, 4 at 19, 5 at 20. About 0.6 s. |
 | `Upgrades.NumberCards` | Prompt 74: 1) XP Gain, Max Health, Regen, Armor, Luck and Sticky Fingers are Stat Boosts in the pool with an icon and a Now line, and a Common then a Legendary pick give XPGain 1.07 / 1.28, MaxHealth +15 / +60 (and +15 health at once), HealthRegen 0.3 / 1.2, Armor 0.05 / 0.1925, Luck 0.05 / 0.2, KillCashMultiplier 1.1 / 1.4; 2) twenty Common Armor picks: each adds less than the one before, and a 50 hit still takes 50 x 0.95^20; 3) 2,000 offers rolled with Luck 0 and +100% from the same seeds: clearly more non-Common cards with Luck, the same upgrades in the same places where neither has a Legendary ability, the Legendary ability chance doubled; 4) XP Gain's weight is 0.98^10 of its start after 10 picks (any rarity), a fifth after 100, back to the start in a new run, and Move Speed and Magnet fall the same; 5) Reload Speed and Bigger Mags are out of the pool and in none of 500 offers. About 0.5 s. |
 | `Upgrades.EveryWeaponStats` | Prompt 75, game time x4: 1) with Fire Rate x2 set before they start, Dynamite throws every ThrowInterval / 2 and Barbed Wire hits every TickInterval / 2, and after 5 s each count matches its schedule; 5) Barbed Wire alone on a tough cop: one hit per tick and the same damage per hit with Projectile Count 0 and 300%; 4) Size x2: Dynamite's blast radius and the Barbed Wire ring are twice the settings', and the ring's segments are drawn at the new radius; 3) Projectile Count 50%: 160–240 of 400 attacks send an extra one and never two, at 150% always one or two; 2) Projectile Count 100%: every Razor Cards attack throws two cards, and three pistol shots use three rounds and fire three extra bullets. About 3.5 s. |
+| `Round.RaiseTheStakes` | Prompt 76: `DA_Upgrade_RaiseTheStakes` is a Stat Boost of +10% in the pool, `MaxRoundCopsAlive` 3,000; 1) at +50% (five Common picks) round 10's wave from the round stream has 750 light guards and a specials budget of 30; 4) a new run on the same seed with the same picks builds the same wave (light guards and specials in the same order); 2) round 5 started with no picks keeps its 250 after ten picks while it is open (all 250 arrive) and round 6, which rolls in after, has twice its count; 3) round 30 at +100% (game time x4, a 2 s spawn window) has 6,000 light guards, reaches 3,000 alive and never more, and after 500 are killed 500 more come in. About 1.4 s. |
 | `Progression.LevelUpRewards` | DA_LevelRewards wiring; a 10% heal per level; +2 per stack (Prompt 72); damaged → two level-ups → MaxHealth +4, Health 70 → 90.6 (two 10% heals, not full), 2 stacks, HUD health/level/XP follow; same in RoundClear; new run (from full Health) removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
 | `Progression.LevelUpFeedback` | DescribeRewards "+2" / "+4 Max Health" (Prompt 72); kill → no popup, collected orb (XPGain 0.5, so it stays under level 2) → "+5 XP" at the collection point; double level-up → banner "Level 3" + "+4 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+6"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
@@ -7060,7 +7113,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
     Run loop frames 0–53 (played at speed / 600), attack loop 54–84 (play rate 1) within 1.5 m of the player and under
     150 cm/s (back to the run loop past 1.95 m or 250 cm/s);
   - **cops per round** (`CopsByRound`, straight lines between, flat after 30): 50 in round 1, 500 in 10, 1,500 in 20,
-    3,000 in 30; the same number caps the light cops alive (every round together);
+    3,000 in 30, x (1 + Raise the Stakes) for a round that starts after a pick (Prompt 76); the newest round's count caps the light cops alive (every round together), at most `MaxRoundCopsAlive` 3,000;
   - a round's cops arrive evenly over `RoundSpawnWindow` 20 s, 35–60 m out (`RoundSpawnRingMin/Max`) on cells the flow
     field reaches, off camera first, no markers; a cop more than 90 m (`LeftBehindDistance`) from the player is moved to
     a new spot by the same rule (checked every 0.5 s).
@@ -7145,6 +7198,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - Since Prompt 75: Fire Rate divides every automatic weapon's time between attacks and Barbed Wire's between hits;
     Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
     `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
+  - Since Prompt 76: Raise the Stakes +10% guards in every round that starts after the pick (the specials budget follows); no cap.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color
@@ -7933,7 +7987,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 73. ~~**Rerolls and Banish.**~~ Done (see Prompt 73).
 74. ~~**The number cards.**~~ Done (see Prompt 74).
 75. ~~**Fire Rate, Projectile Count and Size on every weapon.**~~ Done (see Prompt 75).
-76. **Raise the Stakes.**
+76. ~~**Raise the Stakes.**~~ Done (see Prompt 76).
 77. **Run cash and banked cash.**
 78. **Items:** Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind and Spiked Jacket as items
     (limits, the first item is Dash or Extra Jump).

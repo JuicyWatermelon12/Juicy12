@@ -122,6 +122,9 @@ public:
 	/** Light cops a round sends (and the cap on light cops alive while it is the newest round). */
 	int32 GetCopsForRound(int32 Round) const;
 
+	/** Prompt 76: GetCopsForRound x (1 + StakesBonus), rounded (Raise the Stakes; 0 = the plain count). */
+	int32 GetCopsForRound(int32 Round, float StakesBonus) const;
+
 	const FGSCrowdCopType* GetType(int32 Index) const { return Types.IsValidIndex(Index) ? &Types[Index] : nullptr; }
 
 	/** The type named Name (case-insensitive), or INDEX_NONE. Name is the code name ("BeatCop", "Rusher"). */
@@ -148,6 +151,13 @@ public:
 	/** A round's cops appear on walkable cells the flow field reaches this far from the player (off camera if possible). */
 	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (Units = "cm"))
 	float RoundSpawnRingMin = 3500.f;
+
+	/**
+	 * Prompt 76: at most this many of the rounds' light cops alive at once, whatever a round's count (Raise the Stakes can
+	 * make a round bigger; the rest arrive as others die). The crowd cap is the newest round's count, up to this.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (ClampMin = "1"))
+	int32 MaxRoundCopsAlive = 3000;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Rounds", meta = (Units = "cm"))
 	float RoundSpawnRingMax = 6000.f;

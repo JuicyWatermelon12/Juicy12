@@ -3057,6 +3057,12 @@ int32 UGSCrowdSettings::GetCopsForRound(int32 Round) const
 	return Curve && Curve->GetNumKeys() > 0 ? FMath::Max(FMath::RoundToInt32(Curve->Eval(static_cast<float>(Round))), 0) : 0;
 }
 
+int32 UGSCrowdSettings::GetCopsForRound(int32 Round, float StakesBonus) const
+{
+	const int32 Base = GetCopsForRound(Round);
+	return StakesBonus > 0.f ? FMath::Max(FMath::RoundToInt32(Base * (1.f + StakesBonus)), 0) : Base;
+}
+
 int32 UGSCrowdSettings::FindType(FName Name) const
 {
 	for (int32 T = 0; T < Types.Num(); ++T)

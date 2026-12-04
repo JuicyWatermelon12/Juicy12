@@ -1,7 +1,12 @@
 // BanditBaller
 
 #include "GSWaveDirector.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
+#include "GameFramework/GameStateBase.h"
+#include "GameFramework/PlayerState.h"
+#include "GSAttributeSet.h"
 #include "GSCrowdSettings.h"
 #include "GSCrowdSubsystem.h"
 #include "Engine/World.h"
@@ -275,12 +280,12 @@ void UGSWaveDirector::PurchaseWaveFromStream(FRandomStream& Stream, const TArray
 	}
 }
 
-void UGSWaveDirector::BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray<uint8>& OutCrowd, TArray<int32>* OutByType) const
+void UGSWaveDirector::BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray<uint8>& OutCrowd, TArray<int32>* OutByType, float StakesBonus) const
 {
 	OutCrowd.Reset();
 	const AGSGameMode* GameMode = Cast<AGSGameMode>(GetOwner());
 	const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
-	const int32 Count = Crowd ? Crowd->GetCopsForRound(Round) : 0;
+	const int32 Count = Crowd ? Crowd->GetCopsForRound(Round, StakesBonus) : 0;
 	if (OutByType)
 	{
 		OutByType->Init(0, Crowd ? Crowd->Types.Num() : 0);
@@ -326,7 +331,7 @@ void UGSWaveDirector::BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray
 }
 
 void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource, TArray<int32>* OutArrivalSizes,
-	TArray<uint8>* OutCrowd) const
+	TArray<uint8>* OutCrowd, float StakesBonus, float* OutSpecialsBudget) const
 {
 	OutQueue.Reset();
 	if (OutArrivalSizes)
@@ -339,11 +344,17 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 	// 1) The crowd: count, the Rusher share, the order (Prompt 61h). DT_Waves is no longer read.
 	TArray<uint8> Crowd;
 	TArray<int32> ByType;
-	BuildRoundCrowd(Round, Stream, Crowd, &ByType);
+	// Raise the Stakes (Prompt 76) only scales the count: the same seed and the same picks give the same wave.
+	const float Stakes = StakesBonus >= 0.f ? StakesBonus : GetStakesBonus();
+	BuildRoundCrowd(Round, Stream, Crowd, &ByType, Stakes);
 
 	// 2) The specials, bought with crowd / CrowdPerBudgetPoint; the shares count the specials only (Prompt 64b).
 	TArray<TPair<UGSEnemyData*, int32>> Arrivals;
-	const float Budget = Settings.GetSpecialsBudget(Crowd.Num());
+	const float Budget = Settings.GetSpecialsBudget(Crowd.Num()); // more guards, more specials (Prompt 76)
+	if (OutSpecialsBudget)
+	{
+		*OutSpecialsBudget = Budget;
+	}
 	float Left = 0.f;
 	TArray<UGSEnemyData*> Bought;
 	TArray<int32> Sizes;
@@ -364,7 +375,8 @@ void UGSWaveDirector::BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData
 			CrowdText += FString::Printf(TEXT("%s%d %s"), CrowdText.IsEmpty() ? TEXT("") : TEXT(", "), ByType[T],
 				CrowdSettings && CrowdSettings->GetType(T) ? *CrowdSettings->Types[T].Name.ToString() : TEXT("?"));
 		}
-		*OutSource = FString::Printf(TEXT("crowd %d (%s), specials budget %.1f, %.1f left, specials %.0f%% ranged (cap %.0f%%)"), Crowd.Num(), *CrowdText,
+		*OutSource = FString::Printf(TEXT("%scrowd %d (%s), specials budget %.1f, %.1f left, specials %.0f%% ranged (cap %.0f%%)"),
+			Stakes > 0.f ? *FString::Printf(TEXT("Raise the Stakes +%.0f%%, "), Stakes * 100.f) : TEXT(""), Crowd.Num(), *CrowdText,
 			Budget, Left, GetRangedShare(Bought) * 100.f, Settings.MaxRangedShare * 100.f);
 		for (const UGSEnemyData* Data : Settings.EnemyPool)
 		{
@@ -457,7 +469,34 @@ int32 UGSWaveDirector::GetCrowdCap() const
 {
 	const AGSGameMode* GameMode = Cast<AGSGameMode>(GetOwner());
 	const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
-	return Crowd ? Crowd->GetCopsForRound(GetNewestRound()) : 0;
+	if (!Crowd)
+	{
+		return 0;
+	}
+	// The newest round's own count (Raise the Stakes included when it started), up to the most alive at once (Prompt 76).
+	const int32 Newest = GetNewestRound();
+	const FGSRoundWave* Wave = Newest > 0 ? FindRoundWave(Newest) : nullptr;
+	const int32 Count = Wave ? Wave->CrowdTotal : Crowd->GetCopsForRound(Newest);
+	return FMath::Min(Count, Crowd->MaxRoundCopsAlive);
+}
+
+float UGSWaveDirector::GetStakesBonus() const
+{
+	float Bonus = 0.f;
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	if (!GameState)
+	{
+		return 0.f;
+	}
+	for (const APlayerState* PlayerState : GameState->PlayerArray)
+	{
+		const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PlayerState);
+		if (ASC && ASC->HasAttributeSetForAttribute(UGSAttributeSet::GetRaiseTheStakesAttribute()))
+		{
+			Bonus = FMath::Max(Bonus, ASC->GetNumericAttribute(UGSAttributeSet::GetRaiseTheStakesAttribute()));
+		}
+	}
+	return Bonus;
 }
 
 void UGSWaveDirector::SetSpawningPaused(bool bPaused)
@@ -544,7 +583,8 @@ void UGSWaveDirector::StartRoundWave(int32 Round)
 	FGSRoundWave& Wave = ActiveRounds.AddDefaulted_GetRef();
 	Wave.Round = Round;
 	FString Source;
-	BuildRoundWave(Round, Wave.Queue, &Source, &Wave.ArrivalSizes, &Wave.CrowdQueue);
+	Wave.StakesBonus = GetStakesBonus(); // taken now: a later pick doesn't change an open round (Prompt 76)
+	BuildRoundWave(Round, Wave.Queue, &Source, &Wave.ArrivalSizes, &Wave.CrowdQueue, Wave.StakesBonus);
 	Wave.Total = Wave.Queue.Num();
 	Wave.CrowdTotal = Wave.CrowdQueue.Num();
 	Wave.CrowdByType.Init(0, 4);

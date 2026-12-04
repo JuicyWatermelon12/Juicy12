@@ -405,3 +405,11 @@ UGSUpgradeEffect_Size::UGSUpgradeEffect_Size(const FObjectInitializer& ObjectIni
 {
 	AddMultiplierModifier(UGSAttributeSet::GetSizeAttribute());
 }
+
+// --- Prompt 76 ---
+
+UGSUpgradeEffect_RaiseTheStakes::UGSUpgradeEffect_RaiseTheStakes(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetRaiseTheStakesAttribute());
+}

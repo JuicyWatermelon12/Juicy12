@@ -422,6 +422,22 @@ namespace GSTests
 	}
 
 	/**
+	 * Prompt 76: this PIE GameMode's XP curve becomes a copy with level 2 at BaseXP, so XP from orbs is earned and counted but
+	 * opens no level-up offer (whose pause stops game time; Prompt 72). Restart the run after it. The asset is untouched.
+	 */
+	void OverrideXPCurveForTest(int32 BaseXP)
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		FObjectProperty* Property = GameMode ? FindFProperty<FObjectProperty>(AGSGameMode::StaticClass(), TEXT("XPCurve")) : nullptr;
+		if (Property && GameMode->GetXPCurve())
+		{
+			UGSXPCurve* Copy = DuplicateObject<UGSXPCurve>(GameMode->GetXPCurve(), GetTransientPackage());
+			Copy->BaseXP = BaseXP;
+			Property->SetObjectPropertyValue_InContainer(GameMode, Copy);
+		}
+	}
+
+	/**
 	 * Prompt 59: a copy of the GameMode's round settings, set as its override (cleared by the next PIE's new GameMode).
 	 * Tests that check one round alone use RollOverShare 0 (and no time limit), so the next round starts only at the full
 	 * clear (Prompt 61h: the roll-over rule is a share of the round and a time limit).
@@ -1773,6 +1789,7 @@ bool FGSWaveBudgetTest::RunTest(const FString& Parameters)
 		AGSGameMode* GameMode = GetGameMode();
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		const UGSWaveSettings& Settings = Director->GetSettings();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause (Prompt 72)
 		if (!TestTrue(TEXT("DA_WaveSettings has an enemy pool"), Settings.EnemyPool.Num() > 0))
 		{
 			return;
@@ -5066,7 +5083,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestEqual(TEXT("Pool asset"), Pool->GetName(), FString(TEXT("DA_UpgradePool")));
-		TestEqual(TEXT("Pool has the 27 upgrades"), Pool->Upgrades.Num(), 27);
+		TestEqual(TEXT("Pool has the 28 upgrades"), Pool->Upgrades.Num(), 28);
 		const float StatWeights[] = { 100.f, 20.f, 6.f, 1.f };
 		const float AbilityWeights[] = { 100.f, 10.f, 3.f, 0.5f };
 		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
@@ -5130,12 +5147,12 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		const double LegendaryShare = static_cast<double>(LegendaryCards) / Cards;
 		AddInfo(FString::Printf(TEXT("Legendary ability cards: %d of %d (%.3f%%, chance 0.8%% per card)"), LegendaryCards, Cards, 100.0 * LegendaryShare));
 		TestTrue(TEXT("Legendary ability cards at about 0.8% of cards"), FMath::Abs(LegendaryShare - 0.008) < 0.0015);
-		bool bEven = PerUpgrade.Num() == 26;
+		bool bEven = PerUpgrade.Num() == 27;
 		for (const TPair<const UGSUpgradeData*, int32>& Entry : PerUpgrade)
 		{
-			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 26.0) < 0.01;
+			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 27.0) < 0.01;
 		}
-		TestTrue(TEXT("The 26 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
+		TestTrue(TEXT("The 27 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
 		auto Share = [&Split](int32 Kind, EGSUpgradeRarity Rarity)
 		{
 			const int32 Total = Split[Kind][0] + Split[Kind][1] + Split[Kind][2] + Split[Kind][3];
@@ -6149,6 +6166,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		// asset's 45 s is checked above); the fast-clear and time-limit checks read the copy.
 		UGSRoundSettings* Fast = OverrideRoundSettings(/*RollOverShare*/ 0.f, /*RoundTimeLimit*/ 12.f);
 		Fast->RoundSpawnWindow = 5.f;
+		OverrideXPCurveForTest(1000000); // the clears' XP is checked, without a level-up pause (Prompt 72 made it pause)
 		GameMode->RestartRunWithSeed(2301);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
@@ -9195,6 +9213,7 @@ namespace GSTests
 			// Prompt 75.
 			{ TEXT("ProjectileCount"), Stat, false, false, 0.1f, false, A::GetProjectileCountAttribute() },
 			{ TEXT("Size"), Stat, false, false, 0.08f, true, A::GetSizeAttribute() },
+			{ TEXT("RaiseTheStakes"), Stat, false, false, 0.1f, false, A::GetRaiseTheStakesAttribute() }, // Prompt 76
 			{ TEXT("ExtraJump"), Ability, false, true, 1.f, false, A::GetExtraJumpsAttribute() },
 			{ TEXT("DashCharge"), Ability, false, true, 1.f, false, A::GetExtraDashChargesAttribute() },
 			{ TEXT("FloatingShield"), Ability, false, true, 1.f, false, A::GetShieldsAttribute() },
@@ -9265,7 +9284,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("%s: in DA_UpgradePool (Reload Speed and Bigger Mags out since Prompt 74)"), E.Name), Pool->Upgrades.Contains(Upgrade), E.bInPool);
 			InPool += E.bInPool ? 1 : 0;
 		}
-		TestEqual(TEXT("All 29 upgrades checked (27 in the pool, Reload Speed and Bigger Mags out)"), Seen.Num(), 29);
+		TestEqual(TEXT("All 30 upgrades checked (28 in the pool, Reload Speed and Bigger Mags out)"), Seen.Num(), 30);
 		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), InPool);
 		const UGSUpgradeData* Gun = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingGun"));
 		TestEqual(TEXT("Floating Gun: its first two picks give the guns"), Gun ? Gun->WeaponGivingPicks : 0, 2);
@@ -9293,6 +9312,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			FText2{ TEXT("StickyFingers"), TEXT("+10% cash from kills"), TEXT("+30% cash from kills") },
 			FText2{ TEXT("ProjectileCount"), TEXT("+10% chance of an extra projectile"), TEXT("+30% chance of an extra projectile") },
 			FText2{ TEXT("Size"), TEXT("+8% size"), TEXT("+24% size") },
+			FText2{ TEXT("RaiseTheStakes"), TEXT("+10% guards each round"), TEXT("+30% guards each round") },
 			FText2{ TEXT("ExtraJump"), TEXT("+1 air jump"), TEXT("+3 air jumps") },
 			FText2{ TEXT("DashCharge"), TEXT("+1 dash charge"), TEXT("+3 dash charges") },
 			FText2{ TEXT("FloatingShield"), TEXT("+1 floating shield"), TEXT("+3 floating shields") },
@@ -13574,6 +13594,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 			{ TEXT("Regen"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Armor"), EGSUpgradeCategory::StatBoost, false },
 			{ TEXT("Luck"), EGSUpgradeCategory::StatBoost, false }, { TEXT("StickyFingers"), EGSUpgradeCategory::StatBoost, false },
 			{ TEXT("ProjectileCount"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Size"), EGSUpgradeCategory::StatBoost, false }, // Prompt 75
+			{ TEXT("RaiseTheStakes"), EGSUpgradeCategory::StatBoost, false }, // Prompt 76
 			{ TEXT("ExtraJump"), EGSUpgradeCategory::Ability, false }, { TEXT("DashCharge"), EGSUpgradeCategory::Ability, false },
 			{ TEXT("FloatingShield"), EGSUpgradeCategory::Ability, false }, { TEXT("PiercingRounds"), EGSUpgradeCategory::Ability, false },
 			{ TEXT("Leech"), EGSUpgradeCategory::Ability, false }, { TEXT("PowderKeg"), EGSUpgradeCategory::Ability, false },
@@ -13583,7 +13604,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon, false }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon, false },
 			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon, false },
 		};
-		TestEqual(TEXT("27 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+		TestEqual(TEXT("28 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const FExpected& E : Expected)
 		{
@@ -22533,6 +22554,153 @@ bool FGSEveryWeaponStatsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("2b) ... and each pistol shot fires an extra bullet with no extra ammo (one round per shot)"),
 			Weapons->GetCurrentWeaponData() && Weapons->GetCurrentWeaponData()->GetName().Contains(TEXT("Pistol")) && Used == S->Taps && Extra == S->Taps);
 		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 76: Raise the Stakes. Four checks: at +50% round 10 has 750 light guards and a specials budget of 30; a round
+// already open when the card is picked keeps its count (the next one is bigger); at +100% round 30 has 6,000 light guards
+// and never more than 3,000 alive (the rest come as others die); the same seed and the same picks give the same wave.
+namespace GSRaiseTheStakesTests
+{
+	using namespace GSTests;
+
+	const UGSUpgradeData* StakesCard()
+	{
+		return UGSDebugLibrary::FindUpgradeData(TEXT("RaiseTheStakes"));
+	}
+
+	/** A new run on Seed with Picks Common picks of Raise the Stakes. */
+	void NewRunWithPicks(int32 Seed, int32 Picks)
+	{
+		GetGameMode()->RestartRunWithSeed(Seed);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause
+		for (int32 i = 0; i < Picks; ++i)
+		{
+			GetPlayerUpgrades()->GrantUpgrade(StakesCard(), EGSUpgradeRarity::Common, TEXT("Test"));
+		}
+	}
+
+	struct FStakesState
+	{
+		TArray<uint8> CrowdA;
+		TArray<TObjectPtr<UGSEnemyData>> QueueA;
+		int32 Round5TotalAtPick = -1;
+		int32 Round5TotalAtRollOver = -1;
+		int32 Round5SpawnedAtRollOver = -1;
+		int32 MaxAlive = 0;
+		bool bReachedCap = false;
+		int32 KilledAtCap = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundRaiseTheStakesTest, "BanditBaller.Round.RaiseTheStakes", GSTests::TestFlags)
+bool FGSRoundRaiseTheStakesTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRaiseTheStakesTests;
+	using namespace GSCrowdClearTests;
+	BeginPIE(this);
+	TSharedRef<FStakesState> S = MakeShared<FStakesState>();
+
+	// 1) and 4): the waves the round stream builds, before anything spawns.
+	Step([this, S]()
+	{
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		const UGSUpgradeData* Card = StakesCard();
+		TestTrue(TEXT("DA_Upgrade_RaiseTheStakes: a Stat Boost of +10% per Common pick, in the pool"), Card && Card->Category == EGSUpgradeCategory::StatBoost
+			&& FMath::IsNearlyEqual(Card->BaseValue, 0.1f) && GetGameMode()->GetUpgradePool() && GetGameMode()->GetUpgradePool()->Upgrades.Contains(Card));
+		const UGSCrowdSettings* Crowd = GetGameMode()->GetCrowdSettings();
+		TestEqual(TEXT("At most 3,000 light guards alive (DA_CrowdSettings)"), Crowd ? Crowd->MaxRoundCopsAlive : 0, 3000);
+
+		NewRunWithPicks(7601, 5);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		TestEqual(TEXT("Five Common picks: +50%"), Director->GetStakesBonus(), 0.5f, 0.0001f);
+		TArray<TObjectPtr<UGSEnemyData>> Queue;
+		TArray<uint8> Cops;
+		float Budget = 0.f;
+		Director->BuildRoundWave(10, Queue, nullptr, nullptr, &Cops, -1.f, &Budget);
+		TestTrue(*FString::Printf(TEXT("1) at +50%% round 10 has 750 light guards (%d) and a specials budget of 30 (%.2f)"), Cops.Num(), Budget),
+			Cops.Num() == 750 && FMath::IsNearlyEqual(Budget, 30.f, 0.001f));
+		S->CrowdA = Cops;
+		S->QueueA = Queue;
+
+		NewRunWithPicks(7601, 5);
+		TArray<TObjectPtr<UGSEnemyData>> QueueB;
+		TArray<uint8> CopsB;
+		Director->BuildRoundWave(10, QueueB, nullptr, nullptr, &CopsB);
+		TestTrue(TEXT("4) the same seed and the same picks give the same wave twice (light guards in order, specials in order)"),
+			CopsB == S->CrowdA && QueueB == S->QueueA && !S->QueueA.IsEmpty());
+
+		// 2) Round 5 opens with no picks; the card picked while it is open.
+		NewRunWithPicks(7601, 0);
+		StartFastRound(5);
+		const FGSRoundWave* W5 = Wave(5);
+		S->Round5TotalAtPick = W5 ? W5->CrowdTotal : -1;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			GetPlayerUpgrades()->GrantUpgrade(StakesCard(), EGSUpgradeRarity::Common, TEXT("Test"));
+		}
+	});
+	WaitUntil(this, TEXT("round 5's light guards all arrived"), []() { const FGSRoundWave* W = Wave(5); return W && W->CrowdQueue.IsEmpty() && W->CrowdSpawned == W->CrowdTotal; }, 15.0);
+	Step([]()
+	{
+		KillCrowdOfRound(5, 100000); // round 6 rolls in
+	});
+	WaitUntil(this, TEXT("round 6 starts"), [S]()
+	{
+		const FGSRoundWave* W5 = Wave(5);
+		if (W5)
+		{
+			S->Round5TotalAtRollOver = W5->CrowdTotal;
+			S->Round5SpawnedAtRollOver = W5->CrowdSpawned;
+		}
+		return Wave(6) != nullptr;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSettings* Crowd = GetGameMode()->GetCrowdSettings();
+		const FGSRoundWave* W6 = Wave(6);
+		const int32 Base5 = Crowd->GetCopsForRound(5);
+		const int32 Base6 = Crowd->GetCopsForRound(6);
+		TestTrue(*FString::Printf(TEXT("2) round 5, open when the card was picked, keeps its %d light guards (%d at the pick, %d at the end, %d arrived), round 6 has %d of %d x 2"),
+			Base5, S->Round5TotalAtPick, S->Round5TotalAtRollOver, S->Round5SpawnedAtRollOver, W6 ? W6->CrowdTotal : -1, Base6),
+			S->Round5TotalAtPick == Base5 && S->Round5TotalAtRollOver == Base5 && S->Round5SpawnedAtRollOver == Base5 && W6 && W6->CrowdTotal == Base6 * 2);
+
+		// 3) Round 30 at +100%.
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		StartFastRound(30);
+	});
+	WaitUntil(this, TEXT("round 30 reaches 3,000 light guards alive"), [S]()
+	{
+		const int32 Alive = GetGameMode()->GetWaveDirector()->GetCrowdAlive();
+		S->MaxAlive = FMath::Max(S->MaxAlive, Alive);
+		S->bReachedCap |= Alive >= 3000;
+		return S->bReachedCap && GetGameMode()->GetWaveDirector()->GetCrowdCap() == 3000;
+	}, 30.0);
+	Step([S]()
+	{
+		S->KilledAtCap = KillCrowdOfRound(30, 500); // the next 500 come in their place
+	});
+	WaitUntil(this, TEXT("500 more come in as others die"), [S]()
+	{
+		const FGSRoundWave* W30 = Wave(30);
+		const int32 Alive = GetGameMode()->GetWaveDirector()->GetCrowdAlive();
+		S->MaxAlive = FMath::Max(S->MaxAlive, Alive);
+		return W30 && W30->CrowdSpawned >= 3000 + S->KilledAtCap && Alive >= 3000;
+	}, 15.0);
+	Step([this, S]()
+	{
+		const FGSRoundWave* W30 = Wave(30);
+		TestTrue(*FString::Printf(TEXT("3) at +100%% round 30 has 6,000 light guards (%d) and never more than 3,000 alive (most %d); %d killed, %d arrived, %d still to come"),
+			W30 ? W30->CrowdTotal : -1, S->MaxAlive, S->KilledAtCap, W30 ? W30->CrowdSpawned : -1, W30 ? W30->CrowdQueue.Num() : -1),
+			W30 && W30->CrowdTotal == 6000 && S->MaxAlive == 3000 && S->KilledAtCap == 500 && W30->CrowdQueue.Num() == 6000 - 3000 - S->KilledAtCap);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
 		RestoreWorldSpeed();
 	});
 	EndPIE();

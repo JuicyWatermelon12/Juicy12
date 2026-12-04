@@ -117,6 +117,8 @@ struct FGSRoundWave
 	/** Light cops still to arrive (type indices into DA_CrowdSettings Types, shuffled; taken from the back). */
 	TArray<uint8> CrowdQueue;
 	int32 CrowdTotal = 0;
+	/** Prompt 76: the Raise the Stakes share the round started with (its crowd is CopsByRound x (1 + this)). */
+	float StakesBonus = 0.f;
 	int32 CrowdSpawned = 0;
 	int32 CrowdKilled = 0;
 	/** Removed without dying (skip, gs.Round.Set). */
@@ -229,8 +231,14 @@ public:
 	int32 GetAlive() const;
 	/** Light cops of every open round alive (what the crowd cap counts). */
 	int32 GetCrowdAlive() const;
-	/** The crowd cap in effect: the newest round's crowd count. */
+	/** The crowd cap in effect: the newest round's crowd count, at most DA_CrowdSettings MaxRoundCopsAlive (Prompt 76). */
 	int32 GetCrowdCap() const;
+
+	/**
+	 * Prompt 76: the players' Raise the Stakes share now (the RaiseTheStakes attribute; the highest of the players).
+	 * A round that starts takes it. TODO(co-op): one share for the party.
+	 */
+	float GetStakesBonus() const;
 
 	/** The breather: nothing spawns while paused (queues kept); on resume what is due comes from then on. */
 	void SetSpawningPaused(bool bPaused);
@@ -277,10 +285,13 @@ public:
 	 * the DT_Waves row or the bought wave, shuffled. Same seed and round, same wave. OutSource describes it for logs.
 	 */
 	void BuildRoundWave(int32 Round, TArray<TObjectPtr<UGSEnemyData>>& OutQueue, FString* OutSource = nullptr,
-		TArray<int32>* OutArrivalSizes = nullptr, TArray<uint8>* OutCrowd = nullptr) const;
+		TArray<int32>* OutArrivalSizes = nullptr, TArray<uint8>* OutCrowd = nullptr, float StakesBonus = -1.f, float* OutSpecialsBudget = nullptr) const;
 
-	/** The light cops of Round (type indices, shuffled; the queue is taken from the back), and how many per type. */
-	void BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray<uint8>& OutCrowd, TArray<int32>* OutByType = nullptr) const;
+	/**
+	 * The light cops of Round (type indices, shuffled; the queue is taken from the back), and how many per type. The count
+	 * is CopsByRound x (1 + StakesBonus) (Prompt 76; BuildRoundWave passes GetStakesBonus() unless given one).
+	 */
+	void BuildRoundCrowd(int32 Round, FRandomStream& Stream, TArray<uint8>& OutCrowd, TArray<int32>* OutByType = nullptr, float StakesBonus = 0.f) const;
 
 	/**
 	 * Buy enemies for a generated wave: repeatedly pick (run stream) a random pool enemy that is unlocked

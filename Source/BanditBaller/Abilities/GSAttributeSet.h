@@ -335,6 +335,15 @@ public:
 	FGameplayAttributeData Size;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Size)
 
+	/**
+	 * Prompt 76 (Raise the Stakes): extra guards as a share of a round's crowd (0.1 = +10%). A round's light guards are
+	 * its CopsByRound count x (1 + this) when it starts (UGSWaveDirector); rounds already open keep their size. Default 0,
+	 * clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData RaiseTheStakes;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, RaiseTheStakes)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;
