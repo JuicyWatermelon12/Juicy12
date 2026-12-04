@@ -424,3 +424,9 @@ UGSUpgradeEffect_WallKick::UGSUpgradeEffect_WallKick(const FObjectInitializer& O
 {
 	AddAdditiveModifier(UGSAttributeSet::GetWallKicksAttribute());
 }
+
+UGSUpgradeEffect_WallRun::UGSUpgradeEffect_WallRun(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetWallRunTimeAttribute());
+}

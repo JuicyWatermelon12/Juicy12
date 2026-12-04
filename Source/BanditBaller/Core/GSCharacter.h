@@ -246,6 +246,27 @@ public:
 	 */
 	bool FindWallKickWall(FVector& OutNormal, FVector& OutPoint) const;
 
+	/**
+	 * The nearest wall within Reach of the capsule's side and steeper than MinSteepness (degrees from the ground): rays out
+	 * from the capsule in 16 directions at three heights, world geometry only (WorldStatic / WorldDynamic; not pawns or the
+	 * map boundary). False if none.
+	 */
+	bool FindNearbyWall(float Reach, float MinSteepness, FHitResult& OutHit) const;
+
+	// --- Wall run (Prompt 81) ---
+
+	bool IsWallRunning() const { return bWallRunning; }
+	/** How long a wall run lasts now: WallRunBaseTime + the WallRunTime attribute, or 0 without the item. */
+	float GetWallRunDuration() const;
+	/** Wall runs started this life, how long the last one lasted (game s), why it ended, and push-offs (tests). */
+	int32 GetWallRunCount() const { return WallRunCount; }
+	float GetLastWallRunTime() const { return LastWallRunTime; }
+	FName GetLastWallRunEndReason() const { return LastWallRunEndReason; }
+	int32 GetWallRunPushCount() const { return WallRunPushCount; }
+	/** The running wall's normal (flat) and the run direction (flat). */
+	FVector GetWallRunNormal() const { return WallRunNormal; }
+	FVector GetWallRunDirection() const { return WallRunDir; }
+
 	/** A jump was pressed during the dash and will happen when it ends. */
 	bool IsJumpQueuedAfterDash() const { return bJumpQueuedAfterDash; }
 
@@ -509,6 +530,47 @@ private:
 	bool bWallKickCarry = false;
 	double WallKickCarryEndTime = 0.0;
 	void EndWallKickCarry();
+
+	// --- Wall run (Prompt 81) ---
+	/** Start (in the air, running along a tall wall with the input along it), keep (height, speed, distance) or end the run. */
+	void TickWallRun(float DeltaSeconds);
+	bool TryStartWallRun();
+	/** Back to falling; the wall can't be run again until landing or touching another wall. */
+	void EndWallRun(FName Reason);
+	/** Jump during a wall run: push off away and up (no Wall Kick, no air jump). True if it pushed. */
+	bool TryWallRunPushOff();
+	/** The move input this frame (pending, else the last consumed), flat. */
+	FVector GetWallRunInput() const;
+	/** True if Hit is the wall the last run ended on (same component and instance, normal within 30 deg). */
+	bool IsBlockedWallRunWall(const FHitResult& Hit) const;
+	void TickWallRunLean(float DeltaSeconds);
+
+	bool bWallRunning = false;
+	double WallRunStartTime = 0.0;
+	float WallRunLimit = 0.f;
+	float WallRunSpeed = 0.f;
+	float WallRunHeight = 0.f;
+	float WallRunDistance = 0.f;
+	FVector WallRunNormal = FVector::ZeroVector;
+	FVector WallRunDir = FVector::ZeroVector;
+	TWeakObjectPtr<UPrimitiveComponent> WallRunComponent;
+	int32 WallRunItem = INDEX_NONE;
+	/** The wall the last run ended on (blocked until landing or another wall). */
+	bool bHasBlockedWallRunWall = false;
+	TWeakObjectPtr<UPrimitiveComponent> BlockedWallRunComponent;
+	int32 BlockedWallRunItem = INDEX_NONE;
+	FVector BlockedWallRunNormal = FVector::ZeroVector;
+	float SavedMaxFlySpeed = 0.f;
+	float SavedBrakingDecelerationFlying = 0.f;
+	int32 WallRunCount = 0;
+	int32 WallRunPushCount = 0;
+	float LastWallRunTime = 0.f;
+	FName LastWallRunEndReason = NAME_None;
+	/** Lean toward the wall (deg, eased) and the mesh's own relative rotation it leans from. */
+	float WallRunLean = 0.f;
+	FVector WallRunLeanNormal = FVector::ZeroVector;
+	FQuat BaseMeshRelativeQuat = FQuat::Identity;
+	bool bHasBaseMeshRotation = false;
 	bool bJumpQueuedAfterDash = false;
 
 	// --- Level-up glow (cosmetic, every machine; bound to this player's UGSProgressionComponent::OnLevelUp) ---

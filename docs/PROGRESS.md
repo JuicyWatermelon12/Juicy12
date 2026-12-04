@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Wall Kick" (Prompt 80), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Wall Run" (Prompt 81), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -20,16 +20,16 @@ and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards
 Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77), items (78: the seven
 abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
 first gambling event and the only source of items; they end the cards-and-items block), then the new movement items:
-Wall Kick (80). The game starts in the hub
+Wall Kick (80) and Wall Run (81). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 80 ran the Movement and Items tests and `Upgrades.ExtraJump` (all pass).
+(Prompt 77's run cash). Prompt 81 ran the Movement and Items tests (all pass).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-81. **Wall Run.** 82. **Momentum.** 83. **Trample.**
+82. **Momentum.** 83. **Trample.**
 - **Then** the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
   roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
@@ -59,6 +59,12 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   input a kick carries about 3–4 m (the 0.4 s with no air braking), so a gap much wider than that needs steering; the
   wall check is 48 rays (16 directions × 3 heights), so a thin pole can be missed; a kick off a guard or enemy isn't
   possible (pawns don't count); the kick is set locally (`TODO(co-op)`: not predicted for clients).
+- **Wall Run (Prompt 81):** it runs in the Flying movement mode, so the pistol's anim instance plays the ground run cycle (not
+  checked with the rifle's `ABP_Unarmed`) and the body leans by tilting the mesh at the feet (no animation of its own);
+  the first frame can lose a little speed to air braking before the run starts (895 against 900 in the test); with the
+  camera close to the wall it can sit tight against it (the camera wasn't changed); a run along a wall that curves away
+  or has gaps ends there; enemies under the run don't stop it; the run is set locally (`TODO(co-op)`: not predicted);
+  the start check runs 48 rays a frame while airborne with the item.
 - **Crowd:** the touch hit is one crowd hit every 0.5 s, not timed to the attack loop; guards bunch at a roof's 4 m ramp;
   a death is a tip-over and fade from the loop's first frame; no motion vectors on the instances; a breather round's
   queued guards arrive after it; Dynamite's neighbour count over a big crowd is the likely worst-frame cost; unexplained
@@ -131,89 +137,14 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Wall Kick** (Prompt 80): an item (+1 kick per jump, limit 5, a movement item); in the air, jump beside a wall steeper
   than 70° within 60 cm to kick away and up; before any air jump, never using one; kicks reset on landing; not off the
   map boundary.
+- **Wall Run** (Prompt 81): an item (1.5 s, +0.5 s a grant × rarity, no limit, a movement item); in the air at running
+  speed along a tall wall with the input along it, the character runs along it at its height and speed; a jump pushes
+  off (no Wall Kick, no air jump); the same wall again only after landing or another wall; the run cycle with a lean.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 78 — Items
-The seven abilities become items, and one new item. An item is won during a run (until the slot machines of Prompt 79, only
-with `gs.Item.Grant`) and never appears on a level-up card.
-- **The system** (reused, not copied):
-  - Item data is the upgrade data: `UGSUpgradeData` with the new Category **Item** and three new fields, `ItemLimit` (on
-    the total, 0 = none), `bLegendaryOnly` and `bMovementItem`. The effects are the `GE_Upgrade_*` effects, and a grant's
-    value uses DA_UpgradePool's rarity multipliers (`UGSUpgradePool::GetItemValue`: ×1 / ×1.5 / ×2 / ×3, whole units
-    +1 / +1 / +2 / +3, a Legendary-only item only as Legendary). The seven assets keep their `DA_Upgrade_*` names.
-  - **`DA_ItemPool`** (`UGSItemPool`, on BP_GSGameMode as `ItemPool`) lists the eight items; `FindItem` takes the display
-    name without spaces, the asset name or the asset name without `DA_Upgrade_`.
-  - **`UGSItemComponent`** (on the PlayerState, run state; `TODO(co-op)`): `GrantItem(Item, Rarity, Source)` returns the
-    value added. An item at its limit is refused, and a grant that would pass the limit gives up to it. It also has
-    `CanGrantItem`, the total and grants per item, and `OnItemChanged`. `AGSGameMode::StartRun` resets it. The effect code
-    is shared with the upgrades (`UGSUpgradeComponent::ApplyStackEffect` / `CombinePicks`, now static).
-  - A used Second Wind takes one item grant back (`RemoveStackByEffect`).
-  - **HUD:** `ItemIconsBox` (WBP_HUD, in the top-left icon row after the upgrade icons, where the ability icons were) shows
-    one icon per item with its count (the total for whole units, else the grants) and the frame of its best rarity.
-- **The abilities are items now:** Dash (the old Dash Charge; display name "Dash"; a movement item, limit 12 charges, the
-  first grant gives the dash), Extra Jump (a movement item, limit 12), Floating Shield, Piercing Rounds, Leech, Powder Keg
-  and Second Wind (Legendary only, +1 charge). Their effects and numbers are unchanged.
-  - All seven left DA_UpgradePool, which holds 21 upgrades (14 Stat Boosts, 7 weapons). No card offers them.
-  - The 0.8% Legendary ability roll is gone (`LegendaryAbilityChance`, `bLegendaryAbility` removed).
-  - `gs.Upgrade.Grant` refuses an item, and `gs.Upgrade.List` lists Stat Boosts and Weapons only.
-- **Spiked Jacket** (new; `DA_Upgrade_SpikedJacket`, `GE_Upgrade_SpikedJacket` / `UGSUpgradeEffect_SpikedJacket`, new
-  attribute `SpikedJacket`, tag `Damage.Source.SpikedJacket`, run-stats source "Spiked Jacket"):
-  - Effect: an enemy whose hit reaches the player's Health takes 15 × the rarity multiplier × the player's Damage, with no
-    crit. It goes through `GSTargets::DamageTarget` with GE_Damage from the player, so its kills are the player's.
-  - Who is hurt: the guard whose touch landed (`UGSCrowdSubsystem::GetTouchHitCopId`), or the full enemy that hit (the
-    instigator, or the owner of the shot or grenade).
-  - What sets it off: only hits that reach `AGSGameMode::HandleDamageApplied`. Dash invulnerability and a Floating Shield
-    stop the hit before that, so they don't.
-- **Debug:** `gs.Item.Grant <Name> [Rarity]` (a Legendary-only item defaults to Legendary) and `gs.Item.List` (the items,
-  their limits, this run's grants and Spiked Jacket's hits).
-- **Test** `Items.Grant` (five checks, see `docs/reference/tests.md`). Measured: one Dash 0 → 1 charge, an Epic Dash → 3;
-  Legendary, Legendary, Epic, Legendary added 3, 3, 2, 1 (12, at the limit), a thirteenth refused; a guard's touch cost it
-  15 (30 → 15), its second touch killed it and paid $1; 500 real offers (1,500 cards), no item card.
-- **Tests changed** (one line each; the tests of the seven now grant items, `GrantItemTimes`):
-  - `Upgrades.Offers`: 21 upgrades and no item in the pool. 30,000 offers come up evenly over the 21 with no item card;
-    the Legendary ability checks are gone. An item put in a card pool is never offered, and the simulator counts Stat
-    Boost and Weapon only.
-  - `Upgrades.PickValues`: the seven are items in DA_ItemPool (Second Wind Legendary only), granted once per rarity as
-    items. A whole-unit Rare grant gives +1, so 7 shields and 1 + 7 jumps. `gs.Upgrade.Grant ExtraJump` is refused.
-    Second Wind's Common and Rare grants are refused.
-  - `Upgrades.ExtraJump`: "no cap, 25 more stacks" became the limit: 25 more grants stop at 12.
-  - `Upgrades.DashCharge`, `FloatingShield`, `PiercingRounds`, `PowderKeg`, `SecondWind`, `BiggerMagsAndLeech`: an item
-    in DA_ItemPool, not in DA_UpgradePool. Second Wind's HUD icon is in the item row.
-  - `Upgrades.NumberCards`: check 3 compares every offer; the Legendary ability chance check is gone (the field was
-    removed).
-  - `Checkpoint.SevenWeapons`: 21 upgrades; every upgrade asset but Reload Speed, Bigger Mags and the items is in the pool.
-  - `Checkpoint.WeaponPicksAndNewRun`: it also grants every item before the new run, which has no items or item icons.
-  - `Run.GameOver`: Extra Jump is an item, so the second hand-granted upgrade is Luck. The run summary's upgrades line
-    lists level-up upgrades only.
-  - `Run.NewRunResets`: "6 upgrade picks" became 4 upgrade picks and 2 Extra Jump items.
-  - `Crowd.Combat`: its upgrade-clearing helper clears items too (a Powder Keg left from an earlier check doubled the
-    chain).
-  - `Map.Boundary`, `Abilities.DashInvulnerabilityBlocksDamage`, `Economy.HealthOrbs`, `Economy.HealthOrbsAllSources`,
-    `Enemies.DodgeableShots`, `Enemies.Rusher`, `Crowd.Strip`, `Profile.PermanentCash`: only the grant call changed.
-- **Tests run:** Items (1), Upgrades (27) and Abilities (1), while working and once before the commit, and the 13 tests
-  outside those areas whose grants changed: all pass.
-- **PIE check** (the Strip, god mode): granted all eight items once. The row showed eight icons, x1 each, Second Wind in
-  the Legendary frame and an Epic Spiked Jacket in purple, and the DASH icon read READY. The attributes followed: ExtraJumps,
-  ExtraDashCharges, Shields, Pierce, HealthOnKill, PowderKeg and SecondWinds at 1, SpikedJacket 30. Then 12 s without god
-  mode among the guards:
-  - the Floating Shield blocked the first touch, and Spiked Jacket didn't answer it;
-  - Spiked Jacket answered 10 touches, and the guards it killed paid $10 run cash and 10 XP (level 2);
-  - Second Wind saved the player (back at 30%, none left).
-- **Decided here, to confirm:**
-  - Items reuse the upgrade data, effects and multipliers (Category Item and three fields), not a parallel copy. A separate
-    component holds them, so a card pick and an item grant never mix. The asset names stay `DA_Upgrade_*`
-    (`DA_Upgrade_DashCharge` is the Dash item).
-  - Second Wind at another rarity is refused, not turned into a Legendary; only the console command defaults it to
-    Legendary.
-  - The item icons share the top-left row with the weapon slots and the upgrade icons.
-  - Spiked Jacket cannot crit. It also answers ranged hits (the shooter is hurt wherever it is), and a hit that Armor
-    shrinks still sets it off for the full amount. It uses `DA_CombatSettings.BlastDamageEffect` (GE_Damage).
-  - The run summary lists no items yet (not asked).
-  - `AbilityRarityWeights` stay in DA_UpgradePool and the Ability category stays in the enum, both unused.
 
 ### Prompt 79 — Slot machines
 The first gambling event in a run and, for now, the only source of items. The full suite ran (it ends the cards-and-items
@@ -335,3 +266,56 @@ A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so th
   - The coyote window's ground jump comes before a kick.
   - Wall Kick is not one of the slot machines' first items (`FirstItemChoices` Dash and Extra Jump, as Prompt 79 said).
   - No assets of its own yet: the air jump's puff and sound.
+
+### Prompt 81 — Wall Run
+A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
+- **The item** (`DA_Upgrade_WallRun`, a copy of Wall Kick's data): "Wall Run", "+{Value} s of wall run", `BaseValue` 0.5
+  (× the rarity multiplier: Common 0.5, Rare 0.75, Epic 1, Legendary 1.5), not whole units, no limit, a movement item.
+  Effect `GE_Upgrade_WallRun` (`UGSUpgradeEffect_WallRun`: additive on the new attribute `WallRunTime`). A run lasts
+  `WallRunBaseTime` 1 s + WallRunTime when that is above 0: one Common grant 1.5 s, two 2.0 s. DA_ItemPool holds 10 items.
+- **Starting a run** (`AGSCharacter::TickWallRun` → `TryStartWallRun`, every frame in the air while the item is held;
+  numbers in `DA_PlayerMovementSettings`, Wall Run):
+  - in the air (rising or falling; not dashing or sliding), the move input held within `WallRunMaxInputAngle` 50° of the
+    run direction;
+  - a wall steeper than `WallRunMinSteepness` 80° within `WallRunReach` 60 cm of the capsule's side (the same ray search as
+    the wall kick, now `FindNearbyWall`: world geometry, not pawns or the map boundary);
+  - "taller than 3 m": wall at every probe from 1.5 m below the capsule's centre to 1.5 m above (`WallRunMinWallHeight`);
+  - a speed along the wall of at least `WallRunStartSpeedScale` 0.9 × the running speed;
+  - not the wall the last run ended on (same component and instance, facing within 30°) until the player lands or kicks
+    off another wall.
+- **During the run:** the movement mode is Flying (no gravity; the anim instance plays the ground run cycle because the
+  character isn't falling) and the flying speed cap is the kept speed. Each frame the velocity is set to the speed along
+  the wall at the start (slide-hop speed included), a pull back to the starting distance from the wall and to the
+  starting height. It follows a gently turning wall. The jump count is kept across the mode changes (the engine resets it
+  when leaving Falling). The mesh leans `WallRunLeanAngle` 20° toward the wall from the feet (`WallRunLeanSpeed`
+  120°/s in and out). The camera is unchanged. A `[jump] wall run N` log line.
+- **It ends** (`EndWallRun`, back to Falling; Z speed at most 0) at the time, when the wall ends (a corner, a gap), when the
+  last move's speed along the wall fell below `WallRunEndSpeedScale` 0.6 × running (something in the way), when the input
+  is let go or turns back past 80°, on a dash, on the ground, or if something else changes the mode (death). The wall is
+  then blocked as above.
+- **Push-off** (`TryWallRunPushOff`, first in `Jump()`): away from the wall at the running speed
+  (`WallRunPushAwaySpeedScale` 1) and up at the jump's speed (`WallRunPushZVelocity` 0 = JumpZVelocity), the speed along
+  the wall kept; it ends the run and uses no Wall Kick and no air jump. The wall kick's puff and sound.
+- **Debug:** `gs.Item.Grant WallRun [Rarity]`.
+- **Test** `Movement.WallRun` (four checks, see `docs/reference/tests.md`). Measured: no item, no run (it fell 202 cm in
+  0.5 s); one grant: 1.50 s ending on time, the height held exactly (0.0 cm), 895 cm/s along the wall against a running
+  speed of 900; two: 2.00 s; the push-off set (900, −900, 800) and left the Wall Kicks, air jumps and jump count at 0.
+  The first try measured 944 cm/s (+5%): Flying added the stick's acceleration up to its speed cap, which was 1.1 × the
+  kept speed; the cap is now the kept speed.
+- **Tests run:** Movement (3) and Items (2), while working and once before the commit: all pass. No test changed.
+- **PIE check** (the Strip, god mode): `gs.Item.Grant WallRun` (1.5 s), 250 Bouncers spawned round the Diamonds corner
+  tower (Tower C), then a start 4.5 m up beside its plaza face (x 3,785) moving along it at running speed with the input
+  held. The run held 4.5 m along the face for 1.50 s ("Time"), about 13 m, then the player fell into the crowd.
+  Screenshot: `Saved/Screenshots/Prompt81/WallRunTower.png` (the robber on the tower wall, leaning in, above the crowd).
+- **Decided here, to confirm:**
+  - The time: 1 s base + 0.5 s × the rarity multiplier per grant, so the first Common gives 1.5 s and a first Epic 2.0 s
+    (as a weapon's first pick counts its multiplier − 1).
+  - "Running speed or more" has 10% slack (0.9 × running along the wall), and the input may be up to 50° off the wall; once
+    running, only letting go or turning back past 80° ends it on input.
+  - "Taller than 3 m" is 3 m of wall around the character (1.5 m below and above its centre), so the run works high up a
+    tower; walls steeper than 80° (the kick allows 70°).
+  - The run starts on the way up too (any time in the air), and holds the height it started at.
+  - "The same wall" is the same mesh (and instance) facing the same way, so the other face of a building is another wall.
+  - Flying mode for the run, so the existing anim instances play the run cycle without an animation change; the lean
+    tilts the whole mesh at the feet.
+  - The push-off uses the wall kick's puff and sound.

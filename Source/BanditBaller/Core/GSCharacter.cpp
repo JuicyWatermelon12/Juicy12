@@ -118,6 +118,13 @@ void AGSCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Prompt 81: the mesh's own rotation, which the wall run's lean tilts and gives back.
+	if (GetMesh())
+	{
+		BaseMeshRelativeQuat = GetMesh()->GetRelativeRotation().Quaternion();
+		bHasBaseMeshRotation = true;
+	}
+
 	ApplyMovementSettings();
 	ApplyFacingMode();
 
@@ -660,6 +667,12 @@ void AGSCharacter::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 P
 		AirJumpsSinceLanded = 0;
 		WallKicksSinceLanded = 0; // Prompt 80: kicks are per jump
 		EndWallKickCarry();
+		bHasBlockedWallRunWall = false; // Prompt 81: any wall can be run again after landing
+	}
+	// Prompt 81: something else changed the mode mid-run (death, a teleport): the run is over.
+	if (bWallRunning && GetCharacterMovement()->MovementMode != MOVE_Flying)
+	{
+		EndWallRun(TEXT("ModeChanged"));
 	}
 
 	// Slide-hop: airborne once the jump leaves the ground; its landing may slide on (HandleHopLanded).
@@ -733,6 +746,9 @@ void AGSCharacter::Tick(float DeltaSeconds)
 			GetCharacterMovement()->BrakingDecelerationFalling = 0.f;
 		}
 	}
+	// Prompt 81: before CharacterMovement moves this frame, so the run's velocity is what it moves with.
+	TickWallRun(DeltaSeconds);
+	TickWallRunLean(DeltaSeconds);
 	if (IsDashing())
 	{
 		TickDash(DeltaSeconds);
@@ -1085,6 +1101,12 @@ void AGSCharacter::Jump()
 		return;
 	}
 
+	// Prompt 81: a jump during a wall run pushes off (part of the run: no Wall Kick, no air jump).
+	if (TryWallRunPushOff())
+	{
+		return;
+	}
+
 	// Prompt 80: in the air a wall kick comes before any air jump, and doesn't use one up.
 	if (TryWallKick())
 	{
@@ -1327,21 +1349,29 @@ int32 AGSCharacter::GetWallKicksPerJump() const
 
 bool AGSCharacter::FindWallKickWall(FVector& OutNormal, FVector& OutPoint) const
 {
-	if (!MovementSettings)
+	FHitResult Hit;
+	if (!MovementSettings || !FindNearbyWall(MovementSettings->WallKickReach, MovementSettings->WallKickMinSteepness, Hit))
 	{
 		return false;
 	}
+	OutNormal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
+	OutPoint = Hit.ImpactPoint;
+	return true;
+}
+
+bool AGSCharacter::FindNearbyWall(float InReach, float MinSteepness, FHitResult& OutHit) const
+{
 	const UCapsuleComponent* Capsule = GetCapsuleComponent();
 	const float Radius = Capsule->GetScaledCapsuleRadius();
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
-	const float Reach = Radius + FMath::Max(MovementSettings->WallKickReach, 0.f);
+	const float Reach = Radius + FMath::Max(InReach, 0.f);
 	// A wall's surface normal must be within (90 - steepness) degrees of the horizontal.
-	const float MaxNormalZ = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MovementSettings->WallKickMinSteepness, 0.f, 90.f)));
+	const float MaxNormalZ = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(MinSteepness, 0.f, 90.f)));
 
 	FCollisionObjectQueryParams Objects;
 	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic); // not the map boundary (its own object type) or pawns
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSWallKick), false, this);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSNearbyWall), false, this);
 
 	// Rays out from the capsule at three heights in 16 directions; the nearest steep hit is the wall.
 	const FVector Centre = GetActorLocation();
@@ -1359,14 +1389,14 @@ bool AGSCharacter::FindWallKickWall(FVector& OutNormal, FVector& OutPoint) const
 			{
 				continue;
 			}
-			if (FMath::Abs(Hit.ImpactNormal.Z) > MaxNormalZ + KINDA_SMALL_NUMBER || Hit.Distance >= BestDistance)
+			if (FMath::Abs(Hit.ImpactNormal.Z) > MaxNormalZ + KINDA_SMALL_NUMBER || Hit.Distance >= BestDistance
+				|| FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).IsNearlyZero())
 			{
 				continue; // too flat (a floor, a ramp)
 			}
 			BestDistance = Hit.Distance;
-			OutNormal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
-			OutPoint = Hit.ImpactPoint;
-			bFound = !OutNormal.IsNearlyZero();
+			OutHit = Hit;
+			bFound = true;
 		}
 	}
 	return bFound;
@@ -1388,10 +1418,17 @@ bool AGSCharacter::TryWallKick()
 	{
 		return false;
 	}
-	FVector Normal, Point;
-	if (!FindWallKickWall(Normal, Point))
+	FHitResult WallHit;
+	if (!FindNearbyWall(MovementSettings->WallKickReach, MovementSettings->WallKickMinSteepness, WallHit))
 	{
 		return false;
+	}
+	const FVector Normal = FVector(WallHit.ImpactNormal.X, WallHit.ImpactNormal.Y, 0.f).GetSafeNormal();
+	const FVector Point = WallHit.ImpactPoint;
+	// Prompt 81: touching another wall lets the last wall run's wall be run again.
+	if (bHasBlockedWallRunWall && !IsBlockedWallRunWall(WallHit))
+	{
+		bHasBlockedWallRunWall = false;
 	}
 
 	// Away from the wall at the running speed (x WallKickAwaySpeedScale) and up at a normal jump's speed; the speed along
@@ -1447,4 +1484,270 @@ void AGSCharacter::EndWallKickCarry()
 		bWallKickCarry = false;
 		RestoreFriction();
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Wall run (Prompt 81, the Wall Run item)
+// ---------------------------------------------------------------------------
+
+float AGSCharacter::GetWallRunDuration() const
+{
+	const UAbilitySystemComponent* ASC = CachedAbilitySystem.Get();
+	if (!MovementSettings || !ASC || !ASC->HasAttributeSetForAttribute(UGSAttributeSet::GetWallRunTimeAttribute()))
+	{
+		return 0.f;
+	}
+	const float Extra = ASC->GetNumericAttribute(UGSAttributeSet::GetWallRunTimeAttribute());
+	return Extra > KINDA_SMALL_NUMBER ? MovementSettings->WallRunBaseTime + Extra : 0.f;
+}
+
+FVector AGSCharacter::GetWallRunInput() const
+{
+	FVector Input = GetPendingMovementInputVector();
+	if (Input.SizeSquared2D() < 0.01f)
+	{
+		Input = GetLastMovementInputVector();
+	}
+	Input.Z = 0.f;
+	return Input.SizeSquared() < 0.01f ? FVector::ZeroVector : Input.GetSafeNormal();
+}
+
+bool AGSCharacter::IsBlockedWallRunWall(const FHitResult& Hit) const
+{
+	if (!bHasBlockedWallRunWall)
+	{
+		return false;
+	}
+	const FVector Normal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
+	return Hit.GetComponent() == BlockedWallRunComponent.Get() && Hit.Item == BlockedWallRunItem
+		&& FVector::DotProduct(Normal, BlockedWallRunNormal) > FMath::Cos(FMath::DegreesToRadians(30.f));
+}
+
+void AGSCharacter::TickWallRun(float DeltaSeconds)
+{
+	if (!bWallRunning)
+	{
+		TryStartWallRun();
+		return;
+	}
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	const float RunSpeedRef = FMath::Max(CMC->MaxWalkSpeed, 1.f);
+	if (GetWorld()->GetTimeSeconds() - WallRunStartTime >= WallRunLimit)
+	{
+		EndWallRun(TEXT("Time"));
+		return;
+	}
+	if (IsDashing() || !Controller)
+	{
+		EndWallRun(TEXT("Dash"));
+		return;
+	}
+	const FVector Input = GetWallRunInput();
+	if (Input.IsZero() || FVector::DotProduct(Input, WallRunDir) < FMath::Cos(FMath::DegreesToRadians(80.f)))
+	{
+		EndWallRun(TEXT("Input"));
+		return;
+	}
+	// Something in the way slowed the last move (CharacterMovement sets the velocity from the actual move).
+	const float Along = FVector::DotProduct(FVector(CMC->Velocity.X, CMC->Velocity.Y, 0.f), WallRunDir);
+	if (Along < MovementSettings->WallRunEndSpeedScale * RunSpeedRef)
+	{
+		EndWallRun(TEXT("Slowed"));
+		return;
+	}
+
+	// Still a wall beside us? (A corner or the wall's end ends the run.)
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FVector Centre = GetActorLocation();
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSWallRun), false, this);
+	FHitResult Hit;
+	const float MaxNormalZ = FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunMinSteepness));
+	if (!GetWorld()->LineTraceSingleByObjectType(Hit, Centre, Centre - WallRunNormal * (Radius + MovementSettings->WallRunReach + 30.f), Objects, Params)
+		|| FMath::Abs(Hit.ImpactNormal.Z) > MaxNormalZ + KINDA_SMALL_NUMBER)
+	{
+		EndWallRun(TEXT("WallEnded"));
+		return;
+	}
+	// Ground under the feet (the floor rose to meet us): land instead.
+	FHitResult Floor;
+	if (GetWorld()->LineTraceSingleByObjectType(Floor, Centre, Centre - FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight() + 5.f), Objects, Params)
+		&& Floor.ImpactNormal.Z > 0.7f)
+	{
+		EndWallRun(TEXT("Ground"));
+		return;
+	}
+
+	// Follow the wall (a gentle curve), keep the speed along it, the distance from it and the height.
+	const FVector NewNormal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
+	if (!NewNormal.IsNearlyZero())
+	{
+		WallRunNormal = NewNormal;
+		WallRunLeanNormal = NewNormal;
+		const FVector NewDir = (WallRunDir - WallRunNormal * FVector::DotProduct(WallRunDir, WallRunNormal)).GetSafeNormal();
+		WallRunDir = NewDir.IsNearlyZero() ? WallRunDir : NewDir;
+	}
+	const float Distance = FVector::DotProduct(Centre - Hit.ImpactPoint, WallRunNormal);
+	const float ToDistance = FMath::Clamp((WallRunDistance - Distance) * 8.f, -300.f, 300.f);
+	const float ToHeight = FMath::Clamp((WallRunHeight - Centre.Z) * 8.f, -300.f, 300.f);
+	CMC->Velocity = WallRunDir * WallRunSpeed + WallRunNormal * ToDistance + FVector(0.f, 0.f, ToHeight);
+}
+
+bool AGSCharacter::TryStartWallRun()
+{
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	if (!MovementSettings || !CMC || !CMC->IsFalling() || IsDashing() || IsSliding())
+	{
+		return false;
+	}
+	const float Limit = GetWallRunDuration();
+	if (Limit <= 0.f)
+	{
+		return false;
+	}
+	const FVector Input = GetWallRunInput();
+	if (Input.IsZero())
+	{
+		return false;
+	}
+	FHitResult Hit;
+	if (!FindNearbyWall(MovementSettings->WallRunReach, MovementSettings->WallRunMinSteepness, Hit) || IsBlockedWallRunWall(Hit))
+	{
+		return false;
+	}
+	const FVector Normal = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
+	const FVector Flat(CMC->Velocity.X, CMC->Velocity.Y, 0.f);
+	const FVector Along = Flat - Normal * FVector::DotProduct(Flat, Normal);
+	const float AlongSpeed = Along.Size();
+	if (AlongSpeed < MovementSettings->WallRunStartSpeedScale * CMC->MaxWalkSpeed)
+	{
+		return false; // not running along it
+	}
+	const FVector Dir = Along / AlongSpeed;
+	if (FVector::DotProduct(Input, Dir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunMaxInputAngle)))
+	{
+		return false; // the input isn't along the wall
+	}
+
+	// Tall enough: wall all the way from half the minimum height below the centre to half above.
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const float RayLength = Capsule->GetScaledCapsuleRadius() + MovementSettings->WallRunReach + 30.f;
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSWallRunHeight), false, this);
+	const FVector Centre = GetActorLocation();
+	const float Half = MovementSettings->WallRunMinWallHeight * 0.5f;
+	for (const float Offset : { -Half, -Half * 0.5f, Half * 0.5f, Half })
+	{
+		FHitResult Probe;
+		const FVector Start = Centre + FVector(0.f, 0.f, Offset);
+		if (!GetWorld()->LineTraceSingleByObjectType(Probe, Start, Start - Normal * RayLength, Objects, Params)
+			|| FMath::Abs(Probe.ImpactNormal.Z) > FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunMinSteepness)) + KINDA_SMALL_NUMBER)
+		{
+			return false; // a low wall, a car, a rail
+		}
+	}
+
+	// Run: Flying (no gravity; the anim plays the run cycle since we aren't falling), the jump count kept.
+	const int32 SavedJumpCount = JumpCurrentCount;
+	const int32 SavedJumpCountPreJump = JumpCurrentCountPreJump;
+	bWallRunning = true;
+	WallRunStartTime = GetWorld()->GetTimeSeconds();
+	WallRunLimit = Limit;
+	WallRunSpeed = AlongSpeed;
+	WallRunHeight = Centre.Z;
+	WallRunNormal = Normal;
+	WallRunLeanNormal = Normal;
+	WallRunDir = Dir;
+	WallRunDistance = FVector::DotProduct(Centre - Hit.ImpactPoint, Normal);
+	WallRunComponent = Hit.GetComponent();
+	WallRunItem = Hit.Item;
+	SavedMaxFlySpeed = CMC->MaxFlySpeed;
+	SavedBrakingDecelerationFlying = CMC->BrakingDecelerationFlying;
+	CMC->MaxFlySpeed = AlongSpeed; // the kept speed: the move input adds nothing on top (and nothing lower clamps it)
+	CMC->BrakingDecelerationFlying = 0.f;
+	SaveAndClearFriction();
+	CMC->SetMovementMode(MOVE_Flying);
+	JumpCurrentCount = SavedJumpCount; // the engine resets it when leaving Falling; a run uses no jumps
+	JumpCurrentCountPreJump = SavedJumpCountPreJump;
+	CMC->Velocity = Dir * AlongSpeed;
+	++WallRunCount;
+	UE_LOG(LogBanditBaller, Log, TEXT("[jump] wall run %d: %.0f cm/s along %s, %.1f s"), WallRunCount, AlongSpeed, *GetNameSafe(Hit.GetActor()), Limit);
+	return true;
+}
+
+void AGSCharacter::EndWallRun(FName Reason)
+{
+	if (!bWallRunning)
+	{
+		return;
+	}
+	bWallRunning = false;
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	LastWallRunTime = static_cast<float>(GetWorld()->GetTimeSeconds() - WallRunStartTime);
+	LastWallRunEndReason = Reason;
+	// The same wall can't be run again until landing or touching another wall.
+	bHasBlockedWallRunWall = true;
+	BlockedWallRunComponent = WallRunComponent;
+	BlockedWallRunItem = WallRunItem;
+	BlockedWallRunNormal = WallRunNormal;
+
+	CMC->MaxFlySpeed = SavedMaxFlySpeed;
+	CMC->BrakingDecelerationFlying = SavedBrakingDecelerationFlying;
+	RestoreFriction();
+	if (CMC->MovementMode == MOVE_Flying)
+	{
+		const int32 SavedJumpCount = JumpCurrentCount;
+		const int32 SavedJumpCountPreJump = JumpCurrentCountPreJump;
+		CMC->SetMovementMode(MOVE_Falling); // falls as normal from here
+		JumpCurrentCount = SavedJumpCount;
+		JumpCurrentCountPreJump = SavedJumpCountPreJump;
+		CMC->Velocity.Z = FMath::Min(CMC->Velocity.Z, 0.f);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[jump] wall run %d ended (%s) after %.2f s"), WallRunCount, *Reason.ToString(), LastWallRunTime);
+}
+
+bool AGSCharacter::TryWallRunPushOff()
+{
+	if (!bWallRunning || !MovementSettings)
+	{
+		return false;
+	}
+	UCharacterMovementComponent* CMC = GetCharacterMovement();
+	const FVector Normal = WallRunNormal;
+	const FVector Push = WallRunDir * WallRunSpeed + Normal * (CMC->MaxWalkSpeed * MovementSettings->WallRunPushAwaySpeedScale)
+		+ FVector(0.f, 0.f, MovementSettings->WallRunPushZVelocity > 0.f ? MovementSettings->WallRunPushZVelocity : CMC->JumpZVelocity);
+	EndWallRun(TEXT("Jump"));
+	CMC->Velocity = Push;
+	++WallRunPushCount;
+	PlayWallKickFeedback(GetActorLocation() - Normal * GetCapsuleComponent()->GetScaledCapsuleRadius(), Normal);
+	return true;
+}
+
+void AGSCharacter::TickWallRunLean(float DeltaSeconds)
+{
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	if (!MovementSettings || !MeshComp || !bHasBaseMeshRotation || WallRunLeanNormal.IsZero())
+	{
+		return;
+	}
+	const float Target = bWallRunning ? MovementSettings->WallRunLeanAngle : 0.f;
+	WallRunLean = FMath::FInterpConstantTo(WallRunLean, Target, DeltaSeconds, MovementSettings->WallRunLeanSpeed);
+	if (!bWallRunning && WallRunLean <= KINDA_SMALL_NUMBER)
+	{
+		WallRunLean = 0.f;
+		MeshComp->SetRelativeRotation(BaseMeshRelativeQuat);
+		WallRunLeanNormal = FVector::ZeroVector; // upright again: nothing to do until the next run
+		return;
+	}
+	// The body (pivoting at the feet) tilts toward the wall: its up turns toward -Normal.
+	const float Radians = FMath::DegreesToRadians(WallRunLean);
+	const FVector NewUp = (FVector::UpVector * FMath::Cos(Radians) - WallRunLeanNormal * FMath::Sin(Radians)).GetSafeNormal();
+	const FQuat WorldLean = FQuat::FindBetweenNormals(FVector::UpVector, NewUp);
+	const FQuat CapsuleQuat = GetCapsuleComponent()->GetComponentQuat();
+	MeshComp->SetRelativeRotation(CapsuleQuat.Inverse() * WorldLean * CapsuleQuat * BaseMeshRelativeQuat);
 }

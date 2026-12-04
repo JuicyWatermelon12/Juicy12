@@ -360,6 +360,14 @@ public:
 	FGameplayAttributeData WallKicks;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallKicks)
 
+	/**
+	 * Prompt 81 (the Wall Run item): seconds of wall run on top of DA_PlayerMovementSettings.WallRunBaseTime (+0.5 per Common
+	 * grant, so one grant runs 1.5 s). 0 = no wall run. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Movement")
+	FGameplayAttributeData WallRunTime;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallRunTime)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;

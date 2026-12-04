@@ -131,6 +131,50 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Kick", meta = (ClampMin = "0", Units = "s"))
 	float WallKickCooldown = 0.2f;
 
+	// --- Wall run (Prompt 81, the Wall Run item: WallRunTime attribute) ---
+
+	/** A wall run lasts this + the WallRunTime attribute (s), when that is above 0 (one Common Wall Run: 1 + 0.5 = 1.5 s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "s"))
+	float WallRunBaseTime = 1.f;
+
+	/** A wall run needs a wall within this distance of the capsule's side (cm), and keeps it in reach. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "cm"))
+	float WallRunReach = 60.f;
+
+	/** ... steeper than this (degrees from the ground). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float WallRunMinSteepness = 80.f;
+
+	/** ... with at least this much wall around the character's height (cm): from half of it below the capsule's centre to half above. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "cm"))
+	float WallRunMinWallHeight = 300.f;
+
+	/** It starts at a speed along the wall of at least this x the running speed (MaxWalkSpeed); "running speed or more", with a little slack. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
+	float WallRunStartSpeedScale = 0.9f;
+
+	/** It ends when the speed along the wall falls below this x the running speed (something in the way). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
+	float WallRunEndSpeedScale = 0.6f;
+
+	/** It starts only with the move input within this angle of the run direction (deg); it ends when the input is let go or turns back past 80 deg. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float WallRunMaxInputAngle = 50.f;
+
+	/** A jump during a wall run pushes off: away at this x the running speed, up at WallRunPushZVelocity (0 = the jump's), the speed along the wall kept. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
+	float WallRunPushAwaySpeedScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "cm/s"))
+	float WallRunPushZVelocity = 0.f;
+
+	/** How far the body leans toward the wall while running on it (deg), and how fast it leans in and out (deg/s). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "60", Units = "deg"))
+	float WallRunLeanAngle = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
+	float WallRunLeanSpeed = 120.f;
+
 	// --- Rotation ---
 
 	/** Yaw rate (deg/s) when orienting to movement. */

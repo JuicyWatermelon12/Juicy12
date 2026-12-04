@@ -58,10 +58,11 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     pistol animations (`UGSWeaponAnimInstance`, a C++ anim instance playing `DA_PistolAnims`); a gun without an anim set
     keeps `ABP_Unarmed`.
   - Movement from the start: running, the slide, one jump, slide-hop chains (up to `MaxChainSpeed`) and ramp boost. The
-    dash, air jumps and wall kicks are earned (the Dash and Extra Jump items, Prompt 78; Wall Kick, Prompt 80).
+    dash, air jumps, wall kicks and wall runs are earned (the Dash and Extra Jump items, Prompt 78; Wall Kick, Prompt
+    80; Wall Run, Prompt 81).
   - Levels are endless: 10 XP for level 2, then +5 per level; each level +2 MaxHealth, a 10% heal and one card offer.
   - **The design of Prompt 70** (archive: **Design update — movement, fast levels and items (2026-12-02)**; where
-    older text differs, it is right; built in Prompts 71–83, 71–80 done): level-up cards are numbers that make the player
+    older text differs, it is right; built in Prompts 71–83, 71–81 done): level-up cards are numbers that make the player
     stronger; moves and abilities become **items** won from slot machines (Dash, Extra Jump, Wall Kick, Wall Run,
     Momentum, Trample, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind, Spiked Jacket; limits per item;
     the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked (built in Prompt 77).
@@ -71,15 +72,22 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       get 2% less likely per pick (at least a fifth of the start). Reload Speed and Bigger Mags are assets out of the pool.
     - **Weapons** (automatic attacks): Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk;
       at most 3 per run; the rifle and pistol aren't part of this.
-  - **Items** (Prompt 78; 9 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
+  - **Items** (Prompt 78; 10 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
     debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Wall Kick
-    (Prompt 80; a movement item, +1 kick per jump, limit 5), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second
+    (Prompt 80; a movement item, +1 kick per jump, limit 5), Wall Run (Prompt 81; a movement item, 1 s + 0.5 s per grant
+    × rarity, no limit), Floating Shield, Piercing Rounds, Leech, Powder Keg, Second
     Wind (Legendary only) and Spiked Jacket (15 × Damage to an enemy whose hit reaches the player, a guard's touch
     included; the kill is the player's).
     - **Wall Kick** (`AGSCharacter::TryWallKick`, first thing in `Jump()`; `DA_PlayerMovementSettings`, Wall Kick): in the
       air, a wall steeper than 70° within 60 cm of the capsule (world geometry; not pawns or the map boundary) and a kick
       left: away at running speed (the speed along the wall kept) and up at the jump's speed, before any air jump and
       without using one; 0.2 s between kicks, 0.4 s with no air braking after one; kicks reset on landing.
+    - **Wall Run** (`AGSCharacter::TickWallRun`; `DA_PlayerMovementSettings`, Wall Run): in the air at 0.9 × running speed
+      or more along a wall steeper than 80° within 60 cm, with 3 m of wall around the character and the input within 50°
+      of the run, it runs in the Flying mode (no gravity; the anim plays the run cycle) at its speed (slide-hop speed
+      kept) and height, the mesh leaning 20° toward the wall. Ends at the time, the wall's end, below 0.6 × running, the
+      input let go, a dash or the ground; a jump pushes off away and up (part of the run: no Wall Kick, no air jump). The
+      jump count is kept across the mode change. The same wall again only after landing or a kick off another wall.
     - Item data reuses `UGSUpgradeData` (Category Item, `ItemLimit`, `bLegendaryOnly`, `bMovementItem`; the assets stay
       `DA_Upgrade_*`), its `GE_Upgrade_*` effect and DA_UpgradePool's multipliers (`GetItemValue`).
     - The run's items live in `UGSItemComponent` on the PlayerState (run state, reset by `StartRun`). `GrantItem(Item,

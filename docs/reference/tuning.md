@@ -151,7 +151,7 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     Projectile Count +10% (one extra per attack; past 100% one certain and the rest a chance; the gun's extras 3 deg apart,
     `DA_CombatSettings.ExtraBulletSpread`); Size +8% (blasts, ring, patch, and the hit width of cards, coins, tomahawks).
   - Since Prompt 76: Raise the Stakes +10% guards in every round that starts after the pick (the specials budget follows); no cap.
-- **Items** (Prompt 78; DA_ItemPool, 9 items since Prompt 80; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
+- **Items** (Prompt 78; DA_ItemPool, 10 items since Prompt 81; the item data are `DA_Upgrade_*` assets with Category Item): one grant at a
   rarity gives the Common value x1 / x1.5 / x2 / x3 (the cards' DA_UpgradePool multipliers), whole units +1 / +1 / +2 / +3;
   Legendary-only items only as Legendary. Dash +1 dash charge (movement item, limit 12; the first gives the dash), Extra
   Jump +1 air jump (movement item, limit 12), Floating Shield +1, Piercing Rounds +1, Leech +1 health per kill, Powder Keg
@@ -164,6 +164,17 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
     start), the speed along the wall kept; up at `WallKickZVelocity` 0 = the normal jump's JumpZVelocity (800); no air
     braking for `WallKickCarryTime` 0.4 s after a kick (landing ends it); at least `WallKickCooldown` 0.2 s between kicks.
     Puff and sound: BP_GSCharacter's `WallKickEffect` / `WallKickSound`, unset = the air jump's.
+  - **Wall Run** (Prompt 81; `DA_Upgrade_WallRun`, `GE_Upgrade_WallRun`, attribute `WallRunTime`): +0.5 s per Common
+    grant (× the rarity multiplier; not whole units), no limit, a movement item; a run lasts `WallRunBaseTime` 1 s +
+    WallRunTime (one Common grant: 1.5 s, two: 2.0 s; an Epic first grant: 2.0 s). The run (`DA_PlayerMovementSettings`,
+    Wall Run): starts in the air with a wall steeper than `WallRunMinSteepness` 80° within `WallRunReach` 60 cm of the
+    capsule's side, at least `WallRunMinWallHeight` 3 m of wall around the character's height (1.5 m below and above
+    its centre), a speed along the wall of at least `WallRunStartSpeedScale` 0.9 × the running speed and the move input
+    within `WallRunMaxInputAngle` 50° of the run direction; keeps that speed and the height; ends at the time, the wall's
+    end, the speed along it below `WallRunEndSpeedScale` 0.6 × running, the input let go (or turned back past 80°),
+    a dash or the ground. A jump pushes off: away at `WallRunPushAwaySpeedScale` 1 × running, up at
+    `WallRunPushZVelocity` 0 = the jump's (800), the speed along the wall kept. Lean `WallRunLeanAngle` 20° toward the
+    wall at `WallRunLeanSpeed` 120°/s.
 - **Slot machines** (Prompt 79; `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`; `MachineClass`
   BP_GSSlotMachine): `MachineCount` 5 per run on the run map's event spots (one per suit quarter first), `MinSpacing` 80 m
   where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Bets`, low / mid / high): `StartPrice`

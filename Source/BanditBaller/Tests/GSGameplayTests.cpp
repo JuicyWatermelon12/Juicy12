@@ -23457,4 +23457,190 @@ bool FGSMovementWallKickTest::RunTest(const FString& Parameters)
 	EndPIE();
 	return true;
 }
+
+// ---------------------------------------------------------------------------
+// Wall Run (Prompt 81): along a tall wall in the air, at its height and speed, for 1.5 s (+0.5 s a grant); the push-off
+// ---------------------------------------------------------------------------
+
+namespace GSWallRunTests
+{
+	struct FWallRunState
+	{
+		FVector Start = FVector::ZeroVector;
+		bool bSawRun = false;
+		double RunStartTime = 0.0;
+		float StartZ = 0.f;
+		float StartX = 0.f;
+		float MaxDZ = 0.f;
+		float EndX = 0.f;
+		float RunSpeed = 0.f;
+		int32 RunsBefore = 0;
+		float FallZ = 0.f;
+		// The push-off
+		int32 KicksBefore = 0;
+		int32 AirJumpsBefore = 0;
+		int32 JumpCountBefore = 0;
+		int32 PushesBefore = 0;
+		FVector PushVelocity = FVector::ZeroVector;
+		bool bRunningWhenPushed = false;
+	};
+
+	/** Enqueue: in the air 3 m over the floor beside the wall, moving +X at running speed (no input yet). */
+	void StartBesideWallRunWall(FAutomationTestBase* Test, TSharedRef<FWallRunState> S)
+	{
+		WaitUntil(Test, TEXT("on the floor (a landing lets the wall be run again)"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(S->Start, FRotator::ZeroRotator);
+		});
+		WaitFrames(Test, 1);
+		Step([S]()
+		{
+			UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+			CMC->SetMovementMode(MOVE_Falling);
+			CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+			S->bSawRun = false;
+			S->MaxDZ = 0.f;
+			S->RunsBefore = GetPlayer()->GetWallRunCount();
+		});
+	}
+
+	/** Each frame: hold the input along the wall (+X) and watch the run. */
+	bool HoldAlongWallRunWall(TSharedRef<FWallRunState> S)
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector::ForwardVector, 1.f);
+		const FVector L = Player->GetActorLocation();
+		if (Player->IsWallRunning())
+		{
+			if (!S->bSawRun)
+			{
+				S->bSawRun = true;
+				S->RunStartTime = GetPIEWorld()->GetTimeSeconds();
+				S->StartZ = L.Z;
+				S->StartX = L.X;
+			}
+			S->MaxDZ = FMath::Max(S->MaxDZ, FMath::Abs(L.Z - S->StartZ));
+			S->EndX = L.X;
+		}
+		return S->bSawRun && !Player->IsWallRunning();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementWallRunTest, "BanditBaller.Movement.WallRun", GSTests::TestFlags)
+bool FGSMovementWallRunTest::RunTest(const FString& Parameters)
+{
+	using namespace GSWallRunTests;
+	TSharedRef<FWallRunState> S = MakeShared<FWallRunState>();
+	BeginPIE(this);
+
+	// A 60 m floor 50 m over the town and a 40 m wall 13 m tall along X; the player's capsule 35 cm from its face.
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(60.f, 20.f, 1.f));
+		const float Radius = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		SpawnTestWall(FVector(0.f, Radius + 35.f + 10.f, 5150.f), FVector(40.f, 0.2f, 13.f));
+		S->Start = FVector(-1800.f, 0.f, 5300.f);
+		GetPlayer()->TeleportTo(FVector(-1800.f, -500.f, 5110.f), FRotator::ZeroRotator);
+	});
+
+	// 1) No Wall Run: in the air beside the wall at running speed with the input along it, nothing happens (it falls).
+	StartBesideWallRunWall(this, S);
+	Step([S]() { S->FallZ = GetPlayer()->GetActorLocation().Z; S->RunStartTime = GetPIEWorld()->GetTimeSeconds(); });
+	WaitUntil(this, TEXT("0.5 s along the wall with no Wall Run"), [S]()
+	{
+		HoldAlongWallRunWall(S);
+		return GetPIEWorld()->GetTimeSeconds() - S->RunStartTime >= 0.5;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Drop = S->FallZ - Player->GetActorLocation().Z;
+		AddInfo(FString::Printf(TEXT("No Wall Run: duration %.2f s, runs %d, fell %.0f cm in 0.5 s"), Player->GetWallRunDuration(), Player->GetWallRunCount(), Drop));
+		TestTrue(TEXT("1) With no Wall Run nothing happens: no run, the player falls"),
+			Player->GetWallRunDuration() == 0.f && !S->bSawRun && Player->GetWallRunCount() == 0 && Drop > 50.f);
+	});
+
+	// 2) One Wall Run: at its height and speed along the wall for 1.5 s, then it falls.
+	Step([]() { GrantItemTimes(TEXT("WallRun")); });
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("a 1.5 s wall run"), [S]() { return HoldAlongWallRunWall(S); }, 6.0);
+	Step([S]() { S->FallZ = GetPlayer()->GetActorLocation().Z; });
+	WaitFrames(this, 10);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Lasted = Player->GetLastWallRunTime();
+		const float Speed = (S->EndX - S->StartX) / FMath::Max(Lasted, 0.01f);
+		const float Run = Player->GetCharacterMovement()->MaxWalkSpeed;
+		const float Fell = S->FallZ - Player->GetActorLocation().Z;
+		AddInfo(FString::Printf(TEXT("One Wall Run: duration %.2f s, lasted %.2f s (%s), height within %.1f cm, %.0f cm/s along (running %.0f), then fell %.0f cm in 10 frames"),
+			Player->GetWallRunDuration(), Lasted, *Player->GetLastWallRunEndReason().ToString(), S->MaxDZ, Speed, Run, Fell));
+		TestTrue(TEXT("2) One Wall Run: the height and the speed along the wall held for 1.5 s, then a fall"),
+			S->bSawRun && FMath::IsNearlyEqual(Player->GetWallRunDuration(), 1.5f, 0.01f) && FMath::IsNearlyEqual(Lasted, 1.5f, 0.05f)
+			&& Player->GetLastWallRunEndReason() == FName(TEXT("Time")) && S->MaxDZ < 3.f && FMath::Abs(Speed - Run) < 0.03f * Run && Fell > 5.f);
+	});
+
+	// 3) Two: 2.0 s.
+	Step([]() { GrantItemTimes(TEXT("WallRun")); });
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("a 2.0 s wall run"), [S]() { return HoldAlongWallRunWall(S); }, 6.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		AddInfo(FString::Printf(TEXT("Two Wall Runs: duration %.2f s, lasted %.2f s (%s), height within %.1f cm"), Player->GetWallRunDuration(),
+			Player->GetLastWallRunTime(), *Player->GetLastWallRunEndReason().ToString(), S->MaxDZ));
+		TestTrue(TEXT("3) Two Wall Runs: it lasts 2.0 s"),
+			FMath::IsNearlyEqual(Player->GetWallRunDuration(), 2.f, 0.01f) && FMath::IsNearlyEqual(Player->GetLastWallRunTime(), 2.f, 0.05f)
+			&& Player->GetLastWallRunEndReason() == FName(TEXT("Time")) && S->MaxDZ < 3.f);
+	});
+
+	// 4) With a Wall Kick and an Extra Jump too: a jump 0.5 s into the run pushes off away and up and uses neither.
+	Step([]()
+	{
+		GrantItemTimes(TEXT("WallKick"));
+		GrantItemTimes(TEXT("ExtraJump"));
+	});
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("0.5 s into a wall run"), [S]()
+	{
+		HoldAlongWallRunWall(S);
+		return S->bSawRun && GetPIEWorld()->GetTimeSeconds() - S->RunStartTime >= 0.5;
+	}, 5.0);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->bRunningWhenPushed = Player->IsWallRunning();
+		S->KicksBefore = Player->GetWallKickCount();
+		S->AirJumpsBefore = Player->GetAirJumpsSinceLanded();
+		S->JumpCountBefore = Player->JumpCurrentCount;
+		S->PushesBefore = Player->GetWallRunPushCount();
+		S->RunSpeed = FMath::Abs(Player->GetCharacterMovement()->Velocity.X);
+		Player->Jump();
+		Player->StopJumping();
+		S->PushVelocity = Player->GetCharacterMovement()->Velocity;
+	});
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		AddInfo(FString::Printf(TEXT("Push-off: velocity (%.0f, %.0f, %.0f) (running %.0f, jump %.0f); ended %s; pushes %d -> %d, kicks %d -> %d, air jumps %d -> %d, jump count %d -> %d"),
+			S->PushVelocity.X, S->PushVelocity.Y, S->PushVelocity.Z, CMC->MaxWalkSpeed, CMC->JumpZVelocity, *Player->GetLastWallRunEndReason().ToString(),
+			S->PushesBefore, Player->GetWallRunPushCount(), S->KicksBefore, Player->GetWallKickCount(), S->AirJumpsBefore, Player->GetAirJumpsSinceLanded(),
+			S->JumpCountBefore, Player->JumpCurrentCount));
+		TestTrue(TEXT("4) A jump during the run pushes off away (-Y) and up, keeps the speed along the wall, and uses no Wall Kick or air jump"),
+			S->bRunningWhenPushed && !Player->IsWallRunning() && Player->GetLastWallRunEndReason() == FName(TEXT("Jump"))
+			&& Player->GetWallRunPushCount() == S->PushesBefore + 1 && -S->PushVelocity.Y >= CMC->MaxWalkSpeed - 1.f
+			&& FMath::IsNearlyEqual(S->PushVelocity.Z, CMC->JumpZVelocity, 1.f) && S->PushVelocity.X >= 0.97f * CMC->MaxWalkSpeed
+			&& Player->GetWallKickCount() == S->KicksBefore && Player->GetAirJumpsSinceLanded() == S->AirJumpsBefore && Player->JumpCurrentCount == S->JumpCountBefore);
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

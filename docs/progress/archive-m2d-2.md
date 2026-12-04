@@ -1571,3 +1571,82 @@ Cash is split in two: a run has its own cash, and what is left goes to the bank 
     left.
   - The placeholder icons are engine textures (a disc and a square); the summary's last row reads "Total in the bank".
 
+
+### Prompt 78 — Items
+The seven abilities become items, and one new item. An item is won during a run (until the slot machines of Prompt 79, only
+with `gs.Item.Grant`) and never appears on a level-up card.
+- **The system** (reused, not copied):
+  - Item data is the upgrade data: `UGSUpgradeData` with the new Category **Item** and three new fields, `ItemLimit` (on
+    the total, 0 = none), `bLegendaryOnly` and `bMovementItem`. The effects are the `GE_Upgrade_*` effects, and a grant's
+    value uses DA_UpgradePool's rarity multipliers (`UGSUpgradePool::GetItemValue`: ×1 / ×1.5 / ×2 / ×3, whole units
+    +1 / +1 / +2 / +3, a Legendary-only item only as Legendary). The seven assets keep their `DA_Upgrade_*` names.
+  - **`DA_ItemPool`** (`UGSItemPool`, on BP_GSGameMode as `ItemPool`) lists the eight items; `FindItem` takes the display
+    name without spaces, the asset name or the asset name without `DA_Upgrade_`.
+  - **`UGSItemComponent`** (on the PlayerState, run state; `TODO(co-op)`): `GrantItem(Item, Rarity, Source)` returns the
+    value added. An item at its limit is refused, and a grant that would pass the limit gives up to it. It also has
+    `CanGrantItem`, the total and grants per item, and `OnItemChanged`. `AGSGameMode::StartRun` resets it. The effect code
+    is shared with the upgrades (`UGSUpgradeComponent::ApplyStackEffect` / `CombinePicks`, now static).
+  - A used Second Wind takes one item grant back (`RemoveStackByEffect`).
+  - **HUD:** `ItemIconsBox` (WBP_HUD, in the top-left icon row after the upgrade icons, where the ability icons were) shows
+    one icon per item with its count (the total for whole units, else the grants) and the frame of its best rarity.
+- **The abilities are items now:** Dash (the old Dash Charge; display name "Dash"; a movement item, limit 12 charges, the
+  first grant gives the dash), Extra Jump (a movement item, limit 12), Floating Shield, Piercing Rounds, Leech, Powder Keg
+  and Second Wind (Legendary only, +1 charge). Their effects and numbers are unchanged.
+  - All seven left DA_UpgradePool, which holds 21 upgrades (14 Stat Boosts, 7 weapons). No card offers them.
+  - The 0.8% Legendary ability roll is gone (`LegendaryAbilityChance`, `bLegendaryAbility` removed).
+  - `gs.Upgrade.Grant` refuses an item, and `gs.Upgrade.List` lists Stat Boosts and Weapons only.
+- **Spiked Jacket** (new; `DA_Upgrade_SpikedJacket`, `GE_Upgrade_SpikedJacket` / `UGSUpgradeEffect_SpikedJacket`, new
+  attribute `SpikedJacket`, tag `Damage.Source.SpikedJacket`, run-stats source "Spiked Jacket"):
+  - Effect: an enemy whose hit reaches the player's Health takes 15 × the rarity multiplier × the player's Damage, with no
+    crit. It goes through `GSTargets::DamageTarget` with GE_Damage from the player, so its kills are the player's.
+  - Who is hurt: the guard whose touch landed (`UGSCrowdSubsystem::GetTouchHitCopId`), or the full enemy that hit (the
+    instigator, or the owner of the shot or grenade).
+  - What sets it off: only hits that reach `AGSGameMode::HandleDamageApplied`. Dash invulnerability and a Floating Shield
+    stop the hit before that, so they don't.
+- **Debug:** `gs.Item.Grant <Name> [Rarity]` (a Legendary-only item defaults to Legendary) and `gs.Item.List` (the items,
+  their limits, this run's grants and Spiked Jacket's hits).
+- **Test** `Items.Grant` (five checks, see `docs/reference/tests.md`). Measured: one Dash 0 → 1 charge, an Epic Dash → 3;
+  Legendary, Legendary, Epic, Legendary added 3, 3, 2, 1 (12, at the limit), a thirteenth refused; a guard's touch cost it
+  15 (30 → 15), its second touch killed it and paid $1; 500 real offers (1,500 cards), no item card.
+- **Tests changed** (one line each; the tests of the seven now grant items, `GrantItemTimes`):
+  - `Upgrades.Offers`: 21 upgrades and no item in the pool. 30,000 offers come up evenly over the 21 with no item card;
+    the Legendary ability checks are gone. An item put in a card pool is never offered, and the simulator counts Stat
+    Boost and Weapon only.
+  - `Upgrades.PickValues`: the seven are items in DA_ItemPool (Second Wind Legendary only), granted once per rarity as
+    items. A whole-unit Rare grant gives +1, so 7 shields and 1 + 7 jumps. `gs.Upgrade.Grant ExtraJump` is refused.
+    Second Wind's Common and Rare grants are refused.
+  - `Upgrades.ExtraJump`: "no cap, 25 more stacks" became the limit: 25 more grants stop at 12.
+  - `Upgrades.DashCharge`, `FloatingShield`, `PiercingRounds`, `PowderKeg`, `SecondWind`, `BiggerMagsAndLeech`: an item
+    in DA_ItemPool, not in DA_UpgradePool. Second Wind's HUD icon is in the item row.
+  - `Upgrades.NumberCards`: check 3 compares every offer; the Legendary ability chance check is gone (the field was
+    removed).
+  - `Checkpoint.SevenWeapons`: 21 upgrades; every upgrade asset but Reload Speed, Bigger Mags and the items is in the pool.
+  - `Checkpoint.WeaponPicksAndNewRun`: it also grants every item before the new run, which has no items or item icons.
+  - `Run.GameOver`: Extra Jump is an item, so the second hand-granted upgrade is Luck. The run summary's upgrades line
+    lists level-up upgrades only.
+  - `Run.NewRunResets`: "6 upgrade picks" became 4 upgrade picks and 2 Extra Jump items.
+  - `Crowd.Combat`: its upgrade-clearing helper clears items too (a Powder Keg left from an earlier check doubled the
+    chain).
+  - `Map.Boundary`, `Abilities.DashInvulnerabilityBlocksDamage`, `Economy.HealthOrbs`, `Economy.HealthOrbsAllSources`,
+    `Enemies.DodgeableShots`, `Enemies.Rusher`, `Crowd.Strip`, `Profile.PermanentCash`: only the grant call changed.
+- **Tests run:** Items (1), Upgrades (27) and Abilities (1), while working and once before the commit, and the 13 tests
+  outside those areas whose grants changed: all pass.
+- **PIE check** (the Strip, god mode): granted all eight items once. The row showed eight icons, x1 each, Second Wind in
+  the Legendary frame and an Epic Spiked Jacket in purple, and the DASH icon read READY. The attributes followed: ExtraJumps,
+  ExtraDashCharges, Shields, Pierce, HealthOnKill, PowderKeg and SecondWinds at 1, SpikedJacket 30. Then 12 s without god
+  mode among the guards:
+  - the Floating Shield blocked the first touch, and Spiked Jacket didn't answer it;
+  - Spiked Jacket answered 10 touches, and the guards it killed paid $10 run cash and 10 XP (level 2);
+  - Second Wind saved the player (back at 30%, none left).
+- **Decided here, to confirm:**
+  - Items reuse the upgrade data, effects and multipliers (Category Item and three fields), not a parallel copy. A separate
+    component holds them, so a card pick and an item grant never mix. The asset names stay `DA_Upgrade_*`
+    (`DA_Upgrade_DashCharge` is the Dash item).
+  - Second Wind at another rarity is refused, not turned into a Legendary; only the console command defaults it to
+    Legendary.
+  - The item icons share the top-left row with the weapon slots and the upgrade icons.
+  - Spiked Jacket cannot crit. It also answers ranged hits (the shooter is hurt wherever it is), and a hit that Armor
+    shrinks still sets it off for the full amount. It uses `DA_CombatSettings.BlastDamageEffect` (GE_Damage).
+  - The run summary lists no items yet (not asked).
+  - `AbilityRarityWeights` stay in DA_UpgradePool and the Ability category stays in the enum, both unused.
+
