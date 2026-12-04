@@ -23,7 +23,11 @@
           if (!ui) return;
           const d = G.driverOf(state, car);
           ui.popup(x, 3, z, 'Crash!', 'bad');
-          if (!touge || !touge.active()) DT.audio.play('crash', { vol: garage && garage.active() ? 0.35 : 1 });   // quieter from inside the Garage
+          if ((!touge || !touge.active()) && !(garage && garage.active())) {   // heard like the car itself: only when the view is zoomed in on it
+            const v = world.soundCars().find((q) => q.car === car);
+            const vol = v ? Math.min(1, DT.carSound.venueMix(Object.assign({}, v, { state: 'run' }), { zoom: world.zoom(), n: 1 }).gain) : 0;
+            if (vol > 0.03) DT.audio.play('crash', { vol });
+          }
           ui.toast((d ? d.name : 'A driver') + ' binned the ' + G.model(car.model).name + '. Mechanics are on it.');
         },
       });
@@ -98,7 +102,7 @@
       G.tickFx(state, dt);
       world.hype = G.boost(state).crowd > 1 ? 1 : inc.cap ? Math.min(1, inc.style / inc.cap) : 0;
       ui.frame(inc, dt);
-      DT.carSound.venueUpdate(dt, world.soundCars(), { on: true, inside: garage.active(), zoom: world.zoom() });   // every car's engine, from where you are looking
+      DT.carSound.venueUpdate(dt, world.soundCars(), { on: !garage.active(), zoom: world.zoom() });   // the cars you have zoomed in on: their engines and tyres
       if (garage.active()) { const ins = ui.insets(); garage.frame(dt, ins.top, ins.bottom); }   // the venue runs on, unseen
       else world.render();
       saveT += dt;

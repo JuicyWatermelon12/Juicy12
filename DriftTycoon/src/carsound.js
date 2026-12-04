@@ -300,14 +300,18 @@
   /* ---------- The venue: every car on the track, heard from where the player is looking ----------
      Each car with a driver has a light voice of its own (so a Kumo, a Hachi and a Kaze sound like three cars), its
      revs worked out from what it is doing on the track. How loud, how far left or right and how muffled each one is
-     comes from where it is in the view and how far the view is zoomed in. */
+     comes from where it is in the view and how far the view is zoomed in. Cars are heard only when the player zooms
+     in on them: at the normal view and zoomed out there is no car sound at all, only the music. */
   const VENUE = {
-    level: 0.5,       // one car in the middle of the view at normal zoom, against 1 for your own car in Drift mode
-    max: 0.75,        // however close
-    idle: 0.5,        // a car standing in the pits, zoomed right in; much less at normal zoom
-    inside: 0.3,      // the whole venue from inside the Garage, through the wall (and muffled)
+    from: 1.15,       // the zoom where cars start to be heard (1 is the normal view): nothing at or below it
+    full: 1.8,        // the zoom where they are heard in full
+    level: 1.1,       // one car in the middle of the view at that zoom: about as loud as your own car in Drift mode (the voice is lighter)
+    max: 1.3,         // however close
+    idle: 0.4,        // a car standing in the pits, against one at work
     top: 22,          // m/s: a venue car's speed at its fastest, for the tyres
   };
+  /* How much of the venue's cars is heard at a zoom: 0 (nothing) to 1. */
+  function venueHeard(zoom) { const k = clamp(((zoom || 1) - VENUE.from) / (VENUE.full - VENUE.from), 0, 1); return k * k * (3 - 2 * k); }
   /* What the rev model is told for a venue car. v: { state, speed (m/s), slip (radians, signed by the way it is
      turning), maxSlip }. States: run; pitdrive, merge and queue (trundling in the pit lane or waiting to join);
      spin (a crash); wait and repair (standing in the pits). */
@@ -318,14 +322,15 @@
   }
   /* How one car is heard: { gain, pan (-1 left .. 1 right), cutoff (Hz: lower is more muffled) }.
      v: { state, sx, sy }: where it is in the view, -1..1 across and up the screen (beyond that: off screen).
-     o: { zoom (1 = the normal framing), n (cars making a sound) }. A parked car (no driver) is silent. */
+     o: { zoom (1 = the normal view), n (cars making a sound) }. A parked car (no driver) is silent, and so is every
+     car until the view is zoomed in. */
   function venueMix(v, o) {
     if (v.state === 'parked') return { gain: 0, pan: 0, cutoff: 700 };
-    const z = clamp((o && o.zoom) || 1, 0.3, 4), d = Math.hypot(v.sx, v.sy * 0.8);
+    const z = clamp((o && o.zoom) || 1, 0.3, 4), d = Math.hypot(v.sx, v.sy * 0.8), heard = venueHeard(z);
     const near = 1 / (1 + Math.pow(d / 0.75, 2));                       // 1 in the middle of the view, about 0.36 at its edge, fading out beyond it
     const idle = v.state === 'wait' || v.state === 'repair';
     const each = 1 / Math.pow(Math.max(1, (o && o.n) || 1), 0.3);       // more cars: each a little quieter, all of them together still louder
-    const g = VENUE.level * near * Math.pow(z, 0.8) * each * (idle ? VENUE.idle * clamp((z - 0.85) / 0.9, 0.12, 1) : 1);
+    const g = VENUE.level * near * heard * Math.sqrt(Math.max(1, z / VENUE.full)) * each * (idle ? VENUE.idle : 1);   // a little more again past the full zoom
     return { gain: Math.min(g, VENUE.max), pan: clamp(v.sx * 0.75, -0.85, 0.85), cutoff: lerp(700, 7000, clamp(near * z / 1.6, 0, 1)) };
   }
   /* A mechanic's air wrench: a short rattle. */
@@ -336,16 +341,12 @@
   }
   const sigOf = (car) => [car.model, car.kit, car.parts.engine, car.parts.turbo, car.parts.tires, car.parts.angle].join('|');
   /* The venue's mixer on a context, playing into dest. update(dt, list, o, t): one frame, at the context's time t.
-     list: [{ id, car, state, speed, slip, maxSlip, sx, sy }] (world.soundCars()); o: { inside (heard from the
-     Garage), zoom }. stop(t): every voice dies away. */
+     list: [{ id, car, state, speed, slip, maxSlip, sx, sy }] (world.soundCars()); o: { zoom }. stop(t): every voice dies away. */
   function venueMixer(c, dest, rand) {
     const rnd = rand || Math.random, voices = new Map();
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000; lp.connect(dest);
-    const bus = c.createGain(); bus.connect(lp);
+    const bus = c.createGain(); bus.connect(dest);
     function drop(e, t) { e.v.stop(t, 0.25); if (root.setTimeout) root.setTimeout(() => { try { e.g.disconnect(); e.lp.disconnect(); if (e.pan) e.pan.disconnect(); } catch (err) { /* gone */ } }, 700); }
     function update(dt, list, o, t) {
-      bus.gain.setTargetAtTime(o.inside ? VENUE.inside : 1, t, 0.12);
-      lp.frequency.setTargetAtTime(o.inside ? 650 : 18000, t, 0.12);
       let n = 0, made = false;
       for (const v of list) if (v.state !== 'parked') n++;
       const seen = new Set();
@@ -382,10 +383,10 @@
   }
   let ven = null;   // { ctx, m }: the live one
   function venueStop() { if (ven && ven.m.size()) ven.m.stop(ven.ctx.currentTime); }
-  /* Every frame the venue runs. o: { on (the venue is where the player is), inside, zoom }. */
+  /* Every frame the venue runs. o: { on (the venue is what the player is looking at), zoom }. */
   function venueUpdate(dt, list, o) {
     const A = DT.audio, c = A.context(), s = A.settings();
-    if (!o.on || !c || c.state !== 'running' || s.mute || s.sfx <= 0) { venueStop(); return; }   // nothing to hear: nothing is played
+    if (!o.on || venueHeard(o.zoom) <= 0 || !c || c.state !== 'running' || s.mute || s.sfx <= 0) { venueStop(); return; }   // nothing to hear (not zoomed in, muted...): nothing is played
     if (!ven || ven.ctx !== c) ven = { ctx: c, m: venueMixer(c, A.nodes().cars) };
     ven.m.update(dt, list, o, c.currentTime);
   }
@@ -435,5 +436,5 @@
     });
   }
 
-  DT.carSound = { ENGINES, profile, describe, driver, voice, start, update, stop, render, VENUE, venueInput, venueMix, venueMixer, venueUpdate, venueStop, venueRender, wrench, venueVoices: () => (ven ? ven.m.size() : 0) };
+  DT.carSound = { ENGINES, profile, describe, driver, voice, start, update, stop, render, VENUE, venueHeard, venueInput, venueMix, venueMixer, venueUpdate, venueStop, venueRender, wrench, venueVoices: () => (ven ? ven.m.size() : 0) };
 })(typeof window !== 'undefined' ? window : globalThis);

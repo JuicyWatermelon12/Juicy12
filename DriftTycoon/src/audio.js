@@ -33,29 +33,48 @@
     g.connect(out);
     return g;
   }
-  /* One note: { type, f, to (glide to this pitch), dur, vol, a (attack) }. */
+  /* The game's sounds are written high and played lower: while one is being made, `pitch` is DEEP and every note
+     in it comes out that much lower (an octave, so the jingles stay in the music's key); its hisses come down half
+     as far. A part marked `low` is deep already and stays where it is. The music and the cars use the same
+     building blocks outside a game sound, where `pitch` is 1. */
+  const DEEP = 0.5;
+  const KEEP = { crash: true, hit: true };   // impacts: deep already
+  let pitch = 1;
+  function deep(name, c, out, t, o) {
+    pitch = KEEP[name] ? 1 : DEEP;
+    try { SOUNDS[name](c, out, t, o); } finally { pitch = 1; }
+  }
+  /* A lowered note that lands under BODY Hz gets a few overtones, so a phone's small speaker (which plays little
+     down there) still has something to play; the ear hears the low note all the same. */
+  const BODY = 330, warmOf = new WeakMap();
+  function warm(c) {
+    let w = warmOf.get(c);
+    if (!w) { w = c.createPeriodicWave(new Float32Array(6), new Float32Array([0, 1, 0.4, 0.22, 0.08, 0.05])); warmOf.set(c, w); }
+    return w;
+  }
+  /* One note: { type, f, to (glide to this pitch), dur, vol, a (attack), low }. */
   function tone(c, out, t, o) {
-    const a = o.a == null ? 0.004 : o.a, osc = c.createOscillator();
-    osc.type = o.type || 'sine';
-    osc.frequency.setValueAtTime(o.f, t);
-    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, t + a + o.dur);
+    const a = o.a == null ? 0.004 : o.a, osc = c.createOscillator(), k = o.low ? 1 : pitch;
+    if (k < 1 && o.f * k < BODY) osc.setPeriodicWave(warm(c)); else osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(o.f * k, t);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to * k, t + a + o.dur);
     osc.connect(envelope(c, out, t, o.vol, a, o.dur));
     osc.start(t); osc.stop(t + a + o.dur + 0.03);
   }
-  /* A burst of filtered noise: { filter ('bandpass'), f, to, q, dur, vol, a }. */
+  /* A burst of filtered noise: { filter ('bandpass'), f, to, q, dur, vol, a, low }. */
   function hiss(c, out, t, o) {
-    const a = o.a == null ? 0.003 : o.a, src = c.createBufferSource(), flt = c.createBiquadFilter();
+    const a = o.a == null ? 0.003 : o.a, src = c.createBufferSource(), flt = c.createBiquadFilter(), k = o.low ? 1 : Math.sqrt(pitch);
     src.buffer = noiseBuffer(c); src.loop = true;
     flt.type = o.filter || 'bandpass';
-    flt.frequency.setValueAtTime(o.f, t);
-    if (o.to) flt.frequency.exponentialRampToValueAtTime(o.to, t + a + o.dur);
+    flt.frequency.setValueAtTime(o.f * k, t);
+    if (o.to) flt.frequency.exponentialRampToValueAtTime(o.to * k, t + a + o.dur);
     flt.Q.value = o.q == null ? 1 : o.q;
     src.connect(flt); flt.connect(envelope(c, out, t, o.vol, a, o.dur));
     src.start(t, (t * 0.37) % 1.5); src.stop(t + a + o.dur + 0.03);
   }
   const chord = (c, out, t, notes, o) => notes.forEach((f) => tone(c, out, t, Object.assign({}, o, { f })));
   const run = (c, out, t, notes, gap, o) => notes.forEach((f, i) => tone(c, out, t + i * gap, Object.assign({}, o, { f })));
-  const thump = (c, out, t, vol) => tone(c, out, t, { f: 140, to: 42, dur: 0.26, vol });
+  const thump = (c, out, t, vol) => tone(c, out, t, { f: 140, to: 42, dur: 0.26, vol, low: true });
   const shimmer = (c, out, t, dur, vol) => hiss(c, out, t, { filter: 'highpass', f: 6500, dur, vol, a: 0.02 });
 
   /* ---------- The game's sounds ---------- */
@@ -65,7 +84,7 @@
     // buttons and panels
     tap: (c, out, t) => { tone(c, out, t, { f: 1100, to: 700, dur: 0.05, vol: 0.11 }); hiss(c, out, t, { filter: 'highpass', f: 4000, dur: 0.015, vol: 0.04 }); },
     close: (c, out, t) => tone(c, out, t, { f: 620, to: 380, dur: 0.06, vol: 0.1 }),
-    deny: (c, out, t) => { for (const k of [0, 0.11]) tone(c, out, t + k, { type: 'square', f: 220, to: 165, dur: 0.08, vol: 0.07 }); },
+    deny: (c, out, t) => { for (const k of [0, 0.11]) tone(c, out, t + k, { type: 'square', f: 220, to: 165, dur: 0.08, vol: 0.07, low: true }); },
     warn: (c, out, t) => run(c, out, t, [N.Eb5, N.C5], 0.12, { type: 'triangle', dur: 0.16, vol: 0.13 }),
     // buying
     buy: (c, out, t) => { tone(c, out, t, { type: 'triangle', f: N.C5, dur: 0.09, vol: 0.2 }); tone(c, out, t + 0.07, { type: 'triangle', f: N.F5, dur: 0.17, vol: 0.22 }); tone(c, out, t + 0.07, { f: N.C7, dur: 0.24, vol: 0.06 }); },
@@ -77,12 +96,12 @@
       shimmer(c, out, t + 0.3, 0.6, 0.045);
     },
     paint: (c, out, t) => { for (const k of [0, 0.05, 0.1]) tone(c, out, t + k, { f: 2400, dur: 0.018, vol: 0.07 }); hiss(c, out, t + 0.16, { f: 5200, q: 0.8, dur: 0.42, vol: 0.14, a: 0.05 }); },
-    fit: (c, out, t) => { tone(c, out, t, { f: 220, to: 140, dur: 0.06, vol: 0.2 }); hiss(c, out, t, { f: 1500, dur: 0.03, vol: 0.09 }); },
+    fit: (c, out, t) => { tone(c, out, t, { f: 220, to: 140, dur: 0.06, vol: 0.2, low: true }); hiss(c, out, t, { f: 1500, dur: 0.03, vol: 0.09 }); },
     whoosh: (c, out, t) => hiss(c, out, t, { f: 300, to: 3200, q: 1.2, dur: 0.3, vol: 0.2, a: 0.22 }),
     // cash and bubbles
     coin: (c, out, t, o) => coins(c, out, t, o.n || 4),
     collect: (c, out, t) => { coins(c, out, t, 7); chord(c, out, t + 0.36, [N.F5, N.C6], { type: 'triangle', dur: 0.5, vol: 0.12 }); },
-    bubble: (c, out, t) => tone(c, out, t, { f: 320, to: 640, dur: 0.11, vol: 0.06 }),
+    bubble: (c, out, t) => tone(c, out, t, { f: 520, to: 1040, dur: 0.11, vol: 0.06 }),
     boost: (c, out, t) => {
       tone(c, out, t, { type: 'triangle', f: 220, to: 880, dur: 0.34, vol: 0.13, a: 0.02 });
       hiss(c, out, t, { f: 800, to: 5000, dur: 0.34, vol: 0.07, a: 0.05 });
@@ -193,7 +212,7 @@
     lastPlay[name] = now;
     let out = nodes.ui;
     if (o.vol != null && o.vol !== 1) { out = ctx.createGain(); out.gain.value = o.vol; out.connect(nodes.ui); }
-    fn(ctx, out, now + 0.008 + (o.delay || 0), o);
+    deep(name, ctx, out, now + 0.008 + (o.delay || 0), o);
     return true;
   }
 
@@ -201,7 +220,7 @@
   function render(name, opts, seconds) {
     const OC = root.OfflineAudioContext || root.webkitOfflineAudioContext, sr = 44100;
     const c = new OC(1, Math.floor(sr * (seconds || 2.5)), sr);
-    SOUNDS[name](c, c.destination, 0.01, opts || {});
+    deep(name, c, c.destination, 0.01, opts || {});
     return c.startRendering().then((buf) => {
       const d = buf.getChannelData(0);
       let peak = 0, sum = 0, last = 0;
@@ -212,7 +231,7 @@
 
   DT.audio = {
     attach: (s) => { state = s; apply(true); },
-    apply, play, render, wake, settings,
+    apply, play, render, wake, settings, DEEP,
     kit: { envelope, tone, hiss, noiseBuffer },   // the building blocks, shared with the music
     names: () => Object.keys(SOUNDS),
     context: () => ctx,
