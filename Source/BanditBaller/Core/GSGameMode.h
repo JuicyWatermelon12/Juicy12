@@ -39,6 +39,8 @@ class UGSPokerSettings;
 class AGSPokerCard;
 class AGSPokerHandIn;
 struct FGSPokerHandInResult;
+class UGSRouletteSettings;
+class AGSRouletteWheel;
 struct FGSSlotResult;
 class AGSPlayerState;
 class AGSPlayerState;
@@ -544,6 +546,27 @@ public:
 	/** True while any player has a poker screen open. */
 	bool IsAnyPokerScreenOpen() const;
 
+	// --- The roulette plaza (Prompt 88) ---
+
+	/** The roulette's settings (DA_RouletteSettings, or the test override); null = no roulette. */
+	const UGSRouletteSettings* GetRouletteSettings() const { return RouletteSettingsOverride ? RouletteSettingsOverride.Get() : RouletteSettings.Get(); }
+	void SetRouletteSettingsOverride(const UGSRouletteSettings* Settings) { RouletteSettingsOverride = Settings; }
+
+	/**
+	 * Remove the last run's roulette and put this run's on the map's wheel (the static mesh actor showing the settings'
+	 * WheelMesh; none on a map without it). StartRun calls it after the poker deal; it rolls nothing.
+	 */
+	void PlaceRouletteWheel();
+
+	/** Tests: remove any roulette and put one at Transform (its centre on the ground). */
+	AGSRouletteWheel* PlaceRouletteWheelAt(const FTransform& Transform);
+
+	/**
+	 * Player starts a spin at Wheel (alive, not in GameOver, no casino screen open; AGSRouletteWheel::StartSpin: paid from run
+	 * cash, one at a time). ForcedPocket (an index round the wheel) sets the winner (gs.Roulette.Spin, tests). The game doesn't pause.
+	 */
+	bool StartRouletteSpin(AGSPlayerState* Player, AGSRouletteWheel* Wheel, int32 ForcedPocket = INDEX_NONE);
+
 	/**
 	 * Pause the game while any player has an open upgrade offer or a slot machine's screen open (Prompt 79), unpause when
 	 * none is left (called by UGSUpgradeComponent on every offer change and by Open/CloseSlotMachine). Only undoes a pause it
@@ -680,6 +703,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UGSPokerSettings> PokerSettingsOverride;
+
+	/** Prompt 88: the roulette plaza (DA_RouletteSettings). */
+	UPROPERTY(EditDefaultsOnly, Category = "Casino")
+	TObjectPtr<UGSRouletteSettings> RouletteSettings;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSRouletteSettings> RouletteSettingsOverride;
 
 	/** Pause the game while an upgrade is being chosen (design rule; the choice screen relies on it). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")

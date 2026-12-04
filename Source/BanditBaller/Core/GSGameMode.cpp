@@ -21,6 +21,9 @@
 #include "GSPokerHandComponent.h"
 #include "GSPokerHandIn.h"
 #include "GSPokerSettings.h"
+#include "GSRouletteSettings.h"
+#include "GSRouletteWheel.h"
+#include "Engine/StaticMeshActor.h"
 #include "GSBlackjack.h"
 #include "GSSlotMachine.h"
 #include "GSSlotMachineSettings.h"
@@ -1033,6 +1036,8 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 	// Prompt 87: the poker hand's hand-in places (Hearts) and the first deal of cards, on the spots left free.
 	PlacePokerHandIns();
 	DealPokerCards();
+	// Prompt 88: the roulette plaza's bet on the map's wheel (rolls nothing at placing).
+	PlaceRouletteWheel();
 	// The light cops don't outlive a run (Prompt 61g); the crowd's grid is built now (Prompt 61h: not in the frame round 1
 	// starts, ~130 ms in the town).
 	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
@@ -2306,4 +2311,78 @@ bool AGSGameMode::IsAnyPokerScreenOpen() const
 		}
 	}
 	return false;
+}
+
+// ---------------------------------------------------------------------------
+// The roulette plaza (Prompt 88)
+// ---------------------------------------------------------------------------
+
+void AGSGameMode::PlaceRouletteWheel()
+{
+	UWorld* World = GetWorld();
+	for (AGSRouletteWheel* Old : AGSRouletteWheel::GetAll(World))
+	{
+		Old->Destroy(); // a running spin doesn't outlive its run
+	}
+	const UGSRouletteSettings* Settings = GetRouletteSettings();
+	const UStaticMesh* WheelMesh = Settings ? Settings->WheelMesh.LoadSynchronous() : nullptr;
+	if (!Settings || !Settings->WheelClass || !WheelMesh)
+	{
+		return;
+	}
+	for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+	{
+		const UStaticMeshComponent* MeshComponent = It->GetStaticMeshComponent();
+		if (MeshComponent && MeshComponent->GetStaticMesh() == WheelMesh)
+		{
+			const FTransform Transform(FRotator(0.f, It->GetActorRotation().Yaw, 0.f), It->GetActorLocation());
+			PlaceRouletteWheelAt(Transform);
+			return;
+		}
+	}
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[roulette] no roulette wheel on this map."));
+}
+
+AGSRouletteWheel* AGSGameMode::PlaceRouletteWheelAt(const FTransform& Transform)
+{
+	UWorld* World = GetWorld();
+	for (AGSRouletteWheel* Old : AGSRouletteWheel::GetAll(World))
+	{
+		Old->Destroy();
+	}
+	const UGSRouletteSettings* Settings = GetRouletteSettings();
+	if (!Settings || !Settings->WheelClass)
+	{
+		return nullptr;
+	}
+	AGSRouletteWheel* Wheel = World->SpawnActorDeferred<AGSRouletteWheel>(Settings->WheelClass, Transform, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Wheel)
+	{
+		return nullptr;
+	}
+	Wheel->InitWheel(Settings);
+	Wheel->FinishSpawning(Transform);
+	UE_LOG(LogBanditBaller, Log, TEXT("[roulette] %s, %d pockets, a spin $%d."), *Wheel->Describe(), Settings->GetPocketCount(), Wheel->GetPrice());
+	return Wheel;
+}
+
+bool AGSGameMode::StartRouletteSpin(AGSPlayerState* Player, AGSRouletteWheel* Wheel, int32 ForcedPocket)
+{
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	if (!Player || !IsValid(Wheel) || Player->IsAnyCasinoScreenOpen() || (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver))
+	{
+		return false;
+	}
+	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Player->GetPawn());
+	if (!Player->GetPawn() || (Health && Health->IsDead()))
+	{
+		return false;
+	}
+	const UGSUpgradeComponent* Upgrades = Player->GetUpgradeComponent();
+	if (Upgrades && Upgrades->HasOpenOffer())
+	{
+		return false;
+	}
+	return Wheel->StartSpin(Player, ForcedPocket);
 }

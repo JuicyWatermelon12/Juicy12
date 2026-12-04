@@ -47,6 +47,8 @@
 #include "GSPokerHandComponent.h"
 #include "GSPokerHandIn.h"
 #include "GSPokerSettings.h"
+#include "GSRouletteSettings.h"
+#include "GSRouletteWheel.h"
 #include "GSGameplayAbility_Dash.h"
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
@@ -572,6 +574,70 @@ bool UGSDebugLibrary::HandInPokerNow(AGSPlayerController* PC)
 	if (!GameMode || !GameMode->HandInPokerHand(PS, Result))
 	{
 		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.HandIn: the hand isn't full."));
+		return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::ShowRoulette(AGSPlayerController* PC)
+{
+#if !UE_BUILD_SHIPPING
+	const AGSRouletteWheel* Wheel = PC ? AGSRouletteWheel::Get(PC->GetWorld()) : nullptr;
+	const UGSRouletteSettings* Settings = Wheel ? Wheel->GetSettings() : nullptr;
+	FString Text;
+	if (!Settings)
+	{
+		Text = TEXT("gs.Roulette.Show: no roulette wheel in this run.");
+	}
+	else
+	{
+		const APawn* Pawn = PC->GetPawn();
+		const int32 Pocket = Wheel->GetPocketUnder(Pawn);
+		const FVector L = Wheel->GetActorLocation();
+		Text = FString::Printf(TEXT("gs.Roulette.Show: %s, next spin $%d. Under the player: %s"), *Wheel->Describe(), Wheel->GetPrice(),
+			Pocket == INDEX_NONE ? TEXT("no pocket") : *FString::Printf(TEXT("pocket %s"), *Settings->DescribePocket(Pocket)));
+		if (Pawn)
+		{
+			Text += FString::Printf(TEXT(" (%.1f m from the middle)"), FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f);
+		}
+		if (Wheel->IsSpinning())
+		{
+			Text += FString::Printf(TEXT("\n  Spinning: %.1f s left, the light on %s, the winner %s"), Wheel->GetTimeLeft(),
+				*Settings->DescribePocket(Wheel->GetLitPocket()), *Settings->DescribePocket(Wheel->GetWinningPocketForDebug()));
+		}
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(255, 60, 50), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::SpinRoulette(AGSPlayerController* PC, int32 PocketNumber)
+{
+#if !UE_BUILD_SHIPPING
+	AGSRouletteWheel* Wheel = PC ? AGSRouletteWheel::Get(PC->GetWorld()) : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSRouletteSettings* Settings = Wheel ? Wheel->GetSettings() : nullptr;
+	if (!Settings || !GameMode)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Roulette.Spin: no roulette wheel in this run."));
+		return false;
+	}
+	const int32 Forced = PocketNumber == INDEX_NONE ? INDEX_NONE : Settings->FindPocket(PocketNumber);
+	if (PocketNumber != INDEX_NONE && Forced == INDEX_NONE)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Roulette.Spin %d: no such pocket (0-36)."), PocketNumber);
+		return false;
+	}
+	if (!GameMode->StartRouletteSpin(PS, Wheel, Forced))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Roulette.Spin: refused (a spin runs, or $%d of run cash is missing, or a screen is open)."), Wheel->GetPrice());
 		return false;
 	}
 	return true;
@@ -1633,6 +1699,14 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	else if (Command == TEXT("PokerHandIn"))
 	{
 		HandInPokerNow(PC);
+	}
+	else if (Command == TEXT("RouletteShow"))
+	{
+		ShowRoulette(PC);
+	}
+	else if (Command == TEXT("RouletteSpin"))
+	{
+		SpinRoulette(PC, Args.Num() > 0 && Args[0].IsNumeric() ? FCString::Atoi(*Args[0]) : INDEX_NONE);
 	}
 	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{

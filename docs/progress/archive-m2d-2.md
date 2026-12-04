@@ -2021,3 +2021,74 @@ the speed away and a dash during a hop ended the hop's carry.
     without a slide ability the dash keeps nothing.
   - A chain slide on a landing during the dash's last 0.1 s of i-frames is allowed (the change in GA_Slide above).
 
+### Prompt 85 — Blackjack tables
+The second gambling event in a run, after the slot machines, and built the same way: placed on event spots on the run
+stream, used with E, the game paused while its screen is open, paid from run cash, prizes from DA_ItemPool.
+- **Shared first:**
+  - The item pick (`AGSSlotMachine::PickItem`, Prompt 79) moved unchanged to `UGSItemPool::PickPrize`, with its rules
+    (`LegendaryOnlyChance`, `bFirstItemIsMovement`, `FirstItemChoices`: Dash, Extra Jump) now on DA_ItemPool instead of
+    DA_SlotMachineSettings. Every gambling game uses it; the slots draw the same numbers as before (`Items.SlotMachine`
+    passes unchanged apart from the call). The spot helpers moved to `AGSEventSpot` (`SortByLocation`, `TakeSpaced`).
+  - The Use input: `IGSUsable` (`Core/GSUsable.h`) with a registry, `UGSUseSubsystem`; `AGSPlayerController::TryUse` uses
+    the nearest usable thing in reach (flat distance), and each casino widget shows its prompt only while its own kind is
+    that nearest one. `IA_Use` has a gamepad button: D-pad up (`IMC_Default`); the screens close with it too.
+- **Where** (`AGSGameMode::PlaceBlackjackTables`, right after `PlaceSlotMachines` in `StartRun`): `TableCount` 3 tables on
+  event spots of `Quarter` Diamonds that no machine stands on (`AGSBlackjackTable::PickSpots`: sorted, then random on the
+  run stream, 40 m apart where the spots allow); the same seed gives the same three. They face the plaza.
+- **The table** (`AGSBlackjackTable`, `Casino/`; `BP_GSBlackjackTable`; `DA_BlackjackSettings` on BP_GSGameMode): Blender
+  placeholders in `Art/Blender/Casino.blend`: `SM_BlackjackTable` (a half-round table, green felt, a padded rail, wood
+  apron, chip tray and card shoe; 277 triangles) and `SM_BlackjackDealer` (a static dealer in a white shirt, black
+  waistcoat and red bow tie, 1.81 m, 240 triangles; a box blocks pawns, nothing can hurt him), an ice-white neon column
+  (`SM_SlotBeacon` with `MI_Blackjack_Neon`) with a turning diamond on top (`SM_BlackjackDiamond`, 30 triangles) and an
+  ice-white light. New materials `MI_Blackjack_Felt`, `_Rail`, `_Wood`, `_Chips`, `_Shirt`, `_Vest`, `_Hair`, `_Neon`
+  (the bow tie is `MI_House_Tie`).
+- **A deal** (`StartDeal` / `MakeMove`, rules in `Casino/GSBlackjack.h`): three stakes $150 / $400 / $1,000, +20% a deal
+  on that stake at that table only; a split or a double costs the deal's price again with no raise. A fresh 52-card deck
+  shuffled on the run stream each deal. Two cards each, the dealer's second face down; a natural on either side ends the
+  deal at once. Hit, Stand, Double (first two cards: one card, then it stands), Split (same rank, once per deal; each
+  hand gets its second card at once, hand 1's first; split aces get one card each and stand). The dealer draws to 17
+  and stands on every 17, soft included. A hand on 21 stands by itself.
+- **Payouts** (each hand on its own, `FinishDeal`): a win one item (a doubled win two, each rolled on its own), its
+  rarity the slot bet's roll at that stake (`SlotBetForRarity`, Luck included) raised one step; a natural (not after a
+  split) the item and twice the stake back; a push the stake back; a loss or bust nothing. Items through `PickPrize` and
+  `GrantItem` (source "Blackjack"). The cards never see Luck.
+- **The screen** (`UGSBlackjackWidget`, `UI/`, built in C++ like the slot machine's): the table, run cash, the dealer's
+  cards and total (the hole card face down until the hands are done), each hand with its cards, total, stake and what it
+  won, a marker on the hand being played, the moves (H / S / D / P, gamepad A / X / Y / RB; greyed out when not allowed
+  or not paid for) and the three stakes (1 / 2 / 3, gamepad D-pad left / down / right) with price and rarity shares. E,
+  Esc, gamepad B or D-pad up leaves, refused mid-deal ("Finish the hand first").
+- **Run stats and summary:** deals, cash staked (doubles and splits included), cash won (all cash paid back) and items
+  won (`RecordBlackjackStake` / `RecordBlackjackPayout`, `gs.Run.Stats`); WBP_RunSummary has a **Blackjack** row
+  (`BlackjackValue`) after Slot machines.
+- **Debug:** `gs.Blackjack.Show [0|1]` and `gs.Blackjack.Deck <cards>` (the next deal's cards first; also
+  `AGSBlackjackTable::SetNextDeckForTest` in tests).
+- **Test** `Casino.Blackjack` (five checks, see `docs/reference/tests.md`). Measured: three tables on Diamonds spots
+  beside two machines, the same for seed 8501 twice; a low win gave a Rare Dash (−$150, the stake $180 at that table
+  only); push ±0; bust −$216; a natural +$150 with an item; split aces −$360 with the 21 paid only its item; 8 8 split
+  with a double: two items and one, −$450; the dealer stood on A 6; 2,000 low wins Rare 70.5% / Epic 22.0% / Legendary
+  7.6%, no Common.
+- **Tests run:** `Casino.Blackjack`, the Items tests (4) and `Economy.RunCash`, while working and once before the commit:
+  all pass. `Items.SlotMachine` changed in one line: check 5 calls `UGSItemPool::PickPrize` (the pick moved; same check).
+- **PIE check** (the Strip, seed 635708060, god mode, round held): `gs.Blackjack.Show` listed tables at (19300, 9100),
+  (5200, 15400) and (10600, 1600) among 11 free Diamonds spots (the machines' Diamonds spot excluded). At Table 3 the
+  prompt showed within 2.5 m; E opened it and paused the game. With $6,000: low $150 (3 2 4 A = 20 against J 6 9, a
+  bust): the run's first item, a Legendary Dash; mid $400 (K K 20 against 17): an Epic Wall Run; high $1,000 (A 6,
+  doubled to 14 against 18): lost $2,000. Then `gs.Blackjack.Deck 8s 10h 8d 6c 3h 10s Kd Qc` and the low stake ($180):
+  split 8 8, doubled 11 to 21, stood on 18, the dealer drew to 26: a Rare Dash and a Rare Spiked Jacket for the doubled
+  hand and a Rare Momentum for the other ($720 staked). E mid-deal was refused; after the hand E closed it and unpaused.
+  Screenshots: `Saved/Screenshots/Prompt85/BlackjackTable.png` and `BlackjackScreen.png`.
+- **Decided here, to confirm:**
+  - The item pick's rules live on DA_ItemPool (the shared place), not on either game's settings.
+  - The Use input's gamepad button is D-pad up (A, B, X, Y and LB were taken); the prompts still say "[E]".
+  - A won item's rarity reads DA_SlotMachineSettings' bet weights (`SlotBetForRarity`), so the two can't drift apart.
+  - A hand on 21 stands by itself; a split deals both second cards at once (hand 1's first); a player natural ends the
+    deal without the dealer drawing; the dealer doesn't draw when every hand is bust; two naturals push (stake back, no
+    item).
+  - If no item can be given (every item at its limit), each missing prize pays the deal's price × 2 in run cash.
+  - "Cash won" counts all cash paid back (pushes and naturals' double stake).
+  - A deal can't be left; if the run ends under one (death can't happen while paused; a new run), it is dropped and its
+    stakes are lost.
+  - The tables face the plaza, 40 m apart where possible, Diamonds only (fewer free spots, fewer tables); the dealer is
+    a static mesh; the neon column's EmissiveStrength is 12 (white blooms more than the machines' green at 25).
+  - A test deck's cards are dealt first and removed once each from the fresh deck; repeats are allowed.
+

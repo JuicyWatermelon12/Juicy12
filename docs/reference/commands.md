@@ -35,6 +35,8 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.Poker.Show [0\|1]` | Prompt 87: mark the poker cards on the map (a 20 m cylinder in the quarter's colour with the card) and the hand-in places (30 m), and list them with their position and distance, then the hand and its name. No argument toggles. |
 | `gs.Poker.Give <card>` | Prompt 87: put a card into the poker hand (rank `A`, `2`–`10`, `J`, `Q`, `K` and suit `S` / `H` / `D` / `C`: `AS`, `10H`). Refused with a full hand or a card already held; the same card lying on the map is removed. |
 | `gs.Poker.HandIn` | Prompt 87: hand in a full poker hand now, anywhere: its prize (logged as `[poker]`), an empty hand and eight new cards. |
+| `gs.Roulette.Show` | Prompt 88: name the roulette pocket under the player ("17 black", or no pocket) with their distance from the wheel's centre and the next spin's price; during a spin also the time left, the lit pocket and the winner. |
+| `gs.Roulette.Spin [pocket]` | Prompt 88: start a roulette spin from anywhere, paid from run cash as at the post (refused while one runs, without the cash or with a screen open). `pocket` is the number on the wheel (0–36) and sets the winner. The result is logged as `[roulette]`. |
 | `gs.Run.AddCash <N>` | Prompt 77: add N to the local player's run cash (in a run only; banked when the run ends; not counted as cash earned). |
 | `gs.Profile.Reset` | Wipe the profile: delete the save file, cash 0. |
 | `gs.Profile.Save` | Save the profile now. |

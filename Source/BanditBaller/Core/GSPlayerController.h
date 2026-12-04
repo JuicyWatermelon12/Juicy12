@@ -20,6 +20,8 @@ class UGSBookieWidget;
 class AGSPokerCard;
 class AGSPokerHandIn;
 class UGSPokerWidget;
+class AGSRouletteWheel;
+class UGSRouletteWidget;
 class UUserWidget;
 
 /**
@@ -81,6 +83,9 @@ public:
 	/** Prompt 87: the poker prompts, the HUD hand and the swap and hand-in screens (local player; created at BeginPlay). */
 	UGSPokerWidget* GetPokerWidget() const { return PokerWidget; }
 
+	/** Prompt 88: the roulette prompt, spin tracker and result pop-up (local player; created at BeginPlay). */
+	UGSRouletteWidget* GetRouletteWidget() const { return RouletteWidget; }
+
 	/**
 	 * The Use input (E, gamepad D-pad up; Prompt 85): use the nearest usable thing in reach (UGSUseSubsystem::FindUsable: a
 	 * slot machine or a blackjack table). False if none is in reach or it was refused.
@@ -104,6 +109,9 @@ public:
 
 	/** Prompt 87: with a full hand, open the hand-in screen at Place (paused). False if refused. TODO(co-op). */
 	bool UsePokerHandIn(AGSPokerHandIn* Place);
+
+	/** Prompt 88: start a spin at Wheel (AGSGameMode::StartRouletteSpin; the game doesn't pause). False if refused. TODO(co-op). */
+	bool UseRouletteWheel(AGSRouletteWheel* Wheel);
 
 	/** The run summary after death (local player; null until ClientShowRunSummary). */
 	UGSRunSummaryWidget* GetRunSummaryWidget() const { return RunSummaryWidget; }
@@ -196,6 +204,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGSPokerWidget> PokerWidget;
+
+	/** Prompt 88: the roulette widget (UGSRouletteWidget builds its own layout). */
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UGSRouletteWidget> RouletteWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGSRouletteWidget> RouletteWidget;
 
 	/** Damage GE used by gs.Damage.Self and gs.KillAll (GE_Damage, SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Debug")

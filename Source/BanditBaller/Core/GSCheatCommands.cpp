@@ -32,6 +32,7 @@
 //   gs.Blackjack.Show [0|1] / gs.Blackjack.Deck <cards>  mark the blackjack tables / set the next deal's cards (Prompt 85)
 //   gs.Bookie.Show [0|1] / gs.Bookie.Take <easy|medium|hard> / gs.Bookie.Finish <win|lose>  the bookies (Prompt 86)
 //   gs.Poker.Show [0|1] / gs.Poker.Give <card> / gs.Poker.HandIn             the poker hand (Prompt 87)
+//   gs.Roulette.Show / gs.Roulette.Spin [pocket]        the roulette plaza (Prompt 88)
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -302,6 +303,18 @@ namespace GSCheats
 		TEXT("gs.Poker.HandIn"),
 		TEXT("Prompt 87: hand in a full poker hand now, anywhere (the prize, an empty hand, a new deal)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("PokerHandIn"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs RouletteShowCommand(
+		TEXT("gs.Roulette.Show"),
+		TEXT("Prompt 88: name the roulette pocket under the player, the wheel's next price and its spin."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("RouletteShow"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs RouletteSpinCommand(
+		TEXT("gs.Roulette.Spin"),
+		TEXT("Prompt 88: start a roulette spin from anywhere, paid from run cash as at the post. Usage: gs.Roulette.Spin [pocket] (the number on the wheel, 0-36, sets the winner)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("RouletteSpin"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

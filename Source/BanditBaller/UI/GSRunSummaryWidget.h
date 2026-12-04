@@ -70,6 +70,8 @@ public:
 	FText GetBookieText() const;
 	/** Prompt 87: "2 hands, best: Flush", or "None". */
 	FText GetPokerText() const;
+	/** Prompt 88: "2 spins, $2,200 staked, 3 items", or "None". */
+	FText GetRouletteText() const;
 	/** Prompt 79: the items held at the run's end, "Dash x3, Leech x1" (whole units: the total, else the grants), or "None". */
 	FText GetItemsText() const;
 	int32 GetUpgradeIconCount() const { return UpgradeIcons.Num(); }
@@ -150,6 +152,10 @@ protected:
 	/** Prompt 87: the poker hands this run (GetPokerText). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> PokerValue;
+
+	/** Prompt 88: the roulette spins this run (GetRouletteText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RouletteValue;
 
 	/** Prompt 79: the items held at the end (GetItemsText). */
 	UPROPERTY(meta = (BindWidgetOptional))

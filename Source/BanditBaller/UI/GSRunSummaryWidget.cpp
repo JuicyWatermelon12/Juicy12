@@ -172,6 +172,7 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(BlackjackValue, GetBlackjackText());
 	SetText(BookieValue, GetBookieText());
 	SetText(PokerValue, GetPokerText());
+	SetText(RouletteValue, GetRouletteText());
 	SetText(ItemsValue, GetItemsText());
 	RefreshUpgrades();
 }
@@ -453,4 +454,17 @@ FText UGSRunSummaryWidget::GetPokerText() const
 		: NSLOCTEXT("GSRunSummary", "Poker", "{0} hands, best: {1}");
 	return FText::Format(Format, FText::AsNumber(Stats->GetPokerHands()),
 		FText::FromString(GSPoker::GetHandName(static_cast<EGSPokerHand>(Stats->GetBestPokerHand()))));
+}
+
+FText UGSRunSummaryWidget::GetRouletteText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetRouletteSpins() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoRoulette", "None");
+	}
+	const FText Format = Stats->GetRouletteSpins() == 1 ? NSLOCTEXT("GSRunSummary", "RouletteOne", "{0} spin, ${1} staked, {2} items")
+		: NSLOCTEXT("GSRunSummary", "Roulette", "{0} spins, ${1} staked, {2} items");
+	return FText::Format(Format, FText::AsNumber(Stats->GetRouletteSpins()), FText::AsNumber(Stats->GetRouletteCashStaked()),
+		FText::AsNumber(Stats->GetRouletteItemsWon()));
 }

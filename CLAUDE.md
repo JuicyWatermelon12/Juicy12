@@ -31,8 +31,8 @@ light guards and automatic weapons; **gambling events in the run are the highlig
   suit (**Diamonds** NE, **Hearts** NW, **Clubs** SE, **Spades** SW), towers through the ceiling, low buildings with roof
   ramps, 52 event spots (`AGSEventSpot`). The 300 × 300 m `L_Town_Graybox` is only the automation tests' map.
 - **Events in a run**: they pay mostly in items. Built: the **slot machines** (Prompt 79), the **blackjack tables** in Diamonds
-  (Prompt 85), the **bookies** in Clubs (Prompt 86) and the **poker hand** (Prompt 87: cards across the map, handed in at
-  Hearts; see all four below). Planned: the roulette plaza. Every gambling game picks its prize items with `UGSItemPool::PickPrize` (the rules on
+  (Prompt 85), the **bookies** in Clubs (Prompt 86), the **poker hand** (Prompt 87: cards across the map, handed in at
+  Hearts) and the **roulette plaza** (Prompt 88: a real-time spin on the plaza's wheel; see all five below). Every gambling game picks its prize items with `UGSItemPool::PickPrize` (the rules on
   `DA_ItemPool`), and the Use input (E, gamepad D-pad up; `IGSUsable`, `UGSUseSubsystem`, `AGSPlayerController::TryUse`)
   uses the nearest usable thing in reach; a game's prompt shows only while it is that nearest one.
 - **Run:** PreRound (round 1's 3 s countdown) → Combat, where rounds roll over (a 10 s Breather after every 10th) … until
@@ -130,8 +130,7 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     cap from Blender, a violet neon column with a turning club). Talking to him within 2.5 m opens his screen
     (`UGSBookieWidget`, built in C++) and pauses the game (`ActiveBookie` on the PlayerState).
     - Three bets at once, easy / medium / hard: a Rare / Epic / Legendary item (`PickPrize`, rolled when his screen first
-      opens),  /  /     - `gs.Blackjack.Show`; `gs.Blackjack.Deck <cards>` / `SetNextDeckForTest` set the next deal's cards.
-,000 from run cash (+20% per bet at that bookie), three different challenges. Kept until one
+      opens), $150 / $400 / $1,000 from run cash (+20% per bet at that bookie), three different challenges. Kept until one
       is taken; rolled again when that bet is over.
     - A bet (`UGSBookieBetComponent` on the PlayerState; one at a time in the whole run): taking it closes the screen; it
       runs in game time (stops while paused) with a HUD tracker, hears the bettor's kills (`HandleKill`), hits that reach
@@ -154,11 +153,25 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       `PickPrize`; then an empty hand and eight new cards. Run stats and the run summary count hands and the best.
     - `gs.Poker.Show`, `gs.Poker.Give <card>`, `gs.Poker.HandIn`. The four casino screens share
       `AGSPlayerState::IsAnyCasinoScreenOpen` (one at a time).
+  - **The roulette plaza** (Prompt 88; `Casino/`, numbers in `DA_RouletteSettings`): the Strip's 40 m wheel (scenery,
+    `SM_RouletteWheel`) carries an `AGSRouletteWheel` (`BP_GSRouletteWheel`, placed on that mesh's actor by
+    `AGSGameMode::PlaceRouletteWheel` at `StartRun`; none on a map without it). It has a post with a glowing button
+    (`SM_RoulettePost`) on the hub, under a red neon column with a circling ball. It is played in real time: no screen,
+    no pause.
+    - "[E] Spin the wheel: $1,000" (run cash, +20% a spin, one spin at a time). The winner is rolled on the run stream at
+      once (every pocket equally likely, not shown).
+    - A light (`SM_RoulettePocketLight` and a point light) runs round the pockets for 10 s of game time, slowing, then
+      stops on the winner and flashes. A pause (a level-up, a casino screen) stops it. The HUD tracker shows the pocket
+      under the player (`UGSRouletteWidget`).
+    - The pocket under the player's feet (8–19.5 m out, at most 3 m up; `GetPocketUnder`) pays: on the winner five
+      Legendaries (instead of the colour win); on its colour three items, Epic or better (the slot High bet's weights
+      with Luck); anything else nothing (green pays only on green). Items come from `PickPrize`, with a result pop-up.
+    - Run stats and the run summary count spins, cash staked and items. `gs.Roulette.Show`, `gs.Roulette.Spin [pocket]`.
   - **Offers:** three cards (the first offer of a run has a weapon card); 3 rerolls plus one every 10 levels; 3 banishes
     per run (an owned weapon can't be banished); no skip; the game pauses; level-ups earned together are picked back to
     back.
-- **Current block: M2d** (Prompts 54–87 and on, before the market, M3): the House theme, Blender placeholders, the
-  enemies, roll-over rounds, the crowd, the Strip, then Prompt 70's design (71–83), the other gambling games, the
+- **Current block: M2d** (Prompts 54–88 and on, before the market, M3): the House theme, Blender placeholders, the
+  enemies, roll-over rounds, the crowd, the Strip, then Prompt 70's design (71–83), the other gambling games (84–88), the
   rebalance, the placeholder remake and the M2d checkpoint, whose income numbers set the M3 prices.
 
 **Names in code and on screen.** Code, asset, log and test names stay; the docs use the on-screen names.
@@ -209,19 +222,20 @@ Source/BanditBaller/
               marker; AI/Crowd/ the crowd (UGSCrowdSubsystem + settings)
   Economy/    enemy-drop pickups: cash, XP orbs, health orbs (actor, pool subsystem, settings)
   UI/         UMG C++ bases (HUD with the round-clear pop-up, run summary, ability icon, enemy health bar, upgrade
-              choice screen + card, upgrade icon, the slot machine, blackjack, bookie and poker prompts and screens, the bet tracker, the HUD poker hand)
+              choice screen + card, upgrade icon, the slot machine, blackjack, bookie and poker prompts and screens, the bet tracker, the HUD poker hand, the roulette prompt, tracker and pop-up)
   Tests/      GSGameplayTests.cpp (editor-only, PIE-based)
   Market/     hub actors (Start Run portal; shop later)
   Casino/     in-run gambling events: the slot machines (AGSSlotMachine + UGSSlotMachineSettings), the blackjack
               tables (AGSBlackjackTable + UGSBlackjackSettings, the rules in GSBlackjack.h), the bookies (AGSBookie +
               UGSBookieSettings, UGSBookieBetComponent, the challenges in GSBookieChallenge.h), the poker hand (AGSPokerCard,
-              AGSPokerHandIn, UGSPokerHandComponent, UGSPokerSettings, the hands in GSPoker.h)
+              AGSPokerHandIn, UGSPokerHandComponent, UGSPokerSettings, the hands in GSPoker.h), the roulette plaza
+              (AGSRouletteWheel + UGSRouletteSettings)
   Variant_*/  template sample code, reference only
 Content/BanditBaller/
   Core (framework BPs), Abilities (GA_/GE_/ability sets), Data (DA_/DT_ tuning), Enemies, Weapons, Input,
   UI (WBP_), Materials, Maps (L_Hub_Graybox, L_Strip_Graybox the run map, L_Town_Graybox the tests' map), Characters,
   Hub (hub actors: BP_GSStartRunPortal), Casino (run events: BP_GSSlotMachine, BP_GSBlackjackTable, BP_GSBookie,
-  BP_GSPokerCard, BP_GSPokerHandIn)
+  BP_GSPokerCard, BP_GSPokerHandIn, BP_GSRouletteWheel)
 Content/Art/Placeholders/  Blender placeholders: Characters, Props, Enemies, Weapons, City (the Strip's pieces),
                            Materials (M_LowPoly + MI_; Materials/Strip: the Strip's MI_Strip_* and M_StripNightSky)
 Content/Python/   init_unreal.py + banditballer_toolset/ (project MCP toolset; restart the editor after edits)
@@ -424,7 +438,7 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   cvars.
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[xp]`,
   `[profile]`, `[upgrade]`, `[item]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
-  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[blackjack]`, `[bookie]`, `[poker]`, `[jump]`, `[round]` one line per finished round).
+  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[blackjack]`, `[bookie]`, `[poker]`, `[roulette]`, `[jump]`, `[round]` one line per finished round).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub) and points
   Start Run at the town for the test; only `Map.StartRunPortal` and `Map.Strip` clear that and go to the Strip.
@@ -511,7 +525,7 @@ More on the editor, PIE and measuring: `docs/reference/environment.md`.
 - **Names:** meshes `SM_<Name>` / `SK_<Name>`, materials `MI_<Name>` (instances of `M_LowPoly`). A Blender material's
   name becomes the Unreal slot name (`Rubber`, `Top`, …).
 - **Folders:** Blender sources `Art/Blender/<Group>.blend`, one file per group (`Props.blend`, `LowPolyBody.blend`, the
-  per-enemy files, `HouseSecurity.blend`, `Strip.blend`, `CrowdBeatCop.blend`, `Casino.blend` (the slot machine, the blackjack table and dealer, the bookie's booth and figure, the poker card, suits and table), …; a new group's file is made by opening
+  per-enemy files, `HouseSecurity.blend`, `Strip.blend`, `CrowdBeatCop.blend`, `Casino.blend` (the slot machine, the blackjack table and dealer, the bookie's booth and figure, the poker card, suits and table, the roulette post, ball and pocket light), …; a new group's file is made by opening
   an existing one and saving it as the new file); exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal
   `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props, Enemies, Weapons or City, and
   `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.

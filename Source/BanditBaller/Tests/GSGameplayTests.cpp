@@ -146,6 +146,8 @@
 #include "GSPokerHandComponent.h"
 #include "GSPokerHandIn.h"
 #include "GSPokerSettings.h"
+#include "GSRouletteSettings.h"
+#include "GSRouletteWheel.h"
 #include "GSSlotMachineSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -25164,6 +25166,211 @@ bool FGSCasinoPokerHandTest::RunTest(const FString& Parameters)
 			bOpened && bHandedIn && Result.Hand == EGSPokerHand::FullHouse && bLegendaries && Result.Items.Num() == 2
 			&& GetPlayerItems()->GetRunGrants() == Grants + 2 && Hand->GetCards().IsEmpty() && NewCards.Num() == 8 && NewValues.Num() == 8 && bAllNew
 			&& Stats && Stats->GetPokerHands() == 1 && Stats->GetBestPokerHand() == static_cast<int32>(EGSPokerHand::FullHouse));
+	});
+	EndPIE();
+	return true;
+}
+
+namespace GSRouletteTests
+{
+	struct FRouletteState
+	{
+		TWeakObjectPtr<AGSRouletteWheel> Wheel;
+		int32 Grants = 0;
+		int32 SpinsBefore = 0;
+		FString Info;
+		bool bAllNothing = true;
+	};
+
+	AGSPlayerState* RouletteTestPS()
+	{
+		return GetPC()->GetPlayerState<AGSPlayerState>();
+	}
+
+	/** Hold the player still with their feet on the wheel at Location (flying: no fall, no push), so the pocket under them is exact. */
+	void PutPlayerOnWheel(const FVector& Location)
+	{
+		ACharacter* Player = GetPlayer();
+		Player->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+		Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+		Player->SetActorLocation(Location + FVector(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f), false, nullptr,
+			ETeleportType::TeleportPhysics);
+	}
+
+	/** Start a spin won by WinnerIndex with the player on StandAt; true if it started. */
+	bool StartRouletteTestSpin(FRouletteState& S, int32 WinnerIndex, const FVector& StandAt)
+	{
+		AGSRouletteWheel* Wheel = S.Wheel.Get();
+		if (!Wheel)
+		{
+			return false;
+		}
+		S.Grants = GetPlayerItems()->GetRunGrants();
+		S.SpinsBefore = Wheel->GetSpinsFinished();
+		PutPlayerOnWheel(StandAt);
+		return GetGameMode()->StartRouletteSpin(RouletteTestPS(), Wheel, WinnerIndex);
+	}
+
+	void WaitForRouletteStop(FAutomationTestBase* Test, TSharedRef<FRouletteState> S)
+	{
+		WaitUntil(Test, TEXT("the roulette spin to end"), [S]() { return !S->Wheel.IsValid() || S->Wheel->GetSpinsFinished() > S->SpinsBefore; }, 10.0);
+	}
+
+	FString DescribeRouletteResult(const AGSRouletteWheel& Wheel, const FGSRouletteResult& Result)
+	{
+		const UGSRouletteSettings* Settings = Wheel.GetSettings();
+		FString Items;
+		for (int32 i = 0; i < Result.Items.Num(); ++i)
+		{
+			Items += FString::Printf(TEXT("%s%s %s"), Items.IsEmpty() ? TEXT("") : TEXT(", "),
+				Result.Rarities.IsValidIndex(i) ? *UGSUpgradeData::GetRarityName(Result.Rarities[i]) : TEXT("?"), *GetNameSafe(Result.Items[i]));
+		}
+		return FString::Printf(TEXT("won by %s, stood on %s: %s%s"), *Settings->DescribePocket(Result.WinningPocket), *Settings->DescribePocket(Result.PlayerPocket),
+			Result.bJackpot ? TEXT("jackpot ") : Result.bColorWin ? TEXT("colour win ") : TEXT("nothing "), Items.IsEmpty() ? *FString::Printf(TEXT("(%s)"), *Result.Reason) : *Items);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoRouletteTest, "BanditBaller.Casino.Roulette", GSTests::TestFlags)
+bool FGSCasinoRouletteTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRouletteTests;
+	TSharedRef<FRouletteState> S = MakeShared<FRouletteState>();
+	BeginPIE(this);
+
+	// 1) A spin takes its price from run cash and raises it by 20%; a second spin can't start while one runs.
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// A short spin (the test's own copy of the settings; the town has no wheel, so the test puts one at the player's feet).
+		const UGSRouletteSettings* Base = GameMode->GetRouletteSettings();
+		UGSRouletteSettings* Settings = Base ? DuplicateObject<UGSRouletteSettings>(Base, GetTransientPackage()) : NewObject<UGSRouletteSettings>(GetTransientPackage());
+		Settings->SpinDuration = 1.f;
+		Settings->FlashDuration = 0.2f;
+		GameMode->SetRouletteSettingsOverride(Settings);
+		const FVector Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		S->Wheel = GameMode->PlaceRouletteWheelAt(FTransform(FRotator::ZeroRotator, Feet));
+		AGSRouletteWheel* Wheel = S->Wheel.Get();
+		AGSPlayerState* PS = RouletteTestPS();
+		PS->AddRunCash(20000, TEXT("Test"));
+		if (!TestNotNull(TEXT("a roulette wheel"), Wheel))
+		{
+			return;
+		}
+		const int32 CashBefore = PS->GetRunCash();
+		const int32 Price = Wheel->GetPrice();
+		const bool bStarted = StartRouletteTestSpin(*S, Settings->FindPocket(32), Wheel->GetPocketLocation(Settings->FindPocket(21))); // red wins, the player on 21 red
+		const int32 CashAfter = PS->GetRunCash();
+		const bool bSecond = GameMode->StartRouletteSpin(PS, Wheel);
+		const bool bInRange = Wheel->IsInUseRange(GetPlayer());
+		AddInfo(FString::Printf(TEXT("Run cash $%d -> $%d (price $%d), next price $%d; spinning %s; a second spin %s (cash $%d); usable while spinning %s"),
+			CashBefore, CashAfter, Price, Wheel->GetPrice(), Wheel->IsSpinning() ? TEXT("yes") : TEXT("no"), bSecond ? TEXT("started") : TEXT("refused"),
+			PS->GetRunCash(), bInRange ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) A spin takes its price from run cash and raises it by 20%; a second spin can't start while one runs"),
+			bStarted && Price == Settings->StartPrice && CashAfter == CashBefore - Price && Wheel->GetPrice() == Settings->GetRaisedPrice(Price)
+			&& Wheel->GetPrice() == FMath::RoundToInt(Price * 1.2f) && Wheel->IsSpinning() && !bSecond && PS->GetRunCash() == CashAfter && !bInRange);
+	});
+	WaitForRouletteStop(this, S);
+
+	// 2) On another pocket of the winning colour: three items, each Epic or better.
+	Step([this, S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		bool bEpic = Result.Rarities.Num() == 3;
+		for (const EGSUpgradeRarity Rarity : Result.Rarities) { bEpic &= Rarity >= EGSUpgradeRarity::Epic; }
+		AddInfo(FString::Printf(TEXT("%s; grants %d -> %d"), *DescribeRouletteResult(*Wheel, Result), S->Grants, GetPlayerItems()->GetRunGrants()));
+		TestTrue(TEXT("2) Standing on a pocket of the winning colour gives three items, each Epic or Legendary"),
+			Result.bColorWin && !Result.bJackpot && Result.Items.Num() == 3 && bEpic && Result.Cash == 0 && GetPlayerItems()->GetRunGrants() == S->Grants + 3);
+		// Next: black 17 wins, the player on it.
+		const UGSRouletteSettings* Settings = Wheel->GetSettings();
+		TestTrue(TEXT("the jackpot spin started"), StartRouletteTestSpin(*S, Settings->FindPocket(17), Wheel->GetPocketLocation(Settings->FindPocket(17), 0.8f)));
+	});
+	WaitForRouletteStop(this, S);
+
+	// 3) On the winning pocket: five Legendaries and no colour win.
+	Step([this, S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		bool bLegendary = Result.Rarities.Num() == 5;
+		for (const EGSUpgradeRarity Rarity : Result.Rarities) { bLegendary &= Rarity == EGSUpgradeRarity::Legendary; }
+		AddInfo(FString::Printf(TEXT("%s; grants %d -> %d"), *DescribeRouletteResult(*Wheel, Result), S->Grants, GetPlayerItems()->GetRunGrants()));
+		TestTrue(TEXT("3) Standing on the winning pocket gives five Legendaries and no colour win"),
+			Result.bJackpot && !Result.bColorWin && Result.Items.Num() == 5 && bLegendary && GetPlayerItems()->GetRunGrants() == S->Grants + 5);
+		// Next: red 32 wins, the player on black 15 (the other colour).
+		const UGSRouletteSettings* Settings = Wheel->GetSettings();
+		StartRouletteTestSpin(*S, Settings->FindPocket(32), Wheel->GetPocketLocation(Settings->FindPocket(15)));
+	});
+	WaitForRouletteStop(this, S);
+
+	// 4) On the other colour, on green when red wins, or off the wheel: nothing.
+	Step([S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		S->bAllNothing &= !Result.IsWin() && Result.Items.IsEmpty() && Result.PlayerPocket == Wheel->GetSettings()->FindPocket(15)
+			&& GetPlayerItems()->GetRunGrants() == S->Grants;
+		S->Info = TEXT("Black: ") + DescribeRouletteResult(*Wheel, Result);
+		// Red 19 wins, the player on green 0.
+		const UGSRouletteSettings* Settings = Wheel->GetSettings();
+		StartRouletteTestSpin(*S, Settings->FindPocket(19), Wheel->GetPocketLocation(Settings->FindPocket(0)));
+	});
+	WaitForRouletteStop(this, S);
+	Step([S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		S->bAllNothing &= !Result.IsWin() && Result.Items.IsEmpty() && Result.PlayerPocket == 0 && GetPlayerItems()->GetRunGrants() == S->Grants;
+		S->Info += TEXT("; green: ") + DescribeRouletteResult(*Wheel, Result);
+		// Red 32 wins, the player off the wheel (beyond the rim, then over a red pocket but 4 m up).
+		const FVector Rim = Wheel->GetPocketLocation(Wheel->GetSettings()->FindPocket(32), 1.f);
+		StartRouletteTestSpin(*S, Wheel->GetSettings()->FindPocket(32), Rim + (Rim - Wheel->GetActorLocation()).GetSafeNormal2D() * 300.f);
+	});
+	WaitForRouletteStop(this, S);
+	Step([this, S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		S->bAllNothing &= !Result.IsWin() && Result.Items.IsEmpty() && Result.PlayerPocket == INDEX_NONE && GetPlayerItems()->GetRunGrants() == S->Grants;
+		S->Info += TEXT("; off the wheel: ") + DescribeRouletteResult(*Wheel, Result);
+		// Too high over a pocket counts as off the wheel too (no spin needed: the pocket under the player).
+		const int32 Red = Wheel->GetSettings()->FindPocket(5);
+		PutPlayerOnWheel(Wheel->GetPocketLocation(Red) + FVector(0.f, 0.f, 400.f));
+		const int32 High = Wheel->GetPocketUnder(GetPlayer());
+		PutPlayerOnWheel(Wheel->GetPocketLocation(Red) + FVector(0.f, 0.f, 200.f));
+		const int32 Low = Wheel->GetPocketUnder(GetPlayer());
+		S->Info += FString::Printf(TEXT("; 4 m over 5 red: %s, 2 m over it: %s"), *Wheel->GetSettings()->DescribePocket(High), *Wheel->GetSettings()->DescribePocket(Low));
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		S->Info += FString::Printf(TEXT("; stats %d spins, $%d staked, %d items"), Stats ? Stats->GetRouletteSpins() : 0, Stats ? Stats->GetRouletteCashStaked() : 0,
+			Stats ? Stats->GetRouletteItemsWon() : 0);
+		AddInfo(S->Info);
+		TestTrue(TEXT("4) Standing on the other colour, on green when red wins, or off the wheel gives nothing"),
+			S->bAllNothing && High == INDEX_NONE && Low == Red);
+		GetPlayer()->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		GetGameMode()->SetRouletteSettingsOverride(nullptr);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
 	});
 	EndPIE();
 	return true;

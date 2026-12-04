@@ -246,6 +246,31 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   SM_BlackjackDealer 75 cm behind, a box blocks pawns; the column SM_SlotBeacon with MI_Poker_HandInNeon (orange,
   EmissiveStrength 20) 1.25 m behind, 16 m tall; the heart SM_PokerPipHearts ×10 at 16.9 m, turning 60°/s; an orange
   point light 8,000 with a 9 m radius.
+- **The roulette plaza** (Prompt 88; `DA_RouletteSettings` on BP_GSGameMode as `RouletteSettings`; `WheelClass`
+  BP_GSRouletteWheel, placed on the map's `WheelMesh` SM_RouletteWheel):
+  - Pockets: `PocketNumbers`, the European order (0, 32, 15, 19, …, 26); `RedNumbers`, the standard 18; the ring
+    `PocketInnerRadius` 8 m to `PocketOuterRadius` 19.5 m; the first pocket at `FirstPocketYaw` 0°, each next one at
+    360/37° × `PocketDirection` −1. The player counts with their feet at most `MaxPocketHeight` 3 m above the wheel.
+  - Use: within `UseRadius` 2.5 m and `UseHeight` 2.5 m of the centre.
+  - Price: `StartPrice` $1,000, +`PriceRaisePerSpin` 20% a spin (rounded).
+  - The spin: `SpinDuration` 10 s of game time, `SpinLaps` 4 whole laps plus the way to the winner, the light's position
+    1 − (1 − t)^`SlowdownPower` 3; the winner flashes for `FlashDuration` 4 s at `FlashRate` 4 a second.
+  - Prizes: on the winner `JackpotItems` 5 of `JackpotRarity` Legendary; on its colour `ColorWinItems` 3, each rolled at
+    DA_SlotMachineSettings' bet `ColorWinSlotBet` 2 (High: Epic 80 / Legendary 20, Luck included), at least
+    `ColorWinMinRarity` Epic; an item that can't be given pays the price × `NoItemStakeMultiplier` 1. The pop-up shows
+    for `ResultPopupTime` 6 s.
+  - The actor (`BP_GSRouletteWheel`):
+    - SM_RoulettePost: 0.63 m wide, 1.2 m tall, 126 triangles; `MI_Roulette_Post`, MI_Strip_Gold and
+      `MI_Roulette_Button` (red, EmissiveStrength 12). It stands 54 cm up on the hub, in a box (64 × 64 × 110 cm) that
+      blocks pawns.
+    - The column: SM_SlotBeacon with MI_Roulette_Neon (red, EmissiveStrength 20), scaled 1.5 × 1.5 × 1, from the
+      post's top, 14 cm behind its centre, 16 m tall.
+    - SM_RouletteBall: 0.5 m, 80 triangles, MI_Roulette_Ball (ivory, EmissiveStrength 2). It circles 1.1 m out at the
+      column's top, 120°/s (`BallTurnSpeed`).
+    - A red point light: 8,000 with a 9 m radius.
+    - The pocket light: SM_RoulettePocketLight, a 35 cm frame round one pocket (20 triangles, MI_Roulette_PocketLight,
+      EmissiveStrength 30), 5 cm up, plus a warm point light (`PocketLightIntensity` 200,000, a 15 m radius) 13.75 m out
+      and 3.5 m up.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color

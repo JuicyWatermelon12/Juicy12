@@ -178,6 +178,12 @@ public:
 	/** Prompt 87, gs.Poker.HandIn: hand in a full hand now (anywhere). */
 	static bool HandInPokerNow(AGSPlayerController* PC);
 
+	/** Prompt 88, gs.Roulette.Show: name the pocket under the player, the wheel's price and its spin. */
+	static void ShowRoulette(AGSPlayerController* PC);
+
+	/** Prompt 88, gs.Roulette.Spin [pocket]: start a spin from anywhere (paid as at the post); PocketNumber (the number on the wheel) sets the winner. */
+	static bool SpinRoulette(AGSPlayerController* PC, int32 PocketNumber = INDEX_NONE);
+
 	/** Log + screen PC's open offer, queued offers and rerolls left (gs.Upgrade.Offer / Choose / Reroll). */
 	static void PrintUpgradeOffer(AGSPlayerController* PC);
 

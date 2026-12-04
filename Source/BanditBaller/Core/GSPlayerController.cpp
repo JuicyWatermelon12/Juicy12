@@ -28,6 +28,8 @@
 #include "GSPokerHandIn.h"
 #include "GSPokerSettings.h"
 #include "GSPokerWidget.h"
+#include "GSRouletteWheel.h"
+#include "GSRouletteWidget.h"
 #include "GSUsable.h"
 #include "GSPlayerState.h"
 #include "HAL/IConsoleManager.h"
@@ -129,6 +131,12 @@ void AGSPlayerController::BeginPlay()
 		if (PokerWidget)
 		{
 			PokerWidget->AddToPlayerScreen(5);
+		}
+		// Prompt 88: the roulette prompt, spin tracker and result pop-up.
+		RouletteWidget = CreateWidget<UGSRouletteWidget>(this, RouletteWidgetClass ? RouletteWidgetClass.Get() : UGSRouletteWidget::StaticClass());
+		if (RouletteWidget)
+		{
+			RouletteWidget->AddToPlayerScreen(5);
 		}
 	}
 }
@@ -485,4 +493,12 @@ bool AGSPlayerController::UsePokerHandIn(AGSPokerHandIn* Place)
 		PokerWidget->OpenScreen();
 	}
 	return true;
+}
+
+bool AGSPlayerController::UseRouletteWheel(AGSRouletteWheel* Wheel)
+{
+	// Prompt 88: no screen, no pause; the spin runs in the world. TODO(co-op): a client needs a Server RPC here (M6).
+	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
+	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	return PS && Wheel && GameMode && GameMode->StartRouletteSpin(PS, Wheel);
 }

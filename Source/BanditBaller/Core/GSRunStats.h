@@ -207,6 +207,10 @@ public:
 	void RecordBookieResult(bool bWon);
 	/** Prompt 87: a poker hand was handed in (Hand: an EGSPokerHand value). */
 	void RecordPokerHandIn(int32 Hand);
+	/** Prompt 88: a roulette spin was paid for (its price). */
+	void RecordRouletteSpin(int32 Stake);
+	/** Prompt 88: a roulette spin ended and gave ItemsWon items (0 = nothing). */
+	void RecordRouletteResult(int32 ItemsWon);
 	/** Health the players removed from enemies, from Source (run total, by source, and that round by source). */
 	void AddDamageDealt(float Amount, EGSDamageSource Source = EGSDamageSource::Other, int32 Round = 0);
 	/** An enemy dropped a health orb (run and round). */
@@ -274,6 +278,11 @@ public:
 	/** Prompt 87: poker hands handed in this run and the best of them (an EGSPokerHand value; 0 = none) (TODO(co-op): not replicated). */
 	int32 GetPokerHands() const { return PokerHands; }
 	int32 GetBestPokerHand() const { return BestPokerHand; }
+
+	/** Prompt 88: roulette spins this run, the run cash staked on them and the items won (TODO(co-op): not replicated). */
+	int32 GetRouletteSpins() const { return RouletteSpins; }
+	int32 GetRouletteCashStaked() const { return RouletteCashStaked; }
+	int32 GetRouletteItemsWon() const { return RouletteItemsWon; }
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetDamageDealt() const { return DamageDealt; }
@@ -385,6 +394,11 @@ protected:
 	/** Prompt 87 (not replicated, TODO(co-op)). */
 	int32 PokerHands = 0;
 	int32 BestPokerHand = 0;
+
+	/** Prompt 88 (not replicated, TODO(co-op)). */
+	int32 RouletteSpins = 0;
+	int32 RouletteCashStaked = 0;
+	int32 RouletteItemsWon = 0;
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	float DamageDealt = 0.f;

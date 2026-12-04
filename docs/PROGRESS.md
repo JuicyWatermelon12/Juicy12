@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "The poker hand" (Prompt 87), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "The roulette plaza" (Prompt 88), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -24,16 +24,17 @@ Wall Kick (80), Wall Run (81), Momentum (82) and Trample (83): Prompt 70's desig
 keeps the speed it began with. Prompt 85 added the second gambling event, three blackjack tables a run in Diamonds (the
 item pick is now shared on DA_ItemPool; the Use input takes the nearest usable thing and has a gamepad button), and Prompt
 86 the third, two bookies a run in Clubs whose bets pay items for meeting a timed challenge, and Prompt 87 the fourth,
-a poker hand: eight cards across the Strip, five collected and handed in at Hearts for items. The game starts in the hub
+a poker hand: eight cards across the Strip, five collected and handed in at Hearts for items, and Prompt 88 the fifth and
+last, the roulette plaza: a spin in real time on the plaza's wheel that pays the pocket the player stands on when it
+stops. The gambling games are done. The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
-Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 87 ran the Casino and Items tests and `Economy.CashPickups` (all pass).
+Prompt 88 (the end of the gambling games): 111 of 111 pass (443 s), with no test broken by an earlier prompt.
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-- **Next** (Prompt 70's design is built): the last gambling game (the roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
+- **Next** (Prompt 70's design and the five gambling games are built): the rebalance (enemies retuned to the level pace; a balance report and damage rebalance; the casino prices and odds), remaking the
   older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
 - **Later, not in this block:** the Black Market sells starting movement items, a wider starting pull range, extra rerolls
   and banishes, and a grapple hook as a loadout gadget; Ground Slam maybe.
@@ -129,6 +130,15 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   pick-up, a swap or a hand-in; the screens' layouts are built in C++; the hand-in dealer is the blackjack dealer's mesh;
   a card can lie behind a car or a planter (spots are open ground, but the Strip's props were not checked against them);
   the prize numbers are the prompt's first pass; the prompt says "[E]" on a gamepad too.
+- **The roulette plaza (Prompt 88):**
+  - No sound and no ball on the wheel: the light is a frame and a point light that jump pocket to pocket.
+  - The wheel's pockets are flat, so standing on a fret between two pockets counts as the nearer pocket by angle.
+  - The light's pool is bright up close and can wash out the pocket's colour under it.
+  - The tracker and pop-up are this widget's own (not WBP_HUD). The pop-up can overlap the bookie's if both end at once.
+  - The price and the prizes are the prompt's first pass (no balance). The jackpot is 1 in 37 for a player who guesses
+    the pocket, so standing on a colour is the usual play.
+  - The crowd keeps attacking during the spin (by design), but the plaza has no cover.
+  - The prompt says "[E]" on a gamepad too. The post is not in the NavMesh (as the other events).
 - **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
@@ -193,82 +203,17 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   event uses; picked up only with E (never by touch or pull); at most five held, a sixth swaps one out (the dropped card
   stays there); two hand-in places in Hearts; prizes from high card (one Common) to a straight flush (two Legendaries),
   an ace high or low in a straight; after a hand-in, an empty hand and a new deal; no stake.
+- **The roulette plaza** (Prompt 88): the plaza's 40 m wheel, played in real time (no pause, the fight goes on); "[E] Spin
+  the wheel: $1,000" at its centre, +20% per spin, one spin at a time; the winner rolled on the run stream, every pocket
+  equally likely, not shown; a light runs round the pockets for about 10 s, slowing, and stops on it (the wheel doesn't
+  turn); the pocket under the player (up to 3 m up) pays: the winner itself five Legendaries (instead of the colour win),
+  another pocket of its colour three items of Epic or better (the slot High bet's weights with Luck), anything else
+  nothing (green pays only on green); a pause stops the spin.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 85 — Blackjack tables
-The second gambling event in a run, after the slot machines, and built the same way: placed on event spots on the run
-stream, used with E, the game paused while its screen is open, paid from run cash, prizes from DA_ItemPool.
-- **Shared first:**
-  - The item pick (`AGSSlotMachine::PickItem`, Prompt 79) moved unchanged to `UGSItemPool::PickPrize`, with its rules
-    (`LegendaryOnlyChance`, `bFirstItemIsMovement`, `FirstItemChoices`: Dash, Extra Jump) now on DA_ItemPool instead of
-    DA_SlotMachineSettings. Every gambling game uses it; the slots draw the same numbers as before (`Items.SlotMachine`
-    passes unchanged apart from the call). The spot helpers moved to `AGSEventSpot` (`SortByLocation`, `TakeSpaced`).
-  - The Use input: `IGSUsable` (`Core/GSUsable.h`) with a registry, `UGSUseSubsystem`; `AGSPlayerController::TryUse` uses
-    the nearest usable thing in reach (flat distance), and each casino widget shows its prompt only while its own kind is
-    that nearest one. `IA_Use` has a gamepad button: D-pad up (`IMC_Default`); the screens close with it too.
-- **Where** (`AGSGameMode::PlaceBlackjackTables`, right after `PlaceSlotMachines` in `StartRun`): `TableCount` 3 tables on
-  event spots of `Quarter` Diamonds that no machine stands on (`AGSBlackjackTable::PickSpots`: sorted, then random on the
-  run stream, 40 m apart where the spots allow); the same seed gives the same three. They face the plaza.
-- **The table** (`AGSBlackjackTable`, `Casino/`; `BP_GSBlackjackTable`; `DA_BlackjackSettings` on BP_GSGameMode): Blender
-  placeholders in `Art/Blender/Casino.blend`: `SM_BlackjackTable` (a half-round table, green felt, a padded rail, wood
-  apron, chip tray and card shoe; 277 triangles) and `SM_BlackjackDealer` (a static dealer in a white shirt, black
-  waistcoat and red bow tie, 1.81 m, 240 triangles; a box blocks pawns, nothing can hurt him), an ice-white neon column
-  (`SM_SlotBeacon` with `MI_Blackjack_Neon`) with a turning diamond on top (`SM_BlackjackDiamond`, 30 triangles) and an
-  ice-white light. New materials `MI_Blackjack_Felt`, `_Rail`, `_Wood`, `_Chips`, `_Shirt`, `_Vest`, `_Hair`, `_Neon`
-  (the bow tie is `MI_House_Tie`).
-- **A deal** (`StartDeal` / `MakeMove`, rules in `Casino/GSBlackjack.h`): three stakes $150 / $400 / $1,000, +20% a deal
-  on that stake at that table only; a split or a double costs the deal's price again with no raise. A fresh 52-card deck
-  shuffled on the run stream each deal. Two cards each, the dealer's second face down; a natural on either side ends the
-  deal at once. Hit, Stand, Double (first two cards: one card, then it stands), Split (same rank, once per deal; each
-  hand gets its second card at once, hand 1's first; split aces get one card each and stand). The dealer draws to 17
-  and stands on every 17, soft included. A hand on 21 stands by itself.
-- **Payouts** (each hand on its own, `FinishDeal`): a win one item (a doubled win two, each rolled on its own), its
-  rarity the slot bet's roll at that stake (`SlotBetForRarity`, Luck included) raised one step; a natural (not after a
-  split) the item and twice the stake back; a push the stake back; a loss or bust nothing. Items through `PickPrize` and
-  `GrantItem` (source "Blackjack"). The cards never see Luck.
-- **The screen** (`UGSBlackjackWidget`, `UI/`, built in C++ like the slot machine's): the table, run cash, the dealer's
-  cards and total (the hole card face down until the hands are done), each hand with its cards, total, stake and what it
-  won, a marker on the hand being played, the moves (H / S / D / P, gamepad A / X / Y / RB; greyed out when not allowed
-  or not paid for) and the three stakes (1 / 2 / 3, gamepad D-pad left / down / right) with price and rarity shares. E,
-  Esc, gamepad B or D-pad up leaves, refused mid-deal ("Finish the hand first").
-- **Run stats and summary:** deals, cash staked (doubles and splits included), cash won (all cash paid back) and items
-  won (`RecordBlackjackStake` / `RecordBlackjackPayout`, `gs.Run.Stats`); WBP_RunSummary has a **Blackjack** row
-  (`BlackjackValue`) after Slot machines.
-- **Debug:** `gs.Blackjack.Show [0|1]` and `gs.Blackjack.Deck <cards>` (the next deal's cards first; also
-  `AGSBlackjackTable::SetNextDeckForTest` in tests).
-- **Test** `Casino.Blackjack` (five checks, see `docs/reference/tests.md`). Measured: three tables on Diamonds spots
-  beside two machines, the same for seed 8501 twice; a low win gave a Rare Dash (−$150, the stake $180 at that table
-  only); push ±0; bust −$216; a natural +$150 with an item; split aces −$360 with the 21 paid only its item; 8 8 split
-  with a double: two items and one, −$450; the dealer stood on A 6; 2,000 low wins Rare 70.5% / Epic 22.0% / Legendary
-  7.6%, no Common.
-- **Tests run:** `Casino.Blackjack`, the Items tests (4) and `Economy.RunCash`, while working and once before the commit:
-  all pass. `Items.SlotMachine` changed in one line: check 5 calls `UGSItemPool::PickPrize` (the pick moved; same check).
-- **PIE check** (the Strip, seed 635708060, god mode, round held): `gs.Blackjack.Show` listed tables at (19300, 9100),
-  (5200, 15400) and (10600, 1600) among 11 free Diamonds spots (the machines' Diamonds spot excluded). At Table 3 the
-  prompt showed within 2.5 m; E opened it and paused the game. With $6,000: low $150 (3 2 4 A = 20 against J 6 9, a
-  bust): the run's first item, a Legendary Dash; mid $400 (K K 20 against 17): an Epic Wall Run; high $1,000 (A 6,
-  doubled to 14 against 18): lost $2,000. Then `gs.Blackjack.Deck 8s 10h 8d 6c 3h 10s Kd Qc` and the low stake ($180):
-  split 8 8, doubled 11 to 21, stood on 18, the dealer drew to 26: a Rare Dash and a Rare Spiked Jacket for the doubled
-  hand and a Rare Momentum for the other ($720 staked). E mid-deal was refused; after the hand E closed it and unpaused.
-  Screenshots: `Saved/Screenshots/Prompt85/BlackjackTable.png` and `BlackjackScreen.png`.
-- **Decided here, to confirm:**
-  - The item pick's rules live on DA_ItemPool (the shared place), not on either game's settings.
-  - The Use input's gamepad button is D-pad up (A, B, X, Y and LB were taken); the prompts still say "[E]".
-  - A won item's rarity reads DA_SlotMachineSettings' bet weights (`SlotBetForRarity`), so the two can't drift apart.
-  - A hand on 21 stands by itself; a split deals both second cards at once (hand 1's first); a player natural ends the
-    deal without the dealer drawing; the dealer doesn't draw when every hand is bust; two naturals push (stake back, no
-    item).
-  - If no item can be given (every item at its limit), each missing prize pays the deal's price × 2 in run cash.
-  - "Cash won" counts all cash paid back (pushes and naturals' double stake).
-  - A deal can't be left; if the run ends under one (death can't happen while paused; a new run), it is dropped and its
-    stakes are lost.
-  - The tables face the plaza, 40 m apart where possible, Diamonds only (fewer free spots, fewer tables); the dealer is
-    a static mesh; the neon column's EmissiveStrength is 12 (white blooms more than the machines' green at 25).
-  - A test deck's cards are dealt first and removed once each from the fresh deck; repeats are allowed.
 
 ### Prompt 86 — The bookie
 The third gambling event in a run, after the slot machines and the blackjack tables, on their pattern: event spots, the
@@ -385,3 +330,88 @@ Hearts for a prize. No stake. It follows the other events (event spots, the run 
   - The hand-in dealer is the blackjack dealer's mesh reused; the hand-in heart is the hearts pip scaled ×10.
   - A card's rank is a text component (not a mesh), and it is the default lit text material, so it reads darker than the
     glowing card face at night.
+
+### Prompt 88 — The roulette plaza
+The fifth and last gambling event in a run: the Strip's 40 m roulette wheel (scenery since Prompt 67) becomes a game
+played in real time. The game never pauses for it and the fight goes on. It follows the other events (E, run cash, the
+run stream, the shared item pick).
+- **Where** (`AGSGameMode::PlaceRouletteWheel`, at `StartRun` after the poker deal): the bet (`AGSRouletteWheel`,
+  `BP_GSRouletteWheel`; `DA_RouletteSettings` on BP_GSGameMode) goes on the map's static mesh actor showing the settings'
+  `WheelMesh` (`SM_RouletteWheel`), at its place and yaw. A map without the wheel has no roulette (the town; tests place one
+  with `PlaceRouletteWheelAt`). Placing rolls nothing, so the other events' seeds are unchanged.
+- **The post** (Blender, `Casino.blend`): `SM_RoulettePost` (a black octagonal post with gold trim and a red glowing dome
+  button, 1.2 m, 126 triangles) on the wheel's hub. A red neon column (`SM_SlotBeacon` with `MI_Roulette_Neon`) rises from it,
+  with an ivory ball (`SM_RouletteBall`, 80 triangles) circling its top, and a red light. New materials `MI_Roulette_Post`,
+  `_Button`, `_Neon`, `_Ball` and `_PocketLight`.
+- **A spin** (`AGSGameMode::StartRouletteSpin` → `AGSRouletteWheel::StartSpin`):
+  - "[E] Spin the wheel: $1,000" shows within 2.5 m of the post; it is greyed with "not enough run cash" when you can't pay.
+  - The price comes from run cash and rises 20% per spin. One spin at a time; the post isn't usable while one runs.
+  - The winning pocket is rolled on the run stream at once (every pocket equally likely) and isn't shown.
+  - A light runs round the pockets for `SpinDuration` 10 s of game time, fast at first and slowing (position
+    1 − (1 − t)³ over 4 laps plus the way to the winner), and stops on the winner. The light is `SM_RoulettePocketLight`, a
+    glowing frame round one pocket, plus a point light, turned to the lit pocket. The winner flashes for 4 s.
+  - The wheel itself doesn't turn. A level-up or another event's screen pauses the spin with the rest of the game (the
+    actor ticks in game time).
+  - The HUD shows a tracker at the top middle: "ROULETTE / Stand on red or black", the pocket under the player
+    ("You: 32 RED" or "You: off the wheel") and the time left.
+- **The pockets** (`DA_RouletteSettings`):
+  - The 37 numbers in the European order, the first centred on the wheel's +X, each next one 360/37° further at a
+    smaller yaw (as `SM_RouletteWheel` was modelled).
+  - The ring runs 8 to 19.5 m from the centre. The player's pocket is the one under their feet, at most 3 m above the
+    wheel. The hub, the wooden cone, beyond the rim or higher is no pocket.
+- **Payouts** (`FinishSpin`, items by `UGSItemPool::PickPrize` and `GrantItem`, source "Roulette"):
+  - On the winning pocket: five Legendary items (the jackpot), in place of the colour win.
+  - On another pocket of the winning colour: three items, each rolled at DA_SlotMachineSettings' High bet weights with
+    Luck (Epic 80 / Legendary 20), never below Epic.
+  - Anywhere else: nothing. When green wins, only standing on green wins.
+  - A pop-up (6 s, real time) shows the winning pocket and what it gave, or "NOTHING (you were on 4 red / off the wheel)".
+- **Run stats and summary:** spins, cash staked and items won (`RecordRouletteSpin` / `RecordRouletteResult`, `gs.Run.Stats`).
+  WBP_RunSummary has a **Roulette** row (`RouletteValue`) after Poker.
+- **Debug:**
+  - `gs.Roulette.Show` names the pocket under the player, the next price and a running spin (the lit pocket and the winner).
+  - `gs.Roulette.Spin [pocket]` starts a spin from anywhere, paid as at the post; the pocket is the number on the wheel and
+    sets the winner.
+- **Test** `Casino.Roulette` (four checks, see `docs/reference/tests.md`), on a wheel it places at the player's feet in the
+  town with 1 s spins. Measured:
+  - A spin took $1,000 (run cash $20,000 → $19,000), the next cost $1,200, and a second spin while one ran was refused.
+  - 32 red won with the player on 21 red: an Epic Dash, an Epic Powder Keg and an Epic Piercing Rounds.
+  - 17 black won with the player on 17: five Legendaries (Second Wind, Trample ×2, Piercing Rounds ×2), no colour win.
+  - Each of these gave nothing: 32 red winning with the player on 15 black, 19 red with the player on 0 green, 32 red
+    with the player 3 m beyond the rim.
+  - 4 m over 5 red is no pocket; 2 m over it is 5 red.
+  - Stats: 5 spins, $7,442 staked, 8 items.
+- **Tests run:** `Casino.Roulette` while working. Before the commit the **full suite** (this prompt ends the gambling games)
+  ran: **111 of 111 pass** (443 s). No test changed: none was broken by an earlier prompt.
+- **PIE check** (the Strip, god mode, round held):
+  - The bet stood on the plaza wheel at (0, 0). Standing where the code puts 17, the printed 17 black was under the player
+    (seen from above), so the pocket order and direction match the model.
+  - At the post: "[E] Spin the wheel: $1,000". E took $1,000; on 32 red the tracker read "You: 32 RED, 8.5 s left" while
+    the light ran round.
+  - It stopped on 8 black: "8 BLACK — NOTHING (you were on 32 red)".
+  - E again ($1,200) and off the wheel at 25 m: 0 green won, "NOTHING (you were off the wheel)", and the green pocket
+    flashed.
+  - `gs.Roulette.Spin 32` with the player on 21 red: "32 RED — RED WINS! EPIC DASH, EPIC LEECH, EPIC LEECH".
+  - An earlier random spin on 32 red stopped on 36 red and gave three Epics.
+  - Run stats counted the spins and the cash. The light's pool was first too dim from across the wheel; the point light
+    was raised to 200,000 (radius 15 m).
+  - Screenshot: `Saved/Screenshots/Prompt88/RouletteLight.png`.
+- **Decided here, to confirm:**
+  - The bet sits on whatever static mesh actor shows `SM_RouletteWheel` and takes its place and yaw, so the scenery and
+    `Tools/Strip/build_strip.py` are unchanged.
+  - The post stands on the hub dome. The spin is started within 2.5 m of the wheel's centre; the post blocks pawns; the
+    column rises from the back of the post's top (the button glows at its front).
+  - The light jumps pocket to pocket (a chase light): 4 laps plus the way to the winner over 10 s, slowing as
+    1 − (1 − t)³.
+  - The light is a glowing frame round the pocket (the pocket's colour stays visible) and a point light above it. It shows
+    only during a spin and the 4 s of flashing, then goes out until the next spin.
+  - A new spin may start while the last winner still flashes.
+  - "On a pocket" means the feet (capsule bottom) between 8 and 19.5 m from the centre and up to 3 m above the wheel.
+    Jumping counts if under 3 m.
+  - Only the player who paid is paid (single player; `TODO(co-op)`). A dead bettor gets nothing; a new run removes the
+    wheel and drops its spin (the stake is lost).
+  - The colour win's items roll the slot High bet's weights (Epic 80 / Legendary 20, Luck on both), clamped to at least
+    Epic in case those weights change.
+  - A prize item that can't be given (every item at its limit) pays the spin's price in run cash per item.
+  - Starting a spin is refused while a casino screen or a level-up offer is open, or after death.
+  - The HUD tracker sits at the top middle under the round banner, with a live "You: 17 BLACK" line. The result pop-up
+    sits in the upper middle, below the bookie's.
