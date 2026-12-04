@@ -11,21 +11,23 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Items" (Prompt 78), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Slot machines" (Prompt 79), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
 specials), the Strip as the run map, the pistol start with its animations, and from Prompt 70's design slide-hop chains
 and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards (74), Fire Rate / Projectile Count /
-Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77) and items (78: the seven abilities moved off the cards onto items, plus Spiked Jacket; `gs.Item.Grant` until the slot machines). The game starts in the hub (`L_Hub_Graybox`); the Start Run portal
-opens the Strip (`L_Strip_Graybox`); the automation tests play in `L_Town_Graybox`. Death shows the run summary, then
-returns to the hub. The build is clean. Prompt 78 ran the Items, Upgrades and Abilities tests and the 13 other tests whose grants changed (all pass); the last full suite ran in Prompt 66e (89 of 90; tests outside the areas run since Prompt 72 may stall on the
-level-up pause, see Open issues).
+Size on every weapon (75), Raise the Stakes (76), run cash with banking at the run's end (77), items (78: the seven
+abilities moved off the cards onto items, plus Spiked Jacket) and the slot machines (79: five a run on the Strip, the
+first gambling event and the only source of items; they end the cards-and-items block). The game starts in the hub
+(`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
+`L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
+Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
+(Prompt 77's run cash).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-79. **Slot machines** on the Strip's event spots (the 2026-11-24 design; not written into these docs yet).
 80. **Wall Kick.** 81. **Wall Run.** 82. **Momentum.** 83. **Trample.**
 - **Then** the other gambling games (blackjack in Diamonds, bookies in Clubs, the poker hand handed in in Hearts, the
   roulette plaza), the rebalance (enemies retuned to the level pace; a balance report and damage rebalance), remaking the
@@ -41,8 +43,8 @@ Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; th
 
 The full list as it stood after Prompt 76 (with fixed and obsolete items) is in `docs/progress/archive-status-76.md`.
 - **Tests and the level-up pause (since Prompt 72):** a full enemy's XP orb can level the player up, and a level-up
-  pauses the game. Tests outside the areas run since then that collect XP orbs and wait on game time may stall; the next
-  full suite will show which. Fix: XPGain 0 in a test that doesn't check XP, take the offers (`PickAllUpgradeOffers`),
+  pauses the game. The full suite of Prompt 79 found one test that stalled on it (`Camera.Presets`, fixed); a new test that
+  collects XP orbs and waits on game time needs the same fix: XPGain 0 in a test that doesn't check XP, take the offers (`PickAllUpgradeOffers`),
   or `OverrideXPCurveForTest` (Prompt 76).
 - **Flaky tests:** `Run.GameOver` failed once in a full suite (66e) and `Balance.TimeToKill` / `Upgrades.LoadedDice` once
   each on a missed first shot; all pass alone.
@@ -79,9 +81,14 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
 - **UI and feedback:** placeholder icons; no sound or animation on the choice screen, round banners, run summary, combo
   or crits; damage by source and health orbs aren't in the run summary; the Second Wind banner can overlap LEVEL UP!; the
   `[round] … died` line misses the killing blow's damage; the PreRound countdown reaches 0 under `gs.Round.Pause`.
-- **Items (Prompt 78):** only `gs.Item.Grant` gives them until the slot machines (79); "the first item of a run is Dash or
-  Extra Jump" is for the slot machines to do; the run summary lists no items; item icons are the placeholder like the
-  cards'; Spiked Jacket answers a ranged hit at any distance and has no hit effect of its own.
+- **Items (Prompt 78):** item icons are the placeholder like the cards'; Spiked Jacket answers a ranged hit at any
+  distance and has no hit effect of its own.
+- **Slot machines (Prompt 79):** no sound or animation beyond the text reels (the reels' suits are the font's emoji
+  hearts and clubs); the screen's layout is built in C++ (no WBP to restyle in the designer yet); the Use input has no
+  gamepad button; machines block pawns but are not in the NavMesh (full enemies bump round them; the crowd's grid is
+  built after they stand, so guards walk round them); the prices and odds are the prompt's first pass (no balance yet);
+  slot cash won is not counted as "cash earned" (it is listed apart on the run summary); in PIE, Esc may stop the session
+  before the screen sees it (use E).
 - **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
@@ -113,59 +120,14 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Floating Shield** blocks aren't damage taken; **Second Wind**'s saving hit is.
 - **Items** (Prompt 78): the seven abilities are items, never on a card (no Legendary ability roll); items reuse the
   upgrade data and effects; limits on the total (Dash and Extra Jump 12); Second Wind only as Legendary; Spiked Jacket.
-- **Still open:** more `DA_LevelRewards` entries; the slot-machine design (2026-11-24) is to be written into the docs.
+- **Slot machines** (Prompt 79): five a run on the Strip's event spots (one per suit quarter); three bets from run cash ($150 /
+  $400 / $1,000, +20% a spin on that machine); 18% cash back, a little nothing, the rest an item (rarity by bet, Luck on
+  the rarer weights only); the first item of a run is Dash or Extra Jump; the game pauses on the machine's screen.
+- **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 67c — Slim what every session loads
-Docs only; no code changed and no tests run. CLAUDE.md imports docs/PROGRESS.md, and it had grown to 794 KB and 8,193
-lines, all of it loaded into every session before any work.
-- **docs/PROGRESS.md** keeps only the current state: where it stands, Next up, the open issues (the fixed and obsolete
-  ones left out, the rest shortened), Decided (user) in short, and the last three prompts' entries (75, 76 and this one).
-  Its first lines say what each prompt updates.
-- **docs/progress/** takes everything older, unchanged and in order. One file would be 700 KB, so it is split by block:
-  `archive.md` (an index, the old header, **The game** as it read after Prompt 76 and the step table, which prompts keep
-  adding to), `archive-m0-m2.md`, `archive-m2b-m2c.md` (with the last four weapons), `archive-m2d-1.md` (54–61j),
-  `archive-m2d-2.md` (62–74; entries leaving PROGRESS.md go to its end) and `archive-status-76.md` (Known issues, Next up
-  with its history, Decided (user) and "Later — thousands of enemies" as they stood after Prompt 76).
-- **docs/reference/** takes the reference tables, unchanged: `tests.md`, `tuning.md`, `commands.md`, and also `gas.md`
-  (the GAS reference), `environment.md` (the environment gotchas from Known issues) and `coop.md` (Later — co-op (M6)).
-  A prompt that changes one updates it.
-- **CLAUDE.md** imports only the short PROGRESS.md and has a "Where to look" list (read on demand, never with @). It was
-  shortened from 640 to 449 lines (59.8 → 41.0 KB): the game summary without the per-prompt history and the per-enemy
-  details (they are in the archive and tuning.md), the police and city names, the old M2b / M2c story, the crowd's build
-  notes and the measuring how-to (now `docs/reference/environment.md`). Every rule that still applies is kept; the
-  testing rules now name `docs/reference/tests.md`.
-- **Nothing lost:** every non-blank line of the old file (7,786, counted with repeats, headings compared without their
-  `#`) is in the new PROGRESS.md, the archive or a reference file (checked by sorting and comparing the lines).
-
-  | File | Lines | Size |
-  |---|---|---|
-  | old docs/PROGRESS.md | 8,193 | 794 KB |
-  | docs/PROGRESS.md (new) | 289 | 25 KB |
-  | docs/progress/archive.md | 233 | 41 KB |
-  | docs/progress/archive-m0-m2.md | 1,267 | 95 KB |
-  | docs/progress/archive-m2b-m2c.md | 2,045 | 170 KB |
-  | docs/progress/archive-m2d-1.md | 1,786 | 150 KB |
-  | docs/progress/archive-m2d-2.md | 1,347 | 122 KB |
-  | docs/progress/archive-status-76.md | 826 | 69 KB |
-  | docs/reference/tests.md | 117 | 77 KB |
-  | docs/reference/tuning.md | 236 | 24 KB |
-  | docs/reference/commands.md | 77 | 14 KB |
-  | docs/reference/gas.md | 109 | 18 KB |
-  | docs/reference/environment.md | 59 | 5 KB |
-  | docs/reference/coop.md | 41 | 3 KB |
-
-- **What a new session loads:** CLAUDE.md (41 KB) and the docs/PROGRESS.md it imports (25 KB), plus the user's
-  memory index (under 1 KB): about 66 KB, against about 855 KB before (CLAUDE.md 60 KB + PROGRESS.md 794 KB).
-- **Decided here, to confirm:**
-  - The archive is split by block (five parts and an index) rather than one 700 KB file.
-  - The GAS reference, the environment gotchas and the co-op plan got reference files of their own (the prompt named
-    three reference files; these three were reference tables in the old file too).
-  - The step table stays in the archive index (`docs/progress/archive.md`), where each prompt adds its row.
-  - "The last three prompts" counts this one: 75, 76 and 67c; Prompt 74 moved to the archive.
 
 ### Prompt 77 — Run cash and banked cash
 Cash is split in two: a run has its own cash, and what is left goes to the bank when the run ends.
@@ -298,3 +260,79 @@ with `gs.Item.Grant`) and never appears on a level-up card.
     shrinks still sets it off for the full amount. It uses `DA_CombatSettings.BlastDamageEffect` (GE_Damage).
   - The run summary lists no items yet (not asked).
   - `AbilityRarityWeights` stay in DA_UpgradePool and the Ability category stays in the enum, both unused.
+
+### Prompt 79 — Slot machines
+The first gambling event in a run and, for now, the only source of items. The full suite ran (it ends the cards-and-items
+block).
+- **Where** (`AGSGameMode::PlaceSlotMachines`, called by `StartRun` right after the run stream is seeded, before the crowd's
+  grid): `MachineCount` 5 machines on the map's `AGSEventSpot` markers, picked by `AGSSlotMachine::PickSpots` on the run
+  stream. One in each suit quarter first (Diamonds, Hearts, Clubs, Spades), the fifth anywhere (the plaza too). Each is
+  random among the spots at least `MinSpacing` 80 m from those already picked, or the farthest spot if none is. The spots
+  are sorted by position first, so the same seed gives the same five. A new run (or `gs.Run.Seed`) removes the old ones.
+  A machine stands on the ground under its spot and faces the plaza. The town has no event spots, so tests get no machines
+  unless they place spots.
+- **The machine** (`AGSSlotMachine`, `Casino/`; `BP_GSSlotMachine` in `/Game/BanditBaller/Casino/`): a Blender placeholder
+  `SM_SlotMachine` (`Art/Blender/Casino.blend`, a new group file; 0.61 × 0.68 × 1.74 m, 276 triangles: House-red cabinet,
+  gold trim, three glowing reels, a glowing panel and buttons, a lever, a green neon topper), a 16 m green neon column
+  `SM_SlotBeacon` (20 triangles, scaled to 50 cm wide) with a turning gold coin `SM_SlotCoin` on top (140 triangles), a
+  green point light, and box collision that blocks pawns. Materials `MI_Slot_Cabinet`, `_Trim`, `_Dark`, `_Screen`, `_Reel`,
+  `_Neon` (instances of `M_LowPoly`). Each machine keeps its own three bet prices.
+- **Using one:** within `UseRadius` 2.5 m (and 2 m in height) "[E] Play the slot machine" shows low on the screen. The Use input
+  (`IA_Use`, E in `IMC_Default`, `AGSCharacter::UseAction` → `AGSPlayerController::TryUseSlotMachine`) opens it:
+  `AGSGameMode::OpenSlotMachine` records the machine on the PlayerState (`ActiveSlotMachine`) and pauses the game (the
+  level-up pause, `UpdateUpgradeChoicePause`, now also holds while a machine is open). E or Esc closes it; during a spin the
+  first press stops the reels at the result. It stays open for any number of spins. Death or a new run closes it.
+- **The screen** (`UGSSlotMachineWidget`, `UI/`, on screen from the start at Z 5, between the HUD and the choice screen; its
+  layout is built in C++): the machine, run cash, three reels, the last result and three bet buttons (price, odds: item /
+  cash / nothing and the rarity shares with the player's Luck). A bet the player can't afford is greyed out. A spin (a
+  button or 1 / 2 / 3) is paid and rolled at once; the reels spin `SpinDuration` 1.5 s in real time (stopping one by one)
+  and then show the result: $ $ $ cash, 7 7 7 a jackpot, a suit by the item's rarity (♣ ♦ ♥ ♠), a mix for nothing.
+- **A spin** (`AGSSlotMachine::Spin`; numbers in `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`):
+  - The price comes from run cash (`TrySpendRunCash`; refused, nothing changes, if it can't); that bet's price on that
+    machine rises 20%, rounded to whole dollars (150 → 180 → 216).
+  - One roll for the outcome: cash back 18% (the bet × a random 1.25–2.5; one cash win in 20 a jackpot of ×5; paid with
+    `AddRunCash`), nothing 2% / 1% / 0.25% (low / mid / high), an item the rest.
+  - An item's rarity from the bet's weights (low 70 / 22 / 7 / 1, mid 35 / 40 / 20 / 5, high 0 / 0 / 80 / 20); Luck
+    multiplies Rare, Epic and Legendary by (1 + Luck), as on cards. Luck never changes the three chances above.
+  - The item (`AGSSlotMachine::PickItem`): every item of DA_ItemPool that `CanGrantItem` accepts at that rarity, equally
+    likely; on a Legendary, one time in four (`LegendaryOnlyChance`) a Legendary-only item (Second Wind). The run's first
+    item (`UGSItemComponent::GetRunGrants` 0) is a movement item (Dash or Extra Jump), even odds, at the rolled rarity.
+    Given with `GrantItem` (source "SlotMachine").
+  - Every roll is on the run stream. Logged as `[slots]` lines.
+- **Run stats and summary:** `UGSRunStats` counts slot spins, the cash they took, the cash they paid back and the items
+  (`RecordSlotSpin`; not replicated, `TODO(co-op)`), also in `gs.Run.Stats`. WBP_RunSummary has two new rows: **Items**
+  (`ItemsValue`: the items held at the end, "Dash x3, Leech x1", the total for whole units, else the grants) after
+  Weapons, and **Slot machines** (`SlotsValue`: "6 spins, $2,400 bet, $560 won", or "None") after Cash spent.
+- **Debug:** `gs.Slots.Show [0|1]` (a tall cylinder in the quarter's colour over each machine with its number, quarter and
+  prices; lists them with their distance) and `gs.Slots.Spin <low|mid|high> [N]` (spins at the nearest machine, any
+  distance, without the screen).
+- **Test** `Items.SlotMachine` (five checks, see `docs/reference/tests.md`). Measured: 5 machines on the test's 10 spots,
+  every quarter, the closest two 100 m apart, seed 7901 twice the same five (7902 different); run cash −$150 for the spin,
+  the low bet 150 → 180 → 216 with mid, high and the other machine unchanged; 4,000 spins per bet: low item 80.4% / cash
+  17.7% / nothing 1.90%, rarities 69.5 / 22.8 / 6.4 / 1.3; mid 81.8 / 17.2 / 0.93, 34.7 / 40.1 / 19.9 / 5.3; high 81.8 /
+  18.0 / 0.17, 0 / 0 / 81.5 / 18.5; five runs' first items all Dash or Extra Jump; Dash and Extra Jump at 12: 3,000 picks
+  and 40 real spins never gave them.
+- **Full suite** (`StartsWith:BanditBaller`): first run 99 of 101. Fixed, then 101 of 101 (405 s):
+  - `Camera.Presets`: since Prompt 72 an XP orb it picks up levels the player up and the pause stalled its game-time waits
+    (311 s of time-outs). It now sets XPGain 0 (it checks no XP).
+  - `Map.StartRunPortal`: since Prompt 77 the tests' `GetPlayerCash()` is run cash in a run (0 on arrival), so "cash kept
+    across the map change" compared run cash with the bank. It now reads the profile, as its label says.
+- **PIE check** (the Strip, god mode, seed 79079): `gs.Slots.Show` listed the five (Diamonds, Hearts, Clubs, Spades, the
+  plaza). From the plaza the green beacon showed over the roofs 109 m off; walking to Machine 2 (Hearts) showed the prompt;
+  E opened the screen and paused the game. With $6,000: the low bet gave the run's first item, Extra Jump (Common); the
+  middle an Epic Floating Shield (+2); the high an Epic Spiked Jacket; the prices became $180 / $480 / $1,200 and run cash
+  $4,450. E closed it (unpaused). The two shields then blocked a `gs.Damage.Self`; after death the summary read "Items:
+  Extra Jump x1, Floating Shield x2, Spiked Jacket x1" and "Slot machines: 3 spins, $1,550 bet, $0 won". Screenshots:
+  `Saved/Screenshots/Prompt79/SlotMachine.png` (the machine) and `SlotScreen.png` (its screen).
+- **Decided here, to confirm:**
+  - A spin is paid, rolled and given at once; the reels are only a show (closing mid-spin keeps the win). The game stays
+    paused while the screen is open, like a level-up; a machine can't be opened while a level-up offer is open.
+  - If no item can be given (every item at its limit), the spin pays a cash win instead (bet × 1.25–2.5).
+  - "The first item of a run" is the first item granted in the run from any source (`GetRunGrants`), so after a
+    `gs.Item.Grant` the slots roll normally.
+  - Slot cash won goes to run cash but not to "Cash earned" (kills and round bonuses only); the summary lists it apart.
+  - The machines face the plaza; the fifth may share a quarter with another (the plaza is not required); in the town
+    (no event spots) there are none.
+  - The screen's layout is built in C++ (no WBP_SlotMachine); the Use input is E only (no gamepad button yet).
+  - The beacon is a green neon column 16 m tall with a turning gold coin (green is no quarter's colour); the machine is
+    1.74 m tall with its topper.

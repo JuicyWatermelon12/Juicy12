@@ -1467,3 +1467,52 @@ One new stat boost that changes the rounds.
     from round 30 a +100% round takes about twice as long to arrive in full.
   - The specials budget follows the bigger crowd with no limit of its own, so `MaxGeneratedEnemies` 150 (a round's
     purchase cap) can now be reached: round 30 at +100% bought 114 specials.
+
+### Prompt 67c — Slim what every session loads
+Docs only; no code changed and no tests run. CLAUDE.md imports docs/PROGRESS.md, and it had grown to 794 KB and 8,193
+lines, all of it loaded into every session before any work.
+- **docs/PROGRESS.md** keeps only the current state: where it stands, Next up, the open issues (the fixed and obsolete
+  ones left out, the rest shortened), Decided (user) in short, and the last three prompts' entries (75, 76 and this one).
+  Its first lines say what each prompt updates.
+- **docs/progress/** takes everything older, unchanged and in order. One file would be 700 KB, so it is split by block:
+  `archive.md` (an index, the old header, **The game** as it read after Prompt 76 and the step table, which prompts keep
+  adding to), `archive-m0-m2.md`, `archive-m2b-m2c.md` (with the last four weapons), `archive-m2d-1.md` (54–61j),
+  `archive-m2d-2.md` (62–74; entries leaving PROGRESS.md go to its end) and `archive-status-76.md` (Known issues, Next up
+  with its history, Decided (user) and "Later — thousands of enemies" as they stood after Prompt 76).
+- **docs/reference/** takes the reference tables, unchanged: `tests.md`, `tuning.md`, `commands.md`, and also `gas.md`
+  (the GAS reference), `environment.md` (the environment gotchas from Known issues) and `coop.md` (Later — co-op (M6)).
+  A prompt that changes one updates it.
+- **CLAUDE.md** imports only the short PROGRESS.md and has a "Where to look" list (read on demand, never with @). It was
+  shortened from 640 to 449 lines (59.8 → 41.0 KB): the game summary without the per-prompt history and the per-enemy
+  details (they are in the archive and tuning.md), the police and city names, the old M2b / M2c story, the crowd's build
+  notes and the measuring how-to (now `docs/reference/environment.md`). Every rule that still applies is kept; the
+  testing rules now name `docs/reference/tests.md`.
+- **Nothing lost:** every non-blank line of the old file (7,786, counted with repeats, headings compared without their
+  `#`) is in the new PROGRESS.md, the archive or a reference file (checked by sorting and comparing the lines).
+
+  | File | Lines | Size |
+  |---|---|---|
+  | old docs/PROGRESS.md | 8,193 | 794 KB |
+  | docs/PROGRESS.md (new) | 289 | 25 KB |
+  | docs/progress/archive.md | 233 | 41 KB |
+  | docs/progress/archive-m0-m2.md | 1,267 | 95 KB |
+  | docs/progress/archive-m2b-m2c.md | 2,045 | 170 KB |
+  | docs/progress/archive-m2d-1.md | 1,786 | 150 KB |
+  | docs/progress/archive-m2d-2.md | 1,347 | 122 KB |
+  | docs/progress/archive-status-76.md | 826 | 69 KB |
+  | docs/reference/tests.md | 117 | 77 KB |
+  | docs/reference/tuning.md | 236 | 24 KB |
+  | docs/reference/commands.md | 77 | 14 KB |
+  | docs/reference/gas.md | 109 | 18 KB |
+  | docs/reference/environment.md | 59 | 5 KB |
+  | docs/reference/coop.md | 41 | 3 KB |
+
+- **What a new session loads:** CLAUDE.md (41 KB) and the docs/PROGRESS.md it imports (25 KB), plus the user's
+  memory index (under 1 KB): about 66 KB, against about 855 KB before (CLAUDE.md 60 KB + PROGRESS.md 794 KB).
+- **Decided here, to confirm:**
+  - The archive is split by block (five parts and an index) rather than one 700 KB file.
+  - The GAS reference, the environment gotchas and the co-op plan got reference files of their own (the prompt named
+    three reference files; these three were reference tables in the old file too).
+  - The step table stays in the archive index (`docs/progress/archive.md`), where each prompt adds its row.
+  - "The last three prompts" counts this one: 75, 76 and 67c; Prompt 74 moved to the archive.
+

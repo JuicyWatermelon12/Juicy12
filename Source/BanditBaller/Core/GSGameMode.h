@@ -29,6 +29,9 @@ class UGSXPCurve;
 class UGSLevelRewards;
 class UGSUpgradePool;
 class UGSItemPool;
+class UGSSlotMachineSettings;
+class AGSSlotMachine;
+struct FGSSlotResult;
 class AGSPlayerState;
 class AGSPlayerState;
 class UGameplayEffect;
@@ -401,9 +404,37 @@ public:
 	/** Debug (gs.Upgrade.Offer): queue an offer for Player as a level-up would, without the level. */
 	void QueueUpgradeOfferForDebug(AGSPlayerState* Player);
 
+	// --- Slot machines (Prompt 79) ---
+
+	/** The slot machines' settings (DA_SlotMachineSettings, or the test override); null = no machines. */
+	const UGSSlotMachineSettings* GetSlotMachineSettings() const { return SlotMachineSettingsOverride ? SlotMachineSettingsOverride.Get() : SlotMachineSettings.Get(); }
+
+	/** Tests: use Settings instead of DA_SlotMachineSettings until cleared (nullptr). */
+	void SetSlotMachineSettingsOverride(const UGSSlotMachineSettings* Settings) { SlotMachineSettingsOverride = Settings; }
+
 	/**
-	 * Pause the game while any player has an open upgrade offer, unpause when none is left (called by
-	 * UGSUpgradeComponent on every offer change). Only undoes a pause it made itself.
+	 * Remove the last run's machines and put this run's on the map's event spots (AGSSlotMachine::PickSpots on the run
+	 * stream: one in each suit quarter, the rest anywhere, MinSpacing apart where possible). StartRun calls it right after
+	 * seeding the stream, so the same seed gives the same machines. A map without event spots gets none.
+	 */
+	void PlaceSlotMachines();
+
+	/** Player opens Machine's screen (in range, alive, not in GameOver): the game pauses until CloseSlotMachine. */
+	bool OpenSlotMachine(AGSPlayerState* Player, AGSSlotMachine* Machine);
+
+	/** Player's machine screen closes (the game unpauses unless something else holds it). */
+	void CloseSlotMachine(AGSPlayerState* Player);
+
+	/** One spin of BetIndex at Player's open machine (AGSSlotMachine::Spin). False if none is open or it was refused. */
+	bool SpinSlotMachine(AGSPlayerState* Player, int32 BetIndex, FGSSlotResult& OutResult);
+
+	/** True while any player has a machine's screen open. */
+	bool IsAnySlotMachineOpen() const;
+
+	/**
+	 * Pause the game while any player has an open upgrade offer or a slot machine's screen open (Prompt 79), unpause when
+	 * none is left (called by UGSUpgradeComponent on every offer change and by Open/CloseSlotMachine). Only undoes a pause it
+	 * made itself.
 	 */
 	void UpdateUpgradeChoicePause();
 
@@ -508,6 +539,13 @@ protected:
 	/** Prompt 78: the items a run can win (DA_ItemPool). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")
 	TObjectPtr<UGSItemPool> ItemPool;
+
+	/** Prompt 79: the slot machines (DA_SlotMachineSettings). */
+	UPROPERTY(EditDefaultsOnly, Category = "Casino")
+	TObjectPtr<UGSSlotMachineSettings> SlotMachineSettings;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UGSSlotMachineSettings> SlotMachineSettingsOverride;
 
 	/** Pause the game while an upgrade is being chosen (design rule; the choice screen relies on it). */
 	UPROPERTY(EditDefaultsOnly, Category = "Progression")

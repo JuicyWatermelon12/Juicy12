@@ -12,6 +12,7 @@
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
 #include "GSInputConfig.h"
+#include "GSPlayerController.h"
 #include "GSMovementAbilitySettings.h"
 #include "GSMovementSettings.h"
 #include "GSPlayerState.h"
@@ -429,6 +430,11 @@ void AGSCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompone
 		EIC->BindAction(ShoulderSwapAction, ETriggerEvent::Started, this, &AGSCharacter::OnShoulderSwap);
 	}
 
+	if (UseAction)
+	{
+		EIC->BindAction(UseAction, ETriggerEvent::Started, this, &AGSCharacter::OnUse);
+	}
+
 	if (InputConfig)
 	{
 		for (const FGSInputAction& Entry : InputConfig->AbilityInputActions)
@@ -490,6 +496,14 @@ void AGSCharacter::OnAimCompleted()
 void AGSCharacter::OnShoulderSwap()
 {
 	ShoulderSide = -ShoulderSide;
+}
+
+void AGSCharacter::OnUse()
+{
+	if (AGSPlayerController* PC = Cast<AGSPlayerController>(GetController()))
+	{
+		PC->TryUseSlotMachine(); // Prompt 79: the only usable thing so far
+	}
 }
 
 // ---------------------------------------------------------------------------

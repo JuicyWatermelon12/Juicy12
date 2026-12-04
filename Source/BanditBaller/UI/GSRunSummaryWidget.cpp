@@ -8,6 +8,7 @@
 #include "Components/WrapBoxSlot.h"
 #include "Engine/World.h"
 #include "GSGameState.h"
+#include "GSItemComponent.h"
 #include "GSPlayerController.h"
 #include "GSPlayerState.h"
 #include "GSProfileSubsystem.h"
@@ -166,6 +167,8 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(RunTimeValue, GetRunTimeText());
 	SetText(SeedValue, GetSeedText());
 	SetText(WeaponsValue, GetWeaponsText());
+	SetText(SlotsValue, GetSlotsText());
+	SetText(ItemsValue, GetItemsText());
 	RefreshUpgrades();
 }
 
@@ -381,4 +384,33 @@ FText UGSRunSummaryWidget::GetWeaponsText() const
 		}
 	}
 	return Names.IsEmpty() ? NSLOCTEXT("GSRunSummary", "NoWeapons", "None") : FText::Join(FText::FromString(TEXT(", ")), Names);
+}
+
+FText UGSRunSummaryWidget::GetSlotsText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetSlotSpins() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoSlots", "None");
+	}
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Slots", "{0} spins, ${1} bet, ${2} won"),
+		FText::AsNumber(Stats->GetSlotSpins()), FText::AsNumber(Stats->GetSlotCashSpent()), FText::AsNumber(Stats->GetSlotCashWon()));
+}
+
+FText UGSRunSummaryWidget::GetItemsText() const
+{
+	TArray<FText> Parts;
+	const AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+	if (const UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr) // TODO(co-op): the server's copy
+	{
+		for (const FGSUpgradeStack& Stack : Items->GetItems())
+		{
+			if (Stack.Upgrade && Stack.Stacks > 0)
+			{
+				const int32 Count = Stack.Upgrade->bWholeUnits ? FMath::RoundToInt(Stack.TotalValue) : Stack.Stacks;
+				Parts.Add(FText::Format(NSLOCTEXT("GSRunSummary", "ItemCount", "{0} x{1}"), Stack.Upgrade->DisplayName, FText::AsNumber(Count)));
+			}
+		}
+	}
+	return Parts.IsEmpty() ? NSLOCTEXT("GSRunSummary", "NoItems", "None") : FText::Join(FText::FromString(TEXT(", ")), Parts);
 }

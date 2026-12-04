@@ -62,6 +62,10 @@ public:
 	FText GetUpgradesText() const;
 	/** "Floating Gun, Razor Cards" in the order they were picked, or "None". */
 	FText GetWeaponsText() const;
+	/** Prompt 79: "6 spins, $2,400 bet, $560 won" or "None". */
+	FText GetSlotsText() const;
+	/** Prompt 79: the items held at the run's end, "Dash x3, Leech x1" (whole units: the total, else the grants), or "None". */
+	FText GetItemsText() const;
 	int32 GetUpgradeIconCount() const { return UpgradeIcons.Num(); }
 	UGSUpgradeIconWidget* GetUpgradeIcon(int32 Index) const { return UpgradeIcons.IsValidIndex(Index) ? UpgradeIcons[Index] : nullptr; }
 
@@ -124,6 +128,14 @@ protected:
 	/** The weapons held ("Floating Gun", or "None"). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> WeaponsValue;
+
+	/** Prompt 79: the slot machines this run (GetSlotsText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SlotsValue;
+
+	/** Prompt 79: the items held at the end (GetItemsText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ItemsValue;
 
 	/** "Return to Market" (non-focusable; keys are handled here). */
 	UPROPERTY(meta = (BindWidgetOptional))

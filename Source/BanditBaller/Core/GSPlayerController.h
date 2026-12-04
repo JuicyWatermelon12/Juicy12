@@ -11,6 +11,7 @@ class UGameplayEffect;
 class UGSHUDWidget;
 class UGSUpgradeChoiceWidget;
 class UGSRunSummaryWidget;
+class UGSSlotMachineWidget;
 class UUserWidget;
 
 /**
@@ -59,6 +60,15 @@ public:
 
 	/** The level-up choice screen (local player; created at BeginPlay, shows itself when an offer opens). */
 	UGSUpgradeChoiceWidget* GetUpgradeChoiceWidget() const { return UpgradeChoiceWidget; }
+
+	/** Prompt 79: the slot machine prompt and screen (local player; created at BeginPlay). */
+	UGSSlotMachineWidget* GetSlotMachineWidget() const { return SlotMachineWidget; }
+
+	/**
+	 * Prompt 79, the Use input (E): open the slot machine in reach (AGSGameMode::OpenSlotMachine pauses the game) and show its
+	 * screen. False if none is in reach or it was refused. TODO(co-op): calls the GameMode directly.
+	 */
+	bool TryUseSlotMachine();
 
 	/** The run summary after death (local player; null until ClientShowRunSummary). */
 	UGSRunSummaryWidget* GetRunSummaryWidget() const { return RunSummaryWidget; }
@@ -123,6 +133,13 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UGSUpgradeChoiceWidget> UpgradeChoiceWidget;
+
+	/** Prompt 79: the slot machine prompt and screen (UGSSlotMachineWidget builds its own layout; a WBP child may restyle it). */
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UGSSlotMachineWidget> SlotMachineWidgetClass;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UGSSlotMachineWidget> SlotMachineWidget;
 
 	/** Damage GE used by gs.Damage.Self and gs.KillAll (GE_Damage, SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Debug")

@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSPlayerState.h"
+#include "GSSlotMachine.h"
 #include "GSAbilitySystemComponent.h"
 #include "GSAttributeSet.h"
 #include "BanditBaller.h"
@@ -117,4 +118,13 @@ void AGSPlayerState::ResetRunCash()
 	{
 		OnRunCashChanged.Broadcast(0, -Old);
 	}
+}
+AGSSlotMachine* AGSPlayerState::GetActiveSlotMachine() const
+{
+	return ActiveSlotMachine.Get();
+}
+
+void AGSPlayerState::SetActiveSlotMachine(AGSSlotMachine* Machine)
+{
+	ActiveSlotMachine = Machine;
 }

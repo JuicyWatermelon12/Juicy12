@@ -11,6 +11,9 @@
 #include "GSPlayerState.h"
 #include "GSItemComponent.h"
 #include "GSItemPool.h"
+#include "GSSlotMachine.h"
+#include "GSSlotMachineSettings.h"
+#include "GSEventSpot.h"
 #include "GSTarget.h"
 #include "GSRoundSettings.h"
 #include "GSEnemyCharacter.h"
@@ -509,7 +512,8 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 	}
 
 	// TODO(co-op): M6 shows the other players who is choosing while the party is paused.
-	const bool bWantPause = bPauseDuringUpgradeChoice && bAnyOfferOpen;
+	// Prompt 79: an open slot machine screen pauses the game too (always).
+	const bool bWantPause = (bPauseDuringUpgradeChoice && bAnyOfferOpen) || IsAnySlotMachineOpen();
 	if (bWantPause == bPausedForUpgradeChoice)
 	{
 		return;
@@ -523,7 +527,8 @@ void AGSGameMode::UpdateUpgradeChoicePause()
 		UGameplayStatics::SetGamePaused(this, false);
 		bPausedForUpgradeChoice = false;
 	}
-	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] Game %s for the upgrade choice."), bPausedForUpgradeChoice ? TEXT("paused") : TEXT("unpaused"));
+	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] Game %s for the upgrade choice%s."), bPausedForUpgradeChoice ? TEXT("paused") : TEXT("unpaused"),
+		IsAnySlotMachineOpen() ? TEXT(" / a slot machine") : TEXT(""));
 }
 
 void AGSGameMode::SetPlayerLevelForDebug(AGSPlayerState* Player, int32 Level)
@@ -985,6 +990,9 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 			}
 		}
 	}
+	// Prompt 79: this run's slot machines (first rolls on the fresh stream, so the same seed gives the same five), placed
+	// before the crowd's grid is built.
+	PlaceSlotMachines();
 	// The light cops don't outlive a run (Prompt 61g); the crowd's grid is built now (Prompt 61h: not in the frame round 1
 	// starts, ~130 ms in the town).
 	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this))
@@ -1023,6 +1031,10 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 			if (UGSUpgradeComponent* Upgrades = GSPS ? GSPS->GetUpgradeComponent() : nullptr)
 			{
 				Upgrades->DropOffers(TEXT("run over"));
+			}
+			if (AGSPlayerState* MutablePS = Cast<AGSPlayerState>(PS))
+			{
+				CloseSlotMachine(MutablePS); // Prompt 79: no spins after the run
 			}
 		}
 	}
@@ -1567,4 +1579,118 @@ void AGSGameMode::TickRegen()
 			ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Slot machines (Prompt 79)
+// ---------------------------------------------------------------------------
+
+void AGSGameMode::PlaceSlotMachines()
+{
+	UWorld* World = GetWorld();
+	// The last run's machines go (their screens close first).
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			if (AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS); GSPS && GSPS->GetActiveSlotMachine())
+			{
+				CloseSlotMachine(GSPS);
+			}
+		}
+	}
+	for (AGSSlotMachine* Old : AGSSlotMachine::GetAll(World))
+	{
+		Old->Destroy();
+	}
+
+	const UGSSlotMachineSettings* Settings = GetSlotMachineSettings();
+	const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+	if (!Settings || !Settings->MachineClass || Settings->MachineCount <= 0 || Spots.IsEmpty())
+	{
+		return; // no settings, or a map without event spots (the hub, the tests' town)
+	}
+	const TArray<AGSEventSpot*> Picked = AGSSlotMachine::PickSpots(Spots, RunStream, Settings->MachineCount, Settings->MinSpacing);
+	FString Placed;
+	for (int32 i = 0; i < Picked.Num(); ++i)
+	{
+		const AGSEventSpot* Spot = Picked[i];
+		FVector Location = Spot->GetActorLocation();
+		// Stand on the ground under the spot (spots sit on flat open ground).
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSSlotMachineGround), false);
+		if (World->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 300.f), Location - FVector(0.f, 0.f, 500.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			Location = Hit.ImpactPoint;
+		}
+		// Face the plaza (the map's centre); a spot in the middle keeps its own facing.
+		const FVector ToCentre = FVector(-Location.X, -Location.Y, 0.f);
+		const FRotator Rotation = ToCentre.SizeSquared() > FMath::Square(500.f) ? ToCentre.Rotation() : Spot->GetActorRotation();
+		AGSSlotMachine* Machine = World->SpawnActorDeferred<AGSSlotMachine>(Settings->MachineClass, FTransform(Rotation, Location), nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Machine)
+		{
+			continue;
+		}
+		Machine->InitMachine(Settings, Spot, i + 1);
+		Machine->FinishSpawning(FTransform(Rotation, Location));
+		Placed += FString::Printf(TEXT("%s%s at (%.0f, %.0f)"), Placed.IsEmpty() ? TEXT("") : TEXT(", "), *Machine->Describe(), Location.X, Location.Y);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[slots] %d slot machine(s) on %d event spots: %s"), Picked.Num(), Spots.Num(), *Placed);
+}
+
+bool AGSGameMode::OpenSlotMachine(AGSPlayerState* Player, AGSSlotMachine* Machine)
+{
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	const AController* Controller = Player ? Player->GetOwningController() : nullptr;
+	const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr;
+	const UGSHealthComponent* Health = UGSHealthComponent::FindHealthComponent(Pawn);
+	if (!Player || !IsValid(Machine) || !Pawn || (Health && Health->IsDead()) || !Machine->IsInUseRange(Pawn)
+		|| (GS && GS->GetRoundPhase() == EGSRoundPhase::GameOver) || Player->GetActiveSlotMachine())
+	{
+		return false;
+	}
+	const UGSUpgradeComponent* Upgrades = Player->GetUpgradeComponent();
+	if (Upgrades && Upgrades->HasOpenOffer())
+	{
+		return false; // the level-up pick comes first
+	}
+	Player->SetActiveSlotMachine(Machine);
+	UE_LOG(LogBanditBaller, Log, TEXT("[slots] %s opened %s (run cash $%d)."), *Player->GetName(), *Machine->Describe(), Player->GetRunCash());
+	UpdateUpgradeChoicePause();
+	return true;
+}
+
+void AGSGameMode::CloseSlotMachine(AGSPlayerState* Player)
+{
+	if (!Player || !Player->GetActiveSlotMachine())
+	{
+		return;
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[slots] %s closed %s."), *Player->GetName(), *Player->GetActiveSlotMachine()->Describe());
+	Player->SetActiveSlotMachine(nullptr);
+	UpdateUpgradeChoicePause();
+}
+
+bool AGSGameMode::SpinSlotMachine(AGSPlayerState* Player, int32 BetIndex, FGSSlotResult& OutResult)
+{
+	AGSSlotMachine* Machine = Player ? Player->GetActiveSlotMachine() : nullptr;
+	return Machine && Machine->Spin(Player, BetIndex, OutResult);
+}
+
+bool AGSGameMode::IsAnySlotMachineOpen() const
+{
+	if (const AGSGameState* GS = GetGameState<AGSGameState>())
+	{
+		for (APlayerState* PS : GS->PlayerArray)
+		{
+			const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
+			if (GSPS && GSPS->GetActiveSlotMachine())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }

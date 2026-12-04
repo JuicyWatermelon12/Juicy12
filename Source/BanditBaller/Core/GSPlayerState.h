@@ -111,6 +111,10 @@ public:
 
 	FGSOnRunCashChanged OnRunCashChanged;
 
+	// --- Prompt 79: the slot machine whose screen is open (run state; set only by AGSGameMode::Open/CloseSlotMachine) ---
+	class AGSSlotMachine* GetActiveSlotMachine() const;
+	void SetActiveSlotMachine(class AGSSlotMachine* Machine);
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities")
 	TObjectPtr<UGSAbilitySystemComponent> AbilitySystemComponent;
@@ -148,4 +152,6 @@ private:
 	int32 RunCash = 0;
 	bool bRunCashBanked = false;
 	int32 RunCashBanked = 0;
+
+	TWeakObjectPtr<class AGSSlotMachine> ActiveSlotMachine;
 };

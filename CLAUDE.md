@@ -30,8 +30,9 @@ light guards and automatic weapons; **gambling events in the run are the highlig
   crossing at a round plaza with a roulette wheel (the run starts beside it), four quarters with their own colour and
   suit (**Diamonds** NE, **Hearts** NW, **Clubs** SE, **Spades** SW), towers through the ceiling, low buildings with roof
   ramps, 52 event spots (`AGSEventSpot`). The 300 × 300 m `L_Town_Graybox` is only the automation tests' map.
-- **Events in a run** (planned): they pay mostly in items. Slot machines everywhere; blackjack in Diamonds; bookies in
-  Clubs; a poker hand collected across the map and handed in in Hearts; the roulette plaza.
+- **Events in a run**: they pay mostly in items. Built: the **slot machines** (Prompt 79, see **Slot machines** below).
+  Planned: blackjack in Diamonds; bookies in Clubs; a poker hand collected across the map and handed in in Hearts; the
+  roulette plaza.
 - **Run:** PreRound (round 1's 3 s countdown) → Combat, where rounds roll over (a 10 s Breather after every 10th) … until
   the player dies (GameOver) → run summary → back to the hub. No hub visits during a run. The next round starts when the
   newest has 10% of its light guards left or 45 s after it started (`DA_RoundSettings`); a round's enemies arrive evenly
@@ -60,7 +61,7 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     dash and air jumps are earned (the Dash and Extra Jump items, Prompt 78).
   - Levels are endless: 10 XP for level 2, then +5 per level; each level +2 MaxHealth, a 10% heal and one card offer.
   - **The design of Prompt 70** (archive: **Design update — movement, fast levels and items (2026-12-02)**; where
-    older text differs, it is right; built in Prompts 71–83, 71–78 done): level-up cards are numbers that make the player
+    older text differs, it is right; built in Prompts 71–83, 71–79 done): level-up cards are numbers that make the player
     stronger; moves and abilities become **items** won from slot machines (Dash, Extra Jump, Wall Kick, Wall Run,
     Momentum, Trample, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind, Spiked Jacket; limits per item;
     the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked (built in Prompt 77).
@@ -70,8 +71,8 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       get 2% less likely per pick (at least a fifth of the start). Reload Speed and Bigger Mags are assets out of the pool.
     - **Weapons** (automatic attacks): Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov, Tomahawk;
       at most 3 per run; the rifle and pistol aren't part of this.
-  - **Items** (Prompt 78; 8 in `DA_ItemPool`): won in a run, never on a card; until the slot machines (Prompt 79) only
-    `gs.Item.Grant`. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Floating Shield,
+  - **Items** (Prompt 78; 8 in `DA_ItemPool`): won in a run from the slot machines (Prompt 79; `gs.Item.Grant` for
+    debug), never on a card. Dash and Extra Jump (movement items, limit 12 each; the first Dash gives the dash), Floating Shield,
     Piercing Rounds, Leech, Powder Keg, Second Wind (Legendary only) and Spiked Jacket (15 × Damage to an enemy whose hit
     reaches the player, a guard's touch included; the kill is the player's).
     - Item data reuses `UGSUpgradeData` (Category Item, `ItemLimit`, `bLegendaryOnly`, `bMovementItem`; the assets stay
@@ -80,6 +81,15 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       Rarity, Source)` gives ×1 / ×1.5 / ×2 / ×3, or +1 / +1 / +2 / +3 for whole units; an item at its limit is refused
       and a grant past it gives up to it.
     - HUD: the item row (`ItemIconsBox`) in the top-left icon row.
+  - **Slot machines** (Prompt 79; `Casino/`, numbers in `DA_SlotMachineSettings`): 5 per run on the Strip's event spots,
+    one per suit quarter (`AGSGameMode::PlaceSlotMachines` at `StartRun`, run stream, same seed same five); each a
+    `BP_GSSlotMachine` with a tall green neon beacon. Use (E, `IA_Use`) within 2.5 m opens its screen
+    (`UGSSlotMachineWidget`, layout built in C++) and pauses the game (`ActiveSlotMachine` on the PlayerState).
+    - Three bets, $150 / $400 / $1,000 from run cash (`TrySpendRunCash`); each spin raises that bet 20% on that machine.
+    - A spin (`AGSSlotMachine::Spin`, on the run stream): cash back 18% (×1.25–2.5, 1 in 20 a ×5 jackpot, `AddRunCash`),
+      nothing 2% / 1% / 0.25%, else an item at the bet's rarity weights (× Luck above Common). The item
+      (`PickItem`): any item `CanGrantItem` accepts, equally likely; a Legendary is a Legendary-only item 1 time in 4; the
+      run's first item is Dash or Extra Jump. Run stats and the run summary count spins, cash bet and won, and list items.
   - **Offers:** three cards (the first offer of a run has a weapon card); 3 rerolls plus one every 10 levels; 3 banishes
     per run (an owned weapon can't be banished); no skip; the game pauses; level-ups earned together are picked back to
     back.
@@ -134,14 +144,15 @@ Source/BanditBaller/
               marker; AI/Crowd/ the crowd (UGSCrowdSubsystem + settings)
   Economy/    enemy-drop pickups: cash, XP orbs, health orbs (actor, pool subsystem, settings)
   UI/         UMG C++ bases (HUD with the round-clear pop-up, run summary, ability icon, enemy health bar, upgrade
-              choice screen + card, upgrade icon)
+              choice screen + card, upgrade icon, the slot machine prompt and screen)
   Tests/      GSGameplayTests.cpp (editor-only, PIE-based)
   Market/     hub actors (Start Run portal; shop later)
+  Casino/     in-run gambling events: the slot machines (AGSSlotMachine + UGSSlotMachineSettings)
   Variant_*/  template sample code, reference only
 Content/BanditBaller/
   Core (framework BPs), Abilities (GA_/GE_/ability sets), Data (DA_/DT_ tuning), Enemies, Weapons, Input,
   UI (WBP_), Materials, Maps (L_Hub_Graybox, L_Strip_Graybox the run map, L_Town_Graybox the tests' map), Characters,
-  Hub (hub actors: BP_GSStartRunPortal)
+  Hub (hub actors: BP_GSStartRunPortal), Casino (run events: BP_GSSlotMachine)
 Content/Art/Placeholders/  Blender placeholders: Characters, Props, Enemies, Weapons, City (the Strip's pieces),
                            Materials (M_LowPoly + MI_; Materials/Strip: the Strip's MI_Strip_* and M_StripNightSky)
 Content/Python/   init_unreal.py + banditballer_toolset/ (project MCP toolset; restart the editor after edits)
@@ -339,7 +350,7 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   cvars.
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[xp]`,
   `[profile]`, `[upgrade]`, `[item]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
-  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[round]` one line per finished round).
+  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[round]` one line per finished round).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub) and points
   Start Run at the town for the test; only `Map.StartRunPortal` and `Map.Strip` clear that and go to the Strip.
@@ -426,7 +437,7 @@ More on the editor, PIE and measuring: `docs/reference/environment.md`.
 - **Names:** meshes `SM_<Name>` / `SK_<Name>`, materials `MI_<Name>` (instances of `M_LowPoly`). A Blender material's
   name becomes the Unreal slot name (`Rubber`, `Top`, …).
 - **Folders:** Blender sources `Art/Blender/<Group>.blend`, one file per group (`Props.blend`, `LowPolyBody.blend`, the
-  per-enemy files, `HouseSecurity.blend`, `Strip.blend`, `CrowdBeatCop.blend`, …; a new group's file is made by opening
+  per-enemy files, `HouseSecurity.blend`, `Strip.blend`, `CrowdBeatCop.blend`, `Casino.blend` (the slot machine), …; a new group's file is made by opening
   an existing one and saving it as the new file); exports `Art/Export/<Kind>/<Asset>.fbx`; Unreal
   `/Game/Art/Placeholders/<Kind>/` with Kind = Characters, Props, Enemies, Weapons or City, and
   `/Game/Art/Placeholders/Materials/` for `M_LowPoly` and the `MI_` colours.

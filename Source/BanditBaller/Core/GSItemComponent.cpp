@@ -115,6 +115,7 @@ float UGSItemComponent::GrantItem(const UGSUpgradeData* Item, EGSUpgradeRarity R
 	{
 		Items.Add(MoveTemp(NewEntry));
 	}
+	++RunGrants;
 	const FGSUpgradeStack& Added = EntryIndex != INDEX_NONE ? Items[EntryIndex] : Items.Last();
 	UE_LOG(LogBanditBaller, Log, TEXT("[item] %s: %s x%d (%s, %s %s, total %s%s)"), *GetNameSafe(Owner), *Item->GetName(), Added.Stacks, Source,
 		*UGSUpgradeData::GetRarityName(Rarity), *Item->FormatValue(Value), *Item->FormatValue(Added.TotalValue),
@@ -181,6 +182,7 @@ void UGSItemComponent::ResetItems()
 	}
 	const TArray<FGSUpgradeStack> Removed = MoveTemp(Items);
 	Items.Reset();
+	RunGrants = 0;
 	if (Removed.Num() > 0)
 	{
 		UE_LOG(LogBanditBaller, Log, TEXT("[item] %s: reset, removed %d item(s)."), *GetNameSafe(Owner), Removed.Num());

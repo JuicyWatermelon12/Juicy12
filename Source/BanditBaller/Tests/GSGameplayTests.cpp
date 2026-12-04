@@ -135,6 +135,8 @@
 #include "GSCollisionChannels.h"
 #include "GSMapBoundary.h"
 #include "GSEventSpot.h"
+#include "GSSlotMachine.h"
+#include "GSSlotMachineSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GSUpgradeCardWidget.h"
@@ -6778,7 +6780,9 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Area is the town"), GS->GetCurrentArea() == EGSArea::Town);
 		const UGSRunStats* Stats = GS->GetRunStats();
 		TestTrue(TEXT("Fresh run stats"), Stats && Stats->GetTotalKills() == 0 && Stats->GetCashEarned() == 0 && Stats->GetRoundsCleared() == 0);
-		TestEqual(TEXT("Cash kept across the map change (profile)"), GetPlayerCash(), *CashBefore);
+		// Prompt 77: GetPlayerCash() is run cash in a run (0 here); the bank carried over is the profile's.
+		const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(GetPIEWorld());
+		TestEqual(TEXT("Cash kept across the map change (profile)"), Profile ? Profile->GetCash() : -1, *CashBefore);
 		TestFalse(TEXT("No safe zone in the town"), GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone));
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 	});
@@ -16854,6 +16858,9 @@ bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
 		SpeedUpWorld(2.f);
 		GetGameMode()->SetRoundTimerPaused(true);
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// Prompt 79's full suite: since Prompt 72 an XP orb picked up on the way levels the player up and the pause stalls the
+		// game-time waits. This test doesn't check XP.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 
 		const UGSMovementSettings* Settings = GetPlayer()->GetMovementSettings();
 		if (!TestNotNull(TEXT("Movement settings"), Settings))
@@ -23035,6 +23042,254 @@ bool FGSItemsGrantTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("%d offers, %d cards, %d item cards"), Offers, Cards, ItemCards));
 		TestTrue(TEXT("3) 500 level-up offers: no card is one of the seven moved abilities"), Moved.Num() == 7 && !Moved.Contains(nullptr) && Offers == 500 && ItemCards == 0);
 		GameMode->SetHealthOrbDropChanceOverride(-1.f);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Slot machines (Prompt 79): placement, prices, odds, the first item, the limit
+// ---------------------------------------------------------------------------
+
+namespace GSSlotMachineTests
+{
+	struct FSlotMachineState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+	};
+
+	/** The spots the machines stand on now, by machine number. */
+	TArray<const AGSEventSpot*> SlotMachineSpotsNow()
+	{
+		TArray<const AGSEventSpot*> Spots;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(GetPIEWorld()))
+		{
+			Spots.Add(Machine->GetSpot());
+		}
+		return Spots;
+	}
+
+	/** Spin Bet at Machine until it gives an item (at most MaxSpins); the result of that spin. */
+	bool SpinSlotUntilItem(AGSSlotMachine* Machine, AGSPlayerState* PS, int32 Bet, int32 MaxSpins, FGSSlotResult& OutResult)
+	{
+		for (int32 i = 0; i < MaxSpins; ++i)
+		{
+			if (!Machine->Spin(PS, Bet, OutResult))
+			{
+				return false;
+			}
+			if (OutResult.Outcome == EGSSlotOutcome::Item)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsSlotMachineTest, "BanditBaller.Items.SlotMachine", GSTests::TestFlags)
+bool FGSItemsSlotMachineTest::RunTest(const FString& Parameters)
+{
+	using namespace GSSlotMachineTests;
+	TSharedRef<FSlotMachineState> S = MakeShared<FSlotMachineState>();
+	BeginPIE(this);
+
+	// 1) Five machines on the test's own event spots, every suit quarter covered, 80 m apart; the same seed, the same five.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		struct FTestSpot { EGSQuarter Quarter; float X; float Y; };
+		const FTestSpot Layout[] = {
+			{ EGSQuarter::Diamonds, 9000.f, 9000.f }, { EGSQuarter::Diamonds, 5000.f, 11000.f },
+			{ EGSQuarter::Hearts, 9000.f, -9000.f }, { EGSQuarter::Hearts, 5000.f, -11000.f },
+			{ EGSQuarter::Clubs, -9000.f, 9000.f }, { EGSQuarter::Clubs, -5000.f, 11000.f },
+			{ EGSQuarter::Spades, -9000.f, -9000.f }, { EGSQuarter::Spades, -5000.f, -11000.f },
+			{ EGSQuarter::Plaza, 0.f, 0.f }, { EGSQuarter::Plaza, 0.f, 3000.f } };
+		for (const FTestSpot& Entry : Layout)
+		{
+			AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector(Entry.X, Entry.Y, 0.f)));
+			Spot->Quarter = Entry.Quarter;
+			S->Spots.Add(Spot);
+		}
+
+		GameMode->RestartRunWithSeed(7901);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> First = SlotMachineSpotsNow();
+		const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(World);
+		TSet<EGSQuarter> Quarters;
+		float MinGap = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < Machines.Num(); ++i)
+		{
+			Quarters.Add(Machines[i]->GetQuarter());
+			for (int32 j = i + 1; j < Machines.Num(); ++j)
+			{
+				MinGap = FMath::Min(MinGap, FVector::Dist2D(Machines[i]->GetActorLocation(), Machines[j]->GetActorLocation()));
+			}
+		}
+		GameMode->RestartRunWithSeed(7902);
+		const TArray<const AGSEventSpot*> Other = SlotMachineSpotsNow();
+		GameMode->RestartRunWithSeed(7901);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> Again = SlotMachineSpotsNow();
+		FString Placed;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+		{
+			Placed += Machine->Describe() + TEXT(" ");
+		}
+		AddInfo(FString::Printf(TEXT("Seed 7901: %s; closest two %.0f m apart; seed 7902 %s; 7901 again the same: %s"), *Placed, MinGap / 100.f,
+			Other == First ? TEXT("the same") : TEXT("different"), Again == First ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Five machines, every suit quarter covered, at least 80 m apart; the same seed gives the same five"),
+			First.Num() == 5 && Machines.Num() == 5 && !First.Contains(nullptr) && Quarters.Contains(EGSQuarter::Diamonds) && Quarters.Contains(EGSQuarter::Hearts)
+			&& Quarters.Contains(EGSQuarter::Clubs) && Quarters.Contains(EGSQuarter::Spades) && MinGap >= 8000.f && Again == First && AGSSlotMachine::GetAll(World).Num() == 5);
+	});
+
+	// 2) A spin takes its price from run cash and raises that bet by 20% on that machine only.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(GetPIEWorld());
+		if (!TestTrue(TEXT("Machines placed"), Machines.Num() >= 2))
+		{
+			return;
+		}
+		AGSSlotMachine* A = Machines[0];
+		AGSSlotMachine* B = Machines[1];
+		PS->AddRunCash(5000, TEXT("Test"));
+		const int32 Before = PS->GetRunCash();
+		FGSSlotResult First;
+		const bool bSpun = A->Spin(PS, 0, First);
+		const int32 After = PS->GetRunCash();
+		const int32 Expected = Before - 150 + (First.Outcome == EGSSlotOutcome::Cash ? First.CashWon : 0);
+		const int32 LowAfterOne = A->GetBetPrice(0);
+		FGSSlotResult Second;
+		A->Spin(PS, 0, Second);
+		AddInfo(FString::Printf(TEXT("Run cash $%d -> $%d (expected $%d; won $%d); A's low bet $150 -> $%d -> $%d; A mid $%d, high $%d; B low $%d"),
+			Before, After, Expected, First.CashWon, LowAfterOne, A->GetBetPrice(0), A->GetBetPrice(1), A->GetBetPrice(2), B->GetBetPrice(0)));
+		TestTrue(TEXT("2) A spin pays its price from run cash; the bet goes 150 -> 180 -> 216 on that machine; other bets and machines keep theirs"),
+			bSpun && First.Price == 150 && After == Expected && LowAfterOne == 180 && Second.Price == 180 && A->GetBetPrice(0) == 216
+			&& A->GetBetPrice(1) == 400 && A->GetBetPrice(2) == 1000 && B->GetBetPrice(0) == 150);
+	});
+
+	// 3) 4,000 simulated spins per bet: the item / cash / nothing shares and the rarity shares within 3 points.
+	Step([this]()
+	{
+		const UGSSlotMachineSettings* Settings = GetGameMode()->GetSlotMachineSettings();
+		if (!TestNotNull(TEXT("DA_SlotMachineSettings on the GameMode"), Settings))
+		{
+			return;
+		}
+		const float ExpectedNothing[] = { 0.02f, 0.01f, 0.0025f };
+		const float ExpectedRarity[3][4] = { { 0.70f, 0.22f, 0.07f, 0.01f }, { 0.35f, 0.40f, 0.20f, 0.05f }, { 0.f, 0.f, 0.80f, 0.20f } };
+		FRandomStream Stream(7903);
+		bool bAllClose = Settings->Bets.Num() == 3;
+		for (int32 Bet = 0; Bet < 3 && bAllClose; ++Bet)
+		{
+			const int32 Spins = 4000;
+			int32 Cash = 0, Nothing = 0, Items = 0;
+			int32 Rarities[4] = { 0, 0, 0, 0 };
+			for (int32 i = 0; i < Spins; ++i)
+			{
+				const FGSSlotRoll Roll = Settings->RollSpin(Stream, Bet, 1000, 0.f);
+				Cash += Roll.Outcome == EGSSlotOutcome::Cash ? 1 : 0;
+				Nothing += Roll.Outcome == EGSSlotOutcome::Nothing ? 1 : 0;
+				if (Roll.Outcome == EGSSlotOutcome::Item)
+				{
+					++Items;
+					++Rarities[static_cast<int32>(Roll.Rarity)];
+				}
+			}
+			const float ExpectedItem = 1.f - 0.18f - ExpectedNothing[Bet];
+			bool bClose = FMath::Abs(Cash / float(Spins) - 0.18f) <= 0.03f && FMath::Abs(Nothing / float(Spins) - ExpectedNothing[Bet]) <= 0.03f
+				&& FMath::Abs(Items / float(Spins) - ExpectedItem) <= 0.03f;
+			FString RarityShares;
+			for (int32 R = 0; R < 4; ++R)
+			{
+				const float Share = Items > 0 ? Rarities[R] / float(Items) : 0.f;
+				bClose &= FMath::Abs(Share - ExpectedRarity[Bet][R]) <= 0.03f;
+				RarityShares += FString::Printf(TEXT(" %.1f%%"), Share * 100.f);
+			}
+			AddInfo(FString::Printf(TEXT("Bet %d: item %.1f%%, cash %.1f%%, nothing %.2f%%; rarities C/R/E/L%s"), Bet, Items * 100.f / Spins, Cash * 100.f / Spins,
+				Nothing * 100.f / Spins, *RarityShares));
+			bAllClose &= bClose;
+		}
+		TestTrue(TEXT("3) 4,000 spins per bet: item, cash, nothing and rarity shares within 3 points of the design"), bAllClose);
+	});
+
+	// 4) The first item of a run is Dash or Extra Jump (five runs).
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		int32 Movement = 0, Runs = 0;
+		FString Firsts;
+		for (const int32 Seed : { 7910, 18911, 40027, 123457, 990001 }) // spread out (neighbouring seeds start their streams alike)
+		{
+			GameMode->RestartRunWithSeed(Seed);
+			GameMode->SetRoundTimerPaused(true);
+			AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+			PS->AddRunCash(10000000, TEXT("Test"));
+			const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(GetPIEWorld());
+			FGSSlotResult Result;
+			if (Machines.Num() > 0 && SpinSlotUntilItem(Machines[0], PS, 0, 40, Result))
+			{
+				++Runs;
+				Movement += Result.Item && Result.Item->bMovementItem && Result.bFirstItem && GetPlayerItems()->GetRunGrants() == 1 ? 1 : 0;
+				Firsts += FString::Printf(TEXT("%s (%s) "), *GetNameSafe(Result.Item), *UGSUpgradeData::GetRarityName(Result.Rarity));
+			}
+		}
+		AddInfo(FString::Printf(TEXT("First items of five runs: %s"), *Firsts));
+		TestTrue(TEXT("4) The first item of a run is Dash or Extra Jump"), Runs == 5 && Movement == 5);
+	});
+
+	// 5) An item at its limit is never given: Dash and Extra Jump at 12, then 3,000 picks at every rarity and 40 real spins.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->RestartRunWithSeed(7920);
+		GameMode->SetRoundTimerPaused(true);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSItemComponent* Items = GetPlayerItems();
+		const UGSItemPool* Pool = GameMode->GetItemPool();
+		const UGSUpgradeData* Dash = Pool->FindItem(TEXT("Dash"));
+		const UGSUpgradeData* ExtraJump = Pool->FindItem(TEXT("ExtraJump"));
+		for (int32 i = 0; i < 4; ++i)
+		{
+			Items->GrantItem(Dash, EGSUpgradeRarity::Legendary, TEXT("Test"));
+			Items->GrantItem(ExtraJump, EGSUpgradeRarity::Legendary, TEXT("Test"));
+		}
+		const bool bAtLimit = Items->IsAtLimit(Dash) && Items->IsAtLimit(ExtraJump);
+		const int32 DashGrants = Items->GetItemGrants(Dash);
+		const int32 JumpGrants = Items->GetItemGrants(ExtraJump);
+		FRandomStream Stream(7921);
+		int32 Picks = 0, LimitPicks = 0, NullPicks = 0;
+		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
+		{
+			for (int32 i = 0; i < 750; ++i)
+			{
+				const UGSUpgradeData* Item = AGSSlotMachine::PickItem(Stream, *Pool, *Items, Rarity, *GameMode->GetSlotMachineSettings());
+				++Picks;
+				NullPicks += Item ? 0 : 1;
+				LimitPicks += Item == Dash || Item == ExtraJump ? 1 : 0;
+			}
+		}
+		PS->AddRunCash(100000000, TEXT("Test"));
+		int32 ItemSpins = 0;
+		for (AGSSlotMachine* Machine : AGSSlotMachine::GetAll(GetPIEWorld()))
+		{
+			for (int32 i = 0; i < 8; ++i)
+			{
+				FGSSlotResult Result;
+				Machine->Spin(PS, 2, Result);
+				ItemSpins += Result.Outcome == EGSSlotOutcome::Item ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("Dash %.0f and Extra Jump %.0f at their limit; %d picks, %d of them a limited item, %d none; %d items from 40 high spins; grants %d -> %d, %d -> %d"),
+			Items->GetItemTotal(Dash), Items->GetItemTotal(ExtraJump), Picks, LimitPicks, NullPicks, ItemSpins, DashGrants, Items->GetItemGrants(Dash), JumpGrants,
+			Items->GetItemGrants(ExtraJump)));
+		TestTrue(TEXT("5) An item at its limit is never given (3,000 picks, 40 spins)"),
+			bAtLimit && LimitPicks == 0 && NullPicks == 0 && ItemSpins > 20 && Items->GetItemGrants(Dash) == DashGrants && Items->GetItemGrants(ExtraJump) == JumpGrants
+			&& FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 12.f) && FMath::IsNearlyEqual(Items->GetItemTotal(ExtraJump), 12.f));
 	});
 	EndPIE();
 	return true;

@@ -157,6 +157,17 @@ Kept current: a prompt that changes a tuned value updates it here. (Moved from d
   Jump +1 air jump (movement item, limit 12), Floating Shield +1, Piercing Rounds +1, Leech +1 health per kill, Powder Keg
   +3% (no limit), Second Wind +1 (Legendary only), Spiked Jacket 15 damage x the player's Damage to an enemy whose hit
   reaches the player (no limit). Their effects and numbers are the abilities' (above) and unchanged. None is on a card.
+- **Slot machines** (Prompt 79; `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`; `MachineClass`
+  BP_GSSlotMachine): `MachineCount` 5 per run on the run map's event spots (one per suit quarter first), `MinSpacing` 80 m
+  where the spots allow; use within `UseRadius` 2.5 m and `UseHeight` 2 m. Bets (`Bets`, low / mid / high): `StartPrice`
+  $150 / $400 / $1,000; `CashChance` 18% each; `NothingChance` 2% / 1% / 0.25%; an item the rest (80% / 81% / 81.75%);
+  rarity weights Common / Rare / Epic / Legendary 70 / 22 / 7 / 1, 35 / 40 / 20 / 5, 0 / 0 / 80 / 20 (Luck multiplies
+  Rare, Epic and Legendary by 1 + Luck). `PriceRaisePerSpin` 20% per spin of that bet on that machine (rounded to whole
+  dollars, at most $1,000,000,000). Cash win: the bet × `CashWinMin` 1.25 to `CashWinMax` 2.5; `JackpotChance` 5% of cash
+  wins pay × `JackpotMultiplier` 5. `LegendaryOnlyChance` 25% of Legendary items are a Legendary-only item (Second Wind).
+  `bFirstItemIsMovement` on (the run's first item is Dash or Extra Jump, even odds). `SpinDuration` 1.5 s (real time).
+  The machine (`BP_GSSlotMachine`): the beacon 16 m tall, scaled 2.5 × 2.5 wide (about 50 cm); the coin ×1.5 at 19 m,
+  turning 90°/s (`CoinTurnSpeed`); a green point light 8,000 with a 9 m radius, no shadows.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color

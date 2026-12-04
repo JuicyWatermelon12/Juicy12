@@ -17,6 +17,8 @@
 #include "GSHUDWidget.h"
 #include "GSUpgradeChoiceWidget.h"
 #include "GSRunSummaryWidget.h"
+#include "GSSlotMachine.h"
+#include "GSSlotMachineWidget.h"
 #include "GSPlayerState.h"
 #include "HAL/IConsoleManager.h"
 
@@ -89,6 +91,16 @@ void AGSPlayerController::BeginPlay()
 		if (UpgradeChoiceWidget)
 		{
 			UpgradeChoiceWidget->AddToPlayerScreen(10); // above the HUD, below the run summary
+		}
+	}
+
+	// Prompt 79: the slot machine prompt and screen (between the HUD and the choice screen). Its layout is built in C++.
+	if (IsLocalPlayerController())
+	{
+		SlotMachineWidget = CreateWidget<UGSSlotMachineWidget>(this, SlotMachineWidgetClass ? SlotMachineWidgetClass.Get() : UGSSlotMachineWidget::StaticClass());
+		if (SlotMachineWidget)
+		{
+			SlotMachineWidget->AddToPlayerScreen(5);
 		}
 	}
 }
@@ -351,4 +363,21 @@ void AGSPlayerController::GSAimAt(float X, float Y, float Z)
 	GetPlayerViewPoint(ViewLocation, ViewRotation);
 	SetControlRotation((FVector(X, Y, Z) - ViewLocation).Rotation());
 #endif
+}
+
+bool AGSPlayerController::TryUseSlotMachine()
+{
+	// Prompt 79. TODO(co-op): a client needs a Server RPC here (M6).
+	AGSPlayerState* PS = GetPlayerState<AGSPlayerState>();
+	AGSSlotMachine* Machine = AGSSlotMachine::FindUsable(GetPawn());
+	AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	if (!PS || !Machine || !GameMode || !GameMode->OpenSlotMachine(PS, Machine))
+	{
+		return false;
+	}
+	if (SlotMachineWidget)
+	{
+		SlotMachineWidget->OpenScreen();
+	}
+	return true;
 }

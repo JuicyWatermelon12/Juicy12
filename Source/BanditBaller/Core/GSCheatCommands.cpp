@@ -28,6 +28,7 @@
 //   gs.Crowd.RunCircle <S> [R] / gs.Crowd.Look          measuring aids; cvars gs.Crowd.Shadows, gs.Crowd.Draw
 //   gs.Crowd.RunRoute <S> X1 Y1 X2 Y2 ...               measuring aid: run a looped route (Prompt 67b)
 //   gs.Crowd.Hold <N> [Round]                           keep N light cops alive (Prompt 61i, measuring); cvar gs.Debug.AutoFire
+//   gs.Slots.Show [0|1] / gs.Slots.Spin <low|mid|high> [N]  mark the slot machines / spin at the nearest (Prompt 79)
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -238,6 +239,18 @@ namespace GSCheats
 		TEXT("gs.Item.List"),
 		TEXT("Prompt 78: list every item with this run's grants, totals and limits."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("ItemList"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs SlotsShowCommand(
+		TEXT("gs.Slots.Show"),
+		TEXT("Prompt 79: mark this run's slot machines (a tall cylinder in the quarter's colour, the machine's number, quarter and bet prices) and list them with their distance. Usage: gs.Slots.Show [0|1] (no argument toggles)"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("SlotsShow"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs SlotsSpinCommand(
+		TEXT("gs.Slots.Spin"),
+		TEXT("Prompt 79: spin a bet at the slot machine nearest the player (any distance; pays from run cash, as the screen does). Usage: gs.Slots.Spin <low|mid|high> [Count=1]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("SlotsSpin"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

@@ -266,6 +266,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> ShoulderSwapAction;
 
+	/** Prompt 79: press to use what is in reach (a slot machine: AGSPlayerController::TryUseSlotMachine). IA_Use, E. */
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> UseAction;
+
 	/** Loadout: up to 2 weapons with per-weapon ammo. Starting weapons are set on BP_GSCharacter. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapons")
 	TObjectPtr<UGSWeaponComponent> WeaponComponent;
@@ -340,6 +344,7 @@ private:
 	void OnAimStarted();
 	void OnAimCompleted();
 	void OnShoulderSwap();
+	void OnUse();
 
 	// --- Health / death ---
 	UFUNCTION()

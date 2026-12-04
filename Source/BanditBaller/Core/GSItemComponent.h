@@ -46,6 +46,8 @@ public:
 	const FGSUpgradeStack* FindItem(const UGSUpgradeData* Item) const;
 	/** Every item held, in the order first granted. */
 	const TArray<FGSUpgradeStack>& GetItems() const { return Items; }
+	/** Prompt 79: item grants this run (every source; a used Second Wind doesn't take one back). 0 = the run's first item is next. */
+	int32 GetRunGrants() const { return RunGrants; }
 
 	/** Take back the last grant of the item whose effect is EffectClass (a used Second Wind). The item left, or null. */
 	const UGSUpgradeData* RemoveStackByEffect(TSubclassOf<UGameplayEffect> EffectClass, const TCHAR* Reason = TEXT("Code"));
@@ -60,4 +62,6 @@ private:
 
 	UPROPERTY()
 	TArray<FGSUpgradeStack> Items;
+
+	int32 RunGrants = 0;
 };

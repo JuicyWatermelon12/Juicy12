@@ -102,6 +102,10 @@ void UGSRunStats::ResetStats(double InRunStartTime)
 	CashEarned = 0;
 	CashSpent = 0;
 	CashBanked = 0;
+	SlotSpins = 0;
+	SlotCashSpent = 0;
+	SlotCashWon = 0;
+	SlotItemsWon = 0;
 	DamageDealt = 0.f;
 	DamageTaken = 0.f;
 	XPEarned = 0;
@@ -230,6 +234,18 @@ void UGSRunStats::RecordCashBanked(int32 Amount)
 	if (CanWrite())
 	{
 		CashBanked += FMath::Max(Amount, 0);
+		Changed();
+	}
+}
+
+void UGSRunStats::RecordSlotSpin(int32 Price, int32 CashWon, bool bItem)
+{
+	if (CanWrite())
+	{
+		++SlotSpins;
+		SlotCashSpent += FMath::Max(Price, 0);
+		SlotCashWon += FMath::Max(CashWon, 0);
+		SlotItemsWon += bItem ? 1 : 0;
 		Changed();
 	}
 }
@@ -440,6 +456,7 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Kills:          %d (%s)\n")
 		TEXT("Cash earned:    %d\n")
 		TEXT("Cash spent:     %d\n")
+		TEXT("Slot machines:  %d spins, $%d bet, $%d won, %d items\n")
 		TEXT("Damage dealt:   %.0f\n")
 		TEXT("Damage taken:   %.0f\n")
 		TEXT("XP earned:      %d\n")
@@ -448,6 +465,6 @@ FString UGSRunStats::ToDebugString() const
 		TEXT("Damage by source: %s\n")
 		TEXT("Health orbs:    %d dropped, %d collected, %.0f health healed%s"),
 		FMath::FloorToInt(Seconds / 60.f), FMath::FloorToInt(FMath::Fmod(Seconds, 60.f)), Seconds, RunEndTime > 0.0 ? TEXT(" [ended]") : TEXT(""),
-		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, DamageDealt, DamageTaken, XPEarned, LevelReached,
+		RoundsCleared, TotalKills, Kills.IsEmpty() ? TEXT("none") : *Kills, CashEarned, CashSpent, SlotSpins, SlotCashSpent, SlotCashWon, SlotItemsWon, DamageDealt, DamageTaken, XPEarned, LevelReached,
 		BestCombo, *DescribeDamageBySource(DamageDealtBySource), HealthOrbsDropped, HealthOrbsCollected, HealthHealedByOrbs, *RoundLines);
 }

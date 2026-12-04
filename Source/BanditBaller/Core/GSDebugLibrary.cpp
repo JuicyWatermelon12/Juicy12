@@ -38,6 +38,7 @@
 #include "GSTomahawkSettings.h"
 #include "GSSecondWindComponent.h"
 #include "GSShieldComponent.h"
+#include "GSSlotMachine.h"
 #include "GSGameplayAbility_Dash.h"
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
@@ -303,6 +304,61 @@ void UGSDebugLibrary::ListItems(AGSPlayerController* PC)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Cyan, Text);
 	}
+#endif
+}
+
+void UGSDebugLibrary::ShowSlotMachines(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSSlotMachine::AreMarkersShown() : bShow != 0;
+	AGSSlotMachine::SetShowMarkers(bNewShow);
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(PC ? PC->GetWorld() : nullptr);
+	FString Text = FString::Printf(TEXT("gs.Slots.Show %d: %d slot machine(s)"), bNewShow ? 1 : 0, Machines.Num());
+	for (const AGSSlotMachine* Machine : Machines)
+	{
+		const FVector L = Machine->GetActorLocation();
+		FString Prices;
+		for (int32 i = 0; i < Machine->GetNumBets(); ++i)
+		{
+			Prices += FString::Printf(TEXT("%s$%d (%d spins)"), i > 0 ? TEXT(", ") : TEXT(""), Machine->GetBetPrice(i), Machine->GetBetSpins(i));
+		}
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away; bets %s"), *Machine->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f, *Prices);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Green, Text);
+	}
+#endif
+}
+
+int32 UGSDebugLibrary::SpinNearestSlotMachine(AGSPlayerController* PC, const FString& BetName, int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSSlotMachine* Machine = Pawn ? AGSSlotMachine::FindNearest(Pawn->GetWorld(), Pawn->GetActorLocation()) : nullptr;
+	const int32 Bet = Machine && Machine->GetSettings() ? Machine->GetSettings()->FindBet(BetName) : INDEX_NONE;
+	if (!PS || !Machine || Bet == INDEX_NONE)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Slots.Spin %s: %s."), *BetName, !Machine ? TEXT("no slot machine in this map") : TEXT("no such bet (low, mid, high)"));
+		return 0;
+	}
+	int32 Spins = 0;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FGSSlotResult Result;
+		if (!Machine->Spin(PS, Bet, Result))
+		{
+			break; // can't afford it (logged)
+		}
+		++Spins;
+	}
+	return Spins;
+#else
+	return 0;
 #endif
 }
 
@@ -1314,6 +1370,32 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	else if (Command == TEXT("ItemList"))
 	{
 		ListItems(PC);
+	}
+	else if (Command == TEXT("SlotsShow"))
+	{
+		ShowSlotMachines(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("SlotsSpin"))
+	{
+		if (Args.Num() < 1)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Slots.Spin <low|mid|high> [Count=1]"));
+			return;
+		}
+		SpinNearestSlotMachine(PC, Args[0], Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : 1);
+	}
+	else if (Command == TEXT("SlotsShow"))
+	{
+		ShowSlotMachines(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("SlotsSpin"))
+	{
+		if (Args.Num() < 1)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Slots.Spin <low|mid|high> [Count=1]"));
+			return;
+		}
+		SpinNearestSlotMachine(PC, Args[0], Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : 1);
 	}
 	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{

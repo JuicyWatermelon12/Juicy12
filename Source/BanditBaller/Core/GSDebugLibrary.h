@@ -148,6 +148,12 @@ public:
 	/** Prompt 78, gs.Item.List: every item in DA_ItemPool with this run's grants, total, limit and description. */
 	static void ListItems(AGSPlayerController* PC);
 
+	/** Prompt 79, gs.Slots.Show: mark the slot machines (bShow < 0 toggles) and list them. */
+	static void ShowSlotMachines(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 79, gs.Slots.Spin: spin BetName Count times at the machine nearest the player. Returns the spins made. */
+	static int32 SpinNearestSlotMachine(AGSPlayerController* PC, const FString& BetName, int32 Count = 1);
+
 	/** Log + screen PC's open offer, queued offers and rerolls left (gs.Upgrade.Offer / Choose / Reroll). */
 	static void PrintUpgradeOffer(AGSPlayerController* PC);
 

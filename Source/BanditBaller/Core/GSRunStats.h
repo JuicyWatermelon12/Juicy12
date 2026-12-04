@@ -193,6 +193,8 @@ public:
 	void AddCashSpent(int32 Amount);
 	/** Prompt 77: the run cash added to the bank when the run ended. */
 	void RecordCashBanked(int32 Amount);
+	/** Prompt 79: one slot machine spin: its price, the cash it paid back (0 if none) and whether it gave an item. */
+	void RecordSlotSpin(int32 Price, int32 CashWon, bool bItem);
 	/** Health the players removed from enemies, from Source (run total, by source, and that round by source). */
 	void AddDamageDealt(float Amount, EGSDamageSource Source = EGSDamageSource::Other, int32 Round = 0);
 	/** An enemy dropped a health orb (run and round). */
@@ -239,6 +241,12 @@ public:
 
 	/** Prompt 77: run cash added to the bank at the run's end (TODO(co-op): not replicated). */
 	int32 GetCashBanked() const { return CashBanked; }
+
+	/** Prompt 79: slot machine spins this run, the run cash they took, the cash they paid back and the items they gave (TODO(co-op): not replicated). */
+	int32 GetSlotSpins() const { return SlotSpins; }
+	int32 GetSlotCashSpent() const { return SlotCashSpent; }
+	int32 GetSlotCashWon() const { return SlotCashWon; }
+	int32 GetSlotItemsWon() const { return SlotItemsWon; }
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetDamageDealt() const { return DamageDealt; }
@@ -329,6 +337,12 @@ protected:
 
 	/** Not replicated (TODO(co-op)): the summary reads it on the server's machine. */
 	int32 CashBanked = 0;
+
+	/** Prompt 79 (not replicated, TODO(co-op)). */
+	int32 SlotSpins = 0;
+	int32 SlotCashSpent = 0;
+	int32 SlotCashWon = 0;
+	int32 SlotItemsWon = 0;
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	float DamageDealt = 0.f;
