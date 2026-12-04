@@ -280,7 +280,7 @@
       flat: [[-1.95, 0.8], [1.95, 0.82]],
       cab: [-1.42, 0.17], screen: [0.17, 0.62], rear: [-1.78, -1.22], roof: 0.83, pillarB: -0.6,
       roofEdge: [0.045, 0.008, 0.07], shoulder: 0.018, glassIn: 0.07, edge: 0.07,
-      door: [-0.62, 0.57], mirror: 0.52, hood: [0.75, 1.45], exhaust: [-0.45, 0.33],
+      door: [-0.62, 0.57], mirror: 0.52, hood: [0.75, 1.45], exhaust: [-0.45, 0.33], wingShift: 0.2,
       details: (g, B, o) => {
         g.tag = 'nose';
         endBand(B, 'trim', 1, 0.39, 0.14, 0.8, 5, 0.12, 0.035);                                   // the black bumper
@@ -339,7 +339,7 @@
       top: [[-2.15, 0.86], [-2.08, 0.94], [-1.85, 0.975], [-1.55, 1.0], [-0.6, 1.3], [-0.3, 1.315], [-0.05, 1.295], [0.6, 0.88], [1.3, 0.8], [1.85, 0.7], [2.06, 0.6], [2.15, 0.5]],
       belt: [[-2.15, 0.84], [-2.05, 0.9], [-1.5, 0.93], [-0.5, 0.92], [0.6, 0.88], [1.3, 0.83], [1.85, 0.72], [2.06, 0.62], [2.15, 0.5]],
       waist: [[-2.15, 0.62], [0.5, 0.58], [1.6, 0.52], [2.15, 0.4]],
-      width: [[-2.15, 0.7], [-2.05, 0.85], [-1.8, 0.905], [-1.33, 0.912], [-0.6, 0.885], [1.33, 0.905], [1.85, 0.87], [2.08, 0.77], [2.15, 0.62]],
+      width: [[-2.15, 0.72], [-2.05, 0.87], [-1.8, 0.92], [-1.33, 0.928], [-0.6, 0.91], [1.33, 0.92], [1.85, 0.885], [2.08, 0.78], [2.15, 0.63]],
       bottom: [[-2.15, 0.38], [-2.05, 0.26], [-1.85, 0.2], [1.85, 0.2], [2.08, 0.24], [2.15, 0.3]],
       flat: [[-2.15, 0.6], [2.15, 0.55]],
       cab: [-1.0, -0.05], screen: [-0.05, 0.6], rear: [-1.55, -0.6], roof: 0.68, pillarB: -0.55,
@@ -434,7 +434,7 @@
       flat: [[-2.25, 0.84], [2.25, 0.7]],
       cab: [-0.55, 0.3], screen: [0.3, 1.0], rear: [-0.8, -0.3], roof: 0.7, pillarB: -0.32,
       roofEdge: [0.06, 0.015, 0.12],
-      door: [-0.35, 0.85], mirror: 0.85, hood: [1.1, 1.75], exhaust: [0, 0.37], engine: [-1.85, -1.05],
+      door: [-0.35, 0.85], mirror: 0.85, hood: [1.1, 1.75], exhaust: [0, 0.37], engine: [-1.55, -0.9],
       spoiler: { kind: 'wing', wing: 'raijin' },
       details: (g, B, o) => {
         g.tag = 'nose';
@@ -465,7 +465,7 @@
       flat: [[-2.45, 0.85], [2.45, 0.6]],
       cab: [-0.5, 0.35], screen: [0.35, 1.05], rear: [-0.8, -0.25], roof: 0.66, pillarB: -0.28,
       roofEdge: [0.06, 0.015, 0.12],
-      door: [-0.32, 0.9], mirror: 0.9, hood: [1.15, 1.85], exhaust: [-0.13, 0.39], engine: [-2.0, -1.0],
+      door: [-0.32, 0.9], mirror: 0.9, hood: [1.15, 1.85], exhaust: [-0.13, 0.39], engine: [-1.65, -0.9],
       spoiler: { kind: 'wing', wing: 'kaiju', key: 'carbon' },
       details: (g, B, o) => {
         g.tag = 'nose';
@@ -1055,7 +1055,7 @@
     g.prism(key, pts.reverse(), -half, half);
   }
   function wing(B, Wd, key) {
-    const g = B.geo, s = B.scale, c = Wd.chord * s, t = Wd.t, half = B.W + Wd.span / 2 * s, px = B.deckX, xc = px - 0.05;
+    const g = B.geo, s = B.scale, c = Wd.chord * s, t = Wd.t, half = B.W + Wd.span / 2 * s, px = B.deckX, xc = px - 0.05 + (B.shape.wingShift || 0) * c;   // wingShift: a hatch's blade sits further forward, over the glass
     const deckY = B.topAt(px, 0);
     const yc = Wd.deck != null ? deckY + Wd.deck : B.roofY + Wd.top - t / 2;
     blade(g, key, xc, yc, c, t, Wd.aoa, half);

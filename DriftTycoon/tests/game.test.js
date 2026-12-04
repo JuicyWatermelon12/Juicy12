@@ -2062,6 +2062,14 @@ test('car models: every part of every shaped car and body kit sits on the car, a
   assert.match(caught, /TEST.*floats/); assert.match(caught, /hits a wheel/); assert.match(caught, /reaches the ground/);
   // every kit in the shop has a shaped build, and every shaped model with every kit passes
   for (const k of D.KITS) assert.ok(CB.KITS[k.id], 'no shaped build for kit ' + k.id);
+  // every model has a shape (there is no other build), as long and as wide as its data says (wide: at its widest)
+  for (const m of D.MODELS) {
+    assert.ok(CB.has(m.id), 'no shape for ' + m.id);
+    const B = CB.build(m.id);
+    assert.ok(Math.abs(B.front - B.rear - m.body.len) < 0.01, m.id + ' length');
+    const widest = 2 * Math.max(...CB.SHAPES[m.id].width.map((q) => q[1]));                     // at its widest
+    assert.ok(Math.abs(widest - m.body.wid) < 0.06, m.id + ' width ' + widest.toFixed(2));
+  }
   for (const model of Object.keys(CB.SHAPES)) {
     for (const k of D.KITS) {
       const B = CB.build(model, { kit: k.id, track: true });

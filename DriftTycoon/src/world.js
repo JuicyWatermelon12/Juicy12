@@ -275,19 +275,6 @@
 
   /* ---------- Car models ---------- */
 
-  function taperedBox(len, h, wid, tf, tr, squeeze) {
-    const geo = new THREE.BoxGeometry(len, h, wid);
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      if (p.getY(i) > 0) {
-        p.setX(i, p.getX(i) > 0 ? p.getX(i) - tf : p.getX(i) + tr);
-        p.setZ(i, p.getZ(i) * squeeze);
-      }
-    }
-    geo.computeVertexNormals();
-    return geo;
-  }
-
   function carSignature(c) {
     return [c.model, c.paint, c.color, c.rims, c.kit, c.glow].join('|');   // the look comes from cosmetics; parts only change performance
   }
@@ -347,242 +334,41 @@
 
   /* Local axes: +X is forward, +Y up. opts.lamps: the lamps are on (it is dark), so pop-up lamps are raised. */
   function makeCarMesh(c, opts) {
-    const b = G.model(c.model).body, shaped = DT.carBody.has(c.model);
+    const b = G.model(c.model).body;
     const g = new THREE.Group(), body = new THREE.Group(), anim = [];
     g.add(body);
     const paint = c.color, pdef = D.PAINTS.find((p) => p.id === c.paint), pm = paintMaterial(pdef, paint);
-    const pbox = (w, h, d, x, y, z, shadow) => mesh(new THREE.BoxGeometry(w, h, d), pm, x, y, z, body, shadow);
     if (pdef && pdef.finish === 'shift') {   // slides between its two colours as the car moves
       const c1 = new THREE.Color(pdef.color), c2 = new THREE.Color(pdef.color2), ph = Math.random() * 6;
       anim.push((t) => pm.color.copy(c1).lerp(c2, 0.5 + 0.5 * Math.sin(t * 1.3 + ph)));
     }
-    // body kit. Stock to Pro each build on the last; the three late kits each have a look of their own on
-    // top of the Drift kit's base. The stock body keeps whatever wing the model came with.
-    // A kit's level is its base: 1 a lip and skirts (Street kits), 2 arches too (Amateur kits), 3 the Pro wide body
-    // (Pro and Top kits). Each kit adds its own look on top of its base.
-    const KIT_LEVEL = DT.carBody.KIT_LEVEL;
-    const kitId = KIT_LEVEL[c.kit] != null ? c.kit : 'stock', kit = KIT_LEVEL[kitId];
-    const late = ['widebody', 'timeattack', 'kaido'].includes(kitId) ? kitId : null, dark = 0x1b2130, rear = -b.len / 2, front = b.len / 2;
-    // the body: shaped (carbody.js) where the model has a shape, or the old one built from boxes.
-    // A says where things are on it, for the kit parts and the wheels.
-    let A, pods = null, SB = null;
-    if (shaped) {   // the body and every part of its kit, in a few merged meshes
-      const e = shapedBody(c.model, kitId);
-      SB = e.B;
-      addPiles(e.piles, pm, body, true);
-      if (e.pods) { pods = new THREE.Group(); addPiles(e.pods, pm, pods); pods.visible = !!(opts && opts.lamps); body.add(pods); }
-      A = { archX: SB.wheelX, wheelY: SB.wheelY, wheelR: SB.wheelR, wheelZ: SB.wheelZ, track: SB.track };
-      if (kitId === 'trackday') {   // a racing number on each door, leaning with the side
-        const R = SB.roundel, tex = roundel(1 + (c.id * 7) % 98);
-        [-1, 1].forEach((sd) => {
-          const r = mesh(new THREE.CircleGeometry(R.r, 20), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4 }), R.x, R.y, sd * R.z, body);
-          r.rotation.set(sd > 0 ? -R.lean : R.lean, sd > 0 ? 0 : Math.PI, 0);
-        });
-      }
-    } else {
-      pbox(b.len, 0.6, b.wid, 0, 0.62, 0, true);
-      box(b.len + 0.14, 0.2, b.wid + 0.06, 0x2a3142, 0, 0.3, 0, body);
-      const cabW = b.wid * 0.9;
-      mesh(taperedBox(b.cabLen, b.cabH, cabW, b.tf, b.tr, 0.84), mat(0x22304a), b.cabOff, 0.92 + b.cabH / 2, 0, body, true);
-      const roofLen = Math.max(0.55, b.cabLen - b.tf - b.tr + 0.12);
-      pbox(roofLen, 0.07, cabW * 0.84 + 0.04, b.cabOff + (b.tr - b.tf) / 2, 0.92 + b.cabH + 0.03, 0);
-      const lamp = mat(0xfff1a8, { emissive: 0x9a8a4a }), tail = mat(0xff3b30, { emissive: 0x701010 });
-      [-1, 1].forEach((s) => {
-        mesh(new THREE.BoxGeometry(0.08, 0.16, 0.42), lamp, b.len / 2 + 0.01, 0.7, s * (b.wid / 2 - 0.32), body);
-        mesh(new THREE.BoxGeometry(0.08, 0.14, 0.5), tail, -b.len / 2 - 0.01, 0.74, s * (b.wid / 2 - 0.34), body);
-      });
-      A = { hood: () => 0.92, deck: () => 0.98, roofX: b.cabOff + (b.tr - b.tf) / 2, roofY: 0.92 + b.cabH, cabFront: b.cabOff + b.cabLen / 2, tf: b.tf, cabH: b.cabH,
-        archX: b.len * 0.31, wheelY: 0.4, wheelR: 0.4, wheelZ: b.wid / 2 - 0.02, track: kit >= 2 ? 0.07 : 0 };
-    }
-    const archX = A.archX;
-    if (!shaped) {   // the old box kits, for models without a shape yet
-    const roofX = A.roofX, roofY = A.roofY, cabFront = A.cabFront;
-    const bonnetX = (cabFront + front) / 2;   // the middle of the bonnet, ahead of the windscreen
-    const hoodY = A.hood(bonnetX), deckY = A.deck(rear + 0.24), postY = deckY - 0.04;
-    const chrome = mat(0xeef2f8), metal = mat(0x9aa3b2), flat = mat(dark);
-    // the wing: the kit's own, or (Street-level kits that don't bring one) whatever the model came with
-    const OWN_WING = { clean: 0, trackday: 0, twinturbo: 3, boosted: 1 };
-    const wing = late === 'kaido' || late === 'timeattack' ? 0
-      : OWN_WING[kitId] != null ? (kit === 1 && b.wing === 2 ? 2 : OWN_WING[kitId])
-      : kit >= 2 ? 2 : Math.max(b.wing, kit >= 1 ? 1 : 0);
-    // every wing and spoiler is tilted front edge down, back edge up (rotation.z < 0, since +x is the front)
-    const TILT = 0.17;                                                                                              // about 10 degrees
-    const onBoot = (d, h, x, y, a) => {   // a part on the boot lid, tilted about its front edge so the front stays on the lid
-      const m = pbox(d, h, b.wid * 0.92, x + d / 2 - (d / 2) * Math.cos(a), y + (d / 2) * Math.sin(a), 0);
-      m.rotation.z = -a; return m;
-    };
-    if (wing === 1) onBoot(0.36, 0.09, rear + 0.24, deckY, TILT);                                                    // lip spoiler
-    if (wing === 2) {
-      const big = kit >= 3, tall = late === 'widebody', wy = tall ? 1.9 : big ? 1.68 : 1.5;
-      box(big ? 0.75 : 0.6, 0.08, b.wid + (big ? 0.3 : 0.1), dark, rear + 0.3, wy, 0, body, true).rotation.z = -TILT;
-      [-1, 1].forEach((s) => box(0.12, wy - postY, 0.08, dark, rear + 0.34, (wy + postY) / 2, s * b.wid * 0.3, body));
-      if (big) [-1, 1].forEach((s) => pbox(0.8, 0.34, 0.06, rear + 0.3, wy + 0.05, s * (b.wid / 2 + 0.15)));
-    }
-    if (wing === 3) {   // a short ducktail with a small, low wing on short posts
-      onBoot(0.42, 0.1, rear + 0.22, deckY, TILT);
-      const wy = 1.24;
-      box(0.45, 0.07, b.wid - 0.05, dark, rear + 0.32, wy, 0, body, true).rotation.z = -TILT;
-      [-1, 1].forEach((s) => box(0.1, wy - deckY - 0.02, 0.07, dark, rear + 0.34, (wy + deckY + 0.02) / 2, s * b.wid * 0.3, body));
-    }
-    if (kit >= 1 && !shaped) {   // a shaped body has its lip and skirts built in
-      const clean = kitId === 'clean';
-      if (clean) pbox(0.36, 0.07, b.wid + 0.1, front + 0.08, 0.27, 0);                                           // a body-coloured splitter
-      else box(0.3, 0.08, b.wid + (kit >= 3 ? 0.3 : 0.12), dark, front + 0.06, 0.2, 0, body);                  // front lip
-      [-1, 1].forEach((s) => (clean ? pbox(b.len * 0.5, 0.12, 0.1, 0, 0.3, s * (b.wid / 2 + 0.04))           // side skirts
-        : box(b.len * 0.5, 0.1, 0.1, dark, 0, 0.22, s * (b.wid / 2 + 0.04), body)));
-    }
-    if (kitId === 'rally') {
-      [1, -1].forEach((fx) => [-1, 1].forEach((s) => box(0.04, 0.34, 0.32, 0x15181f, fx * archX - 0.5, 0.26, s * (b.wid / 2 - 0.16), body)));   // mud flaps
-      const spot = mat(0xfff6d8, { emissive: 0xb8a060 });
-      [-0.55, -0.2, 0.2, 0.55].forEach((z) => {   // round spotlights on the bumper
-        const lamp = mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), spot, front + 0.1, 0.5, z * b.wid / 2 * 1.1, body);
-        lamp.rotation.z = Math.PI / 2;
-        box(0.05, 0.24, 0.05, dark, front + 0.06, 0.36, z * b.wid / 2 * 1.1, body);
-      });
-      box(0.4, 0.08, 0.34, dark, roofX - 0.05, roofY + 0.1, 0, body).add(box(0.05, 0.06, 0.3, 0x0b0e15, 0.15, 0.02, 0));   // a roof vent
-    }
-    if (kitId === 'trackday') {
-      [[front + 0.08, -0.32], [rear - 0.08, 0.32]].forEach(([x, z]) => box(0.16, 0.06, 0.08, 0xe5484d, x, 0.36, z, body).add(box(0.06, 0.12, 0.08, 0xe5484d, Math.sign(x) * 0.07, 0.06, 0)));   // tow hooks
-      [-0.4, 0.4].forEach((z) => { const pin = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), chrome, front - 0.2, A.hood(front - 0.2) + 0.02, z * b.wid / 2, body); });   // bonnet pins
-      onBoot(0.32, 0.08, rear + 0.24, deckY, TILT);                                                                // a small ducktail
-      const num = 1 + (c.id * 7) % 98, tex = roundel(num);
-      [-1, 1].forEach((s) => {   // a racing number on each door
-        const r = mesh(new THREE.CircleGeometry(0.27, 20), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4 }), -0.15, 0.62, s * (b.wid / 2 + 0.006), body);
-        r.rotation.y = s > 0 ? 0 : Math.PI;
+    // the body and every part of its kit (carbody.js), in a few merged meshes, cached by model and kit
+    const KIT_LEVEL = DT.carBody.KIT_LEVEL, kitId = KIT_LEVEL[c.kit] != null ? c.kit : 'stock';
+    const e = shapedBody(c.model, kitId), SB = e.B;
+    addPiles(e.piles, pm, body, true);
+    let pods = null;
+    if (e.pods) { pods = new THREE.Group(); addPiles(e.pods, pm, pods); pods.visible = !!(opts && opts.lamps); body.add(pods); }
+    if (kitId === 'trackday') {   // a racing number on each door, leaning with the side
+      const R = SB.roundel, tex = roundel(1 + (c.id * 7) % 98);
+      [-1, 1].forEach((sd) => {
+        const r = mesh(new THREE.CircleGeometry(R.r, 20), new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.4 }), R.x, R.y, sd * R.z, body);
+        r.rotation.set(sd > 0 ? -R.lean : R.lean, sd > 0 ? 0 : Math.PI, 0);
       });
     }
-    if (kitId === 'clean') {
-      onBoot(0.5, 0.12, rear + 0.2, deckY, TILT);                                                                  // a ducktail
-      const strip = box(0.06, 0.13, b.wid * 0.74, 0x0b0e15, cabFront - A.tf * 0.82, A.hood(cabFront) + A.cabH * 0.86, 0, body);       // a sun strip across the windscreen
-      strip.rotation.z = Math.atan2(A.tf, A.cabH);
-    }
-    if (kit >= 2) {
-      const out = late === 'widebody' ? 0.32 : late === 'kaido' ? 0.28 : kit >= 3 ? 0.2 : 0.13;                   // wide arches
-      if (!shaped) [1, -1].forEach((fx) => [-1, 1].forEach((s) => {   // a shaped body has flares that follow its arches built in
-        if (late === 'kaido') pbox(1.1, 0.34, out, fx * archX, 0.78, s * (b.wid / 2 + out / 2 - 0.01));   // boxy flares
-        else if (kitId === 'boosted') box(1.0, 0.16, out, 0xe5484d, fx * archX, 0.8, s * (b.wid / 2 + out / 2 - 0.01), body);   // red arch flares
-        else pbox(1.0, 0.16, out, fx * archX, 0.8, s * (b.wid / 2 + out / 2 - 0.01));
-        if (late === 'widebody') for (let k = -1; k <= 1; k++) box(0.06, 0.06, 0.04, 0xd7dde8, fx * archX + k * 0.4, 0.86, s * (b.wid / 2 + out + 0.01), body);   // bolts
-      }));
-      if (kitId === 'twinturbo') for (let k = 0; k < 3; k++) box(0.05, 0.05, b.wid * 0.62, 0x0b0e15, front + 0.02, 0.4 + k * 0.09, 0, body);   // a vented bumper
-      else if (!shaped) box(0.1, 0.2, b.wid * 0.6, 0xcfd6e2, front + 0.08, 0.38, 0, body);                                      // front-mount intercooler
-    }
-    /* A turbo poking up through the bonnet: the snail-shaped housing across the car, and a chrome intake trumpet on top. */
-    const turbo = (x, z, r) => {
-      box(r * 2.6, 0.03, r * 2.6, 0x0b0e15, x, hoodY + 0.005, z, body);                                                    // the hole in the bonnet
-      const housing = mesh(new THREE.CylinderGeometry(r, r, r * 1.1, 14), metal, x, hoodY + r * 0.45, z, body);
-      housing.rotation.x = Math.PI / 2;
-      mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, r * 0.4, 12), metal, x, hoodY + r * 0.45, z + r * 0.7, body).rotation.x = Math.PI / 2;
-      mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.5, r * 0.9, 14), chrome, x, hoodY + r * 1.45 + r * 0.45, z, body);   // the trumpet, flaring out at the top
-      mesh(new THREE.TorusGeometry(r * 0.74, r * 0.08, 6, 16), chrome, x, hoodY + r * 1.9 + r * 0.45, z, body).rotation.x = Math.PI / 2;
-    };
-    if (kitId === 'twinturbo') {
-      [-1, 1].forEach((s) => turbo(bonnetX, s * b.wid * 0.2, 0.17));
-      [-1, 1].forEach((s) => {   // side-exit exhausts, ahead of the rear wheels
-        const tip = mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.22, 10), chrome, -archX + 0.62, 0.32, s * (b.wid / 2 + 0.06), body);
-        tip.rotation.x = Math.PI / 2;
-      });
-    }
-    /* A scoop on the bonnet: a raised hood, its open mouth facing forward, and a slope down to the bonnet behind it. */
-    const hoodScoop = (len, wide, high, painted) => {
-      const x = bonnetX + 0.05, y = hoodY + high / 2, part = (w, h, d, px, py, pz) => (painted ? pbox(w, h, d, px, py, pz) : box(w, h, d, dark, px, py, pz, body));
-      part(len, high, wide, x, y, 0);
-      box(0.03, high * 0.62, wide * 0.84, 0x0b0e15, x + len / 2 + 0.006, y - high * 0.08, 0, body);              // the mouth
-      const back = part(0.3, 0.05, wide, x - len / 2 - 0.13, hoodY + high * 0.45, 0);                               // sloping down behind
-      back.rotation.z = Math.atan2(high, 0.3) * 0.9;
-    };
-    if (kitId === 'pro') hoodScoop(0.55, b.wid * 0.38, 0.12, true);                                                // a low, wide scoop
-    if (late === 'widebody') hoodScoop(0.5, b.wid * 0.3, 0.16, false);                                            // a carbon one, a little taller
-    if (late === 'kaido') hoodScoop(0.7, b.wid * 0.46, 0.24, true);                                               // a big boxy one, kaido style
-    if (kitId === 'boosted') {   // a big supercharger through the bonnet: a ribbed blower case, its drive pulley and belt, a scoop on top
-      const L = Math.min(0.8, (front - cabFront) * 0.62), x = bonnetX, top = hoodY;
-      box(L + 0.14, 0.03, 0.62, 0x0b0e15, x, top + 0.005, 0, body);                                              // the hole in the bonnet
-      box(L, 0.1, 0.5, dark, x, top + 0.05, 0, body);                                                             // the manifold under it
-      mesh(new THREE.BoxGeometry(L, 0.26, 0.42), metal, x, top + 0.23, 0, body);                                  // the blower case
-      for (let k = 0; k < 5; k++) box(0.04, 0.04, 0.46, 0xcfd6e2, x - L / 2 + 0.08 + k * (L - 0.16) / 4, top + 0.37, 0, body);   // ribs across the top
-      [-1, 1].forEach((sd) => box(L * 0.9, 0.04, 0.03, 0xcfd6e2, x, top + 0.23, sd * 0.225, body));               // a rib down each side
-      const pulley = mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 14), flat, x + L / 2 + 0.05, top + 0.2, 0.08, body);   // the drive pulley
-      pulley.rotation.z = Math.PI / 2;
-      box(0.05, 0.3, 0.1, 0x15181f, x + L / 2 + 0.06, top + 0.06, 0.08, body);                                  // its belt, down to the engine
-      mesh(new THREE.BoxGeometry(L * 0.5, 0.2, 0.36), chrome, x + L * 0.08, top + 0.46, 0, body);                 // the scoop on top
-      box(0.03, 0.14, 0.3, 0x0b0e15, x + L * 0.08 + L * 0.25 + 0.005, top + 0.46, 0, body);                       // its mouth, facing forward
-    }
-    if (kit >= 3 && late !== 'kaido') {
-      [-1, 1].forEach((s) => { const m = box(0.34, 0.05, 0.3, dark, front - 0.05, 0.52, s * (b.wid / 2 + 0.1), body); m.rotation.z = -0.3; });   // canards
-      if (!late) box(0.5, 0.13, 0.42, dark, roofX + 0.1, roofY + 0.12, 0, body);                                  // roof scoop
-      [-0.5, 0, 0.5].forEach((z) => box(0.4, 0.2, 0.05, dark, rear - 0.08, 0.26, z * b.wid * 0.6, body));        // diffuser fins
-    }
-    if (late === 'widebody') {
-      box(0.5, 0.06, b.wid + 0.5, dark, front + 0.22, 0.14, 0, body);                                              // deep splitter
-      [-1, 1].forEach((s) => [-0.3, 0.3].forEach((x) => box(0.05, 0.16, 0.12, dark, x * b.len, 0.3, s * (b.wid / 2 + 0.1), body)));   // skirt fins
-      onBoot(0.5, 0.12, rear + 0.2, deckY, TILT).scale.z = 0.94 / 0.92;                                            // ducktail
-    }
-    if (late === 'timeattack') {
-      const wy = 2.05, wx = rear + 0.1;                                                                             // two-element wing on tall end plates
-      const main = box(0.85, 0.08, b.wid + 0.5, dark, wx, wy, 0, body, true), flap = box(0.5, 0.06, b.wid + 0.5, dark, -0.25, 0.22, 0, main);
-      main.rotation.z = -0.14;                                                                                      // about 8 degrees
-      flap.rotation.z = -(0.44 - 0.14);                                                                             // the flap about 25 degrees, above and behind
-      [-1, 1].forEach((s) => { pbox(1.2, 0.8, 0.06, wx, wy, s * (b.wid / 2 + 0.25)); box(0.1, wy - postY, 0.08, dark, wx + 0.1, (wy + postY) / 2, s * b.wid * 0.25, body); });
-      [-1, 1].forEach((s) => { const m = box(0.3, 0.05, 0.26, dark, front - 0.25, 0.4, s * (b.wid / 2 + 0.12), body); m.rotation.z = -0.35; });   // second canards
-      [-0.25, 0.25].forEach((z) => box(0.6, 0.04, 0.14, 0x15181f, front - 0.7, A.hood(front - 0.7) + 0.01, z * b.wid, body));          // bonnet vents
-      [-0.75, -0.25, 0.25, 0.75].forEach((z) => box(0.6, 0.3, 0.05, dark, rear - 0.2, 0.3, z * b.wid * 0.5, body));   // big diffuser
-    }
-    if (late === 'kaido') {
-      box(0.9, 0.06, b.wid * 0.9, dark, front + 0.4, 0.2, 0, body);                                                // long chin spoiler
-      [-1, 1].forEach((s) => {                                                                                     // pipes up past the roof, leaning back
-        const lean = 0.52, len = 2, base = { x: rear - 0.14, y: 0.42 };                                           // out of the bumper, 30 degrees back
-        const top = { x: base.x - Math.sin(lean) * len, y: base.y + Math.cos(lean) * len };
-        const p = mesh(new THREE.CylinderGeometry(0.08, 0.08, len, 8), mat(0xcfd6e2), (base.x + top.x) / 2, (base.y + top.y) / 2, s * 0.32, body);
-        p.rotation.z = lean;                                                                                       // the top swings back, away from the wing
-        box(0.16, 0.12, 0.16, dark, rear - 0.07, 0.42, s * 0.32, body);                                            // a bracket on the bumper
-        const tip = mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.3, 8), mat(0xeef2f8), top.x - 0.06, top.y + 0.08, s * 0.32, body);
-        tip.rotation.z = lean + 0.35;                                                                              // a chrome tip, turned out a little more
-      });
-      const wy = 2.45, wx = rear + 0.4;                                                                            // a tall wing on long posts
-      const blade = box(0.8, 0.08, b.wid + 0.3, dark, wx, wy, 0, body, true);
-      blade.rotation.z = -0.21;                                                                                    // about 12 degrees, front edge down
-      [-1, 1].forEach((s) => {
-        box(0.12, wy - postY, 0.08, dark, wx + 0.05, (wy + postY) / 2, s * b.wid * 0.3, body);                      // posts
-        pbox(0.95, 0.42, 0.06, wx, wy + 0.04, s * (b.wid / 2 + 0.18));                                            // end plates, in the body colour
-      });
-    }
-    }
-    const ex = SB ? SB.exhaust : { x: -b.len / 2, y: 0.36, z: -b.wid * 0.25 };
+    const ex = SB.exhaust;
     const flame = mesh(new THREE.ConeGeometry(0.2, 0.9, 6), new THREE.MeshBasicMaterial({ color: 0xffa21f }), ex.x - 0.45, ex.y, ex.z, body);
     flame.rotation.z = Math.PI / 2;
     flame.visible = false;
 
-    // wheels: a plain disc, or a dark barrel with spokes in the rim colour on the outside face
-    const rimDef = D.RIMS.find((r) => r.id === c.rims) || D.RIMS[0], track = A.track;
-    const tireGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12), rimGeo = new THREE.CylinderGeometry(rimDef.r, rimDef.r, 0.32, 10);
-    const spokeGeo = new THREE.BoxGeometry(rimDef.r, 0.075, 0.04), hubGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.36, 8);
-    const wheels = [], rimCol = new THREE.Color(rimDef.color), light = rimCol.r * 0.3 + rimCol.g * 0.59 + rimCol.b * 0.11 > 0.55;
-    const shapedGeo = shaped ? shapedWheel(rimDef, A.wheelR) : null;
+    // wheels: one piece each (tyre, rim and all), steered on a pivot, cambered, then turning on its axle
+    const rimDef = D.RIMS.find((r) => r.id === c.rims) || D.RIMS[0], wgeo = shapedWheel(rimDef, SB.wheelR), wheels = [];
     [1, -1].forEach((fx) => [1, -1].forEach((side) => {
-      const pivot = new THREE.Group(), camber = new THREE.Group(), spin = new THREE.Group();   // steer, camber, then the wheel turning on its axle
-      pivot.position.set(fx * archX, A.wheelY, side * (A.wheelZ + track));
+      const pivot = new THREE.Group(), camber = new THREE.Group(), spin = new THREE.Group();
+      pivot.position.set(fx * SB.wheelX, SB.wheelY, side * (SB.wheelZ + SB.track));
       pivot.add(camber); camber.add(spin);
       g.add(pivot);
       wheels.push({ pivot, camber, spin, front: fx > 0, side });
-      if (shaped) { mesh(shapedGeo[side > 0 ? 0 : 1], SOLID, 0, 0, 0, spin); return; }   // one piece: tyre, rim and all
-      const tire = mesh(tireGeo, mat(0x15181f), 0, 0, 0, spin);
-      const rim = mesh(rimGeo, mat(rimDef.spokes ? 0x1e222b : rimDef.color), 0, 0, 0, spin);
-      tire.rotation.x = rim.rotation.x = Math.PI / 2;
-      if (rimDef.spokes) {
-        mesh(hubGeo, mat(rimDef.color), 0, 0, 0, spin).rotation.x = Math.PI / 2;
-        for (let k = 0; k < rimDef.spokes; k++) {
-          const a = k / rimDef.spokes * Math.PI * 2;
-          mesh(spokeGeo, mat(rimDef.color), Math.cos(a) * rimDef.r / 2, Math.sin(a) * rimDef.r / 2, side * 0.17, spin).rotation.z = a;
-        }
-      }
-      // five lug nuts (and on plain steel wheels a ring of holes), one batch per wheel, so the turning shows on every rim
-      const lugs = new Batch(), face = side * (rimDef.spokes ? 0.19 : 0.17);
-      for (let k = 0; k < 5; k++) {
-        const a = k / 5 * Math.PI * 2 + 0.3;
-        lugs.add(0.05, 0.05, 0.04, light ? 0x3a4050 : 0xd7dde8, Math.cos(a) * 0.11, Math.sin(a) * 0.11, face);
-        if (rimDef.id === 'steel') lugs.add(0.06, 0.06, 0.02, 0x2a3142, Math.cos(a + 0.63) * 0.17, Math.sin(a + 0.63) * 0.17, side * 0.162);
-      }
-      lugs.build(spin, false);
+      mesh(wgeo[side > 0 ? 0 : 1], SOLID, 0, 0, 0, spin);
     }));
     // underglow: a soft coloured light on the ground under the car
     const gdef = D.GLOWS.find((x) => x.id === c.glow);

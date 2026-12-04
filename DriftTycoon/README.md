@@ -337,8 +337,7 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
   | Body kits | Street +12% (rank 5, $11M): Street, Rally, Track Day, Clean · Amateur +22% (rank 8, $165M): Drift, Twin Turbo, Boosted · Pro +35% (rank 12, $7.7B): Pro, Widebody · Top +70% (rank 17, $1.1T): Time Attack, Kaido Racer |
   | Underglow | Underglow +12% (rank 11, $3B): cyan, pink, violet · Show +22% (rank 16, $44B): gold, rainbow |
 
-  - **Car models (being redone: all eight have shapes; the kits are being fitted to the seven new ones).** A model
-    with a shape in `src/carbody.js` is no longer built from boxes. Its body is lofted from cross-sections along the car, so the bonnet and screens slope, the sides
+  - **Car models.** Every model has a shape in `src/carbody.js`; nothing is built from boxes any more. Its body is lofted from cross-sections along the car, so the bonnet and screens slope, the sides
     tuck in towards the roof, the corners are chamfered, the wheel arches are cut out and the fenders rise over the
     wheels. It is still low poly and flat shaded.
     - **A shape is a few lines along the car** (`SHAPES`): the height of the centre line (bonnet, windscreen, roof,
@@ -360,6 +359,11 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
         a mid-engined car's engine cover is (turbos and the supercharger go there). Lamps, grilles and bumpers are
         placed on the nose and tail and turned to lie along the surface (`endBox`, `endBand`, `endRound`).
       - Wheel size: 0.40 m (Hachi, Rotor, Kumo), 0.41 m (Kaze, Skyward, Raijin) or 0.42 m (Shogun, Kaiju).
+      - Kits on them: the same 12 kits fit every car. On the mid-engined Raijin and Kaiju the turbos and the
+        supercharger sit on the engine cover behind the cabin, clear of the wing (their cover vents go when a kit
+        uses it). On the Hachi hatchback a wing's blade sits a little further forward over the hatch
+        (`wingShift`), so it hangs off the back less. Street-level kits keep a model's stock wing (Skyward,
+        Shogun, Raijin, Kaiju); the others replace it.
     - **On every shaped car:** side windows with pillars, door mirrors, door lines and handles, sills, a scuttle, a
       number plate and an exhaust tip.
     - **Wheels** (`carBody.wheel`): a tyre with rounded shoulders and a sidewall, a rim with a lip, a barrel set back
@@ -394,10 +398,12 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
       which glow) plus one mesh per wheel, and cars that look the same share their geometry. A stock Kumo on
       five-spokes went from 44 meshes and about 1,050 triangles to 10 meshes and about 4,200 triangles; with a kit
       it is still 10 meshes (12 with Track Day's number roundels) and 4,000 to 6,300 triangles (Widebody the most).
+      Across all eight cars and 12 kits a body is 1,700 to 3,700 triangles before its wheels (a stock Rotor the
+      fewest, a Widebody Kaiju the most), so a whole car is about 3,500 to 6,500.
       Frame rate on a phone has not been measured.
-    - The kits already pass the checks on all eight cars, but they are only polished on the Kumo so far; the old box
-      build in `world.js` is still there until that is done. Car sizes, paints and finishes, underglow, and how cars
-      drive or earn are unchanged.
+    - The old box build is gone from `world.js` (and the cab sizes from the models' data: only `len` and `wid` are
+      left). A test checks every model has a shape as long and as wide (at its widest) as its data. Car sizes,
+      paints and finishes, underglow, and how cars drive or earn are unchanged.
 
   - **Body kits by level:** each kit adds its own look to its tier's base: Street kits a front lip and side skirts,
     Amateur kits wide arches too, Pro and Top kits the Pro wide body.
