@@ -87,10 +87,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); **next are the new cards (74), then the items and slot machines (75–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); the number cards (74); **next are Fire Rate, Projectile Count and Size on every weapon (75), then the items and slot machines (76–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Rerolls every 10 levels and Banish" (Prompt 73), not pushed. The build is clean; the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "The number cards" (Prompt 74), not pushed. The build is clean; the Upgrades tests, `Economy.CashPickups` and `Checkpoint.SevenWeapons` pass (Prompt 74); the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -198,7 +198,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 71 | Slide-hop chains and ramp boost: a hop out of a slide keeps its speed in the air (×1.1 per hop up to `MaxChainSpeed` 1,800 × the Move Speed ratio; a ramp speed above it kept); landing with the slide held or pressed up to 0.15 s before slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5° doesn't slow or time out and gains 1,700 × sin(slope) cm/s a second up to `MaxRampSpeed` 2,250 × the ratio; `GetLastInputPressTime` on the ASC; `Movement.SlideHop` | 5e480dd |
 | M2d 72 | Faster levels: `DA_XPCurve` 10 XP for level 2, +5 per level (6,370 to level 50); +2 MaxHealth and a heal of 10% of MaxHealth per level (`DA_LevelRewards.LevelUpHealFraction`, replaces the full heal); starting pull range 6 m (`GE_InitPlayerStats`); the choice screen's "+N more" follows the queue (`OnQueuedOffersChangedNative`); `Progression.FastLevels`; 13 tests updated for the new numbers | eb5f2ee |
 | Fix 72b | The portal opens the Strip after tests: the tests' run-map override clears itself when the test that set it ends (`OnTestEndEvent`), and the hub no longer reads `GIsAutomationTesting`; `Map.StartRunPortal` checks that the hub would open the Strip | fbf3af1 |
-| M2d 73 | Rerolls every 10 levels and Banish: one more reroll at level 10, 20, 30, … (`DA_UpgradePool.RerollEveryLevels`); 3 banishes per run (`BanishesPerRun`): a BANISH button under each card removes its upgrade from the run's offers and replaces the card at once (no reroll used; owned weapons can't be; the first offer keeps a weapon card); "Banish (N left)" on the choice screen; `gs.Upgrade.Banish`; `Upgrades.Banish`; `Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` set XPGain 0 (untrue since 72) | (this commit) |
+| M2d 73 | Rerolls every 10 levels and Banish: one more reroll at level 10, 20, 30, … (`DA_UpgradePool.RerollEveryLevels`); 3 banishes per run (`BanishesPerRun`): a BANISH button under each card removes its upgrade from the run's offers and replaces the card at once (no reroll used; owned weapons can't be; the first offer keeps a weapon card); "Banish (N left)" on the choice screen; `gs.Upgrade.Banish`; `Upgrades.Banish`; `Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` set XPGain 0 (untrue since 72) | 7f02fd5 |
+| M2d 74 | The number cards: XP Gain (+7%), Max Health (+15, healed at once), Regen (+0.3 a second), Armor (5% less damage taken, picks multiply), Luck (+5%: rarer card rolls), Sticky Fingers (+10% cash from kills, fractions carried); Reload Speed and Bigger Mags out of the pool (25 upgrades); the falling chance (`ChanceFalloffPerPick`, `MinChanceShare`: Move Speed, Magnet, XP Gain 2% a pick, a fifth at least); shown values to 0.01; `Upgrades.NumberCards`; 5 tests updated | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6563,6 +6564,73 @@ The level-up screen gets earned rerolls and a Banish button on every card.
   - The banish key works on the selected card only (B / gamepad X); the mouse uses each card's button.
   - The earned reroll comes on the level-up itself (before its offer opens).
 
+### Prompt 74 — The number cards
+Six new stat boosts join the level-up cards. Reload Speed and Bigger Mags leave the pool. Move Speed, Magnet and XP Gain
+get less likely with each pick. The abilities stay on the cards until Prompt 78 turns them into items.
+- **The six cards** (built like the other stat boosts: a `UGSUpgradeEffect_*` class, a `GE_Upgrade_*` Blueprint child, a
+  `DA_Upgrade_*` asset with `ValueText`, an attribute, the placeholder icon `DefaultTexture` like every card; the rarity
+  multiplies as for the others):
+
+  | Card | Common pick | Attribute | How it works |
+  |---|---|---|---|
+  | XP Gain | +7% XP | `XPGain` (existing), Multiply | every orb's XP x XPGain at pickup |
+  | Max Health | +15 max health | `MaxHealth`, Additive | each pick also heals what it added (`UGSUpgradeEffect::bHealsByPickValue`, through `UGSHealEffect`; not when dead) |
+  | Regen | +0.3 health a second | `HealthRegen` (new) | `AGSGameMode::TickRegen` every `DA_CombatSettings.RegenInterval` 0.5 s heals HealthRegen x 0.5 (world timer: pauses with the game; only the run's GameMode; never while dead; nothing at full health) |
+  | Armor | 5% less damage taken | `Armor` (new, the share removed, 0..0.99) | the picks multiply (`UGSUpgradeData::bPicksMultiply`: total = 1 - the product of (1 - each pick)); in the damage path after a Floating Shield and before Health and Second Wind |
+  | Luck | +5% luck | `Luck` (new) | every card roll multiplies the Rare, Epic and Legendary weights and the Legendary ability chance by 1 + Luck (`UGSUpgradePool::RollRarity` / `GetLegendaryAbilityChance`, `UGSUpgradeComponent::GetLuck`); which upgrade comes up and whether a bet wins aren't touched |
+  | Sticky Fingers | +10% cash from kills | `KillCashMultiplier` (new, base 1), Multiply | `AGSGameMode::HandleKill`: the kill's cash (after the combo, as before) + its share x (multiplier - 1); the fraction carries to the next kill (`AGSPlayerState::TakeKillCashBonus`, run state); not the round bonus |
+
+  - Cards and "Now:" lines: "+7% XP", "+15 max health", "+0.3 health a second", "5% less damage taken" (two picks: "Now:
+    9.75% less damage taken"), "+5% luck", "+10% cash from kills". Shown values now round to 0.01, not 0.1
+    (`UGSUpgradeData::ToDisplayValue`), so a Rare Regen reads "+0.45".
+  - `gs.Upgrade.List`'s Stats line adds XPGain, MaxHealth, HealthRegen, Armor, Luck and KillCashMultiplier.
+- **Out of the pool:** `DA_Upgrade_ReloadSpeed` and `DA_Upgrade_BiggerMags`. Their assets, effects and attributes stay,
+  and `gs.Upgrade.Grant` still grants them. `DA_UpgradePool` holds 25 upgrades: 11 Stat Boosts, 6 Abilities, Second Wind
+  and 7 Weapons.
+- **Falling chance** (`UGSUpgradeData::ChanceFalloffPerPick` and `MinChanceShare`, `GetAppearanceWeight(Picks)`):
+  - Each pick of any rarity multiplies the card's AppearanceWeight by 1 - falloff, never below the floor share of its
+    start.
+  - The offer roll (`PickByWeight`) uses it with the player's picks, so it resets with the run.
+  - Move Speed, Magnet and XP Gain: 0.02, floor 0.2.
+- **The pool's roll** takes Luck (`RollOffer`, `RollCard`, `RollRarity`, default 0). With Luck 0 and no picks of a falling
+  card it draws from the stream exactly as before.
+- **Assets** (editor Python): `GE_Upgrade_XPGain` / `_MaxHealth` / `_Regen` / `_Armor` / `_Luck` / `_StickyFingers`;
+  `DA_Upgrade_XPGain` / `_MaxHealth` / `_Regen` / `_Armor` / `_Luck` / `_StickyFingers`; `DA_UpgradePool`;
+  `DA_Upgrade_MoveSpeed` and `DA_Upgrade_Magnet` (falloff).
+- **Test** `Upgrades.NumberCards` (five checks, see the test table). Measured:
+  - XPGain 1 → 1.07 → 1.28; MaxHealth 100 → 115 → 160 (the health with it); Regen 0.3 → 1.2; Armor 0.05 → 0.1925;
+    Luck 0.05 → 0.2; KillCashMultiplier 1.1 → 1.4.
+  - 20 Armor picks: Armor 0.6415, and a 50 hit took 17.92.
+  - 2,000 offers: 1,047 non-Common cards without Luck, 1,739 with +100%; the same upgrades in the same places in all
+    1,911 offers with no Legendary ability.
+  - XP Gain's weight is ×0.8171 after 10 picks and 0.2 after 100.
+- **Tests changed** (one line each):
+  - `Upgrades.Offers`: it counted 21 upgrades and 20 even ones; now 25 and 24.
+  - `Upgrades.PickValues`: its list gets the six cards (Armor's total multiplies) and expects Reload Speed and Bigger Mags
+    out of the pool.
+  - `Upgrades.BiggerMagsAndLeech`: Bigger Mags is no longer in the pool.
+  - `Checkpoint.SevenWeapons`: 25 upgrades, the six in, the two out, which also aren't required to be in the pool.
+  - `Upgrades.LuckyCoin`: XPGain 0. Untrue since Prompt 72: its kill's XP orb levels the player up, and the offer's pause
+    came after the test had unpaused (it passed in Prompt 73 by timing).
+- **Tests run:** the Upgrades tests (26), `Economy.CashPickups`, `Checkpoint.SevenWeapons`: all pass.
+- **PIE check** (the Strip, round paused; one `gs.Upgrade.Grant` of each card):
+  - The Stats line read XPGain 1.07, MaxHealth 115, HealthRegen 0.3/s, Armor 0.05, Luck 0.05, KillCashMultiplier 1.1.
+  - Armor: `gs.Damage.Self 50` with god mode off took 47.5 (115 → 67.5).
+  - Regen: Health rose to 73.65 over the next ~20 s.
+  - Sticky Fingers: three Armed Guards ($15) killed one after another paid $16, $17 (the carried half dollar) and $16.
+  - XP Gain: a collected 15 XP orb gave +16.
+- **Decided here, to confirm:**
+  - Max Health heals the pick's value at once (not to full); a dead player's pick doesn't heal.
+  - Regen heals in 0.5 s steps (in `DA_CombatSettings`). It isn't shown as a pop-up or counted in run stats.
+  - Armor applies to every hit that reaches Health (enemy hits, `gs.Damage.Self`, a grenade); damage numbers and run-stats
+    damage taken show the reduced amount.
+  - Luck multiplies only the weights above Common (not Common's), and the Legendary ability chance (capped at 1). It is
+    stored as a fraction (0.05 = 5%).
+  - Sticky Fingers multiplies the kill's cash after the combo; light guards' $1 piles get the extra whole dollars as the
+    carry fills; the carry resets with the run.
+  - The falling chance's floor is a field on every card (default 0.2), used only where the falloff is above 0.
+  - Shown values round to 0.01 (they rounded to 0.1).
+
 ---
 
 ## Console commands and CVars
@@ -6675,6 +6743,10 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | MolotovPower | Molotov weapon power (the first pick adds the rarity multiplier − 1, later picks the multiplier): each point adds DA_MolotovSettings DamageBonusPerPower (+10% burn damage) and RadiusBonusPerPower (+5% patch radius); fractions count. Constructor default 0, min 0. Not replicated yet. |
 | TomahawkLevel | Tomahawk picks: 1 or more = every 3 s a tomahawk at the nearest enemy that flies out 18 m and back (UGSTomahawkComponent on the character, DA_TomahawkSettings). Constructor default 0, min 0, rounded. Not replicated yet. |
 | TomahawkPower | Tomahawk weapon power (the first pick adds the rarity multiplier − 1, later picks the multiplier): each point adds DA_TomahawkSettings DamageBonusPerPower (+10%; fractions count), and every PowerPerTomahawk (3) full points add a tomahawk. Constructor default 0, min 0. Not replicated yet. |
+| HealthRegen | Prompt 74 (Regen): health a second during a run (AGSGameMode::TickRegen every DA_CombatSettings RegenInterval 0.5 s; not while dead or at full health). Default 0, min 0. Not replicated yet. |
+| Armor | Prompt 74 (Armor): the share of a hit removed after a Floating Shield and before Health / Second Wind, 0..0.99. Its picks multiply: two 5% picks = 0.0975. Default 0. Not replicated yet. |
+| Luck | Prompt 74 (Luck): card rarity weights above Common and the Legendary ability chance x (1 + Luck). Default 0, min 0. Not replicated yet. |
+| KillCashMultiplier | Prompt 74 (Sticky Fingers): cash from kills x this, the fraction carried to the next kill (AGSPlayerState::TakeKillCashBonus); not the round bonus. Default 1, min 0. Not replicated yet. |
 | IncomingDamage | Meta attribute: GE_Damage writes it, the set converts it to Health loss and records the instigator. |
 
 **Gameplay tags** (native, `Abilities/GSGameplayTags.*`; none in config):
@@ -6720,6 +6792,12 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 | `GE_Upgrade_Tomahawk` | `UGSUpgradeEffect_Tomahawk` | Infinite, one per upgrade; Additive picks on TomahawkLevel (Data.UpgradePicks) and total on TomahawkPower (Data.UpgradeValue). |
 | (native, no asset) | `UGSTimedInvulnerabilityEffect` | Has duration (SetByCaller `Data.Duration`); grants `State.Invulnerable`. Second Wind applies it for 2 s (DA_CombatSettings `SecondWindInvulnerableEffect` can replace it). |
 | `GE_Upgrade_LoadedDice` | `UGSUpgradeEffect_LoadedDice` | Infinite, one per upgrade (SetByCaller totals, Prompt 41); Additive total on CritChance (Data.UpgradeValue; +0.05 per Common pick) (MaxStacks 20 on the upgrade). |
+| `GE_Upgrade_XPGain` | `UGSUpgradeEffect_XPGain` | Prompt 74: Multiply (Additive) 1 + total on XPGain (+7% per Common pick). |
+| `GE_Upgrade_MaxHealth` | `UGSUpgradeEffect_MaxHealth` | Prompt 74: Additive total on MaxHealth (+15 per Common pick); `bHealsByPickValue`: each pick heals what it added. |
+| `GE_Upgrade_Regen` | `UGSUpgradeEffect_Regen` | Prompt 74: Additive total on HealthRegen (+0.3 per Common pick). |
+| `GE_Upgrade_Armor` | `UGSUpgradeEffect_Armor` | Prompt 74: Additive total on Armor; the total is 1 - the product of (1 - each pick) (DA_Upgrade_Armor bPicksMultiply). |
+| `GE_Upgrade_Luck` | `UGSUpgradeEffect_Luck` | Prompt 74: Additive total on Luck (+0.05 per Common pick). |
+| `GE_Upgrade_StickyFingers` | `UGSUpgradeEffect_StickyFingers` | Prompt 74: Multiply (Additive) 1 + total on KillCashMultiplier (+10% per Common pick). |
 | (native, no asset) | `UGSHealEffect` | Instant; Health + SetByCaller `Data.Heal`, clamped to MaxHealth. AGSGameMode::AwardHealthPickup applies it when a health orb is collected (DA_CashSettings `HealthOrbHealEffect` can replace it). |
 | (native, no asset) | `UGSHealthOnKillEffect` | Instant; Health + the target's HealthOnKill (captured live). AGSGameMode applies it to the killer per enemy kill (`HealthOnKillEffect`). |
 
@@ -6728,7 +6806,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (95 since Prompt 73; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (96 since Prompt 74; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6774,6 +6852,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Progression.EndlessLevels` | Total XP to level 100 = 25,245 (Prompt 72); `gs.XP.Add` 10 → level 2 (measures the MaxHealth per level), then the rest in one `gs.XP.Add` → level 100, 0 XP, 505 for 101, total XP, run stats level 100; MaxHealth = base + 99 rewards and 98 heals of 10% bring Health back to full; HUD "LV 100", "0 / 505 XP", empty bar, MaxHealth; 99 offers (one open, 98 queued, paused; the first has a weapon card), taken one by one: each has 3 different cards and the queue goes down by one, 99 picks, no reroll used, unpaused; 250 XP → "250 / 505 XP", bar 250/505; another 255 → level 101 ("LV 101", "0 / 510 XP"), one offer; `gs.XP.SetLevel 250` → level 250, 1,255 for 251, "LV 250"; a new run → level 1, "LV 1", "0 / 10 XP", base MaxHealth. |
 | `Progression.FastLevels` | Prompt 72: 1) level 2 costs 10 XP (9 isn't enough) and level 3 15 more (14 isn't); 2) 6,370 XP in total gives exactly level 50 with 0 XP into it; 3) a level-up adds 2 MaxHealth and heals 10% of the new MaxHealth (Health set 50 under), not to full; 4) one XP gain worth three levels gives three offers in a row, the game paused before and after each pick until the last, the choice screen's line reading "+2 more", "+1 more", then hidden; 5) the starting pull range is 600 cm. About 0.5 s. |
 | `Upgrades.Banish` | Prompt 73: 2) banishing card 1 of a first offer replaces only that card (cards 0 and 2 the same, a new upgrade in 1), costs no reroll and one banish, and the upgrade is on the banished list; 1) a banished stat boost or ability is in none of the next 300 offers (each one taken, the next queued); 3) with Dynamite owned, its card can't be banished: refused, the offer and the banish count unchanged; 4) rerolls 3 at the start, 3 at level 9, 4 at 10, 4 at 19, 5 at 20. About 0.6 s. |
+| `Upgrades.NumberCards` | Prompt 74: 1) XP Gain, Max Health, Regen, Armor, Luck and Sticky Fingers are Stat Boosts in the pool with an icon and a Now line, and a Common then a Legendary pick give XPGain 1.07 / 1.28, MaxHealth +15 / +60 (and +15 health at once), HealthRegen 0.3 / 1.2, Armor 0.05 / 0.1925, Luck 0.05 / 0.2, KillCashMultiplier 1.1 / 1.4; 2) twenty Common Armor picks: each adds less than the one before, and a 50 hit still takes 50 x 0.95^20; 3) 2,000 offers rolled with Luck 0 and +100% from the same seeds: clearly more non-Common cards with Luck, the same upgrades in the same places where neither has a Legendary ability, the Legendary ability chance doubled; 4) XP Gain's weight is 0.98^10 of its start after 10 picks (any rarity), a fifth after 100, back to the start in a new run, and Move Speed and Magnet fall the same; 5) Reload Speed and Bigger Mags are out of the pool and in none of 500 offers. About 0.5 s. |
 | `Progression.LevelUpRewards` | DA_LevelRewards wiring; a 10% heal per level; +2 per stack (Prompt 72); damaged → two level-ups → MaxHealth +4, Health 70 → 90.6 (two 10% heals, not full), 2 stacks, HUD health/level/XP follow; same in RoundClear; new run (from full Health) removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
 | `Progression.LevelUpFeedback` | DescribeRewards "+2" / "+4 Max Health" (Prompt 72); kill → no popup, collected orb (XPGain 0.5, so it stays under level 2) → "+5 XP" at the collection point; double level-up → banner "Level 3" + "+4 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+6"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
@@ -6980,6 +7059,10 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   gun damage and fire rate) (Epic); Second Wind +1 (Legendary, used up when it saves the
   player). Nothing is capped since Prompt 44: Loaded Dice past 100% (20 Common picks) gives triple hits, Powder Keg past
   100% (34 Common picks = 102%) double-size blasts.
+  - Since Prompt 74 (Common picks; the rarity multiplies them): XP Gain +7%, Max Health +15 (healed at once), Regen +0.3 a
+    second, Armor 5% less damage taken (picks multiply: 2 picks 9.75%, 20 picks 64.15%), Luck +5% (weights above Common and
+    the Legendary ability chance x 1 + Luck), Sticky Fingers +10% cash from kills. Reload Speed and Bigger Mags are out of
+    the pool. Move Speed, Magnet and XP Gain: 2% less likely per pick (x 0.98 each), at least a fifth of the start.
 - **Second Wind** (DA_CombatSettings): back at `SecondWindHealthFraction` 30% of MaxHealth (rounded to whole points),
   `SecondWindInvulnerableTime` 2 s. HUD (WBP_HUD, HUD|Second Wind): full-screen flash (1, 0.85, 0.4) from 0.85 alpha
   over 0.7 s, `SecondWindSound` = `/Engine/VREditor/Sounds/UI/Teleport_Committed` (editor content), banner color
@@ -7077,7 +7160,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
     Tests outside the areas run in Prompts 72–73 (Round, Enemies, Crowd, Weapons, Map, …) that collect XP orbs and then
     wait on game time may stall; the full suite at the end of the block will show which. The fix is the one used there:
     XPGain 0 in a test that doesn't check XP, or take the offers (`PickAllUpgradeOffers`). The Upgrades tests all pass
-    since Prompt 73 (`Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` were fixed that way).
+    since Prompt 73 (`Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` were fixed that way; `Upgrades.LuckyCoin` in Prompt 74).
   - `GE_FullHeal` / `UGSFullHealEffect` are unused (kept).
   - Enemies aren't retuned to the new pace (the rebalance).
 - Slide-hop chains (Prompt 71):
@@ -7766,8 +7849,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 72. ~~**Faster levels.**~~ Done (see Prompt 72).
 72b. ~~**Fix: the portal opens the Strip after tests.**~~ Done (see Prompt 72b).
 73. ~~**Rerolls and Banish.**~~ Done (see Prompt 73).
-74. **The number cards:** the nine new cards, the falling chance for Move Speed, Magnet and XP Gain; Reload Speed, Bigger
-    Mags and the seven future items leave the cards.
+74. ~~**The number cards.**~~ Done (see Prompt 74).
 75. **Fire Rate, Projectile Count and Size on every weapon.**
 76. **Raise the Stakes.**
 77. **Run cash and banked cash.**

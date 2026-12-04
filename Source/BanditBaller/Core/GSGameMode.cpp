@@ -213,7 +213,14 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 	if ((Kill.CashValue > 0 || Kill.XPValue > 0) && Pickups && CashSettings)
 	{
 		const UGSComboSettings* Combos = GetComboSettings();
-		const int32 Cash = FMath::RoundToInt(Kill.CashValue * ComboMultiplier);
+		int32 Cash = FMath::RoundToInt(Kill.CashValue * ComboMultiplier);
+		// Prompt 74, Sticky Fingers: the killer's KillCashMultiplier adds a share on top; its fractions carry to the next kill.
+		const UAbilitySystemComponent* CashASC = KillerState ? KillerState->GetAbilitySystemComponent() : nullptr;
+		const float KillCashMultiplier = CashASC ? CashASC->GetNumericAttribute(UGSAttributeSet::GetKillCashMultiplierAttribute()) : 1.f;
+		if (Cash > 0 && KillCashMultiplier > 1.f)
+		{
+			Cash += KillerState->TakeKillCashBonus(Cash * (KillCashMultiplier - 1.f));
+		}
 		const int32 XP = (Combos && Combos->bApplyComboToXP) ? FMath::RoundToInt(Kill.XPValue * ComboMultiplier) : Kill.XPValue;
 		if (ComboCount > 0 && !Kill.bCrowd)
 		{
@@ -863,6 +870,7 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 			if (AGSPlayerState* MutablePS = Cast<AGSPlayerState>(PS))
 			{
 				MutablePS->ResetCrowdLeech();
+				MutablePS->ResetKillCashCarry();
 			}
 		}
 	}
@@ -1005,6 +1013,11 @@ namespace
 void AGSGameMode::StartPlay()
 {
 	Super::StartPlay();
+
+	// Prompt 74: Regen heals on a world timer (it pauses with the game; only the run map has this GameMode).
+	const UGSCombatSettings* RegenSettings = GetCombatSettings();
+	const float RegenInterval = RegenSettings ? RegenSettings->RegenInterval : 0.5f;
+	GetWorldTimerManager().SetTimer(RegenTimer, this, &AGSGameMode::TickRegen, FMath::Max(RegenInterval, 0.05f), /*bLoop*/ true);
 
 	if (!RoundSettings)
 	{
@@ -1410,4 +1423,38 @@ int32 AGSGameMode::GetEnemyStatsRound(const AActor* Enemy) const
 	const AGSEnemyCharacter* EnemyCharacter = Cast<AGSEnemyCharacter>(Enemy);
 	const UGSRunStats* Stats = GetRunStats();
 	return Stats ? Stats->ResolveRound(EnemyCharacter ? EnemyCharacter->GetWaveRound() : 0) : 0;
+}
+
+void AGSGameMode::TickRegen()
+{
+	// Prompt 74, Regen: HealthRegen health a second, in steps; never while dead, nothing banked at full health.
+	const UGSCombatSettings* Settings = GetCombatSettings();
+	const float Interval = Settings ? FMath::Max(Settings->RegenInterval, 0.05f) : 0.5f;
+	const AGameStateBase* GS = GetGameState<AGameStateBase>();
+	if (!GS)
+	{
+		return;
+	}
+	for (APlayerState* PS : GS->PlayerArray)
+	{
+		const AGSPlayerState* GSPS = Cast<AGSPlayerState>(PS);
+		UAbilitySystemComponent* ASC = GSPS ? GSPS->GetAbilitySystemComponent() : nullptr;
+		if (!ASC || ASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
+		{
+			continue;
+		}
+		const float Regen = ASC->GetNumericAttribute(UGSAttributeSet::GetHealthRegenAttribute());
+		const float Health = ASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		const float MaxHealth = ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute());
+		if (Regen <= 0.f || Health <= 0.f || Health >= MaxHealth)
+		{
+			continue;
+		}
+		const FGameplayEffectSpecHandle Heal = ASC->MakeOutgoingSpec(UGSHealEffect::StaticClass(), 1.f, ASC->MakeEffectContext());
+		if (Heal.IsValid())
+		{
+			Heal.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Heal, Regen * Interval);
+			ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
+		}
+	}
 }

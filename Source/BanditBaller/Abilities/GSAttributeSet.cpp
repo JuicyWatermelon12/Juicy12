@@ -41,6 +41,10 @@ UGSAttributeSet::UGSAttributeSet()
 	InitMolotovPower(0.f);
 	InitTomahawkLevel(0.f);
 	InitTomahawkPower(0.f);
+	InitHealthRegen(0.f);
+	InitArmor(0.f);
+	InitLuck(0.f);
+	InitKillCashMultiplier(1.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -93,7 +97,10 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetMolotovLevelAttribute()
 		|| Attribute == GetMolotovPowerAttribute()
 		|| Attribute == GetTomahawkLevelAttribute()
-		|| Attribute == GetTomahawkPowerAttribute())
+		|| Attribute == GetTomahawkPowerAttribute()
+		|| Attribute == GetHealthRegenAttribute()
+		|| Attribute == GetLuckAttribute()
+		|| Attribute == GetKillCashMultiplierAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}
@@ -104,6 +111,10 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 	else if (Attribute == GetMagazineSizeMultiplierAttribute())
 	{
 		NewValue = FMath::Max(NewValue, MinMagazineSizeMultiplier);
+	}
+	else if (Attribute == GetArmorAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, MaxArmor);
 	}
 	else if (Attribute == GetCritChanceAttribute())
 	{
@@ -133,11 +144,12 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 
 	if (Data.EvaluatedData.Attribute == GetIncomingDamageAttribute())
 	{
-		const float LocalDamage = GetIncomingDamage();
+		float LocalDamage = GetIncomingDamage();
 		SetIncomingDamage(0.f);
 
 		// Damage order: dash invulnerability (State.Invulnerable keeps GE_Damage from applying at all, so it never gets
-		// here) -> a ready Floating Shield cancels the whole hit -> Health -> Second Wind if the hit would kill.
+		// here) -> a ready Floating Shield cancels the whole hit -> Armor takes its share of what reaches Health (Prompt 74)
+		// -> Health -> Second Wind if the hit would kill.
 		const AGSPlayerState* OwnerPS = Cast<AGSPlayerState>(GetOwningActor());
 		if (LocalDamage > 0.f)
 		{
@@ -153,6 +165,8 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 			{
 				return; // the shield took it: no Health lost
 			}
+			// Prompt 74: Armor (0 for enemies and a player without the card).
+			LocalDamage *= 1.f - FMath::Clamp(GetArmor(), 0.f, MaxArmor);
 		}
 
 		if (LocalDamage > 0.f)

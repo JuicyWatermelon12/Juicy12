@@ -137,7 +137,7 @@ public:
 	 * stream for real offers, a private stream for simulations.
 	 */
 	TArray<FGSUpgradeChoice> RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard = false,
-		const TSet<const UGSUpgradeData*>* Excluded = nullptr) const;
+		const TSet<const UGSUpgradeData*>* Excluded = nullptr, float Luck = 0.f) const;
 
 	/**
 	 * Prompt 73: roll one card (Banish's replacement) from the upgrades that could be offered now, leaving out Excluded
@@ -145,13 +145,16 @@ public:
 	 * left it rolls a card as usual. False if nothing is left.
 	 */
 	bool RollCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>& Excluded,
-		bool bWeaponOnly, FGSUpgradeChoice& OutCard) const;
+		bool bWeaponOnly, FGSUpgradeChoice& OutCard, float Luck = 0.f) const;
 
 	/** How many different upgrades an offer could hold now (weapon slots respected), leaving out Excluded. */
 	int32 CountOfferable(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded = nullptr) const;
 
-	/** Roll a rarity for Category's weights (Common if every weight is 0). */
-	EGSUpgradeRarity RollRarity(FRandomStream& Stream, EGSUpgradeCategory Category) const;
+	/** Roll a rarity for Category's weights (Common if every weight is 0); Luck (Prompt 74) multiplies every weight above Common by 1 + Luck. */
+	EGSUpgradeRarity RollRarity(FRandomStream& Stream, EGSUpgradeCategory Category, float Luck = 0.f) const;
+
+	/** Prompt 74: LegendaryAbilityChance x (1 + Luck), at most 1. */
+	float GetLegendaryAbilityChance(float Luck = 0.f) const;
 
 	/** Every rarity value, in order (Common, Rare, Epic, Legendary). */
 	static TArray<EGSUpgradeRarity> GetAllRarities();
@@ -165,5 +168,6 @@ private:
 		TArray<UGSUpgradeData*>& OutLegendary, TArray<UGSUpgradeData*>& OutNormal) const;
 
 	/** One card from the candidates (the per-card roll); removes the picked upgrade from them. False if none is left. */
-	bool RollOneCard(FRandomStream& Stream, TArray<UGSUpgradeData*>& Legendary, TArray<UGSUpgradeData*>& Normal, FGSUpgradeChoice& OutCard) const;
+	bool RollOneCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, float Luck, TArray<UGSUpgradeData*>& Legendary,
+		TArray<UGSUpgradeData*>& Normal, FGSUpgradeChoice& OutCard) const;
 };

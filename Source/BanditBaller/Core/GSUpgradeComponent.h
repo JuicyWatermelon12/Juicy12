@@ -211,6 +211,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Upgrades")
 	int32 GetRerollsLeft() const { return RerollsLeft; }
 
+	/** Prompt 74: the owner's Luck attribute (0 without one): card rarities above Common and Legendary abilities come more often. */
+	float GetLuck() const;
+
 	/** True until the first pick of the run: that offer (and its rerolls) always has a weapon card. */
 	bool IsFirstOfferPending() const { return bFirstOfferPending; }
 

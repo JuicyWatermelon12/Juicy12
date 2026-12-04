@@ -86,6 +86,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Second Wind", meta = (ClampMin = "0", Units = "s"))
 	float SecondWindInvulnerableTime = 2.f;
 
+	/** Prompt 74 (Regen): seconds between regen heals (each heals HealthRegen x this). Pauses with the game. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Regen", meta = (ClampMin = "0.05", Units = "s"))
+	float RegenInterval = 0.5f;
+
 	/** The invulnerability (SetByCaller Data.Duration). Unset = the native UGSTimedInvulnerabilityEffect. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Second Wind")
 	TSubclassOf<UGameplayEffect> SecondWindInvulnerableEffect;

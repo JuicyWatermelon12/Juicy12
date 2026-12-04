@@ -329,6 +329,14 @@ void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 			ASC->GetNumericAttribute(UGSAttributeSet::GetMolotovPowerAttribute()),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetTomahawkLevelAttribute()),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetTomahawkPowerAttribute()));
+		// Prompt 74: the number cards.
+		Text += FString::Printf(TEXT(", XPGain %.3f, MaxHealth %.0f, HealthRegen %g/s, Armor %.4f, Luck %.3f, KillCashMultiplier %.3f"),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetXPGainAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetHealthRegenAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetArmorAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetLuckAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetKillCashMultiplierAttribute()));
 		Text += FString::Printf(TEXT(", DynamiteLevel %.0f, DynamitePower %g, LuckyCoinLevel %.0f, LuckyCoinPower %g"),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetDynamiteLevelAttribute()),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetDynamitePowerAttribute()),

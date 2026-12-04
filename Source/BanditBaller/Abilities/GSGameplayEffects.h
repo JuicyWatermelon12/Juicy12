@@ -99,6 +99,10 @@ public:
 	/** True if a modifier reads Data.UpgradeMultiplier: the upgrade's values are fractions of the base (0.1 = +10%). */
 	bool IsPercentUpgrade() const;
 
+	/** Prompt 74: each pick also heals the owner by the pick's value (Max Health: the new health comes filled). */
+	UPROPERTY(EditDefaultsOnly, Category = "Upgrade")
+	bool bHealsByPickValue = false;
+
 protected:
 	/** Adds a Multiply (Additive) modifier on Attribute from SetByCaller Data.UpgradeMultiplier (1 + total value). */
 	void AddMultiplierModifier(const FGameplayAttribute& Attribute);
@@ -352,6 +356,68 @@ class BANDITBALLER_API UGSUpgradeEffect_LoadedDice : public UGSUpgradeEffect
 
 public:
 	UGSUpgradeEffect_LoadedDice(const FObjectInitializer& ObjectInitializer);
+};
+
+// --- Prompt 74: the number cards ---
+
+/** +7% XPGain per Common pick (GE_Upgrade_XPGain); orbs' XP x XPGain at pickup. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_XPGain : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_XPGain(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +15 MaxHealth per Common pick (GE_Upgrade_MaxHealth); each pick also heals what it added (bHealsByPickValue). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_MaxHealth : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_MaxHealth(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +0.3 HealthRegen (health a second) per Common pick (GE_Upgrade_Regen). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Regen : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Regen(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Armor = 1 - the product of (1 - each pick) (GE_Upgrade_Armor; DA_Upgrade_Armor multiplies its picks): 5% per Common pick. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Armor : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Armor(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +0.05 Luck per Common pick (GE_Upgrade_Luck); card rarity weights above Common and the Legendary ability chance x (1 + Luck). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Luck : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Luck(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +10% KillCashMultiplier per Common pick (GE_Upgrade_StickyFingers): cash from kills, not the round bonus. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_StickyFingers : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_StickyFingers(const FObjectInitializer& ObjectInitializer);
 };
 
 /**

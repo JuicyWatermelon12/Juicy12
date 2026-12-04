@@ -283,6 +283,40 @@ public:
 	FGameplayAttributeData TomahawkPower;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, TomahawkPower)
 
+	/**
+	 * Prompt 74 (Regen): health healed per second during a run, never while dead (AGSGameMode's regen timer, in steps of
+	 * DA_CombatSettings RegenInterval). Default 0, clamped to >= 0. TODO(co-op): not replicated (single-player first).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData HealthRegen;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, HealthRegen)
+
+	/**
+	 * Prompt 74 (Armor): the share of a hit that never reaches Health, 0..MaxArmor. It is applied after a Floating Shield
+	 * and before Second Wind. Picks multiply (UGSUpgradeData::bPicksMultiply: two 5% picks leave 0.95 x 0.95 of a hit, so
+	 * this is 0.0975), so it never reaches 1. Default 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Armor;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Armor)
+
+	/**
+	 * Prompt 74 (Luck): the Rare, Epic and Legendary rarity weights and the Legendary ability chance of every card roll are
+	 * multiplied by 1 + Luck (UGSUpgradePool). It never changes whether a bet wins. Default 0, clamped to >= 0.
+	 * TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Luck;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Luck)
+
+	/**
+	 * Prompt 74 (Sticky Fingers): cash from kills x this (the round bonus isn't); the fractions carry over between kills
+	 * (AGSPlayerState::TakeKillCashBonus). Default 1, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData KillCashMultiplier;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, KillCashMultiplier)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;
@@ -293,6 +327,9 @@ public:
 
 	/** Lowest MagazineSizeMultiplier allowed (a magazine keeps at least one round). */
 	static constexpr float MinMagazineSizeMultiplier = 0.1f;
+
+	/** Highest Armor allowed (a hit always does something; picks multiply, so they never reach it anyway). */
+	static constexpr float MaxArmor = 0.99f;
 
 	/** Server: who dealt the most recent damage (effect causer, else instigator). Used to report killers. */
 	AActor* GetLastDamageInstigator() const { return LastDamageInstigator.Get(); }

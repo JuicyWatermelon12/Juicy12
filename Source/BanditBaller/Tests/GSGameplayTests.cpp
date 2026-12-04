@@ -3472,7 +3472,9 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s effect is GE_Upgrade_%s"), E.Name, E.Name), Upgrade->Effect && Upgrade->Effect->IsChildOf(E.EffectClass));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("%s description '%s' shows %s"), E.Name, *Description, E.Text), Description.Contains(E.Text));
-			TestTrue(FString::Printf(TEXT("%s is in DA_UpgradePool"), E.Name), Pool && Pool->Upgrades.Contains(Upgrade));
+			// Since Prompt 74 Bigger Mags is kept but no longer offered (out of DA_UpgradePool); Leech still is.
+			const bool bOffered = FCString::Strcmp(E.Name, TEXT("BiggerMags")) != 0;
+			TestEqual(FString::Printf(TEXT("%s is %s DA_UpgradePool"), E.Name, bOffered ? TEXT("in") : TEXT("not in")), Pool && Pool->Upgrades.Contains(Upgrade), bOffered);
 		}
 
 		TestEqual(TEXT("MagazineSizeMultiplier starts at 1"), GetAttr(UGSAttributeSet::GetMagazineSizeMultiplierAttribute()), 1.f, 0.001f);
@@ -5064,7 +5066,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestEqual(TEXT("Pool asset"), Pool->GetName(), FString(TEXT("DA_UpgradePool")));
-		TestEqual(TEXT("Pool has the 21 upgrades"), Pool->Upgrades.Num(), 21);
+		TestEqual(TEXT("Pool has the 25 upgrades"), Pool->Upgrades.Num(), 25);
 		const float StatWeights[] = { 100.f, 20.f, 6.f, 1.f };
 		const float AbilityWeights[] = { 100.f, 10.f, 3.f, 0.5f };
 		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
@@ -5128,12 +5130,12 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		const double LegendaryShare = static_cast<double>(LegendaryCards) / Cards;
 		AddInfo(FString::Printf(TEXT("Legendary ability cards: %d of %d (%.3f%%, chance 0.8%% per card)"), LegendaryCards, Cards, 100.0 * LegendaryShare));
 		TestTrue(TEXT("Legendary ability cards at about 0.8% of cards"), FMath::Abs(LegendaryShare - 0.008) < 0.0015);
-		bool bEven = PerUpgrade.Num() == 20;
+		bool bEven = PerUpgrade.Num() == 24;
 		for (const TPair<const UGSUpgradeData*, int32>& Entry : PerUpgrade)
 		{
-			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 20.0) < 0.01;
+			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 24.0) < 0.01;
 		}
-		TestTrue(TEXT("The 20 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
+		TestTrue(TEXT("The 24 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
 		auto Share = [&Split](int32 Kind, EGSUpgradeRarity Rarity)
 		{
 			const int32 Total = Split[Kind][0] + Split[Kind][1] + Split[Kind][2] + Split[Kind][3];
@@ -9164,6 +9166,10 @@ namespace GSTests
 		float BaseValue; // = the old per-stack value
 		bool bPercent;
 		FGameplayAttribute Attribute;
+		/** Prompt 74: Reload Speed and Bigger Mags left the pool (their assets stay). */
+		bool bInPool = true;
+		/** Prompt 74: the picks multiply (Armor): total = 1 - the product of (1 - each pick). */
+		bool bMultiply = false;
 	};
 
 	TArray<FPickExpect> GetPickExpectations()
@@ -9174,11 +9180,18 @@ namespace GSTests
 		return {
 			{ TEXT("Damage"), Stat, false, false, 0.10f, true, A::GetDamageAttribute() },
 			{ TEXT("FireRate"), Stat, false, false, 0.08f, true, A::GetFireRateAttribute() },
-			{ TEXT("ReloadSpeed"), Stat, false, false, 0.10f, true, A::GetReloadSpeedAttribute() },
+			{ TEXT("ReloadSpeed"), Stat, false, false, 0.10f, true, A::GetReloadSpeedAttribute(), false },
 			{ TEXT("MoveSpeed"), Stat, false, false, 0.08f, true, A::GetMoveSpeedAttribute() },
 			{ TEXT("Magnet"), Stat, false, false, 0.15f, true, A::GetPickupRadiusAttribute() },
-			{ TEXT("BiggerMags"), Stat, false, false, 0.15f, true, A::GetMagazineSizeMultiplierAttribute() },
+			{ TEXT("BiggerMags"), Stat, false, false, 0.15f, true, A::GetMagazineSizeMultiplierAttribute(), false },
 			{ TEXT("LoadedDice"), Stat, false, false, 0.05f, false, A::GetCritChanceAttribute() },
+			// Prompt 74: the number cards.
+			{ TEXT("XPGain"), Stat, false, false, 0.07f, true, A::GetXPGainAttribute() },
+			{ TEXT("MaxHealth"), Stat, false, false, 15.f, false, A::GetMaxHealthAttribute() },
+			{ TEXT("Regen"), Stat, false, false, 0.3f, false, A::GetHealthRegenAttribute() },
+			{ TEXT("Armor"), Stat, false, false, 0.05f, false, A::GetArmorAttribute(), true, true },
+			{ TEXT("Luck"), Stat, false, false, 0.05f, false, A::GetLuckAttribute() },
+			{ TEXT("StickyFingers"), Stat, false, false, 0.1f, true, A::GetKillCashMultiplierAttribute() },
 			{ TEXT("ExtraJump"), Ability, false, true, 1.f, false, A::GetExtraJumpsAttribute() },
 			{ TEXT("DashCharge"), Ability, false, true, 1.f, false, A::GetExtraDashChargesAttribute() },
 			{ TEXT("FloatingShield"), Ability, false, true, 1.f, false, A::GetShieldsAttribute() },
@@ -9231,6 +9244,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		}
 
 		TArray<const UGSUpgradeData*> Seen;
+		int32 InPool = 0;
 		for (const GSTests::FPickExpect& E : GSTests::GetPickExpectations())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(E.Name);
@@ -9245,10 +9259,11 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("%s: BaseValue (one Common pick = one pick before Prompt 41)"), E.Name), Upgrade->BaseValue, E.BaseValue, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: AppearanceWeight 1"), E.Name), Upgrade->AppearanceWeight, 1.f, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: percent upgrade"), E.Name), Upgrade->IsPercentUpgrade(), E.bPercent);
-			TestTrue(FString::Printf(TEXT("%s: in DA_UpgradePool"), E.Name), Pool->Upgrades.Contains(Upgrade));
+			TestEqual(FString::Printf(TEXT("%s: in DA_UpgradePool (Reload Speed and Bigger Mags out since Prompt 74)"), E.Name), Pool->Upgrades.Contains(Upgrade), E.bInPool);
+			InPool += E.bInPool ? 1 : 0;
 		}
-		TestEqual(TEXT("All 21 upgrades checked"), Seen.Num(), 21);
-		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), Seen.Num());
+		TestEqual(TEXT("All 27 upgrades checked (25 in the pool, Reload Speed and Bigger Mags out)"), Seen.Num(), 27);
+		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), InPool);
 		const UGSUpgradeData* Gun = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingGun"));
 		TestEqual(TEXT("Floating Gun: its first two picks give the guns"), Gun ? Gun->WeaponGivingPicks : 0, 2);
 
@@ -9267,6 +9282,12 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			FText2{ TEXT("Magnet"), TEXT("+15% pickup radius"), TEXT("+45% pickup radius") },
 			FText2{ TEXT("BiggerMags"), TEXT("+15% magazine size"), TEXT("+45% magazine size") },
 			FText2{ TEXT("LoadedDice"), TEXT("+5% critical hit chance"), TEXT("+15% critical hit chance") },
+			FText2{ TEXT("XPGain"), TEXT("+7% XP"), TEXT("+21% XP") },
+			FText2{ TEXT("MaxHealth"), TEXT("+15 max health"), TEXT("+45 max health") },
+			FText2{ TEXT("Regen"), TEXT("+0.3 health a second"), TEXT("+0.9 health a second") },
+			FText2{ TEXT("Armor"), TEXT("5% less damage taken"), TEXT("15% less damage taken") },
+			FText2{ TEXT("Luck"), TEXT("+5% luck"), TEXT("+15% luck") },
+			FText2{ TEXT("StickyFingers"), TEXT("+10% cash from kills"), TEXT("+30% cash from kills") },
 			FText2{ TEXT("ExtraJump"), TEXT("+1 air jump"), TEXT("+3 air jumps") },
 			FText2{ TEXT("DashCharge"), TEXT("+1 dash charge"), TEXT("+3 dash charges") },
 			FText2{ TEXT("FloatingShield"), TEXT("+1 floating shield"), TEXT("+3 floating shields") },
@@ -9330,7 +9351,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 				}
 				const float Value = E.BaseValue * (E.bWhole ? PickWholeUnits[R] : PickMultipliers[R]);
 				TestTrue(What + TEXT(": granted"), Upgrades->GrantUpgrade(Upgrade, Rarity, TEXT("Test")));
-				Total += Value;
+				Total = E.bMultiply ? 1.f - (1.f - Total) * (1.f - Value) : Total + Value;
 				++Picks;
 				TestEqual(What + TEXT(": attribute"), GetAttr(E.Attribute), ExpectedAfter(E, Base, Total), Tolerance);
 				if (Rarity == EGSUpgradeRarity::Common)
@@ -12388,6 +12409,8 @@ bool FGSLuckyCoinTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
+		// Since Prompt 72 its kills' XP orbs level the player up and the offer pauses the game; this test checks the Lucky Coin only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		AGSGameMode* GameMode = GetGameMode();
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->SetHealthOrbDropChanceOverride(0.f);
@@ -13537,9 +13560,12 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		};
 		const FExpected Expected[] = {
 			{ TEXT("Damage"), EGSUpgradeCategory::StatBoost, false }, { TEXT("FireRate"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("ReloadSpeed"), EGSUpgradeCategory::StatBoost, false }, { TEXT("MoveSpeed"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("Magnet"), EGSUpgradeCategory::StatBoost, false }, { TEXT("BiggerMags"), EGSUpgradeCategory::StatBoost, false },
+			{ TEXT("MoveSpeed"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Magnet"), EGSUpgradeCategory::StatBoost, false },
 			{ TEXT("LoadedDice"), EGSUpgradeCategory::StatBoost, false },
+			// Prompt 74: the number cards in, Reload Speed and Bigger Mags out.
+			{ TEXT("XPGain"), EGSUpgradeCategory::StatBoost, false }, { TEXT("MaxHealth"), EGSUpgradeCategory::StatBoost, false },
+			{ TEXT("Regen"), EGSUpgradeCategory::StatBoost, false }, { TEXT("Armor"), EGSUpgradeCategory::StatBoost, false },
+			{ TEXT("Luck"), EGSUpgradeCategory::StatBoost, false }, { TEXT("StickyFingers"), EGSUpgradeCategory::StatBoost, false },
 			{ TEXT("ExtraJump"), EGSUpgradeCategory::Ability, false }, { TEXT("DashCharge"), EGSUpgradeCategory::Ability, false },
 			{ TEXT("FloatingShield"), EGSUpgradeCategory::Ability, false }, { TEXT("PiercingRounds"), EGSUpgradeCategory::Ability, false },
 			{ TEXT("Leech"), EGSUpgradeCategory::Ability, false }, { TEXT("PowderKeg"), EGSUpgradeCategory::Ability, false },
@@ -13549,7 +13575,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon, false }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon, false },
 			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon, false },
 		};
-		TestEqual(TEXT("21 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+		TestEqual(TEXT("25 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const FExpected& E : Expected)
 		{
@@ -13575,7 +13601,9 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		for (const FString& Name : UGSDebugLibrary::GetUpgradeDataNames())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(Name);
-			TestTrue(FString::Printf(TEXT("Every upgrade asset is in the pool: %s"), *Name), Upgrade && Pool->Upgrades.Contains(Upgrade));
+			// Since Prompt 74 Reload Speed and Bigger Mags are kept as assets but not offered.
+			const bool bRetired = Name.Contains(TEXT("ReloadSpeed")) || Name.Contains(TEXT("BiggerMags"));
+			TestTrue(FString::Printf(TEXT("Every upgrade asset is in the pool, but Reload Speed and Bigger Mags: %s"), *Name), Upgrade && Pool->Upgrades.Contains(Upgrade) != bRetired);
 		}
 		TestEqual(TEXT("Seven weapons"), Weapons.Num(), 7);
 		TestEqual(TEXT("MaxWeapons 3"), Pool->MaxWeapons, 3);
@@ -22132,6 +22160,169 @@ bool FGSBanishTest::RunTest(const FString& Parameters)
 			Pool->RerollEveryLevels == 10 && Start == Pool->RerollsPerRun && At9 == Start && At10 == Start + 1 && At19 == At10 && At20 == At10 + 1
 			&& Progression->GetLevel() == 20);
 		PickAllUpgradeOffers();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 74: the number cards (XP Gain, Max Health, Regen, Armor, Luck, Sticky Fingers), the falling chance
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSNumberCardsTest, "BanditBaller.Upgrades.NumberCards", GSTests::TestFlags)
+bool FGSNumberCardsTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+		UAbilitySystemComponent* ASC = GetPlayerASC();
+		const UGSUpgradePool* Pool = GameMode ? GameMode->GetUpgradePool() : nullptr;
+		if (!TestNotNull(TEXT("Upgrades"), Upgrades) || !TestNotNull(TEXT("ASC"), ASC) || !TestNotNull(TEXT("Pool"), Pool))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->RestartRunWithSeed(7401);
+		GameMode->SetRoundTimerPaused(true);
+		auto Attr = [ASC](const FGameplayAttribute& A) { return ASC->GetNumericAttribute(A); };
+		auto Find = [](const TCHAR* Name) { return UGSDebugLibrary::FindUpgradeData(Name); };
+
+		// 1) Each new card's Common and Legendary pick gives its value.
+		struct FCard { const TCHAR* Name; FGameplayAttribute Attribute; float Start; float AfterCommon; float AfterLegendary; };
+		const TArray<FCard> Cards = {
+			{ TEXT("XPGain"), UGSAttributeSet::GetXPGainAttribute(), 1.f, 1.07f, 1.28f },
+			{ TEXT("MaxHealth"), UGSAttributeSet::GetMaxHealthAttribute(), Attr(UGSAttributeSet::GetMaxHealthAttribute()),
+				Attr(UGSAttributeSet::GetMaxHealthAttribute()) + 15.f, Attr(UGSAttributeSet::GetMaxHealthAttribute()) + 60.f },
+			{ TEXT("Regen"), UGSAttributeSet::GetHealthRegenAttribute(), 0.f, 0.3f, 1.2f },
+			{ TEXT("Armor"), UGSAttributeSet::GetArmorAttribute(), 0.f, 0.05f, 1.f - 0.95f * 0.85f },
+			{ TEXT("Luck"), UGSAttributeSet::GetLuckAttribute(), 0.f, 0.05f, 0.2f },
+			{ TEXT("StickyFingers"), UGSAttributeSet::GetKillCashMultiplierAttribute(), 1.f, 1.1f, 1.4f } };
+		ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 40.f);
+		bool bValues = true;
+		FString Report;
+		for (const FCard& Card : Cards)
+		{
+			const UGSUpgradeData* Upgrade = Find(Card.Name);
+			const bool bInPool = Upgrade && Pool->Upgrades.Contains(Upgrade) && Upgrade->Category == EGSUpgradeCategory::StatBoost;
+			const float Start = Attr(Card.Attribute);
+			const float Health0 = GetHealth(ASC);
+			const bool bCommon = Upgrade && Upgrades->GrantUpgrade(Upgrade, EGSUpgradeRarity::Common, TEXT("Test"));
+			const float Common = Attr(Card.Attribute);
+			const float Health1 = GetHealth(ASC);
+			const bool bLegendary = Upgrade && Upgrades->GrantUpgrade(Upgrade, EGSUpgradeRarity::Legendary, TEXT("Test"));
+			const float Legendary = Attr(Card.Attribute);
+			bool bOk = bInPool && bCommon && bLegendary && FMath::IsNearlyEqual(Start, Card.Start, 0.001f)
+				&& FMath::IsNearlyEqual(Common, Card.AfterCommon, 0.001f) && FMath::IsNearlyEqual(Legendary, Card.AfterLegendary, 0.001f)
+				&& !Upgrade->FormatNowText(Upgrades->GetTotalValue(Upgrade)).IsEmpty() && !Upgrade->Icon.IsNull();
+			if (Card.Attribute == UGSAttributeSet::GetMaxHealthAttribute())
+			{
+				bOk &= FMath::IsNearlyEqual(Health1, Health0 + 15.f, 0.01f); // the new health comes filled
+			}
+			Report += FString::Printf(TEXT("%s %.4f -> %.4f -> %.4f (Now: %s); "), Card.Name, Start, Common, Legendary,
+				Upgrade ? *Upgrade->FormatNowText(Upgrades->GetTotalValue(Upgrade)).ToString() : TEXT("-"));
+			bValues &= bOk;
+		}
+		AddInfo(Report);
+		TestTrue(TEXT("1) XP Gain, Max Health (and the health now), Regen, Armor, Luck and Sticky Fingers: a Common and a Legendary pick give their values"), bValues);
+
+		// 2) Twenty Armor picks still let damage through, each pick removing less than the one before.
+		GameMode->RestartRunWithSeed(7402);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSUpgradeData* Armor = Find(TEXT("Armor"));
+		float Previous = 0.f;
+		float PreviousStep = 1.f;
+		bool bShrinking = Armor != nullptr;
+		for (int32 Pick = 0; Pick < 20 && bShrinking; ++Pick)
+		{
+			bShrinking &= Upgrades->GrantUpgrade(Armor, EGSUpgradeRarity::Common, TEXT("Test"));
+			const float Now = Attr(UGSAttributeSet::GetArmorAttribute());
+			const float Step = Now - Previous;
+			bShrinking &= Step > 0.f && Step < PreviousStep;
+			PreviousStep = Step;
+			Previous = Now;
+		}
+		ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetMaxHealth(ASC));
+		const float Before = GetHealth(ASC);
+		ApplyDamage(ASC, 50.f);
+		const float Taken = Before - GetHealth(ASC);
+		const float Expected = 50.f * FMath::Pow(0.95f, 20.f);
+		AddInfo(FString::Printf(TEXT("20 Armor picks: Armor %.4f, a 50 hit took %.2f (expected %.2f)"), Previous, Taken, Expected));
+		TestTrue(TEXT("2) Twenty Armor picks still let damage through (50 x 0.95^20) and each pick removed less than the one before"),
+			bShrinking && Taken > 0.f && FMath::IsNearlyEqual(Taken, Expected, 0.05f));
+
+		// 3) Luck +100%: more non-Common cards over 2,000 rolls, and nothing else about the roll changes.
+		auto NoStacks = [](const UGSUpgradeData*) { return 0; };
+		int32 PlainRare = 0;
+		int32 LuckyRare = 0;
+		int32 Compared = 0;
+		bool bSameUpgrades = true;
+		for (int32 Roll = 0; Roll < 2000; ++Roll)
+		{
+			FRandomStream Plain(74000 + Roll);
+			FRandomStream Lucky(74000 + Roll);
+			const TArray<FGSUpgradeChoice> A = Pool->RollOffer(Plain, NoStacks, false, nullptr, 0.f);
+			const TArray<FGSUpgradeChoice> B = Pool->RollOffer(Lucky, NoStacks, false, nullptr, 1.f);
+			auto IsLegendaryAbility = [](const FGSUpgradeChoice& C) { return C.Upgrade && C.Upgrade->bLegendaryAbility; };
+			PlainRare += A.FilterByPredicate([](const FGSUpgradeChoice& C) { return C.Rarity != EGSUpgradeRarity::Common; }).Num();
+			LuckyRare += B.FilterByPredicate([](const FGSUpgradeChoice& C) { return C.Rarity != EGSUpgradeRarity::Common; }).Num();
+			if (!A.ContainsByPredicate(IsLegendaryAbility) && !B.ContainsByPredicate(IsLegendaryAbility))
+			{
+				++Compared;
+				for (int32 Card = 0; Card < FMath::Min(A.Num(), B.Num()); ++Card)
+				{
+					bSameUpgrades &= A[Card].Upgrade == B[Card].Upgrade; // the same upgrades, only rarities can differ
+				}
+				bSameUpgrades &= A.Num() == B.Num();
+			}
+		}
+		AddInfo(FString::Printf(TEXT("2,000 offers: %d non-Common cards without Luck, %d with Luck +100%%; %d offers compared card by card"),
+			PlainRare, LuckyRare, Compared));
+		TestTrue(TEXT("3) Luck +100% gives clearly more non-Common cards over 2,000 rolls, and the same upgrades in the same places"),
+			LuckyRare > PlainRare * 1.5f && bSameUpgrades && Compared > 1800
+			&& FMath::IsNearlyEqual(Pool->GetLegendaryAbilityChance(1.f), 2.f * Pool->LegendaryAbilityChance, 1.e-5f));
+
+		// 4) The falling chance: 0.98^10 of its start after 10 XP Gain picks, a fifth after 100; back with a new run.
+		GameMode->RestartRunWithSeed(7403);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSUpgradeData* XPGain = Find(TEXT("XPGain"));
+		const float StartWeight = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		for (int32 Pick = 0; Pick < 10 && XPGain; ++Pick)
+		{
+			Upgrades->GrantUpgrade(XPGain, Pick % 2 ? EGSUpgradeRarity::Epic : EGSUpgradeRarity::Common, TEXT("Test")); // any rarity is one pick
+		}
+		const float After10 = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		for (int32 Pick = 0; Pick < 90 && XPGain; ++Pick)
+		{
+			Upgrades->GrantUpgrade(XPGain, TEXT("Test"));
+		}
+		const float After100 = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		GameMode->RestartRunWithSeed(7404);
+		GameMode->SetRoundTimerPaused(true);
+		const float NewRun = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		const UGSUpgradeData* Move = Find(TEXT("MoveSpeed"));
+		const UGSUpgradeData* Magnet = Find(TEXT("Magnet"));
+		AddInfo(FString::Printf(TEXT("XP Gain weight: %.4f, after 10 picks %.4f (x%.4f), after 100 %.4f, new run %.4f"), StartWeight, After10,
+			StartWeight > 0.f ? After10 / StartWeight : 0.f, After100, NewRun));
+		TestTrue(TEXT("4) After 10 XP Gain picks its chance is 0.98^10 of its start, after 100 a fifth, and a new run brings it back; Move Speed and Magnet fall the same"),
+			StartWeight > 0.f && FMath::IsNearlyEqual(After10 / StartWeight, FMath::Pow(0.98f, 10.f), 1.e-4f)
+			&& FMath::IsNearlyEqual(After100 / StartWeight, 0.2f, 1.e-4f) && FMath::IsNearlyEqual(NewRun, StartWeight, 1.e-6f)
+			&& Move && Magnet && Move->ChanceFalloffPerPick == XPGain->ChanceFalloffPerPick && Magnet->ChanceFalloffPerPick == XPGain->ChanceFalloffPerPick
+			&& Move->MinChanceShare == XPGain->MinChanceShare && Magnet->MinChanceShare == XPGain->MinChanceShare);
+
+		// 5) Reload Speed and Bigger Mags are in none of 500 offers.
+		const UGSUpgradeData* Reload = Find(TEXT("ReloadSpeed"));
+		const UGSUpgradeData* Mags = Find(TEXT("BiggerMags"));
+		bool bNeverOffered = Reload && Mags && !Pool->Upgrades.Contains(Reload) && !Pool->Upgrades.Contains(Mags);
+		for (int32 Roll = 0; Roll < 500 && bNeverOffered; ++Roll)
+		{
+			FRandomStream Stream(74500 + Roll);
+			const TArray<FGSUpgradeChoice> Offer = Pool->RollOffer(Stream, NoStacks, Roll % 5 == 0);
+			bNeverOffered &= Offer.Num() == 3 && !Offer.ContainsByPredicate([Reload, Mags](const FGSUpgradeChoice& C) { return C.Upgrade == Reload || C.Upgrade == Mags; });
+		}
+		TestTrue(TEXT("5) Reload Speed and Bigger Mags are not in the pool and in none of 500 offers (their assets still exist)"), bNeverOffered);
 	});
 	EndPIE();
 	return true;

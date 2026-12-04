@@ -128,7 +128,7 @@ MCP `spawn_enemies`) keep the code names.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
-    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–73 done); until each is built the code follows the
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–74 done); until each is built the code follows the
     lines after this list.
     - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
       slot machines (and later the other gambling games).
@@ -144,6 +144,8 @@ MCP `spawn_enemies`) keep the code names.
       cards and gambling, never win or lose chances), Sticky Fingers +10% cash from kills, Projectile Count +10% chance of
       one extra projectile per attack, Size +8%, Raise the Stakes +10% guards each round. Reload Speed and Bigger Mags
       are out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items.
+      **Built in Prompt 74:** XP Gain, Max Health, Regen, Armor, Luck and Sticky Fingers; Reload Speed and Bigger Mags out;
+      the falling chance (the rest of the cards: 75, 76; the items: 78).
       Each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely, never below a fifth of its start.
     - **Offers:** three cards, only the first offer's weapon card guaranteed; 3 rerolls plus one every 10 levels; 3
       banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back. **Built in
@@ -160,7 +162,10 @@ MCP `spawn_enemies`) keep the code names.
   - Today: each level-up adds 2 MaxHealth, heals 10% of MaxHealth and offers 3 random upgrade cards (Prompt 72; 10 XP for
     level 2, +5 per level; starting pull range 6 m).
   - Today every upgrade is in one of three categories:
-    - **Stat Boosts:** Damage, Fire Rate, Reload Speed, Move Speed, Magnet, Bigger Mags, Loaded Dice.
+    - **Stat Boosts:** Damage, Fire Rate, Move Speed, Magnet, Loaded Dice, and since Prompt 74 XP Gain, Max Health,
+      Regen, Armor, Luck and Sticky Fingers (`DA_Upgrade_*`; Reload Speed and Bigger Mags are kept as assets but out of
+      the pool). Move Speed, Magnet and XP Gain get 2% less likely per pick, at least a fifth of the start
+      (`UGSUpgradeData::ChanceFalloffPerPick` / `MinChanceShare`).
     - **Abilities:** Extra Jump, Dash Charge, Floating Shield, Piercing Rounds, Leech, Powder Keg. **Legendary
       abilities** are a sub-group: Second Wind today, more later.
     - **Weapons:** automatic attacks: Floating Gun, Razor Cards, Barbed Wire, Dynamite, Lucky Coin, Molotov and
@@ -372,7 +377,8 @@ Each type's own prompt adds what is special about it; details in `docs/PROGRESS.
 - It is damaged, killed and paid for like any enemy: the rifle and pistol, all seven weapons, Powder Keg, crits, the
   combo, cash, the XP orb and the health orb chance work on it with no special cases beyond what its own prompt says.
 - It never hurts another enemy.
-- Its attacks on the player go through the usual order: dash invulnerability, a Floating Shield, Health, Second Wind.
+- Its attacks on the player go through the usual order: dash invulnerability, a Floating Shield, Armor (since Prompt 74),
+  Health, Second Wind.
 - Every attack has a warning the player can react to (a glow, a ground marker or a sound).
 - A per-type limit on how many can be alive at once (`MaxAliveOfType` in `UGSEnemyData`, 0 = no limit). Only that type's
   spawns wait for room; the round's other specials come past it (since Prompt 63b). The alive cap still holds every

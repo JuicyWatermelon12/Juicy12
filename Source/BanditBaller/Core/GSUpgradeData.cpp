@@ -37,7 +37,7 @@ FText UGSUpgradeData::FormatValueText(float Value) const
 	if (ValueText.IsEmpty())
 	{
 		FNumberFormattingOptions Options;
-		Options.MaximumFractionalDigits = 1;
+		Options.MaximumFractionalDigits = 2;
 		return FText::AsNumber(Shown, &Options);
 	}
 	FFormatNamedArguments Args;
@@ -113,4 +113,15 @@ bool UGSUpgradeData::ParseRarity(const FString& Text, EGSUpgradeRarity& OutRarit
 		}
 	}
 	return false;
+}
+
+float UGSUpgradeData::GetAppearanceWeight(int32 Picks) const
+{
+	const float Base = FMath::Max(AppearanceWeight, 0.f);
+	if (ChanceFalloffPerPick <= 0.f || Picks <= 0)
+	{
+		return Base;
+	}
+	const float Share = FMath::Pow(1.f - FMath::Clamp(ChanceFalloffPerPick, 0.f, 1.f), static_cast<float>(Picks));
+	return Base * FMath::Max(Share, FMath::Clamp(MinChanceShare, 0.f, 1.f));
 }

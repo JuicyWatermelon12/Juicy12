@@ -352,3 +352,42 @@ UGSSafeZoneEffect::UGSSafeZoneEffect(const FObjectInitializer& ObjectInitializer
 	TagsComponent->SetAndApplyTargetTagChanges(Tags);
 	GEComponents.Add(TagsComponent);
 }
+
+// --- Prompt 74: the number cards ---
+
+UGSUpgradeEffect_XPGain::UGSUpgradeEffect_XPGain(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddMultiplierModifier(UGSAttributeSet::GetXPGainAttribute());
+}
+
+UGSUpgradeEffect_MaxHealth::UGSUpgradeEffect_MaxHealth(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetMaxHealthAttribute());
+	bHealsByPickValue = true;
+}
+
+UGSUpgradeEffect_Regen::UGSUpgradeEffect_Regen(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetHealthRegenAttribute());
+}
+
+UGSUpgradeEffect_Armor::UGSUpgradeEffect_Armor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetArmorAttribute());
+}
+
+UGSUpgradeEffect_Luck::UGSUpgradeEffect_Luck(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetLuckAttribute());
+}
+
+UGSUpgradeEffect_StickyFingers::UGSUpgradeEffect_StickyFingers(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddMultiplierModifier(UGSAttributeSet::GetKillCashMultiplierAttribute());
+}

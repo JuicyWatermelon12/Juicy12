@@ -598,6 +598,10 @@ private:
 	void LogRoundSummary(int32 Round, const TCHAR* Ending) const;
 
 	FTimerHandle ReturnToHubTimer;
+
+	/** Prompt 74 (Regen): every DA_CombatSettings RegenInterval, each living player heals HealthRegen x the interval. */
+	FTimerHandle RegenTimer;
+	void TickRegen();
 	bool bReturningToHub = false;
 
 	FRandomStream RunStream;

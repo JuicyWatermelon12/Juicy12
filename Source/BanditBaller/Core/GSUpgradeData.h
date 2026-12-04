@@ -124,6 +124,33 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0"))
 	float SecondaryDisplayScale = 0.f;
 
+	/**
+	 * Prompt 74: each pick takes its share of what is left instead of adding up (Armor): the total is 1 - the product of
+	 * (1 - each pick), so two 5% picks give 9.75% and the total never reaches 1. Each pick adds less than the one before.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
+	bool bPicksMultiply = false;
+
+	/**
+	 * Prompt 74 (falling chance): each pick of this upgrade (any rarity) multiplies its AppearanceWeight by 1 - this
+	 * (0.02 = 2% less likely per pick). 0 = none. Picks reset with the run.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0", ClampMax = "1"))
+	float ChanceFalloffPerPick = 0.f;
+
+	/** Prompt 74: the lowest share of its starting AppearanceWeight the falling chance can take it to (0.2 = a fifth). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0", ClampMax = "1"))
+	float MinChanceShare = 0.2f;
+
+	/** AppearanceWeight after Picks picks: x (1 - ChanceFalloffPerPick)^Picks, never below MinChanceShare of it. */
+	float GetAppearanceWeight(int32 Picks) const;
+
+	/** The total after one more pick of Value: Total + Value, or for bPicksMultiply 1 - (1 - Total)(1 - Value). */
+	float AddPickToTotal(float Total, float Value) const
+	{
+		return bPicksMultiply ? 1.f - (1.f - Total) * (1.f - FMath::Clamp(Value, 0.f, 1.f)) : Total + Value;
+	}
+
 	/** Infinite effect, applied once and updated with the total of every pick (UGSUpgradeEffect subclasses). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
 	TSubclassOf<UGameplayEffect> Effect;
@@ -133,9 +160,8 @@ public:
 
 	/** DisplayScale, or the automatic one (100 for percent upgrades, 1 otherwise). */
 	float GetDisplayScale() const { return DisplayScale > 0.f ? DisplayScale : (IsPercentUpgrade() ? 100.f : 1.f); }
-
-	/** Value as shown to the player (x GetDisplayScale, rounded to 0.1): 0.15 on Damage -> 15, 1.5 on Powder Keg -> 4.5. */
-	float ToDisplayValue(float Value) const { return FMath::RoundToFloat(Value * GetDisplayScale() * 10.f) / 10.f; }
+	/** Value as shown to the player (x GetDisplayScale, rounded to 0.01; 0.1 before Prompt 74): 0.15 on Damage -> 15, 0.45 on Regen -> 0.45. */
+	float ToDisplayValue(float Value) const { return FMath::RoundToFloat(Value * GetDisplayScale() * 100.f) / 100.f; }
 
 	/** ValueText with Value filled in ("+15% damage", "+2 dash charges"); the raw number if ValueText is empty. */
 	UFUNCTION(BlueprintPure, Category = "Upgrade")

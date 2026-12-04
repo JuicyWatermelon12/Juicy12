@@ -71,6 +71,20 @@ public:
 	void ResetCrowdLeech() { CrowdKillsTowardLeech = 0; }
 	int32 GetCrowdKillsTowardLeech() const { return CrowdKillsTowardLeech; }
 
+	/**
+	 * Prompt 74, Sticky Fingers: add Bonus (fractional dollars) to the carry and take the whole dollars out of it; the
+	 * fraction stays for the next kill. Run state: reset when a run starts.
+	 */
+	int32 TakeKillCashBonus(float Bonus)
+	{
+		KillCashCarry += FMath::Max(Bonus, 0.f);
+		const int32 Whole = FMath::FloorToInt(KillCashCarry + 1.e-4f);
+		KillCashCarry = FMath::Max(KillCashCarry - Whole, 0.f);
+		return Whole;
+	}
+	void ResetKillCashCarry() { KillCashCarry = 0.f; }
+	float GetKillCashCarry() const { return KillCashCarry; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities")
 	TObjectPtr<UGSAbilitySystemComponent> AbilitySystemComponent;
@@ -97,4 +111,7 @@ private:
 	FGSAbilitySetGrantedHandles StartupAbilitySetHandles;
 	bool bStartupAbilitySetGranted = false;
 	int32 CrowdKillsTowardLeech = 0;
+
+	/** Prompt 74: Sticky Fingers' fractional dollars not paid yet (run state). */
+	float KillCashCarry = 0.f;
 };

@@ -5,6 +5,8 @@
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
 #include "GameplayEffect.h"
+#include "GSAttributeSet.h"
+#include "GSGameplayEffects.h"
 #include "GSGameplayTags.h"
 #include "GSGameMode.h"
 #include "GSPlayerState.h"
@@ -82,6 +84,20 @@ bool UGSUpgradeComponent::ApplyEntryEffect(UAbilitySystemComponent* ASC, FGSUpgr
 	return Entry.EffectHandle.IsValid();
 }
 
+namespace
+{
+	/** The total of Picks: summed, or for an upgrade whose picks multiply (Armor) 1 - the product of (1 - each pick). */
+	float CombineUpgradePicks(const UGSUpgradeData* Upgrade, const TArray<FGSUpgradePick>& Picks)
+	{
+		float Total = 0.f;
+		for (const FGSUpgradePick& Pick : Picks)
+		{
+			Total = Upgrade ? Upgrade->AddPickToTotal(Total, Pick.Value) : Total + Pick.Value;
+		}
+		return Total;
+	}
+}
+
 bool UGSUpgradeComponent::GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgradeRarity Rarity, const TCHAR* Source)
 {
 	AActor* Owner = GetOwner();
@@ -112,12 +128,12 @@ bool UGSUpgradeComponent::GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgrade
 	const FGSUpgradePick Pick{ Rarity, Pool->GetPickValue(Upgrade, Rarity, Current) };
 	Entry.Picks.Add(Pick);
 	Entry.Stacks = Current + 1;
-	Entry.TotalValue += Pick.Value;
+	Entry.TotalValue = CombineUpgradePicks(Upgrade, Entry.Picks);
 	if (!ApplyEntryEffect(ASC, Entry))
 	{
 		Entry.Picks.Pop();
 		Entry.Stacks = Current;
-		Entry.TotalValue -= Pick.Value;
+		Entry.TotalValue = CombineUpgradePicks(Upgrade, Entry.Picks);
 		UE_LOG(LogBanditBaller, Warning, TEXT("[upgrade] %s: applying %s failed."), *GetNameSafe(Owner), *GetNameSafe(Upgrade->Effect));
 		return false;
 	}
@@ -126,6 +142,18 @@ bool UGSUpgradeComponent::GrantUpgrade(const UGSUpgradeData* Upgrade, EGSUpgrade
 		Stacks.Add(MoveTemp(NewEntry));
 	}
 	const FGSUpgradeStack& Added = EntryIndex != INDEX_NONE ? Stacks[EntryIndex] : Stacks.Last();
+
+	// Prompt 74: a pick that raises MaxHealth also heals what it added (the new health comes filled; never for a dead player).
+	const UGSUpgradeEffect* EffectCDO = Cast<UGSUpgradeEffect>(Upgrade->Effect->GetDefaultObject());
+	if (EffectCDO && EffectCDO->bHealsByPickValue && Pick.Value > 0.f && !ASC->HasMatchingGameplayTag(GSGameplayTags::State_Dead))
+	{
+		const FGameplayEffectSpecHandle Heal = ASC->MakeOutgoingSpec(UGSHealEffect::StaticClass(), 1.f, ASC->MakeEffectContext());
+		if (Heal.IsValid())
+		{
+			Heal.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Heal, Pick.Value);
+			ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
+		}
+	}
 
 	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: %s x%d (%s, %s %s, total %s) -> %s"), *GetNameSafe(Owner), *Upgrade->GetName(), Added.Stacks,
 		Source, *UGSUpgradeData::GetRarityName(Rarity), *Upgrade->FormatValue(Pick.Value), *Upgrade->FormatValue(Added.TotalValue),
@@ -152,7 +180,7 @@ const UGSUpgradeData* UGSUpgradeComponent::RemoveStackByEffect(TSubclassOf<UGame
 	FGSUpgradeStack& Entry = Stacks[Index];
 	const UGSUpgradeData* Upgrade = Entry.Upgrade;
 	const FGSUpgradePick Removed = Entry.Picks.Num() > 0 ? Entry.Picks.Pop() : FGSUpgradePick();
-	Entry.TotalValue = FMath::Max(Entry.TotalValue - Removed.Value, 0.f);
+	Entry.TotalValue = Upgrade ? CombineUpgradePicks(Upgrade, Entry.Picks) : 0.f;
 	const int32 Left = --Entry.Stacks;
 	UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner);
 	if (Left <= 0)
@@ -220,7 +248,7 @@ TArray<FGSUpgradeChoice> UGSUpgradeComponent::RollChoices() const
 	}
 	const TSet<const UGSUpgradeData*> Excluded = GetBanishedSet(); // banished upgrades are in no later offer
 	return Pool->RollOffer(UGSRunRandom::GetStream(this), [this](const UGSUpgradeData* Upgrade) { return GetStacks(Upgrade); }, /*bWeaponCard*/ bFirstOfferPending,
-		&Excluded);
+		&Excluded, GetLuck());
 }
 
 void UGSUpgradeComponent::HandleLevelUp(int32 NewLevel)
@@ -422,7 +450,7 @@ bool UGSUpgradeComponent::BanishCard(int32 Index)
 		}
 	}
 	FGSUpgradeChoice Replacement;
-	if (!Pool->RollCard(UGSRunRandom::GetStream(this), [this](const UGSUpgradeData* U) { return GetStacks(U); }, Excluded, bWeaponOnly, Replacement))
+	if (!Pool->RollCard(UGSRunRandom::GetStream(this), [this](const UGSUpgradeData* U) { return GetStacks(U); }, Excluded, bWeaponOnly, Replacement, GetLuck()))
 	{
 		UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: banish %d refused (nothing to replace the card with)."), *GetNameSafe(GetOwner()), Index);
 		return false;
@@ -568,4 +596,10 @@ TArray<const UGSUpgradeData*> UGSUpgradeComponent::GetOwnedWeapons() const
 		}
 	}
 	return Weapons;
+}
+
+float UGSUpgradeComponent::GetLuck() const
+{
+	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	return ASC ? FMath::Max(ASC->GetNumericAttribute(UGSAttributeSet::GetLuckAttribute()), 0.f) : 0.f;
 }
