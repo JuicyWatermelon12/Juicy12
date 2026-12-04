@@ -11,22 +11,20 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Docs: slim what every session loads" (Prompt 67c), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Run cash and banked cash" (Prompt 77), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
 specials), the Strip as the run map, the pistol start with its animations, and from Prompt 70's design slide-hop chains
 and ramp boost (71), fast levels (72), rerolls and Banish (73), the number cards (74), Fire Rate / Projectile Count /
-Size on every weapon (75) and Raise the Stakes (76). The game starts in the hub (`L_Hub_Graybox`); the Start Run portal
+Size on every weapon (75), Raise the Stakes (76) and run cash with banking at the run's end (77). The game starts in the hub (`L_Hub_Graybox`); the Start Run portal
 opens the Strip (`L_Strip_Graybox`); the automation tests play in `L_Town_Graybox`. Death shows the run summary, then
-returns to the hub. The build is clean. Prompt 76 ran the Round tests, `Crowd.Rounds` and the changed Upgrades tests (all
-pass); the last full suite ran in Prompt 66e (89 of 90; tests outside the areas run since Prompt 72 may stall on the
+returns to the hub. The build is clean. Prompt 77 ran the Economy, Profile and Run tests and `UI.RoundHUD` (all pass); the last full suite ran in Prompt 66e (89 of 90; tests outside the areas run since Prompt 72 may stall on the
 level-up pause, see Open issues).
 
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-77. **Run cash and banked cash** (run cash pays for the slot machines; what is left is banked).
 78. **Items:** Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind and Spiked Jacket as items
     (limits, the first item is Dash or Extra Jump).
 79. **Slot machines** on the Strip's event spots (the 2026-11-24 design; not written into these docs yet).
@@ -83,7 +81,7 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
 - **UI and feedback:** placeholder icons; no sound or animation on the choice screen, round banners, run summary, combo
   or crits; damage by source and health orbs aren't in the run summary; the Second Wind banner can overlap LEVEL UP!; the
   `[round] … died` line misses the killing blow's damage; the PreRound countdown reaches 0 under `gs.Round.Pause`.
-- **Other:** a crash between save points loses the cash since the last clear (profile version 1 only); XP totals are
+- **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
   `M_Enemy_PatrolOfficer`); log lines say "light cops" and use code names; the Blender add-on is protocol 16 against the
@@ -103,8 +101,8 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 - **Hub and run** are separate maps and GameModes (`OpenLevel`); the game starts in the hub; no hub visits in a run.
 - **Upgrade picks:** the game pauses while choosing; no skip; rerolls (3, plus one every 10 levels) and 3 banishes per
   run; rarity rolled per card; no pick caps (overflow effects past 100%); at most 3 weapons per run; endless levels.
-- **Economy:** cash and XP per enemy are flat (no round scaling), the round bonus too; XP comes from pickups; all cash
-  goes through the profile.
+- **Economy:** cash and XP per enemy are flat (no round scaling), the round bonus too; XP comes from pickups. A run has
+  its own cash (pays for the slot machines); what is left is banked in the profile when the run ends (Prompt 77).
 - **Owned items** (M3): bought or won items are kept in the profile and apply from the next run by type (usable items are
   used up; gear goes in a hub loadout slot); the shop is a static catalogue; casino bets risk cash only.
 - **Prestige** (later): an optional reset of cash and items for bonuses from the playthrough's total cash.
@@ -117,79 +115,6 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 75 — Fire Rate, Projectile Count and Size on every weapon
-Two new cards, and Fire Rate now reaches the automatic weapons.
-- **Fire Rate on every weapon.** Each weapon's time between attacks is divided by the player's `FireRate`
-  (`GSCombat::GetFireRate`):
-  - The Floating Gun (`GetShotInterval`) and Razor Cards (`GetThrowInterval`): a change mid-burst re-times from the last
-    attack, as a power pick does.
-  - Dynamite, the Lucky Coin, the Molotov and the Tomahawk (`Get…Interval`): the next attack is due one new interval
-    after the last scheduled one.
-  - Barbed Wire's time between hits (`UGSBarbedWireComponent::GetTickInterval`, new).
-  - Every schedule stays exact and drift-free (attacks are due from the last scheduled time, not the frame).
-  - The Fire Rate card now reads "Your gun fires faster, and every automatic weapon attacks more often."
-- **Projectile Count** (new card, `DA_Upgrade_ProjectileCount`, `GE_Upgrade_ProjectileCount`, attribute `ProjectileCount`,
-  +0.1 per Common pick, "+10% chance of an extra projectile"):
-  - `GSCombat::RollExtraProjectiles` per attack: the whole part is certain and the fraction is one roll on the run stream
-    (no roll at a whole value, so a player without the card replays as before). There is no cap.
-  - **The gun** (`GA_Fire`): each extra bullet is its own trace from the muzzle, fanned out
-    `DA_CombatSettings.ExtraBulletSpread` 3° to alternating sides. It has its own damage, crit and impact, uses no
-    ammo and adds no recoil. The damage loop moved into `UGSGameplayAbility_Fire::ApplyShotDamage`, shared by the shot and
-    its extras; `GetExtraBullets` counts them.
-  - **Floating Gun, Razor Cards, Lucky Coin** (each component's `FindTargetsFor`): extra ones at the next nearest targets
-    they can see (a few line checks per extra), or the same target if there is only one. A Lucky Coin extra is a flip of
-    its own.
-  - **Tomahawk:** extra tomahawks in the volley (`FindAnyTargets`; round the targets again if there are few).
-  - **Dynamite** (`FindAnyTargets`) and **Molotov** (`FindAnyTargetsInOrder`): extra throws at the next group, meaning
-    the next target outside the blasts or patches already aimed at, or the first again.
-  - **Barbed Wire** doesn't gain.
-  - Shared target pick: `GSTargets::PickForExtras`. Counters: `GetExtraShots` / `GetExtraCards` / `GetExtraFlips` /
-    `GetExtraTomahawks` / `GetExtraThrows`.
-- **Size** (new card, `DA_Upgrade_Size`, `GE_Upgrade_Size`, attribute `Size` base 1, +8% per Common pick, "+8% size"):
-  - It multiplies Dynamite's blast radius, Powder Keg's blast radius, the Barbed Wire ring and the Molotov patch.
-  - It widens how cards, coins and tomahawks hit (their sweep radius) and how they look (mesh scale).
-  - Bullets (the gun's and the Floating Gun's) don't change.
-  - What the player sees grows with it: the blast effects and the patch are drawn at their radius, and the ring is rebuilt
-    at its radius.
-- `DA_UpgradePool` holds 27 upgrades (13 Stat Boosts). `gs.Upgrade.List`'s Stats line adds ProjectileCount and Size.
-- **Test** `Upgrades.EveryWeaponStats` (five checks, see the test table). Measured:
-  - Fire Rate ×2: Dynamite every 2.000 s (3 throws in the window, 3 expected) and Barbed Wire every 0.250 s (20 ticks,
-    20 expected).
-  - Projectile Count 100%: 4 Razor Cards attacks threw 8 cards; 3 pistol shots used 3 rounds and fired 3 extra bullets.
-  - Projectile Count 50%: 176 of 400 attacks sent an extra one.
-  - Size ×2: blast 300 → 600, ring 350 → 700, drawn at 700.
-  - Barbed Wire: 5.00 per hit with and without Projectile Count 300%, one hit per tick.
-  - While building it: the cop from an earlier step was still in the ring (two hits per tick). The test now clears the
-    enemies first.
-- **Tests changed** (one line each):
-  - `Upgrades.Offers`: it counted 25 upgrades and 24 even ones; now 27 and 26.
-  - `Upgrades.PickValues`: the two new cards are added, and the Floating Gun's shots a second now include the Fire Rate
-    the test picks earlier (it expected 1.5 × 1.55 and got 3.72 = × Fire Rate 1.6).
-  - `Checkpoint.SevenWeapons`: 27 upgrades with the two new cards.
-- **Tests run:** the Upgrades tests (27), the Weapons tests (3), `Checkpoint.SevenWeapons`: all pass.
-- **The cost** (PIE on the Strip, round 20, god mode, Razor Cards, Dynamite and the Lucky Coin at power 5, the pistol on
-  `gs.Debug.AutoFire`, camera pitch held; `gs.Crowd.Stats 20`; the editor caps PIE at 120 fps):
-
-  | | fps | Frame avg / p95 / worst | Game thread avg / p95 | Kills a second | Over 33 ms |
-  |---|---|---|---|---|---|
-  | Projectile Count 300%, Fire Rate ×2 | 119.3 | 8.38 / 8.42 / 14.1 ms | 6.81 / 8.25 ms | 58.5 | 0 |
-  | Projectile Count 0, Fire Rate ×1 (right after) | 119.8 | 8.35 / 8.33 / 26.9 ms | 5.15 / 6.79 ms | 8.9 | 0 |
-
-  - No clear drop: the frame stays at the cap, and the game thread is about 1.7 ms higher on average while killing six
-    times as fast.
-  - With the loaded build the round's crowd was killed as it arrived (797 alive at the start, 0 at 20 s).
-  - The weapons themselves cost under 0.04 ms a frame each; projectiles 0.08 ms, pickups 0.19 ms.
-- **Decided here, to confirm:**
-  - The gun's extra bullets fan out sideways (3° apart, alternating sides), not randomly, and fly to the weapon's range.
-  - A Lucky Coin extra is a separate flip with its own bounces.
-  - "The next nearest group" for Dynamite and the Molotov is the best (Dynamite) or nearest (Molotov) target outside the
-    blasts or patches already aimed at in that attack.
-  - Size scales the Powder Keg blast too (the player's blast).
-  - Fire Rate isn't applied to Molotov patches' burn interval (the patch's own timer), only to how often bottles are
-    thrown.
-  - Extra attacks are counted in the existing counters (a Razor Cards attack with an extra card counts two cards, one
-    attack).
 
 ### Prompt 76 — Raise the Stakes
 One new stat boost that changes the rounds.
@@ -287,3 +212,57 @@ lines, all of it loaded into every session before any work.
     three reference files; these three were reference tables in the old file too).
   - The step table stays in the archive index (`docs/progress/archive.md`), where each prompt adds its row.
   - "The last three prompts" counts this one: 75, 76 and 67c; Prompt 74 moved to the archive.
+
+### Prompt 77 — Run cash and banked cash
+Cash is split in two: a run has its own cash, and what is left goes to the bank when the run ends.
+- **Run cash** (`AGSPlayerState`, run state, not replicated, `TODO(co-op)`):
+  - `AddRunCash` (refused once the run is banked) and `TrySpendRunCash` (refused below zero; counted as CashSpent in run
+    stats); `GetRunCash`, `OnRunCashChanged` (native).
+  - Kills' cash pickups (`AGSGameMode::AwardCash`, the combo and Sticky Fingers already in each drop's value) and the
+    round-clear bonus (every player's run cash) go there. Run stats CashEarned counts both, as before.
+  - A new run starts at 0 (`ResetRunCash` in `StartRun`).
+- **Banked cash** is the profile, as before; the hub uses it.
+- **Banking** (`AGSGameMode::BankRunCash(PS, Why)` / `BankAllRunCash`):
+  - The run cash left goes to the profile once (`UGSProfileSubsystem::AddCash`, reason RunBank), then the profile saves.
+    `AGSPlayerState::TakeRunCashForBank` hands it over once; a second call banks nothing.
+  - Run stats record it (`UGSRunStats::GetCashBanked`).
+  - Called at death (`RunEnd`, always saves), when a run restarts in place (`gs.Run.Seed`, `RunRestart`), when leaving
+    for the hub any other way (`OpenHubMap`, e.g. `gs.Market.Teleport`, `LeftRun`) and in the GameMode's `EndPlay`
+    (quitting, PIE ending, `LeftRun`).
+  - Only the local player's run cash reaches this machine's profile (`TODO(co-op)`).
+- **HUD** (`UGSHUDWidget`): in a run the cash counter shows run cash, in the hub the bank (by the world's GameState area).
+  - A new `CashIcon` image beside `CashText` (`WBP_HUD`: `CashText` wrapped in a HorizontalBox with the icon):
+    `RunCashIcon` / `BankCashIcon` with their tints on WBP_HUD's defaults (placeholders: the engine's
+    `SphereRenderMask`, a gold disc, for run cash; `WhiteSquareTexture`, a green square, for the bank).
+  - Test hooks `IsShowingRunCash`, `GetShownCashIcon`.
+- **Run summary** (`WBP_RunSummary`): "Cash earned this run", new "Cash spent" (`CashSpentValue`) and "Banked"
+  (`CashBankedValue`) rows, and "Total in the bank" (was "Total cash").
+- **Debug:** `gs.Run.AddCash <N>` (run cash, not counted as cash earned); `gs.Profile.AddCash` stays for the bank;
+  `get_player_attributes` adds RunCash.
+- **Test** `Economy.RunCash` (four checks, see `docs/reference/tests.md`).
+- **Tests changed** (one line each):
+  - The tests' `GetPlayerCash()` helper is now "the cash the player has": run cash in a run, the bank in the hub (it was
+    always the profile). `Economy.CashPickups`, `Economy.KillCombo` and the other tests that use it pass unchanged.
+  - `Profile.PermanentCash`: pickups and the round bonus went into the profile and the run's HUD showed it. Now they go to
+    run cash (the bank is untouched until the run ends), a restart in place and the death bank it, and the run's HUD
+    shows run cash.
+  - `Run.NewRunResets`: its cash went straight into the profile. Now the run cash is 77 with the bank at 0 until death,
+    and the new run's HUD shows run cash $0. Its "MaxHealth stacks" check expected +20, untrue since Prompt 72 (+2 per
+    level) and 74 (a level-up pick can be Max Health); it now checks +4 at least.
+- **Tests run:** the Economy (7), Profile and Run (4) tests and `UI.RoundHUD`: all pass.
+- **Found while testing:** right after a map load the HUD's first tick bound the counter before it knew the GameState,
+  so a new run showed the bank for a frame. The counter now reads the world's GameState directly.
+- **PIE check** (hub → `gs.Market.Return` → the Strip, god mode): the hub showed the bank, $104,013, with the green
+  square. In the run, `gs.KillAll` and a skip of round 1 brought $43 of kills and the $50 bonus, plus `gs.Run.AddCash 25`;
+  the HUD showed $118 with the gold disc while the bank stayed put. Death: "banked $118 of run cash (RunEnd) -> bank
+  $104,131", and the summary read earned $93, spent $0, banked $118, total in the bank $104,131. Back in the hub
+  (`gs.Market.Teleport`), the counter showed $104,131 and nothing more was banked.
+- **Decided here, to confirm:**
+  - The round-clear bonus goes to every player's run cash (single player: the one); the profile still saves at each
+    clear, but run cash is not in it until the run ends, so a crash mid-run loses that run's cash.
+  - Cash collected or added after the run is banked is refused (logged), not lost silently or banked twice.
+  - `gs.Run.AddCash` doesn't count as cash earned in run stats (like `gs.Profile.AddCash`), so "Banked" can be more
+    than "Cash earned" after debug cash.
+  - A run restarted in place with `gs.Run.Seed` banks the old run's cash first; leaving the world any way banks what is
+    left.
+  - The placeholder icons are engine textures (a disc and a square); the summary's last row reads "Total in the bank".

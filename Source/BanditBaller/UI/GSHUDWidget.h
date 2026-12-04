@@ -15,6 +15,8 @@ class UAbilitySystemComponent;
 class UPanelWidget;
 class UProgressBar;
 class UTextBlock;
+class UImage;
+class UTexture2D;
 class UGSWeaponComponent;
 class UGSProgressionComponent;
 class UGSComboComponent;
@@ -99,8 +101,14 @@ public:
 	/** Floating "+$N" where cash was collected; pickups collected in quick succession merge into one popup. */
 	void AddCashPopup(const FVector& WorldLocation, int32 Amount);
 
-	/** Cash currently shown by CashText (from UGSProfileSubsystem::OnCashChanged). */
+	/** Cash currently shown by CashText: run cash in a run, banked cash in the hub (Prompt 77). */
 	int32 GetDisplayedCash() const { return DisplayedCash; }
+
+	/** True while the cash counter shows run cash (a run), false while it shows the bank (the hub; tests). */
+	bool IsShowingRunCash() const { return bShowingRunCash; }
+
+	/** The texture CashIcon shows now (RunCashIcon or BankCashIcon; tests). */
+	const UTexture2D* GetShownCashIcon() const;
 
 	/** The ammo line as shown ("28 / 35"); empty without AmmoText or a weapon (tests). */
 	FString GetAmmoText() const;
@@ -223,9 +231,16 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> HealthText;
 
-	/** "$120": the permanent balance (UGSProfileSubsystem::OnCashChanged). */
+	/**
+	 * "$120": in a run the run cash (AGSPlayerState::OnRunCashChanged), in the hub the banked cash
+	 * (UGSProfileSubsystem::OnCashChanged) (Prompt 77).
+	 */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CashText;
+
+	/** Prompt 77: next to CashText, RunCashIcon in a run and BankCashIcon in the hub (placeholders). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CashIcon;
 
 	/** "LV 3" (UGSProgressionComponent::OnLevelUp / OnXPChanged). */
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -415,6 +430,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash", meta = (Units = "s"))
 	float CashPunchDuration = 0.2f;
 
+	/** Prompt 77: CashIcon's texture and tint while the counter shows run cash (placeholder). */
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	TObjectPtr<UTexture2D> RunCashIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	FLinearColor RunCashIconTint = FLinearColor(1.f, 0.8f, 0.15f);
+
+	/** Prompt 77: CashIcon's texture and tint while the counter shows the bank, in the hub (placeholder). */
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	TObjectPtr<UTexture2D> BankCashIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	FLinearColor BankCashIconTint = FLinearColor(0.35f, 1.f, 0.45f);
+
 	/** LevelText briefly scales up by this much on a level-up. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Level", meta = (ClampMin = "1"))
 	float LevelUpPunchScale = 1.6f;
@@ -583,10 +612,12 @@ private:
 
 	FDamageNumber& AllocateFloatingNumber();
 
-	// Cash counter (UGSProfileSubsystem::OnCashChanged).
+	// Cash counter: run cash in a run (AGSPlayerState), banked cash in the hub (UGSProfileSubsystem) (Prompt 77).
 	bool TryBindCash();
 	void UnbindCash();
 	void RefreshCashDisplay();
+	void RefreshCashIcon();
+	void HandleRunCashChanged(int32 NewCash, int32 Delta);
 
 	UFUNCTION()
 	void HandleCashChanged(int32 NewCash, int32 Delta);
@@ -734,6 +765,10 @@ private:
 	bool bLastDamageNumberCritical = false;
 
 	TWeakObjectPtr<UGSProfileSubsystem> BoundProfile;
+	TWeakObjectPtr<AGSPlayerState> BoundRunCashPlayerState;
+	FDelegateHandle RunCashChangedHandle;
+	bool bShowingRunCash = false;
+	bool bCashIconSet = false;
 	int32 DisplayedCash = 0;
 	float CashPunchRemaining = 0.f;
 	/** Pool index of the newest cash popup (merge target), or INDEX_NONE. */

@@ -1020,7 +1020,11 @@ TMap<FString, float> UGSDebugLibrary::GetAttributesOf(const AGSPlayerController*
 	}
 	if (const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(PC))
 	{
-		Result.Add(TEXT("Cash"), static_cast<float>(Profile->GetCash())); // permanent balance (profile)
+		Result.Add(TEXT("Cash"), static_cast<float>(Profile->GetCash())); // banked cash (profile)
+	}
+	if (const AGSPlayerState* CashPS = PC->GetPlayerState<AGSPlayerState>())
+	{
+		Result.Add(TEXT("RunCash"), static_cast<float>(CashPS->GetRunCash())); // Prompt 77
 	}
 	if (const AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>())
 	{
@@ -1108,6 +1112,24 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 			return;
 		}
 		SetAttributeOn(PC, Args[0], FCString::Atof(*Args[1]));
+	}
+	else if (Command == TEXT("RunAddCash"))
+	{
+		// Prompt 77: run cash (the bank is gs.Profile.AddCash). Not counted as cash earned in run stats.
+		AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>();
+		const int32 Value = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+		if (!PS || !PC->GetWorld()->GetAuthGameMode<AGSGameMode>())
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Run.AddCash: only in a run."));
+		}
+		else if (Value <= 0)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Run.AddCash <N> (N > 0)"));
+		}
+		else if (PS->AddRunCash(Value, TEXT("Debug")))
+		{
+			UE_LOG(LogBanditBaller, Log, TEXT("gs.Run.AddCash: +%d -> run cash %d"), Value, PS->GetRunCash());
+		}
 	}
 	else if (Command == TEXT("XPAdd") || Command == TEXT("XPSetLevel"))
 	{

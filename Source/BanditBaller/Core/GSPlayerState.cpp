@@ -3,7 +3,10 @@
 #include "GSPlayerState.h"
 #include "GSAbilitySystemComponent.h"
 #include "GSAttributeSet.h"
+#include "BanditBaller.h"
 #include "GSComboComponent.h"
+#include "GSGameState.h"
+#include "GSRunStats.h"
 #include "GSProgressionComponent.h"
 #include "GSSecondWindComponent.h"
 #include "GSShieldComponent.h"
@@ -43,4 +46,73 @@ bool AGSPlayerState::GrantStartupAbilitySet(const UGSAbilitySet* AbilitySet)
 	AbilitySet->GiveToAbilitySystem(AbilitySystemComponent, &StartupAbilitySetHandles, this);
 	bStartupAbilitySetGranted = true;
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 77: run cash
+// ---------------------------------------------------------------------------
+
+bool AGSPlayerState::AddRunCash(int32 Amount, FName Reason)
+{
+	if (Amount <= 0)
+	{
+		return false;
+	}
+	if (bRunCashBanked)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("[cash] %s: $%d (%s) refused: this run's cash is already banked."), *GetName(), Amount, *Reason.ToString());
+		return false;
+	}
+	RunCash += Amount;
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[cash] %s: run cash +$%d (%s) -> $%d"), *GetName(), Amount, *Reason.ToString(), RunCash);
+	OnRunCashChanged.Broadcast(RunCash, Amount);
+	return true;
+}
+
+bool AGSPlayerState::TrySpendRunCash(int32 Amount, FName Reason)
+{
+	if (Amount <= 0 || bRunCashBanked || Amount > RunCash)
+	{
+		return false;
+	}
+	RunCash -= Amount;
+	if (const AGSGameState* GS = GetWorld() ? GetWorld()->GetGameState<AGSGameState>() : nullptr)
+	{
+		if (UGSRunStats* Stats = GS->GetRunStats())
+		{
+			Stats->AddCashSpent(Amount);
+		}
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("[cash] %s: spent $%d of run cash (%s) -> $%d"), *GetName(), Amount, *Reason.ToString(), RunCash);
+	OnRunCashChanged.Broadcast(RunCash, -Amount);
+	return true;
+}
+
+int32 AGSPlayerState::TakeRunCashForBank()
+{
+	if (bRunCashBanked)
+	{
+		return 0;
+	}
+	bRunCashBanked = true;
+	const int32 Amount = RunCash;
+	RunCashBanked = Amount;
+	RunCash = 0;
+	if (Amount != 0)
+	{
+		OnRunCashChanged.Broadcast(0, -Amount);
+	}
+	return Amount;
+}
+
+void AGSPlayerState::ResetRunCash()
+{
+	const int32 Old = RunCash;
+	RunCash = 0;
+	RunCashBanked = 0;
+	bRunCashBanked = false;
+	if (Old != 0)
+	{
+		OnRunCashChanged.Broadcast(0, -Old);
+	}
 }

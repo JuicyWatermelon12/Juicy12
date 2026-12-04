@@ -99,6 +99,7 @@ void UGSRunStats::ResetStats(double InRunStartTime)
 	KillsByType.Reset();
 	CashEarned = 0;
 	CashSpent = 0;
+	CashBanked = 0;
 	DamageDealt = 0.f;
 	DamageTaken = 0.f;
 	XPEarned = 0;
@@ -218,6 +219,15 @@ void UGSRunStats::AddCashSpent(int32 Amount)
 	if (CanWrite() && Amount > 0)
 	{
 		CashSpent += Amount;
+		Changed();
+	}
+}
+
+void UGSRunStats::RecordCashBanked(int32 Amount)
+{
+	if (CanWrite())
+	{
+		CashBanked += FMath::Max(Amount, 0);
 		Changed();
 	}
 }

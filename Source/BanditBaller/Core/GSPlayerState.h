@@ -16,10 +16,14 @@ class UGSComboComponent;
 class UGSShieldComponent;
 class UGSSecondWindComponent;
 
+/** Prompt 77: run cash changed (new amount, change). */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FGSOnRunCashChanged, int32 /*NewRunCash*/, int32 /*Delta*/);
+
 /**
  * Per-player run state. Owns the player's AbilitySystemComponent + attributes (so they survive pawn changes),
- * progression (XP / level), level-up upgrades and the kill combo.
- * Cash is not stored here: the permanent balance lives in UGSProfileSubsystem (saved, kept across runs).
+ * progression (XP / level), level-up upgrades, the kill combo and (Prompt 77) the run cash.
+ * Banked cash is not stored here: it lives in UGSProfileSubsystem (saved, kept across runs). Run cash is what this run
+ * earned; AGSGameMode::BankRunCash adds what is left to the profile once, when the run ends.
  */
 UCLASS()
 class BANDITBALLER_API AGSPlayerState : public APlayerState, public IAbilitySystemInterface
@@ -85,6 +89,24 @@ public:
 	void ResetKillCashCarry() { KillCashCarry = 0.f; }
 	float GetKillCashCarry() const { return KillCashCarry; }
 
+	// --- Prompt 77: run cash (run state; TODO(co-op): not replicated) ---
+
+	/** Add to this run's cash (kills, round bonuses, debug). Refused once the run's cash has been banked. */
+	bool AddRunCash(int32 Amount, FName Reason = NAME_None);
+	/** Spend run cash (slot machines, Prompt 79); refused if it would go below zero. Counted as CashSpent in run stats. */
+	bool TrySpendRunCash(int32 Amount, FName Reason = NAME_None);
+	int32 GetRunCash() const { return RunCash; }
+	/** True once the run's cash has been handed to the bank (AGSGameMode::BankRunCash); a new run clears it. */
+	bool IsRunCashBanked() const { return bRunCashBanked; }
+	/** What was banked from this run (0 until it is). */
+	int32 GetRunCashBanked() const { return RunCashBanked; }
+	/** For AGSGameMode::BankRunCash only: the run cash left, once (0 on later calls); run cash is 0 after it. */
+	int32 TakeRunCashForBank();
+	/** A new run: no run cash, not banked. */
+	void ResetRunCash();
+
+	FGSOnRunCashChanged OnRunCashChanged;
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Abilities")
 	TObjectPtr<UGSAbilitySystemComponent> AbilitySystemComponent;
@@ -114,4 +136,9 @@ private:
 
 	/** Prompt 74: Sticky Fingers' fractional dollars not paid yet (run state). */
 	float KillCashCarry = 0.f;
+
+	/** Prompt 77: this run's cash, whether it has been banked, and how much was. */
+	int32 RunCash = 0;
+	bool bRunCashBanked = false;
+	int32 RunCashBanked = 0;
 };

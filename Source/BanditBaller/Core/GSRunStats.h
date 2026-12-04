@@ -189,6 +189,8 @@ public:
 	/** Cash from pickups: run CashEarned and that round's CashCollected. */
 	void AddCashEarned(int32 Amount, int32 Round = 0);
 	void AddCashSpent(int32 Amount);
+	/** Prompt 77: the run cash added to the bank when the run ended. */
+	void RecordCashBanked(int32 Amount);
 	/** Health the players removed from enemies, from Source (run total, by source, and that round by source). */
 	void AddDamageDealt(float Amount, EGSDamageSource Source = EGSDamageSource::Other, int32 Round = 0);
 	/** An enemy dropped a health orb (run and round). */
@@ -232,6 +234,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	int32 GetCashSpent() const { return CashSpent; }
+
+	/** Prompt 77: run cash added to the bank at the run's end (TODO(co-op): not replicated). */
+	int32 GetCashBanked() const { return CashBanked; }
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetDamageDealt() const { return DamageDealt; }
@@ -319,6 +324,9 @@ protected:
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	int32 CashSpent = 0;
+
+	/** Not replicated (TODO(co-op)): the summary reads it on the server's machine. */
+	int32 CashBanked = 0;
 
 	UPROPERTY(VisibleInstanceOnly, ReplicatedUsing = OnRep_Stats, Category = "Stats")
 	float DamageDealt = 0.f;

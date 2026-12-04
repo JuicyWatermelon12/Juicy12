@@ -16,6 +16,7 @@
 //   gs.Run.Seed [N]                                     town: print seed / restart the run with seed N;
 //                                                       hub: print / set the next run's seed
 //   gs.Run.Stats                                        print run stats (local replicated copy)
+//   gs.Run.AddCash <N>                                  add to the local player's run cash (Prompt 77)
 //   gs.XP.Add <N> / gs.XP.SetLevel <N>                  grant raw XP / jump to a level (UGSProgressionComponent)
 //   gs.HealthOrb.Spawn [N]                              drop health orbs around the player (AGSGameMode)
 //   gs.Molotov.Patches [N]                              light Molotov fire patches around the player (UGSMolotovComponent)
@@ -183,6 +184,12 @@ namespace GSCheats
 		TEXT("gs.XP.Add"),
 		TEXT("Grant raw XP to the local player (XPGain not applied; may level up several times). Usage: gs.XP.Add <N>"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("XPAdd"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs RunAddCashCommand(
+		TEXT("gs.Run.AddCash"),
+		TEXT("Add N to the local player's run cash (Prompt 77; banked when the run ends; gs.Profile.AddCash is the bank). Usage: gs.Run.AddCash <N>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("RunAddCash"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs XPSetLevelCommand(

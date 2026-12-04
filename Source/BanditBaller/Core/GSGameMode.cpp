@@ -569,20 +569,9 @@ void AGSGameMode::AwardCash(APlayerController* Player, int32 Amount, const FVect
 	{
 		return;
 	}
-	// Permanent cash lives in this machine's profile (UGSProfileSubsystem), so only the local player (single player
-	// or the listen-server host) can be credited here.
-	if (!Player->IsLocalController())
-	{
-		// TODO(co-op): credit remote players (decided design: the host's save holds every player's cash).
-		if (!bWarnedRemoteCash)
-		{
-			bWarnedRemoteCash = true;
-			UE_LOG(LogBanditBaller, Warning, TEXT("[cash] %s collected $%d but remote players' cash isn't credited yet (co-op TODO)."), *GetNameSafe(Player), Amount);
-		}
-		return;
-	}
-	UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this);
-	if (!Profile || !Profile->AddCash(Amount, TEXT("Pickup")))
+	// Prompt 77: a run's cash is the run's own (on the PlayerState); it reaches the profile when the run ends (BankRunCash).
+	AGSPlayerState* PS = Player->GetPlayerState<AGSPlayerState>();
+	if (!PS || !PS->AddRunCash(Amount, TEXT("Pickup")))
 	{
 		return;
 	}
@@ -757,13 +746,16 @@ void AGSGameMode::PayRoundClearBonus(int32 RoundNumber)
 	Payout.FastClearBonus = Payout.bFastClear ? Settings->FastClearBonus : 0;
 	const float DamageTaken = Round->DamageTaken;
 
-	// TODO(co-op): one party-wide bonus into this machine's profile (single player / host); M6 pays every player.
+	// Prompt 77: the bonus goes to run cash, every player's (single player: the one). TODO(co-op): one party-wide payout.
 	const int32 Total = Payout.GetTotal();
 	if (Total > 0)
 	{
-		if (UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this))
+		for (APlayerState* PlayerState : GS->PlayerArray)
 		{
-			Profile->AddCash(Total, TEXT("RoundClear"));
+			if (AGSPlayerState* PS = Cast<AGSPlayerState>(PlayerState))
+			{
+				PS->AddRunCash(Total, TEXT("RoundClear"));
+			}
 		}
 	}
 	Stats->RecordRoundClearPayout(Payout);
@@ -808,8 +800,72 @@ int32 AGSGameMode::MakeRandomSeed()
 	return Seed != 0 ? Seed : 1;
 }
 
+int32 AGSGameMode::BankRunCash(AGSPlayerState* PlayerState, const TCHAR* Why, bool bAlwaysSave)
+{
+	if (!PlayerState)
+	{
+		return 0;
+	}
+	const bool bAlreadyBanked = PlayerState->IsRunCashBanked();
+	const int32 Amount = PlayerState->TakeRunCashForBank();
+	if (bAlreadyBanked)
+	{
+		return 0;
+	}
+	UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this);
+	const APlayerController* PC = Cast<APlayerController>(PlayerState->GetOwner());
+	if (PC && !PC->IsLocalController())
+	{
+		// TODO(co-op): the host's save holds every player's cash (decided design); remote players' run cash is lost today.
+		if (!bWarnedRemoteCash)
+		{
+			bWarnedRemoteCash = true;
+			UE_LOG(LogBanditBaller, Warning, TEXT("[cash] %s's run cash ($%d) isn't banked: remote players aren't credited yet (co-op TODO)."), *GetNameSafe(PlayerState), Amount);
+		}
+		return 0;
+	}
+	if (Profile && Amount > 0)
+	{
+		Profile->AddCash(Amount, TEXT("RunBank"));
+	}
+	if (UGSRunStats* Stats = GetRunStats())
+	{
+		Stats->RecordCashBanked(Amount);
+	}
+	if (Profile && (Amount > 0 || bAlwaysSave))
+	{
+		Profile->Save(Why);
+	}
+	if (Amount > 0 || bAlwaysSave)
+	{
+		UE_LOG(LogBanditBaller, Log, TEXT("[cash] %s: banked $%d of run cash (%s) -> bank $%d"), *GetNameSafe(PlayerState), Amount, Why, Profile ? Profile->GetCash() : 0);
+	}
+	else
+	{
+		UE_LOG(LogBanditBaller, Verbose, TEXT("[cash] %s: no run cash to bank (%s)"), *GetNameSafe(PlayerState), Why);
+	}
+	return Amount;
+}
+
+void AGSGameMode::BankAllRunCash(const TCHAR* Why, bool bAlwaysSave)
+{
+	// The players by actor, not the GameState's PlayerArray: this also runs while the world ends (EndPlay).
+	for (TActorIterator<AGSPlayerState> It(GetWorld()); It; ++It)
+	{
+		BankRunCash(*It, Why, bAlwaysSave);
+	}
+}
+
+void AGSGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	BankAllRunCash(TEXT("LeftRun")); // nothing if the run's cash was banked already (death)
+	Super::EndPlay(EndPlayReason);
+}
+
 void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 {
+	// Prompt 77: a run restarted in place (gs.Run.Seed) ends the old one: its run cash goes to the bank first.
+	BankAllRunCash(TEXT("RunRestart"));
 	PendingRoundLogs.Reset(); // the last run's waiting lines (its stats are about to reset)
 	RunSeed = Seed;
 	RunStream.Initialize(Seed);
@@ -873,6 +929,7 @@ void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 			{
 				MutablePS->ResetCrowdLeech();
 				MutablePS->ResetKillCashCarry();
+				MutablePS->ResetRunCash();
 			}
 		}
 	}
@@ -923,11 +980,9 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 		Stats->EndRun(GS->GetServerWorldTimeSeconds()); // freezes the run time for the summary
 	}
 
-	// Run end: keep the cash earned this run.
-	if (UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this))
-	{
-		Profile->Save(TEXT("RunEnd"));
-	}
+	// Run end: the run cash left goes into the bank, once, and the profile saves (Prompt 77).
+	// TODO(co-op): bank each player when the party's run ends.
+	BankAllRunCash(TEXT("RunEnd"), /*bAlwaysSave*/ true);
 	if (Stats && GS)
 	{
 		UE_LOG(LogBanditBaller, Log, TEXT("Run over in round %d (seed %d): %d rounds cleared, level %d, %d kills, best combo %d, $%d earned, %.1f s; damage dealt %.0f (%s); health orbs %d dropped / %d collected / %.0f healed."),
@@ -995,6 +1050,7 @@ bool AGSGameMode::OpenHubMap()
 	}
 	// Single-player: the new map rebuilds everything; only the profile (GameInstance) carries over.
 	// TODO(co-op): ServerTravel so the whole party goes together (M6).
+	BankAllRunCash(TEXT("LeftRun")); // leaving the run (gs.Market.Teleport): what is left is banked; nothing after a death
 	UE_LOG(LogBanditBaller, Log, TEXT("Opening the hub map %s."), *HubMap.ToSoftObjectPath().GetLongPackageName());
 	UGameplayStatics::OpenLevelBySoftObjectPtr(this, HubMap);
 	return true;

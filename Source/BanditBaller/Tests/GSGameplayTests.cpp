@@ -2148,9 +2148,17 @@ namespace GSTests
 		return World ? World->GetSubsystem<UGSCashPickupSubsystem>() : nullptr;
 	}
 
-	/** The permanent cash balance (UGSProfileSubsystem of the PIE GameInstance). */
+	/**
+	 * The cash the player has now (Prompt 77): in a run (the run GameMode) the local player's run cash, in the hub the
+	 * banked cash (UGSProfileSubsystem of the PIE GameInstance). Before Prompt 77 it was always the profile.
+	 */
 	int32 GetPlayerCash()
 	{
+		const AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		if (PS && GetPIEWorld() && GetPIEWorld()->GetAuthGameMode<AGSGameMode>())
+		{
+			return PS->GetRunCash();
+		}
 		const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(GetPIEWorld());
 		return Profile ? Profile->GetCash() : -1;
 	}
@@ -3025,50 +3033,57 @@ bool FGSProfileCashTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Reset: save file deleted"), GetSavedCash(*Profile), -1);
 		TestEqual(TEXT("Reset: HUD shows 0"), HUD->GetDisplayedCash(), 0);
 
-		// A pickup goes into the profile; the HUD follows OnCashChanged; CashEarned counts it for this run.
+		// Prompt 77: a pickup goes to run cash (the HUD shows it in a run), not the profile; CashEarned counts it.
+		AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>();
 		const int32 EarnedBefore = Stats->GetCashEarned();
 		GameMode->AwardCash(PC, 25, PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector);
-		TestEqual(TEXT("Pickup -> profile"), Profile->GetCash(), 25);
-		TestEqual(TEXT("Pickup -> HUD"), HUD->GetDisplayedCash(), 25);
+		TestEqual(TEXT("Pickup -> run cash"), PS->GetRunCash(), 25);
+		TestEqual(TEXT("Pickup leaves the bank alone"), Profile->GetCash(), 0);
+		TestEqual(TEXT("Pickup -> HUD (run cash in a run)"), HUD->GetDisplayedCash(), 25);
 		TestEqual(TEXT("Pickup -> run stats CashEarned"), Stats->GetCashEarned() - EarnedBefore, 25);
 
-		// Spending.
+		// Spending from the bank (the hub's shop and casino).
+		Profile->AddCash(25, TEXT("Test"));
 		TestTrue(TEXT("Spend 10"), Profile->TrySpendCash(10, TEXT("Test")));
 		TestEqual(TEXT("After spending"), Profile->GetCash(), 15);
-		TestEqual(TEXT("HUD after spending"), HUD->GetDisplayedCash(), 15);
+		TestEqual(TEXT("The run's HUD keeps showing run cash"), HUD->GetDisplayedCash(), 25);
 		TestFalse(TEXT("Can't overspend"), Profile->TrySpendCash(100, TEXT("Test")));
 		TestEqual(TEXT("Overspend changes nothing"), Profile->GetCash(), 15);
 		TestEqual(TEXT("Not saved on change"), GetSavedCash(*Profile), -1);
 
-		// A round's clear pays its bonus into the profile and saves (Prompt 59: at the clear, once its vacuum has landed;
-		// nothing is on the ground here, so at once).
+		// A round's clear pays its bonus into run cash and saves the profile (Prompt 59: at the clear, once its vacuum has
+		// landed; nothing is on the ground here, so at once).
 		GameMode->AdvancePhase(); // PreRound -> Combat
 		const int32 SavesBefore = GameMode->GetRoundClearSaves();
 		TestEqual(TEXT("Not saved before the clear"), GetSavedCash(*Profile), -1);
 		GameMode->AdvancePhase(); // skip: round 1 cleared
 		*Bonus = Stats->GetLastRoundClearPayout().GetTotal();
 		TestTrue(TEXT("The clear paid a bonus"), *Bonus > 0);
-		TestEqual(TEXT("Round-clear bonus -> profile"), Profile->GetCash(), 15 + *Bonus);
+		TestEqual(TEXT("Round-clear bonus -> run cash"), PS->GetRunCash(), 25 + *Bonus);
+		TestEqual(TEXT("The bonus leaves the bank alone"), Profile->GetCash(), 15);
 		TestEqual(TEXT("One round-clear save"), GameMode->GetRoundClearSaves(), SavesBefore + 1);
-		TestEqual(TEXT("Saved at the clear (bonus included)"), GetSavedCash(*Profile), 15 + *Bonus);
+		TestEqual(TEXT("Saved at the clear (the bank)"), GetSavedCash(*Profile), 15);
 		if (const UGSProfileSaveGame* Saved = Cast<UGSProfileSaveGame>(UGameplayStatics::LoadGameFromSlot(Profile->GetSlotName(), 0)))
 		{
 			TestEqual(TEXT("Save has the current version"), Saved->SaveVersion, UGSProfileSaveGame::CurrentVersion);
 			TestEqual(TEXT("No owned items yet"), Saved->OwnedItems.Num(), 0);
 		}
 
-		// A new run resets the run's CashEarned but keeps the permanent balance.
+		// A new run (restarted in place) ends the old one: its run cash is banked and saved; CashEarned starts over.
 		GameMode->RestartRunWithSeed(906);
 		TestEqual(TEXT("New run: CashEarned back to 0"), Stats->GetCashEarned(), 0);
-		TestEqual(TEXT("New run: balance kept"), Profile->GetCash(), 15 + *Bonus);
+		TestEqual(TEXT("New run: run cash 0"), PS->GetRunCash(), 0);
+		TestEqual(TEXT("New run: the old run's cash banked, balance kept"), Profile->GetCash(), 40 + *Bonus);
+		TestEqual(TEXT("New run: saved with the banked cash"), GetSavedCash(*Profile), 40 + *Bonus);
 
-		// Run end (death) saves.
+		// Run end (death) banks the run cash and saves.
 		Profile->AddCash(5, TEXT("Test"));
-		TestEqual(TEXT("Unsaved change"), GetSavedCash(*Profile), 15 + *Bonus);
+		GameMode->AwardCash(PC, 7, PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector);
+		TestEqual(TEXT("Unsaved change"), GetSavedCash(*Profile), 40 + *Bonus);
 		*OldWorld = GetPIEWorld();
 		ApplyDamage(GetPlayerASC(), 100000.f);
 		TestTrue(TEXT("Player died"), GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Dead));
-		TestEqual(TEXT("Saved at run end (death)"), GetSavedCash(*Profile), 20 + *Bonus);
+		TestEqual(TEXT("Saved at run end (death), the run cash banked"), GetSavedCash(*Profile), 52 + *Bonus);
 	});
 
 	// Going back to the hub after death keeps the balance (the profile lives on the GameInstance).
@@ -3082,10 +3097,11 @@ bool FGSProfileCashTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestNotNull(TEXT("Death + R leads to the hub"), GetHubGameMode());
-		TestEqual(TEXT("Balance survives death + return to the hub"), Profile->GetCash(), 20 + *Bonus);
+		TestEqual(TEXT("Balance survives death + return to the hub"), Profile->GetCash(), 52 + *Bonus);
 		if (const UGSHUDWidget* HUD = GetPC() ? GetPC()->GetGSHUD() : nullptr)
 		{
-			TestEqual(TEXT("New HUD shows the balance"), HUD->GetDisplayedCash(), 20 + *Bonus);
+			TestEqual(TEXT("The hub's HUD shows the bank"), HUD->GetDisplayedCash(), 52 + *Bonus);
+			TestFalse(TEXT("...not run cash"), HUD->IsShowingRunCash());
 		}
 
 		// A known balance for the next session: quitting (end of PIE) saves it.
@@ -3109,7 +3125,8 @@ bool FGSProfileCashTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Next session loads the balance"), Profile->GetCash(), 321);
 		if (const UGSHUDWidget* HUD = GetPC() ? GetPC()->GetGSHUD() : nullptr)
 		{
-			TestEqual(TEXT("Loaded balance on the HUD"), HUD->GetDisplayedCash(), 321);
+			// Prompt 77: this session starts in a run (the town), whose HUD shows its run cash, not the bank.
+			TestTrue(TEXT("The run's HUD shows run cash ($0), not the loaded bank"), HUD->IsShowingRunCash() && HUD->GetDisplayedCash() == 0);
 		}
 
 		// gs.Profile.Reset (the console command) clears it and deletes the save.
@@ -7539,10 +7556,12 @@ bool FGSRunNewRunResetsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("6 upgrade picks"), Upgrades->GetTotalPicks(), 6);
 		TestEqual(TEXT("A reroll spent"), Upgrades->GetRerollsLeft(), S->RerollsPerRun - 1);
 		TestTrue(TEXT("Air jumps"), GetPlayer()->JumpMaxCount >= 3);
-		TestEqual(TEXT("MaxHealth stacks"), GetMaxHealth(ASC), S->BaseMaxHealth + 20.f, 0.01f);
+		// Prompt 72: +2 MaxHealth per level (was +10); a level-up pick may add more (a Max Health card, Prompt 74).
+		TestTrue(TEXT("MaxHealth raised by the two levels"), GetMaxHealth(ASC) >= S->BaseMaxHealth + 4.f - 0.01f);
 		TestEqual(TEXT("A kill"), GetGameState()->GetRunStats()->GetTotalKills(), 1);
-		S->Cash = Profile->GetCash();
-		TestEqual(TEXT("Cash earned"), S->Cash, 77);
+		S->Cash = PS->GetRunCash(); // Prompt 77: run cash, banked when the run ends
+		TestEqual(TEXT("Cash earned (run cash)"), S->Cash, 77);
+		TestEqual(TEXT("The bank untouched during the run"), Profile->GetCash(), 0);
 
 		// The run ends.
 		*OldWorld = GetPIEWorld();
@@ -7597,7 +7616,7 @@ bool FGSRunNewRunResetsTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(TEXT("New run: HUD level 1"), HUD->GetDisplayedLevel(), 1);
 			TestEqual(TEXT("New run: no upgrade icons"), HUD->GetUpgradeIconCount(), 0);
-			TestEqual(TEXT("New run: HUD cash"), HUD->GetDisplayedCash(), S->Cash);
+			TestEqual(TEXT("New run: HUD shows run cash $0 (the bank kept)"), HUD->GetDisplayedCash(), 0);
 		}
 		GetProfile()->ResetProfile(); // leave the test slot empty
 	});
@@ -22701,6 +22720,100 @@ bool FGSRoundRaiseTheStakesTest::RunTest(const FString& Parameters)
 			W30 && W30->CrowdTotal == 6000 && S->MaxAlive == 3000 && S->KilledAtCap == 500 && W30->CrowdQueue.Num() == 6000 - 3000 - S->KilledAtCap);
 		GetGameMode()->GetWaveDirector()->StopAll(true);
 		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 77: run cash and banked cash. Four checks: a kill's cash raises run cash and leaves the bank alone; spending run
+// cash can't go below zero and doesn't touch the bank; dying banks exactly what was left, and a second call banks nothing
+// more; a new run starts at 0 with the bank kept.
+namespace GSRunCashTests
+{
+	using namespace GSTests;
+
+	AGSPlayerState* RunCashPlayerState()
+	{
+		return GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+	}
+
+	int32 BankCash()
+	{
+		const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(GetPIEWorld());
+		return Profile ? Profile->GetCash() : -1;
+	}
+
+	struct FRunCashState
+	{
+		int32 Bank = 0;
+		int32 CashValue = 0;
+		int32 RunCashBeforeDeath = 0;
+		int32 BankAfterDeath = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEconomyRunCashTest, "BanditBaller.Economy.RunCash", GSTests::TestFlags)
+bool FGSEconomyRunCashTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRunCashTests;
+	BeginPIE(this);
+	TSharedRef<FRunCashState> S = MakeShared<FRunCashState>();
+
+	// 1) A kill's cash goes to run cash.
+	Step([this, S]()
+	{
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetGameMode()->SetRoundTimerPaused(true); // stays in PreRound: no enemies but the test's
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause
+		RemoveAllEnemies(GetPIEWorld());
+		UGSProfileSubsystem::Get(GetPIEWorld())->AddCash(100, TEXT("Test")); // something in the bank
+		S->Bank = BankCash();
+		AGSPlayerState* PS = RunCashPlayerState();
+		TestTrue(TEXT("A run starts with no run cash"), PS && PS->GetRunCash() == 0 && !PS->IsRunCashBanked());
+		FVector Origin;
+		KillEnemyForCash(this, GetPlayer()->GetActorLocation() + FVector(400.f, 0.f, 0.f), Origin, S->CashValue);
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("the kill's cash collected"), []() { return GetCashSubsystem()->GetNumActiveOfKind(EGSPickupKind::Cash) == 0; }, 10.0);
+	Step([this, S]()
+	{
+		AGSPlayerState* PS = RunCashPlayerState();
+		TestTrue(*FString::Printf(TEXT("1) the kill's $%d went to run cash ($%d) and the bank stayed $%d ($%d)"), S->CashValue, PS ? PS->GetRunCash() : -1, S->Bank, BankCash()),
+			PS && PS->GetRunCash() == S->CashValue && BankCash() == S->Bank && S->CashValue > 0);
+
+		// 3) Spending: never below zero, never the bank.
+		const int32 Before = PS ? PS->GetRunCash() : 0;
+		const bool bTooMuch = PS && PS->TrySpendRunCash(Before + 1, TEXT("Test"));
+		const bool bSpent = PS && PS->TrySpendRunCash(Before - 3, TEXT("Test"));
+		TestTrue(*FString::Printf(TEXT("3) spending $%d of $%d is refused, $%d is paid (run cash $%d left), the bank stays $%d, run stats count $%d spent"),
+			Before + 1, Before, Before - 3, PS ? PS->GetRunCash() : -1, BankCash(), GetGameState()->GetRunStats()->GetCashSpent()),
+			!bTooMuch && bSpent && PS->GetRunCash() == 3 && BankCash() == S->Bank && GetGameState()->GetRunStats()->GetCashSpent() == Before - 3);
+
+		// 2) Death banks what is left.
+		PS->AddRunCash(40, TEXT("Test"));
+		S->RunCashBeforeDeath = PS->GetRunCash();
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		ApplyDamage(GetPlayerASC(), 100000.f);
+	});
+	WaitUntil(this, TEXT("the player is dead"), []() { return GetPlayer()->GetHealthComponent()->IsDead(); }, 5.0);
+	Step([this, S]()
+	{
+		AGSPlayerState* PS = RunCashPlayerState();
+		S->BankAfterDeath = BankCash();
+		const int32 Again = GetGameMode()->BankRunCash(PS, TEXT("Test"));
+		GetGameMode()->BankAllRunCash(TEXT("Test"));
+		TestTrue(*FString::Printf(TEXT("2) dying banked exactly the $%d left (bank $%d -> $%d, run stats $%d), and calling again banked $%d more (bank $%d)"),
+			S->RunCashBeforeDeath, S->Bank, S->BankAfterDeath, GetGameState()->GetRunStats()->GetCashBanked(), Again, BankCash()),
+			S->BankAfterDeath == S->Bank + S->RunCashBeforeDeath && GetGameState()->GetRunStats()->GetCashBanked() == S->RunCashBeforeDeath
+			&& PS->GetRunCash() == 0 && Again == 0 && BankCash() == S->BankAfterDeath && !PS->AddRunCash(5, TEXT("Test")));
+
+		// 4) A new run.
+		GetGameMode()->RestartRunWithSeed(7701);
+		TestTrue(*FString::Printf(TEXT("4) a new run starts at $0 run cash ($%d) with the bank kept ($%d)"), PS->GetRunCash(), BankCash()),
+			PS->GetRunCash() == 0 && !PS->IsRunCashBanked() && BankCash() == S->BankAfterDeath && PS->AddRunCash(5, TEXT("Test")) && PS->GetRunCash() == 5);
 		RestoreWorldSpeed();
 	});
 	EndPIE();

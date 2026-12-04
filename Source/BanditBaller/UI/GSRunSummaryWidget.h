@@ -52,6 +52,9 @@ public:
 	FText GetKillsText() const;
 	FText GetBestComboText() const;
 	FText GetCashEarnedText() const;
+	/** Prompt 77: run cash spent (slot machines) and the run cash banked when the run ended. */
+	FText GetCashSpentText() const;
+	FText GetCashBankedText() const;
 	FText GetTotalCashText() const;
 	FText GetRunTimeText() const;
 	FText GetSeedText() const;
@@ -92,7 +95,15 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CashEarnedValue;
 
-	/** "$1,880": the permanent balance. */
+	/** Prompt 77: "$0": run cash spent this run. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CashSpentValue;
+
+	/** Prompt 77: "$540": the run cash left, banked when the run ended. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CashBankedValue;
+
+	/** "$1,880": the banked cash (the profile), with this run's added. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TotalCashValue;
 

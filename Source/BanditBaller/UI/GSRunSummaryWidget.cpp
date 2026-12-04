@@ -160,6 +160,8 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(KillsValue, GetKillsText());
 	SetText(BestComboValue, GetBestComboText());
 	SetText(CashEarnedValue, GetCashEarnedText());
+	SetText(CashSpentValue, GetCashSpentText());
+	SetText(CashBankedValue, GetCashBankedText());
 	SetText(TotalCashValue, GetTotalCashText());
 	SetText(RunTimeValue, GetRunTimeText());
 	SetText(SeedValue, GetSeedText());
@@ -257,6 +259,18 @@ FText UGSRunSummaryWidget::GetCashEarnedText() const
 {
 	const UGSRunStats* Stats = BoundStats.Get();
 	return FText::Format(NSLOCTEXT("GSRunSummary", "Cash", "${0}"), FText::AsNumber(Stats ? Stats->GetCashEarned() : 0));
+}
+
+FText UGSRunSummaryWidget::GetCashSpentText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Cash", "${0}"), FText::AsNumber(Stats ? Stats->GetCashSpent() : 0));
+}
+
+FText UGSRunSummaryWidget::GetCashBankedText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Cash", "${0}"), FText::AsNumber(Stats ? Stats->GetCashBanked() : 0));
 }
 
 FText UGSRunSummaryWidget::GetTotalCashText() const

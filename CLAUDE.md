@@ -60,10 +60,10 @@ light guards and automatic weapons; **gambling events in the run are the highlig
     dash and air jumps are earned (today through the Dash Charge and Extra Jump cards; items from Prompt 78).
   - Levels are endless: 10 XP for level 2, then +5 per level; each level +2 MaxHealth, a 10% heal and one card offer.
   - **The design of Prompt 70** (archive: **Design update — movement, fast levels and items (2026-12-02)**; where
-    older text differs, it is right; built in Prompts 71–83, 71–76 done): level-up cards are numbers that make the player
+    older text differs, it is right; built in Prompts 71–83, 71–77 done): level-up cards are numbers that make the player
     stronger; moves and abilities become **items** won from slot machines (Dash, Extra Jump, Wall Kick, Wall Run,
     Momentum, Trample, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind, Spiked Jacket; limits per item;
-    the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked.
+    the first item of a run is Dash or Extra Jump). Run cash pays for the slot machines; what is left is banked (built in Prompt 77).
   - **Cards today** (28 in `DA_UpgradePool`; until Prompt 78 moves the abilities out):
     - **Stat Boosts:** Damage, Fire Rate (every automatic weapon too), Move Speed, Magnet, Loaded Dice, XP Gain, Max
       Health, Regen, Armor, Luck, Sticky Fingers, Projectile Count, Size, Raise the Stakes. Move Speed, Magnet and XP Gain
@@ -159,14 +159,20 @@ docs/PROGRESS.md  the current state (imported above); docs/progress/ the archive
 - **Run state lives in GameState / PlayerState** and resets when the run ends: round, timers, run stats, team state,
   XP, level, level-up upgrades. It never lives in GameMode (server-only) or in widgets.
 - **Permanent state lives in the profile subsystem** (`UGSProfileSubsystem`, a GameInstance subsystem saved to
-  `Saved/SaveGames/GSProfile.sav` as `UGSProfileSaveGame`). It survives runs, deaths and map travel. Today that is cash.
+  `Saved/SaveGames/GSProfile.sav` as `UGSProfileSaveGame`). It survives runs, deaths and map travel. Today that is the
+  banked cash.
   - In M3 the save gets two layers: **playthrough data** (cash, owned items, loadout, total cash earned this
     playthrough), which prestige wipes, and **prestige data**, which survives it. Don't build prestige before its
     milestone.
-  - **All cash changes go through it** (`AddCash` / `TrySpendCash`): earning in a run, spending in the shop, gambling.
-    Nothing else stores cash (PlayerState has none); the HUD listens to its `OnCashChanged`.
+  - **Banked cash changes go through it** (`AddCash` / `TrySpendCash`): spending in the shop, gambling in the hub, and
+    banking a run's cash. The hub's HUD listens to its `OnCashChanged`.
+  - **Run cash** (Prompt 77) is run state on the PlayerState: everything earned in a run (kills, round bonuses) goes
+    there through `AGSPlayerState::AddRunCash` / `TrySpendRunCash` (slot machines), never into the profile directly.
+    When the run ends (death, a restart, leaving for the hub, the world ending) `AGSGameMode::BankRunCash` adds what is
+    left to the profile once and saves. The run's HUD shows run cash.
   - Casino bets only ever take cash; owned items are never at stake.
-  - It saves at each round's clear (once its vacuum has landed), at run end (death) and on quit, not on every change.
+  - It saves at each round's clear (once its vacuum has landed), when a run's cash is banked and on quit, not on every
+    change.
   - Automation tests use the `GSProfile_AutomationTest` slot, never the real profile.
 - **All in-run randomness uses the run stream** via `UGSRunRandom` (waves, spawn positions, drops, upgrade choices,
   AI choices), never `FMath::Rand*` / `FRandRange` / `VRandCone`. Only exceptions: local cosmetics and the player's

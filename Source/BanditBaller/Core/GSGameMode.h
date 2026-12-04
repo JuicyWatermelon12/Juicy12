@@ -131,6 +131,8 @@ public:
 	//   any phase -> GameOver (the player died; final): nothing more spawns, no bonus for a round that wasn't cleared.
 
 	virtual void StartPlay() override;
+	/** Prompt 77: leaving the run any other way (map change, quitting) banks the run cash left. */
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** The only way the phase changes: logs, writes AGSGameState (phase + end time) and arms the phase timer. */
 	void SetPhase(EGSRoundPhase NewPhase);
@@ -210,11 +212,21 @@ public:
 	const UGSCashSettings* GetCashSettings() const { return CashSettings; }
 
 	/**
-	 * A cash pickup reached Player: UGSProfileSubsystem::AddCash (permanent balance; local player only for now), run
-	 * stats CashEarned (for SourceRound, the round of the enemy that dropped it; 0 = the newest), and the "+$N" popup on
-	 * that player's screen (Location = where it was collected).
+	 * A cash pickup reached Player: its PlayerState's run cash (AGSPlayerState::AddRunCash; Prompt 77), run stats
+	 * CashEarned (for SourceRound, the round of the enemy that dropped it; 0 = the newest), and the "+$N" popup on that
+	 * player's screen (Location = where it was collected).
 	 */
 	void AwardCash(APlayerController* Player, int32 Amount, const FVector& Location, int32 SourceRound = 0);
+
+	/**
+	 * Prompt 77: the run is over for PlayerState: the run cash left goes into the profile once (UGSProfileSubsystem::AddCash,
+	 * then a save), and run stats record it. A second call banks nothing. Returns the amount banked. bAlwaysSave saves
+	 * the profile even when nothing was left (death). TODO(co-op): only the local player's run cash reaches this
+	 * machine's profile.
+	 */
+	int32 BankRunCash(AGSPlayerState* PlayerState, const TCHAR* Why, bool bAlwaysSave = false);
+	/** BankRunCash for every player in the run (death, a restart in place, leaving for the hub, the world ending). */
+	void BankAllRunCash(const TCHAR* Why, bool bAlwaysSave = false);
 
 	/**
 	 * An XP orb reached Player: AwardXP for that player (XPGain applies; level-ups, rewards and upgrade offers happen

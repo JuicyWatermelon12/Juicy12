@@ -1345,3 +1345,77 @@ get less likely with each pick. The abilities stay on the cards until Prompt 78 
   - The falling chance's floor is a field on every card (default 0.2), used only where the falloff is above 0.
   - Shown values round to 0.01 (they rounded to 0.1).
 
+
+### Prompt 75 — Fire Rate, Projectile Count and Size on every weapon
+Two new cards, and Fire Rate now reaches the automatic weapons.
+- **Fire Rate on every weapon.** Each weapon's time between attacks is divided by the player's `FireRate`
+  (`GSCombat::GetFireRate`):
+  - The Floating Gun (`GetShotInterval`) and Razor Cards (`GetThrowInterval`): a change mid-burst re-times from the last
+    attack, as a power pick does.
+  - Dynamite, the Lucky Coin, the Molotov and the Tomahawk (`Get…Interval`): the next attack is due one new interval
+    after the last scheduled one.
+  - Barbed Wire's time between hits (`UGSBarbedWireComponent::GetTickInterval`, new).
+  - Every schedule stays exact and drift-free (attacks are due from the last scheduled time, not the frame).
+  - The Fire Rate card now reads "Your gun fires faster, and every automatic weapon attacks more often."
+- **Projectile Count** (new card, `DA_Upgrade_ProjectileCount`, `GE_Upgrade_ProjectileCount`, attribute `ProjectileCount`,
+  +0.1 per Common pick, "+10% chance of an extra projectile"):
+  - `GSCombat::RollExtraProjectiles` per attack: the whole part is certain and the fraction is one roll on the run stream
+    (no roll at a whole value, so a player without the card replays as before). There is no cap.
+  - **The gun** (`GA_Fire`): each extra bullet is its own trace from the muzzle, fanned out
+    `DA_CombatSettings.ExtraBulletSpread` 3° to alternating sides. It has its own damage, crit and impact, uses no
+    ammo and adds no recoil. The damage loop moved into `UGSGameplayAbility_Fire::ApplyShotDamage`, shared by the shot and
+    its extras; `GetExtraBullets` counts them.
+  - **Floating Gun, Razor Cards, Lucky Coin** (each component's `FindTargetsFor`): extra ones at the next nearest targets
+    they can see (a few line checks per extra), or the same target if there is only one. A Lucky Coin extra is a flip of
+    its own.
+  - **Tomahawk:** extra tomahawks in the volley (`FindAnyTargets`; round the targets again if there are few).
+  - **Dynamite** (`FindAnyTargets`) and **Molotov** (`FindAnyTargetsInOrder`): extra throws at the next group, meaning
+    the next target outside the blasts or patches already aimed at, or the first again.
+  - **Barbed Wire** doesn't gain.
+  - Shared target pick: `GSTargets::PickForExtras`. Counters: `GetExtraShots` / `GetExtraCards` / `GetExtraFlips` /
+    `GetExtraTomahawks` / `GetExtraThrows`.
+- **Size** (new card, `DA_Upgrade_Size`, `GE_Upgrade_Size`, attribute `Size` base 1, +8% per Common pick, "+8% size"):
+  - It multiplies Dynamite's blast radius, Powder Keg's blast radius, the Barbed Wire ring and the Molotov patch.
+  - It widens how cards, coins and tomahawks hit (their sweep radius) and how they look (mesh scale).
+  - Bullets (the gun's and the Floating Gun's) don't change.
+  - What the player sees grows with it: the blast effects and the patch are drawn at their radius, and the ring is rebuilt
+    at its radius.
+- `DA_UpgradePool` holds 27 upgrades (13 Stat Boosts). `gs.Upgrade.List`'s Stats line adds ProjectileCount and Size.
+- **Test** `Upgrades.EveryWeaponStats` (five checks, see the test table). Measured:
+  - Fire Rate ×2: Dynamite every 2.000 s (3 throws in the window, 3 expected) and Barbed Wire every 0.250 s (20 ticks,
+    20 expected).
+  - Projectile Count 100%: 4 Razor Cards attacks threw 8 cards; 3 pistol shots used 3 rounds and fired 3 extra bullets.
+  - Projectile Count 50%: 176 of 400 attacks sent an extra one.
+  - Size ×2: blast 300 → 600, ring 350 → 700, drawn at 700.
+  - Barbed Wire: 5.00 per hit with and without Projectile Count 300%, one hit per tick.
+  - While building it: the cop from an earlier step was still in the ring (two hits per tick). The test now clears the
+    enemies first.
+- **Tests changed** (one line each):
+  - `Upgrades.Offers`: it counted 25 upgrades and 24 even ones; now 27 and 26.
+  - `Upgrades.PickValues`: the two new cards are added, and the Floating Gun's shots a second now include the Fire Rate
+    the test picks earlier (it expected 1.5 × 1.55 and got 3.72 = × Fire Rate 1.6).
+  - `Checkpoint.SevenWeapons`: 27 upgrades with the two new cards.
+- **Tests run:** the Upgrades tests (27), the Weapons tests (3), `Checkpoint.SevenWeapons`: all pass.
+- **The cost** (PIE on the Strip, round 20, god mode, Razor Cards, Dynamite and the Lucky Coin at power 5, the pistol on
+  `gs.Debug.AutoFire`, camera pitch held; `gs.Crowd.Stats 20`; the editor caps PIE at 120 fps):
+
+  | | fps | Frame avg / p95 / worst | Game thread avg / p95 | Kills a second | Over 33 ms |
+  |---|---|---|---|---|---|
+  | Projectile Count 300%, Fire Rate ×2 | 119.3 | 8.38 / 8.42 / 14.1 ms | 6.81 / 8.25 ms | 58.5 | 0 |
+  | Projectile Count 0, Fire Rate ×1 (right after) | 119.8 | 8.35 / 8.33 / 26.9 ms | 5.15 / 6.79 ms | 8.9 | 0 |
+
+  - No clear drop: the frame stays at the cap, and the game thread is about 1.7 ms higher on average while killing six
+    times as fast.
+  - With the loaded build the round's crowd was killed as it arrived (797 alive at the start, 0 at 20 s).
+  - The weapons themselves cost under 0.04 ms a frame each; projectiles 0.08 ms, pickups 0.19 ms.
+- **Decided here, to confirm:**
+  - The gun's extra bullets fan out sideways (3° apart, alternating sides), not randomly, and fly to the weapon's range.
+  - A Lucky Coin extra is a separate flip with its own bounces.
+  - "The next nearest group" for Dynamite and the Molotov is the best (Dynamite) or nearest (Molotov) target outside the
+    blasts or patches already aimed at in that attack.
+  - Size scales the Powder Keg blast too (the player's blast).
+  - Fire Rate isn't applied to Molotov patches' burn interval (the patch's own timer), only to how often bottles are
+    thrown.
+  - Extra attacks are counted in the existing counters (a Razor Cards attack with an extra card counts two cards, one
+    attack).
+

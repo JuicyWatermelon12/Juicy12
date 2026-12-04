@@ -22,7 +22,8 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.HealthOrb.Spawn [Count=1]` | Drop health orbs around the local player (no drop roll). At full health they wait on the ground until the player is hurt. |
 | `gs.XP.Add <N>` | Grant N raw XP to the local player (XPGain not applied; may level up several times). |
 | `gs.XP.SetLevel <N>` | Reset to level 1, then add exactly the XP for level N (0 XP into it; no cap, only the int32 XP limit at about level 11,960). |
-| `gs.Profile.AddCash <N>` | Add N to the permanent cash balance (local profile; saved at the next save point). |
+| `gs.Profile.AddCash <N>` | Add N to the banked cash (local profile; saved at the next save point). |
+| `gs.Run.AddCash <N>` | Prompt 77: add N to the local player's run cash (in a run only; banked when the run ends; not counted as cash earned). |
 | `gs.Profile.Reset` | Wipe the profile: delete the save file, cash 0. |
 | `gs.Profile.Save` | Save the profile now. |
 | `gs.Profile.Print` | Print slot, save version, cash and owned items to the log and screen. |
@@ -64,7 +65,7 @@ Launch arg: `-GSSeed=N` fixes the run seed.
 
 MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - `spawn_enemies(type, count)` (PIE)
-- `get_player_attributes()` (PIE): attributes plus Ammo, Cash (profile balance), Level, XP, XPForNextLevel, TotalXP,
+- `get_player_attributes()` (PIE): attributes plus Ammo, Cash (the bank, the profile), RunCash (Prompt 77), Level, XP, XPForNextLevel, TotalXP,
   Combo, ComboMultiplier, ComboTimeLeft, God, Invulnerable, Dead.
 - `list_enemies_alive()` (PIE)
 - `simulate_upgrade_offers(count=10000, seed=1, owned="")` (no PIE needed): rolls DA_UpgradePool offers with its own stream (with the comma-separated `owned` upgrades counted as one pick each, e.g. three weapons for full slots) and

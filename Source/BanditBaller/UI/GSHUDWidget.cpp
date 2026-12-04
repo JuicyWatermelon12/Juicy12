@@ -3,7 +3,9 @@
 #include "GSHUDWidget.h"
 #include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Engine/Texture2D.h"
 #include "Components/TextBlock.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -967,12 +969,37 @@ void UGSHUDWidget::TickCombo(float DeltaTime)
 
 bool UGSHUDWidget::TryBindCash()
 {
-	UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this);
-	if (Profile == BoundProfile.Get())
+	// Prompt 77: in a run (the world's GameState outside the hub's safe area) the run cash on the PlayerState, otherwise
+	// the banked cash in the profile. The world's GameState, not BoundGameState: on the first tick after a map load the
+	// HUD may not have bound it yet, and the counter would show the bank for a frame.
+	const AGSGameState* WorldGameState = GetWorld() ? GetWorld()->GetGameState<AGSGameState>() : nullptr;
+	const bool bRun = WorldGameState && WorldGameState->GetCurrentArea() != EGSArea::MarketDistrict;
+	if (bRun)
 	{
-		return Profile != nullptr;
+		AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+		if (PS && PS == BoundRunCashPlayerState.Get() && bShowingRunCash)
+		{
+			return true;
+		}
+		UnbindCash();
+		if (!PS)
+		{
+			return false;
+		}
+		BoundRunCashPlayerState = PS;
+		RunCashChangedHandle = PS->OnRunCashChanged.AddUObject(this, &UGSHUDWidget::HandleRunCashChanged);
+		bShowingRunCash = true;
+		DisplayedCash = PS->GetRunCash();
+		RefreshCashIcon();
+		RefreshCashDisplay();
+		return true;
 	}
 
+	UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this);
+	if (Profile && Profile == BoundProfile.Get() && !bShowingRunCash)
+	{
+		return true;
+	}
 	UnbindCash();
 	if (!Profile)
 	{
@@ -980,7 +1007,9 @@ bool UGSHUDWidget::TryBindCash()
 	}
 	BoundProfile = Profile;
 	Profile->OnCashChanged.AddUniqueDynamic(this, &UGSHUDWidget::HandleCashChanged);
+	bShowingRunCash = false;
 	DisplayedCash = Profile->GetCash();
+	RefreshCashIcon();
 	RefreshCashDisplay();
 	return true;
 }
@@ -992,6 +1021,37 @@ void UGSHUDWidget::UnbindCash()
 		Profile->OnCashChanged.RemoveDynamic(this, &UGSHUDWidget::HandleCashChanged);
 	}
 	BoundProfile.Reset();
+	if (AGSPlayerState* PS = BoundRunCashPlayerState.Get())
+	{
+		PS->OnRunCashChanged.Remove(RunCashChangedHandle);
+	}
+	RunCashChangedHandle.Reset();
+	BoundRunCashPlayerState.Reset();
+}
+
+void UGSHUDWidget::HandleRunCashChanged(int32 NewCash, int32 Delta)
+{
+	HandleCashChanged(NewCash, Delta);
+}
+
+const UTexture2D* UGSHUDWidget::GetShownCashIcon() const
+{
+	return bCashIconSet ? (bShowingRunCash ? RunCashIcon.Get() : BankCashIcon.Get()) : nullptr;
+}
+
+void UGSHUDWidget::RefreshCashIcon()
+{
+	if (!CashIcon)
+	{
+		return;
+	}
+	UTexture2D* Texture = bShowingRunCash ? RunCashIcon.Get() : BankCashIcon.Get();
+	if (Texture)
+	{
+		CashIcon->SetBrushFromTexture(Texture, /*bMatchSize*/ false);
+	}
+	CashIcon->SetColorAndOpacity(bShowingRunCash ? RunCashIconTint : BankCashIconTint);
+	bCashIconSet = true;
 }
 
 void UGSHUDWidget::HandleCashChanged(int32 NewCash, int32 Delta)
