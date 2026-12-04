@@ -518,7 +518,7 @@
         : open ? '<em class="price">' + G.money(cost) + '</em>' : '<em class="lock">Locked</em>';
       return '<button class="cos' + (worn ? ' worn' : '') + (shown ? ' previewing' : '') + (!owned && !open ? ' locked' : '') + '" data-act="cos" data-car="' + car.id + '" data-kind="' + kind +
         '" data-id="' + c.id + '"' + (!owned && open ? ' data-cost="' + cost + '"' : '') + '>' + art + '<span>' + esc(c.name) +
-        (kind === 'kit' ? '<small>' + esc(c.blurb) + '</small>' : '') + '</span>' + foot + '</button>';
+        (kind === 'kit' ? '<small>' + esc((G.model(car.model).mid && c.blurbMid) || c.blurb) + '</small>' : '')   // a mid-engined car has its own versions of some kits + '</span>' + foot + '</button>';
     }
     /* The looks of one car, for the Garage panel: tap what you own to fit it, anything else to preview it on the car. */
     function looksHtml(car) {

@@ -2065,6 +2065,13 @@ test('car models: every part of every shaped car and body kit sits on the car, a
   // every model has a shape (there is no other build), as long and as wide as its data says (wide: at its widest)
   for (const m of D.MODELS) {
     assert.ok(CB.has(m.id), 'no shape for ' + m.id);
+    assert.equal(!!m.mid, !!CB.SHAPES[m.id].engine, m.id + ': mid-engined in the data exactly when its shape has an engine cover');
+    assert.ok(!CB.build(m.id, { kit: 'boosted' }).geo.groups.red, m.id + ': the Boosted kit has no red parts (its flares are in the body colour)');
+    if (m.mid) for (const k of ['twinturbo', 'boosted']) {   // their own versions: scoops, snorkel and louvres, no metal blower or turbo housings
+      const metal = CB.build(m.id, { kit: k, track: true }).geo.parts.filter((P) => /^bonnet: .*metal/.test(P.name));   // turbo housings, a blower case
+      assert.equal(metal.length, 0, m.id + ' ' + k + ' has no turbos or blower showing');
+      assert.ok(D.KITS.find((x) => x.id === k).blurbMid, k + ' has a description for mid-engined cars');
+    }
     const B = CB.build(m.id);
     assert.ok(Math.abs(B.front - B.rear - m.body.len) < 0.01, m.id + ' length');
     const widest = 2 * Math.max(...CB.SHAPES[m.id].width.map((q) => q[1]));                     // at its widest

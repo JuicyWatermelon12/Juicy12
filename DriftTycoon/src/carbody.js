@@ -602,7 +602,7 @@
 
     common(B);
     const kit = KITS[o.kit] ? o.kit : 'stock';
-    if (S.details) S.details(g, B, Object.assign({ noExhaust: KITS[kit].pipes, engineBusy: !!(KITS[kit].turbos || KITS[kit].blower) }, o));
+    if (S.details) S.details(g, B, Object.assign({ noExhaust: KITS[kit].pipes || (KITS[kit].turbos && !!S.engine), engineBusy: !!(KITS[kit].turbos || KITS[kit].blower) }, o));
     fitKit(B, kit);
     return B;
   }
@@ -700,7 +700,7 @@
     clean: { level: 1, painted: true, spoiler: { len: 0.4, h: 0.13 }, sunStrip: true },
     drift: { level: 2, cooler: true, wing: 'gt' },
     twinturbo: { level: 2, turbos: true, vents: true, sideExhaust: true, spoiler: { len: 0.34, h: 0.09 }, wing: 'low' },
-    boosted: { level: 2, cooler: true, blower: true, red: true, wing: 'lipwing' },
+    boosted: { level: 2, cooler: true, blower: true, wing: 'lipwing' },
     pro: { level: 3, cooler: true, canards: 1, hoodScoop: 'pro', roofScoop: true, diffuser: 'pro', wing: 'pro' },
     widebody: { level: 3, cooler: true, bolts: true, hoodScoop: 'carbon', skirtFins: true, spoiler: { len: 0.4, h: 0.12 }, wing: 'wide' },
     timeattack: { level: 3, cooler: true, front: 'splitter', canards: 2, louvres: true, diffuser: 'big', wing: 'twin' },
@@ -739,7 +739,7 @@
     g.tag = 'arches';
     if (lvl >= 2) {
       if (K.boxy) flares(B, 'paint', out, 0.19, { boxy: true, rivets: true });
-      else flares(B, K.red ? 'red' : 'paint', out, 0.11, { bolts: K.bolts });
+      else flares(B, 'paint', out, 0.11, { bolts: K.bolts });
     }
     g.tag = 'bumper';
     if (K.cooler) cooler(B);
@@ -753,8 +753,10 @@
     const hx = (B.hood[0] + B.hood[1]) / 2, hl = B.hood[1] - B.hood[0];
     if (K.pins) pins(B);
     const ex = B.engine ? (B.engine[0] + B.engine[1]) / 2 : hx, el = B.engine ? B.engine[1] - B.engine[0] : hl;   // a mid-engined car: on the engine cover
-    if (K.turbos) turbos(B, ex);
-    if (K.blower) blower(B, ex, el);
+    // a mid-engined car (an engine cover behind the cabin) has its own versions of the Twin Turbo and Boosted kits:
+    // what shows is how the air gets in, not the turbos or the blower
+    if (K.turbos) { if (B.engine) { earScoops(B); louvredCover(B); } else turbos(B, ex); }
+    if (K.blower) { if (B.engine) { snorkel(B); trumpets(B); } else blower(B, ex, el); }
     if (K.louvres) louvres(B);
     if (K.hoodScoop === 'pro') scoop(B, 'paint', B.hood[0], B.hood[0] + Math.min(0.52, hl), 0.34 * s, 0.11, 0.8);
     if (K.hoodScoop === 'carbon') scoop(B, 'carbon', B.hood[0] + 0.05, B.hood[0] + 0.05 + Math.min(0.46, hl), 0.26 * s, 0.15, 0.8);
@@ -766,7 +768,8 @@
     // the tail
     g.tag = 'tail';
     if (K.diffuser) diffuser(B, K.diffuser);
-    if (K.sideExhaust) sideExhausts(B);
+    if (K.sideExhaust && !B.engine) sideExhausts(B);
+    if (K.turbos && B.engine) for (const z of [-0.17, 0.17]) pipeTip(B, B.exhaust.y, z * B.scale, 0.085);   // two big turbo tips in place of the car's own
     if (K.pipes) kaidoPipes(B);
     g.tag = 'spoiler';
     const stock = S.spoiler, kitHas = !!(K.spoiler || K.wing), keepStock = stock && (!kitHas || (lvl === 1 && stock.kind === 'wing'));
@@ -981,16 +984,54 @@
   }
   /* A scoop on the bonnet or the roof facing forward: low at the back, rising to an open mouth at the front.
      rise < 1 makes it climb quickly (boxy). */
-  function scoop(B, key, x0, x1, hw, h, rise) {
-    const g = B.geo, top1 = B.topAt(x1, 0) + h, base0 = B.topAt(x0, 0) + 0.006, secs = [], N = 4;
+  function scoop(B, key, x0, x1, hw, h, rise, zc) {
+    zc = zc || 0;
+    const g = B.geo, hi = (x) => Math.max(B.topAt(x, zc - hw), B.topAt(x, zc), B.topAt(x, zc + hw));   // its base, on the highest point under it
+    const top1 = hi(x1) + h, base0 = hi(x0) + 0.006, secs = [], N = 4;
     for (let i = 0; i <= N; i++) {
       const x = x0 + (x1 - x0) * i / N, w = hw * (0.8 + 0.2 * i / N);
-      const top = Math.max(base0 + (top1 - base0) * Math.pow(i / N, rise), B.topAt(x, 0) + 0.006);
-      secs.push({ x, p: [[B.topAt(x, -w) - 0.02, -w], [B.topAt(x, 0) - 0.02, 0], [B.topAt(x, w) - 0.02, w], [top - 0.02, w - 0.004], [top, w - 0.035], [top, -w + 0.035], [top - 0.02, -w + 0.004]] });
+      const top = Math.max(base0 + (top1 - base0) * Math.pow(i / N, rise), hi(x) + 0.006);
+      secs.push({ x, p: [[B.topAt(x, zc - w) - 0.02, zc - w], [B.topAt(x, zc) - 0.02, zc], [B.topAt(x, zc + w) - 0.02, zc + w], [top - 0.02, zc + w - 0.004], [top, zc + w - 0.035], [top, zc - w + 0.035], [top - 0.02, zc - w + 0.004]] });
     }
     g.loft(key, secs);
-    const by = B.topAt(x1, 0), mh = top1 - by;
-    g.box('grille', x1 + 0.004, by + mh * 0.48, 0, 0.012, mh * 0.6, hw * 1.55);
+    const by = hi(x1), mh = top1 - by;
+    g.box('grille', x1 + 0.004, by + mh * 0.48, zc, 0.012, mh * 0.6, hw * 1.55);
+  }
+  /* Twin Turbo, mid-engined: a carbon scoop on top of each rear fender, behind the rear glass, its mouth facing forward. */
+  function earScoops(B) {
+    const s = B.scale, x1 = B.shape.rear[0] - 0.05, x0 = x1 - 0.5 * s, hw = 0.11 * s;
+    for (const sd of [-1, 1]) scoop(B, 'carbon', x0, x1, hw, 0.15, 0.45, sd * (B.f.width(x1) - 0.2 * s));
+  }
+  /* Twin Turbo, mid-engined: the engine cover opened up with carbon slats across it. */
+  function louvredCover(B) {
+    const g = B.geo, s = B.scale, x0 = B.engine[0] + 0.05, x1 = B.engine[1] - 0.05, z = 0.42 * s;
+    patch(B, 'grille', x0, x1, -z, z, 0.004);
+    for (let k = 0; k < 6; k++) {
+      const x = x0 + 0.04 + k * (x1 - x0 - 0.08) / 5, on = (zz) => [x, B.topAt(x, zz) + 0.012, zz];
+      for (let i = 0; i < 4; i++) g.bar('carbon', on(-z + 2 * z * i / 4), on(-z + 2 * z * (i + 1) / 4), 0.026);
+    }
+  }
+  /* Boosted, mid-engined: a chrome snorkel from the roof, its mouth facing forward, running back over the rear glass
+     down to the engine cover. */
+  function snorkel(B) {
+    const S = B.shape, s = B.scale, hw0 = 0.2 * s, xm = B.roofX + 0.08, xr = S.rear[1], xe = B.engine[1], hy = B.roofY + 0.24;
+    const tops = [[xm, hy], [xr, hy - 0.02], [(xr + S.rear[0]) / 2, B.topAt((xr + S.rear[0]) / 2, 0) + 0.2], [S.rear[0], B.topAt(S.rear[0], 0) + 0.15], [xe + 0.06, B.topAt(xe + 0.06, 0) + 0.11], [xe - 0.04, B.topAt(xe - 0.04, 0) + 0.03]];
+    const secs = tops.map(([x, t], i) => {
+      const w = hw0 * (1 - 0.25 * i / (tops.length - 1)), y = (z) => B.topAt(x, z) - 0.02;
+      return { x, p: [[y(-w), -w], [y(0), 0], [y(w), w], [t - 0.03, w - 0.004], [t, w - 0.04], [t, -w + 0.04], [t - 0.03, -w + 0.004]] };
+    });
+    B.geo.loft('chrome', secs);
+    const by = B.topAt(xm, 0);
+    B.geo.box('grille', xm + 0.004, (by + hy) / 2 + 0.01, 0, 0.012, (hy - by) * 0.66, hw0 * 1.6);   // its mouth
+  }
+  /* Boosted, mid-engined: chrome intake trumpets showing through a dark opening in the engine cover. */
+  function trumpets(B) {
+    const s = B.scale, x0 = B.engine[0] + 0.1, x1 = B.engine[1] - 0.12, z = 0.3 * s;
+    patch(B, 'grille', x0, x1, -z, z, 0.004);
+    for (let i = 0; i < 3; i++) for (const zz of [-0.13 * s, 0.13 * s]) {
+      const x = x0 + (x1 - x0) * (i + 0.5) / 3, y = B.topAt(x, zz) - 0.03, r = 0.05 * s;
+      B.geo.lathe('y', x, y, zz, [[0.001, 0, 'chrome'], [r * 0.8, 0, 'chrome'], [r * 0.8, 0.07, 'chrome'], [r * 1.25, 0.12, 'chrome'], [r * 0.95, 0.12, 'grille'], [r * 0.6, 0.05, 'grille'], [0.001, 0.05, 'grille']], 10);
+    }
   }
   /* Clean: a sun strip across the top of the windscreen. */
   function sunStrip(B) {

@@ -359,9 +359,14 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
         a mid-engined car's engine cover is (turbos and the supercharger go there). Lamps, grilles and bumpers are
         placed on the nose and tail and turned to lie along the surface (`endBox`, `endBand`, `endRound`).
       - Wheel size: 0.40 m (Hachi, Rotor, Kumo), 0.41 m (Kaze, Skyward, Raijin) or 0.42 m (Shogun, Kaiju).
-      - Kits on them: the same 12 kits fit every car. On the mid-engined Raijin and Kaiju the turbos and the
-        supercharger sit on the engine cover behind the cabin, clear of the wing (their cover vents go when a kit
-        uses it). On the Hachi hatchback a wing's blade sits a little further forward over the hatch
+      - Kits on them: the same 12 kits fit every car. The mid-engined Raijin and Kaiju (`mid` in the model data, an
+        engine cover in the shape) have their own Twin Turbo and Boosted, showing how the air gets in rather than
+        a turbo or a blower: Twin Turbo puts a carbon scoop on top of each rear fender, louvres across the engine
+        cover and two big turbo exhaust tips in place of the car's own (no side exits); Boosted a chrome roof
+        snorkel, mouth forward, running back over the rear glass to the engine cover, and chrome intake trumpets
+        showing through an opening in the cover. The rest of each kit is the same (vented bumper, ducktail and low
+        wing; intercooler and lip wing; arches). The shop shows these cars their own kit descriptions
+        (`blurbMid`). Their cover vents go when a kit uses the cover. On the Hachi hatchback a wing's blade sits a little further forward over the hatch
         (`wingShift`), so it hangs off the back less. Street-level kits keep a model's stock wing (Skyward,
         Shogun, Raijin, Kaiju); the others replace it.
     - **On every shaped car:** side windows with pillars, door mirrors, door lines and handles, sills, a scuttle, a
@@ -376,7 +381,7 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
         wheels. Time Attack has a deep splitter (a carbon blade well ahead of the nose on two struts); Widebody has
         the smaller lip; Kaido a long body-coloured chin angled down and forward out of the bumper.
       - Arch flares follow the wheel arches and the wheels move out with them. Kaido has boxy riveted overfenders in
-        five flat pieces; Widebody bolt heads; Boosted red flares. Skirts run between the arches and reach out to
+        five flat pieces; Widebody bolt heads. Boosted's flares are in the body colour (they were red). Skirts run between the arches and reach out to
         the flares on wide kits.
       - Wings stand on the tail panel behind the rear glass, never on the glass. Drift and Twin Turbo wings sit level
         with the roof, Pro and Widebody a little above it, Time Attack slightly above Pro (its wing tops out about 12 cm
@@ -414,7 +419,7 @@ of away earnings, start a Drift run at 5 km, and put every part on your cars at 
     - Amateur: **Drift** (arches, a front-mount intercooler, a GT wing), **Twin Turbo** (two turbos through the
       bonnet with chrome intake trumpets, a vented bumper, a short ducktail with a small low wing, side-exit
       exhausts), **Boosted** (a big supercharger through the bonnet: a ribbed blower case, its drive pulley and belt
-      and a chrome scoop on top; a lip wing, red arch flares, the intercooler).
+      and a chrome scoop on top; a lip wing, arch flares, the intercooler).
     - When the Amateur tier came in, the kits' ranks and prices moved (Street rank 3 → 5, Pro 10 → 12, the first
       underglow 12 → 11, each repriced along the same rank curve) and the Drift kit moved up to Amateur, so cars
       that owned it got its bonus. The pacing sim went from 23 h 38 min to about 23 h 51 min (23 h 44 min to 23 h 57
