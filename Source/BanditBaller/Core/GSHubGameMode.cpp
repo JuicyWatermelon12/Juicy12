@@ -8,6 +8,7 @@
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "TimerManager.h"
 #include "GSGameState.h"
@@ -100,19 +101,50 @@ void AGSHubGameMode::OpenRunMap()
 
 namespace
 {
-	/** Tests only: the map Start Run opens while automation tests run (empty = RunMap). */
+	/** Tests only: the map Start Run opens instead of RunMap while it is set (empty = RunMap). */
 	FSoftObjectPath GHubTestRunMapOverride;
+
+#if WITH_AUTOMATION_TESTS
+	/** Clears the override when the automation test that set it ends (pass, fail, timeout or abort). */
+	FDelegateHandle GHubTestRunMapOverrideEndHandle;
+#endif
 }
 
 void AGSHubGameMode::SetRunMapOverrideForTests(const FString& MapPath)
 {
 	GHubTestRunMapOverride = MapPath.IsEmpty() ? FSoftObjectPath()
 		: FSoftObjectPath(FString::Printf(TEXT("%s.%s"), *MapPath, *FPackageName::GetShortName(MapPath)));
+
+#if WITH_AUTOMATION_TESTS
+	// Prompt 72b: the override lasts only as long as the test that set it. Every test end (StopTest, also after a
+	// failure, a latent timeout or an abort) clears it once, so a later Start Run in the same editor session opens
+	// RunMap again.
+	FOnTestEvent& OnTestEnd = FAutomationTestFramework::Get().OnTestEndEvent;
+	if (GHubTestRunMapOverrideEndHandle.IsValid())
+	{
+		OnTestEnd.Remove(GHubTestRunMapOverrideEndHandle);
+		GHubTestRunMapOverrideEndHandle.Reset();
+	}
+	if (GHubTestRunMapOverride.IsValid())
+	{
+		GHubTestRunMapOverrideEndHandle = OnTestEnd.AddLambda([](FAutomationTestBase*)
+		{
+			GHubTestRunMapOverride.Reset();
+			FAutomationTestFramework::Get().OnTestEndEvent.Remove(GHubTestRunMapOverrideEndHandle);
+			GHubTestRunMapOverrideEndHandle.Reset();
+		});
+	}
+#endif
+}
+
+bool AGSHubGameMode::HasRunMapOverrideForTests()
+{
+	return GHubTestRunMapOverride.IsValid();
 }
 
 TSoftObjectPtr<UWorld> AGSHubGameMode::GetRunMapToOpen() const
 {
-	if (GIsAutomationTesting && GHubTestRunMapOverride.IsValid())
+	if (GHubTestRunMapOverride.IsValid())
 	{
 		return TSoftObjectPtr<UWorld>(GHubTestRunMapOverride);
 	}

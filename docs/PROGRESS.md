@@ -87,10 +87,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); **levels come about ten times as fast (72); **next are rerolls and Banish (73), then the new cards, items and slot machines (74–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); **next are rerolls and Banish (73), then the new cards, items and slot machines (74–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Faster levels" (Prompt 72), not pushed. The build is clean; the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Fix: the portal opens the Strip after tests" (Prompt 72b), not pushed. The build is clean; the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -196,7 +196,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | Fix | `gs.Crowd.KeepLook` switches itself off when the play session ends (the camera pitch stayed locked after measuring) | 370b837 |
 | M2d 70 | Design update: movement, fast levels and items (docs only): level-up cards are numbers (9 new cards; Reload Speed and Bigger Mags out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items), slide-hop and ramp boost from the start, 10 XP for level 2 and +5 per level, +2 max health and a 10% heal per level, a 6 m pull range, rerolls every 10 levels and Banish, items from slot machines, run cash and banked cash; Prompts 71–83 planned | d41f610 |
 | M2d 71 | Slide-hop chains and ramp boost: a hop out of a slide keeps its speed in the air (×1.1 per hop up to `MaxChainSpeed` 1,800 × the Move Speed ratio; a ramp speed above it kept); landing with the slide held or pressed up to 0.15 s before slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5° doesn't slow or time out and gains 1,700 × sin(slope) cm/s a second up to `MaxRampSpeed` 2,250 × the ratio; `GetLastInputPressTime` on the ASC; `Movement.SlideHop` | 5e480dd |
-| M2d 72 | Faster levels: `DA_XPCurve` 10 XP for level 2, +5 per level (6,370 to level 50); +2 MaxHealth and a heal of 10% of MaxHealth per level (`DA_LevelRewards.LevelUpHealFraction`, replaces the full heal); starting pull range 6 m (`GE_InitPlayerStats`); the choice screen's "+N more" follows the queue (`OnQueuedOffersChangedNative`); `Progression.FastLevels`; 13 tests updated for the new numbers | (this commit) |
+| M2d 72 | Faster levels: `DA_XPCurve` 10 XP for level 2, +5 per level (6,370 to level 50); +2 MaxHealth and a heal of 10% of MaxHealth per level (`DA_LevelRewards.LevelUpHealFraction`, replaces the full heal); starting pull range 6 m (`GE_InitPlayerStats`); the choice screen's "+N more" follows the queue (`OnQueuedOffersChangedNative`); `Progression.FastLevels`; 13 tests updated for the new numbers | eb5f2ee |
+| Fix 72b | The portal opens the Strip after tests: the tests' run-map override clears itself when the test that set it ends (`OnTestEndEvent`), and the hub no longer reads `GIsAutomationTesting`; `Map.StartRunPortal` checks that the hub would open the Strip | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6103,7 +6104,7 @@ built. The town stays for the automation tests.
   area over the ground, the ramps and the 37 roofs. **16 EnemySpawn fallback points** on the service road (7 m from the
   wall, 4 per quarter).
 - **The tests stay in the town:** `AGSHubGameMode::SetRunMapOverrideForTests(Path)` / `GetRunMapToOpen()` (new): while
-  automation tests run (`GIsAutomationTesting`), Start Run opens the override. `BeginPIE` sets it to the town, so every
+  automation tests run (`GIsAutomationTesting`; since Prompt 72b while the test that set it runs), Start Run opens the override. `BeginPIE` sets it to the town, so every
   test that goes hub → run (`Map.Town`, `Run.NewRunResets`, `Weapons.PistolStart`) still lands in `L_Town_Graybox`;
   `Map.StartRunPortal` and `Map.Strip` clear it and use the real portal. Outside tests the override is ignored.
 - **The build script is in the repo:** `Tools/Strip/strip_assets.py` (materials, collision, default slots) and
@@ -6423,7 +6424,7 @@ unchanged.
   - The press buffer is kept for every input tag on the ASC (used by the slide only).
 - **Seen while checking (not changed):** after automation tests in the same editor session, `gs.Market.Return` (and the
   portal) still opened the town: the tests' run-map override is honoured while `GIsAutomationTesting` is true, and it
-  stayed true after the MCP test run. Opening the Strip with `open` worked. See Known issues.
+  stayed true after the MCP test run. Opening the Strip with `open` worked. Fixed in Prompt 72b.
 
 ### Prompt 72 — Faster levels
 Numbers, plus how several level-ups in a row are picked. Enemies and weapons are not rebalanced (later).
@@ -6472,6 +6473,26 @@ Numbers, plus how several level-ups in a row are picked. Enemies and weapons are
   - The heal goes through the health orbs' heal effect (so a heal over MaxHealth is clamped, nothing is banked).
   - The level-up banner still lists only the "+N Max Health" line (no heal line).
   - The "+N more" line follows the queue at once, also while the "LEVEL UP!" banner plays before the cards.
+
+### Prompt 72b — Fix: the portal opens the Strip after tests
+A small fix. After automation tests had run in an editor session, the Start Run portal and `gs.Market.Return` opened
+`L_Town_Graybox` until the editor was restarted. The tests' run-map override was honoured while `GIsAutomationTesting`
+was true, and that stayed true after a test run through the MCP tools.
+- **The override lasts only as long as the test that set it** (`AGSHubGameMode::SetRunMapOverrideForTests`):
+  - Setting it binds a one-shot handler on `FAutomationTestFramework::OnTestEndEvent` that clears it.
+  - That event fires from `StopTest` for every ending test: a pass, a failure, a latent timeout or an abort (the framework
+    empties the latent queue and still stops the test).
+  - Clearing it by hand (an empty path) removes the handler.
+  - Compiled only with `WITH_AUTOMATION_TESTS`.
+- **The hub no longer reads `GIsAutomationTesting`:** `GetRunMapToOpen` returns the override while it is set, else `RunMap`.
+  `HasRunMapOverrideForTests()` is new.
+- `BeginPIE` still sets the town override at the start of every test.
+- **Test changed:** `Map.StartRunPortal` gets one check: with its own override cleared, the run map the hub would open
+  (`GetRunMapToOpen`) is the Strip.
+- **Tests run:** the Map tests (6) and `Player.ReturnToHubRestoresInput`: all pass.
+- **PIE check:** in the same editor session, right after those tests, PIE in the hub. Walking into the portal logged
+  "starts a run (/Game/BanditBaller/Maps/L_Strip_Graybox …)" and the run started on the Strip. `gs.Market.Return` calls the
+  same `StartRun`.
 
 ---
 
@@ -6660,7 +6681,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Map.Hub` | PIE in L_Hub_Graybox: AGSHubGameMode (no AGSGameMode), area MarketDistrict, round 0 / WaitingToStart; Casino, 4 stalls, MarketArrival, MarketExitPortalSpot; player starts at MarketArrival; no NavMesh; AGSMapBoundary contains the player and the Casino; gs.Spawn refused, no enemies; State.SafeZone (GE_SafeZone) on the player, GE_Damage blocked, the fire input fires nothing (no State.Firing, ammo unchanged); HUD in the safe area hides every combat element and shows the cash (= profile); still no round half a second later; since Prompt 61d no dash in the hub (0 charges, the dash input does nothing, the dash icon hidden). |
 | `Map.Town` | PIE in L_Town_Graybox: AGSGameMode (no hub GameMode), area Town, run started; no sublevels; no TownReturn / MarketPortalSpot / MarketArrival / MarketExitPortalSpot / Casino / MarketStall / Market actors; EnemySpawn points on the NavMesh; NavMesh under the player; boundary; no State.SafeZone; HUD not in a safe area; gs.Market.Teleport opens the hub (AGSHubGameMode, MarketDistrict); gs.Market.Return starts a run and opens the town again (round 1). |
 | `Map.TownLayout` | Town 300 × 300 m: boundary PlayAreaSize 30000 × 30000, centered, ceiling 7500; ground with its top at Z 0 at the center, the edge midpoints and the corners; Kill Z below the ground; NavMesh bounds cover the ground; a tagged landmark on each side, more than 110 m out and at least 15 m tall; PlayerStart at the center; 4 EnemySpawn points at least 130 m out, inside the boundary, on the NavMesh; no ground NavMesh islands (5 m grid, at least 2800 ground samples, every one with a path from the PlayerStart); a path to every edge and corner; launched into the wall at each edge and corner, the player stays inside and on the ground; a spawn ring of 6 rolled at each corner: every point inside the boundary, on the NavMesh, in the ring or a fallback. |
-| `Map.StartRunPortal` | PIE in the hub (the tests' town override cleared, Prompt 67): a portal at MarketExitPortalSpot ("START RUN"), RunMap = L_Strip_Graybox (L_Town_Graybox before Prompt 67); gs.Run.Seed 4242 in the hub sets the next seed; walking into the trigger starts the run (fade to black, a second start refused); the town loads with seed 4242 (GameMode + GameState), round 1, fresh run stats, area Town, same cash, no safe zone; round 1's first spawns: no fallback points, closest ≥ ring min, farthest ≤ ring max, every enemy on the NavMesh and inside the boundary. |
+| `Map.StartRunPortal` | PIE in the hub (the tests' town override cleared, Prompt 67): a portal at MarketExitPortalSpot ("START RUN"), RunMap = L_Strip_Graybox (L_Town_Graybox before Prompt 67); gs.Run.Seed 4242 in the hub sets the next seed; walking into the trigger starts the run (fade to black, a second start refused); the town loads with seed 4242 (GameMode + GameState), round 1, fresh run stats, area Town, same cash, no safe zone; round 1's first spawns: no fallback points, closest ≥ ring min, farthest ≤ ring max, every enemy on the NavMesh and inside the boundary. Since Prompt 72b: with the override cleared, the run map the hub would open (`GetRunMapToOpen`) is the Strip. |
 | `Map.Strip` | Prompt 67, from the hub through the real portal (the tests' town override cleared): 1) the Strip is 400 × 400 m with a 100 m ceiling, the boundary matches (PlayAreaSize 40000 × 40000, CeilingHeight 10000, centred), the ground's top is at Z 0 at the corners, the edge midpoints and the plaza, kill Z is below it, the NavMesh bounds cover it; 2) the NavMesh is one connected area: every ground sample on an 8 m grid (at least 1,000), the four corners, four points in the plaza and the roof of every low building (tagged `StripLowRoof`, over its ramp) have a path from where the run starts; 3) 12 event spots in each quarter and 4 in the plaza (52), each on the NavMesh and at least 25 m from the next; 4) the run begins on the Strip (the run GameMode, round 1, area Town) with the player in the plaza (within 35 m of the centre). |
 | `Map.Boundary` | AGSMapBoundary in the town (ceiling 7500), player inside, cvar exists; 5 boxes: MapBoundary object type, block Pawn, ignore Visibility/Camera/WorldStatic/WorldDynamic/PhysicsBody, no NavMesh effect; player and enemy capsules block MapBoundary; Visibility / Camera / enemy-shot / pickup traces pass through a wall and the ceiling, a pawn sweep doesn't; spawn points near a corner are inside; player and a frozen enemy launched at a wall stay inside; dash and slide into the wall stop inside; a launch up stops at the ceiling (no damage, same XY); gs.Upgrade.Grant ExtraJump 3; an air jump under the ceiling works and is stopped by it. |
 | `Round.PhaseLoop` | PreRound on start, timer → Combat; no market phases and no RoundClear in the enum, a Breather phase; Combat is untimed and round 1's wave runs; a skip clears round 1 and round 2 starts in Combat (no countdown), again → round 3; gs.Round.Set 10 → PreRound, open rounds stopped; round 10's clear → Breather (still round 10) for BreatherDuration; its timer → round 11 in Combat; gs.Round.Set 5; death → GameOver (no end time, a skip doesn't leave it), still GameOver in round 5 after the PreRound time. |
@@ -6988,9 +7009,6 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   - `GE_FullHeal` / `UGSFullHealEffect` are unused (kept).
   - Enemies aren't retuned to the new pace (the rebalance).
 - Slide-hop chains (Prompt 71):
-  - After automation tests in the same editor session, `gs.Market.Return` and the Start Run portal still open the town:
-    the tests' run-map override is honoured while `GIsAutomationTesting` is true, and it stayed true after an MCP test run.
-    `open /Game/BanditBaller/Maps/L_Strip_Graybox` works; restarting the editor clears it.
   - The ramp boost reads the floor under the capsule; a slide that crosses from a ramp onto flat ground starts its 0.8 s
     decay over from the ramp speed, so a long ramp gives a long slide after it.
   - Chain slides re-apply the 1 s cooldown, so a plain slide right after a chain waits for it.
@@ -7674,6 +7692,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
     and items (2026-12-02)**). It replaces the old plan for 68 onwards.
 71. ~~**Slide-hop and ramp boost.**~~ Done (see Prompt 71).
 72. ~~**Faster levels.**~~ Done (see Prompt 72).
+72b. ~~**Fix: the portal opens the Strip after tests.**~~ Done (see Prompt 72b).
 73. **Rerolls and Banish:** 3 rerolls plus one every 10 levels; 3 banishes per run.
 74. **The number cards:** the nine new cards, the falling chance for Move Speed, Magnet and XP Gain; Reload Speed, Bigger
     Mags and the seven future items leave the cards.

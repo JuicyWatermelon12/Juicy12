@@ -51,13 +51,16 @@ public:
 	const TSoftObjectPtr<UWorld>& GetRunMap() const { return RunMap; }
 
 	/**
-	 * Tests only (Prompt 67): while automation tests run, Start Run opens MapPath (a long package name such as
-	 * /Game/BanditBaller/Maps/L_Town_Graybox) instead of RunMap, so the tests keep playing in the town. An empty path
-	 * clears it. Ignored outside automation tests.
+	 * Tests only (Prompt 67): Start Run opens MapPath (a long package name such as /Game/BanditBaller/Maps/L_Town_Graybox)
+	 * instead of RunMap, so the tests keep playing in the town. An empty path clears it. Since Prompt 72b it lasts only as
+	 * long as the automation test that set it: the end of that test (pass, fail or abort) clears it.
 	 */
 	static void SetRunMapOverrideForTests(const FString& MapPath);
 
-	/** The map Start Run opens: RunMap, or the tests' override while automation tests run. */
+	/** True while a test's run-map override is set. */
+	static bool HasRunMapOverrideForTests();
+
+	/** The map Start Run opens: the tests' override while one is set, else RunMap. */
 	TSoftObjectPtr<UWorld> GetRunMapToOpen() const;
 
 protected:

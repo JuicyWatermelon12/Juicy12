@@ -6686,6 +6686,9 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Portal stands at MarketExitPortalSpot"), Spot && FVector::Dist2D(Portal->GetActorLocation(), Spot->GetActorLocation()) < 50.f);
 		TestEqual(TEXT("Portal prompt"), Portal->GetPromptText().ToString(), FString(TEXT("START RUN")));
 		TestEqual(TEXT("Portal opens the Strip (RunMap, Prompt 67)"), Hub->GetRunMap().ToSoftObjectPath().GetLongPackageName(), StripMap);
+		// Prompt 72b: with the test's own override cleared, the hub opens the Strip (no automation-test flag consulted).
+		TestEqual(TEXT("Override cleared: the run map the hub would open is the Strip"),
+			Hub->GetRunMapToOpen().ToSoftObjectPath().GetLongPackageName(), StripMap);
 
 		// gs.Run.Seed in the hub picks the next run's seed.
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("RunSeed"), { FString::FromInt(ChosenSeed) });

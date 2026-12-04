@@ -325,7 +325,8 @@ docs/PROGRESS.md  progress log and reference
 - **Area travel** (single-player: `OpenLevel`; co-op server travel is M6).
   - The game starts in the hub.
   - The "Start Run" portal starts a run and travels the player to the Strip (`AGSHubGameMode::StartRun`,
-    `BP_GSHubGameMode.RunMap`; while automation tests run, `SetRunMapOverrideForTests` sends it to the town). The only
+    `BP_GSHubGameMode.RunMap`; during an automation test, `SetRunMapOverrideForTests` sends it to the town; since Prompt
+    72b the override clears itself when that test ends, so the portal opens the Strip again in the same editor session). The only
     thing passed along is the seed chosen with `gs.Run.Seed` in the hub (`?GSSeed=N`).
   - Death → run summary → travel back to the hub.
   - There is no travel to the hub during a run. `gs.Market.Teleport` (open the hub) / `gs.Market.Return` (start a
@@ -478,7 +479,8 @@ Details and results are in `docs/PROGRESS.md` (**Prompt 61f**, **Prompt 61g**, *
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub), since the
   editor starts in the hub. The tests still play their runs in the town: `BeginPIE` points Start Run there
-  (`AGSHubGameMode::SetRunMapOverrideForTests`); only `Map.StartRunPortal` and `Map.Strip` clear it and go to the Strip. `EndPIE` only requests the end: before a second `BeginPIE` in the same test, wait for
+  (`AGSHubGameMode::SetRunMapOverrideForTests`; it lasts until the test ends, pass, fail or abort); only
+  `Map.StartRunPortal` and `Map.Strip` clear it early and go to the Strip. `EndPIE` only requests the end: before a second `BeginPIE` in the same test, wait for
   `GetPIEWorld() == nullptr`. When appending, keep the closing `#endif` last.
 - Keep tests fast without changing what they check:
   - Wait on conditions (`WaitUntil`), not fixed times.
