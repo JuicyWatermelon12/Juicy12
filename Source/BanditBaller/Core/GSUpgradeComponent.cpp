@@ -31,6 +31,7 @@ void UGSUpgradeComponent::BeginPlay()
 	{
 		const UGSUpgradePool* Pool = GetPool();
 		SetRerollsLeft(Pool ? Pool->RerollsPerRun : 0);
+		SetBanishesLeft(Pool ? Pool->BanishesPerRun : 0);
 	}
 }
 
@@ -217,7 +218,9 @@ TArray<FGSUpgradeChoice> UGSUpgradeComponent::RollChoices() const
 		UE_LOG(LogBanditBaller, Warning, TEXT("[upgrade] No UpgradePool on the GameMode; no offer rolled."));
 		return {};
 	}
-	return Pool->RollOffer(UGSRunRandom::GetStream(this), [this](const UGSUpgradeData* Upgrade) { return GetStacks(Upgrade); }, /*bWeaponCard*/ bFirstOfferPending);
+	const TSet<const UGSUpgradeData*> Excluded = GetBanishedSet(); // banished upgrades are in no later offer
+	return Pool->RollOffer(UGSRunRandom::GetStream(this), [this](const UGSUpgradeData* Upgrade) { return GetStacks(Upgrade); }, /*bWeaponCard*/ bFirstOfferPending,
+		&Excluded);
 }
 
 void UGSUpgradeComponent::HandleLevelUp(int32 NewLevel)
@@ -225,6 +228,13 @@ void UGSUpgradeComponent::HandleLevelUp(int32 NewLevel)
 	// OnLevelUp also fires on clients from replication; offers are rolled on the server only.
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
+		// Prompt 73: one more reroll on reaching every RerollEveryLevels-th level (no limit on how many are held).
+		const UGSUpgradePool* Pool = GetPool();
+		if (Pool && Pool->RerollEveryLevels > 0 && NewLevel > 1 && NewLevel % Pool->RerollEveryLevels == 0)
+		{
+			SetRerollsLeft(RerollsLeft + 1);
+			UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: level %d, +1 reroll (%d left)."), *GetNameSafe(GetOwner()), NewLevel, RerollsLeft);
+		}
 		QueueOffer(*FString::Printf(TEXT("level %d"), NewLevel));
 	}
 }
@@ -330,6 +340,112 @@ bool UGSUpgradeComponent::RerollOffer()
 	return true;
 }
 
+
+TSet<const UGSUpgradeData*> UGSUpgradeComponent::GetBanishedSet() const
+{
+	TSet<const UGSUpgradeData*> Set;
+	for (const UGSUpgradeData* Upgrade : Banished)
+	{
+		Set.Add(Upgrade);
+	}
+	return Set;
+}
+
+bool UGSUpgradeComponent::CanBanishCard(int32 Index, FString* OutWhy) const
+{
+	auto Refuse = [OutWhy](const TCHAR* Why) { if (OutWhy) { *OutWhy = Why; } return false; };
+	if (!HasOpenOffer())
+	{
+		return Refuse(TEXT("no offer open"));
+	}
+	if (!CurrentChoices.IsValidIndex(Index) || !CurrentChoices[Index].Upgrade)
+	{
+		return Refuse(TEXT("no such card"));
+	}
+	if (BanishesLeft <= 0)
+	{
+		return Refuse(TEXT("no banishes left"));
+	}
+	const UGSUpgradeData* Upgrade = CurrentChoices[Index].Upgrade;
+	if (Upgrade->Category == EGSUpgradeCategory::Weapon && GetStacks(Upgrade) > 0)
+	{
+		return Refuse(TEXT("an owned weapon can't be banished"));
+	}
+	const UGSUpgradePool* Pool = GetPool();
+	if (!Pool)
+	{
+		return Refuse(TEXT("no upgrade pool"));
+	}
+	// Enough upgrades must be left for a full offer once this one is gone.
+	TSet<const UGSUpgradeData*> Excluded = GetBanishedSet();
+	Excluded.Add(Upgrade);
+	if (Pool->CountOfferable([this](const UGSUpgradeData* U) { return GetStacks(U); }, &Excluded) < Pool->ChoicesPerOffer)
+	{
+		return Refuse(TEXT("too few upgrades would be left for an offer"));
+	}
+	return true;
+}
+
+bool UGSUpgradeComponent::BanishCard(int32 Index)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
+	FString Why;
+	if (!CanBanishCard(Index, &Why))
+	{
+		UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: banish %d refused (%s)."), *GetNameSafe(GetOwner()), Index, *Why);
+		return false;
+	}
+	const UGSUpgradePool* Pool = GetPool();
+	const UGSUpgradeData* Upgrade = CurrentChoices[Index].Upgrade;
+
+	// The replacement: anything offerable now except the banished upgrades and the offer's cards (this one included).
+	TSet<const UGSUpgradeData*> Excluded = GetBanishedSet();
+	for (const FGSUpgradeChoice& Choice : CurrentChoices)
+	{
+		Excluded.Add(Choice.Upgrade);
+	}
+	// The first offer keeps its weapon card: a banished weapon card is replaced by another weapon while no other card
+	// of the offer is a weapon.
+	bool bWeaponOnly = false;
+	if (bFirstOfferPending && Upgrade->Category == EGSUpgradeCategory::Weapon)
+	{
+		bWeaponOnly = true;
+		for (int32 Other = 0; Other < CurrentChoices.Num(); ++Other)
+		{
+			if (Other != Index && CurrentChoices[Other].Upgrade && CurrentChoices[Other].Upgrade->Category == EGSUpgradeCategory::Weapon)
+			{
+				bWeaponOnly = false;
+			}
+		}
+	}
+	FGSUpgradeChoice Replacement;
+	if (!Pool->RollCard(UGSRunRandom::GetStream(this), [this](const UGSUpgradeData* U) { return GetStacks(U); }, Excluded, bWeaponOnly, Replacement))
+	{
+		UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: banish %d refused (nothing to replace the card with)."), *GetNameSafe(GetOwner()), Index);
+		return false;
+	}
+
+	Banished.Add(Upgrade);
+	CurrentChoices[Index] = Replacement;
+	SetBanishesLeft(BanishesLeft - 1);
+	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: banished [%d] %s (%d banish(es) left) -> %s (%s). %s"), *GetNameSafe(GetOwner()), Index,
+		*Upgrade->GetName(), BanishesLeft, *Replacement.Upgrade->GetName(), *UGSUpgradeData::GetRarityName(Replacement.Rarity), *DescribeOffer());
+	BroadcastOfferChanged(EGSUpgradeOfferChange::CardReplaced);
+	return true;
+}
+
+void UGSUpgradeComponent::SetBanishesLeft(int32 NewBanishesLeft)
+{
+	if (NewBanishesLeft == BanishesLeft)
+	{
+		return;
+	}
+	BanishesLeft = NewBanishesLeft;
+	OnBanishesLeftChangedNative.Broadcast(BanishesLeft);
+}
 float UGSUpgradeComponent::GetChoiceValue(const FGSUpgradeChoice& Choice) const
 {
 	return GetPoolOrDefault()->GetPickValue(Choice.Upgrade, Choice.Rarity, GetStacks(Choice.Upgrade));
@@ -354,7 +470,7 @@ FString UGSUpgradeComponent::DescribeOffer() const
 		Text += FString::Printf(TEXT(" [%d] %s (%s %s: %s, now %s, x%d)"), Index, *Choice.Upgrade->GetName(), *UGSUpgradeData::GetRarityName(Choice.Rarity),
 			*Choice.Upgrade->GetCategoryName(), *Choice.Upgrade->FormatValue(GetChoiceValue(Choice)), *Choice.Upgrade->FormatValue(GetTotalValue(Choice.Upgrade)), GetStacks(Choice.Upgrade));
 	}
-	return Text + FString::Printf(TEXT(" | %d queued | %d reroll(s) left"), QueuedOffers, RerollsLeft);
+	return Text + FString::Printf(TEXT(" | %d queued | %d reroll(s) left | %d banish(es) left"), QueuedOffers, RerollsLeft, BanishesLeft);
 }
 
 void UGSUpgradeComponent::SetRerollsLeft(int32 NewRerollsLeft)
@@ -414,6 +530,12 @@ void UGSUpgradeComponent::ResetUpgrades()
 	bFirstOfferPending = true;
 	const UGSUpgradePool* Pool = GetPool();
 	SetRerollsLeft(Pool ? Pool->RerollsPerRun : 0);
+	SetBanishesLeft(Pool ? Pool->BanishesPerRun : 0);
+	if (Banished.Num() > 0)
+	{
+		UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: %d banished upgrade(s) forgotten (new run)."), *GetNameSafe(Owner), Banished.Num());
+	}
+	Banished.Reset();
 }
 
 void UGSUpgradeComponent::DropOffers(const TCHAR* Reason)

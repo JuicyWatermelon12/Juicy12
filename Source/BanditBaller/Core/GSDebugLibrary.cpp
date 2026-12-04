@@ -294,6 +294,13 @@ void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 		}
 		Text += FString::Printf(TEXT("\n  Weapon slots (MaxWeapons %d): %s; first offer's weapon card %s"), Pool->MaxWeapons, *Slots,
 			Upgrades->IsFirstOfferPending() ? TEXT("still pending") : TEXT("done"));
+		FString BanishedNames;
+		for (const UGSUpgradeData* Banished : Upgrades->GetBanished())
+		{
+			BanishedNames += FString::Printf(TEXT("%s%s"), BanishedNames.IsEmpty() ? TEXT("") : TEXT(", "), *Banished->DisplayName.ToString());
+		}
+		Text += FString::Printf(TEXT("\n  Rerolls: %d left (+1 every %d levels); banishes: %d left; banished: %s"), Upgrades->GetRerollsLeft(), Pool->RerollEveryLevels,
+			Upgrades->GetBanishesLeft(), BanishedNames.IsEmpty() ? TEXT("none") : *BanishedNames);
 	}
 	if (ASC)
 	{
@@ -1174,7 +1181,7 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	{
 		ListUpgrades(PC);
 	}
-	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll"))
+	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{
 		AGSGameMode* GameMode = PC->GetWorld()->GetAuthGameMode<AGSGameMode>();
 		AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>();
@@ -1195,6 +1202,15 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 				return;
 			}
 			GameMode->ChooseUpgrade(PS, FCString::Atoi(*Args[0]));
+		}
+		else if (Command == TEXT("UpgradeBanish"))
+		{
+			if (Args.Num() < 1 || !Args[0].IsNumeric())
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Upgrade.Banish <card index 0-2>"));
+				return;
+			}
+			GameMode->BanishUpgradeCard(PS, FCString::Atoi(*Args[0]));
 		}
 		else
 		{

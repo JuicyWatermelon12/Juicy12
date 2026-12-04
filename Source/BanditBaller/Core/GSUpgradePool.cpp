@@ -195,16 +195,18 @@ bool UGSUpgradePool::CanOfferWeapon(const UGSUpgradeData* Weapon, TFunctionRef<i
 	return GetStacks(Weapon) > 0 || CountOwnedWeapons(GetStacks) < MaxWeapons;
 }
 
-TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard) const
+void UGSUpgradePool::GatherCandidates(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded,
+	TArray<UGSUpgradeData*>& OutLegendary, TArray<UGSUpgradeData*>& OutNormal) const
 {
-	// Everything that could be offered right now, split into Legendary abilities and the rest. A weapon the player
-	// doesn't own is left out once they hold MaxWeapons weapons.
+	// A weapon the player doesn't own is left out once they hold MaxWeapons weapons; banished upgrades (Excluded) too.
 	const bool bWeaponSlotFree = CountOwnedWeapons(GetStacks) < MaxWeapons;
-	TArray<UGSUpgradeData*> Legendary;
-	TArray<UGSUpgradeData*> Normal;
 	for (UGSUpgradeData* Upgrade : Upgrades)
 	{
-		if (!Upgrade || !Upgrade->Effect || Legendary.Contains(Upgrade) || Normal.Contains(Upgrade))
+		if (!Upgrade || !Upgrade->Effect || OutLegendary.Contains(Upgrade) || OutNormal.Contains(Upgrade))
+		{
+			continue;
+		}
+		if (Excluded && Excluded->Contains(Upgrade))
 		{
 			continue;
 		}
@@ -212,8 +214,84 @@ TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunct
 		{
 			continue;
 		}
-		(Upgrade->bLegendaryAbility ? Legendary : Normal).Add(Upgrade);
+		(Upgrade->bLegendaryAbility ? OutLegendary : OutNormal).Add(Upgrade);
 	}
+}
+
+bool UGSUpgradePool::RollOneCard(FRandomStream& Stream, TArray<UGSUpgradeData*>& Legendary, TArray<UGSUpgradeData*>& Normal, FGSUpgradeChoice& OutCard) const
+{
+	// 1. A Legendary ability (no rarity roll: it always comes as itself).
+	const bool bLegendaryCard = LegendaryAbilityChance > 0.f && Stream.FRand() < LegendaryAbilityChance;
+	UGSUpgradeData* Upgrade = bLegendaryCard ? PickByWeight(Stream, Legendary) : nullptr;
+	EGSUpgradeRarity Rarity = EGSUpgradeRarity::Legendary;
+
+	// 2. Otherwise a stat boost, ability or weapon by AppearanceWeight, then its rarity from its category's weights.
+	if (!Upgrade)
+	{
+		Upgrade = PickByWeight(Stream, Normal);
+		if (Upgrade)
+		{
+			Rarity = ResolveRarity(Upgrade, RollRarity(Stream, Upgrade->Category)); // whole units: Rare -> Common
+		}
+	}
+	// Nothing but Legendary abilities left: one of those.
+	if (!Upgrade)
+	{
+		Upgrade = PickByWeight(Stream, Legendary);
+		Rarity = EGSUpgradeRarity::Legendary;
+	}
+	if (!Upgrade)
+	{
+		return false;
+	}
+	OutCard = FGSUpgradeChoice{ Upgrade, Rarity };
+	Legendary.Remove(Upgrade);
+	Normal.Remove(Upgrade);
+	return true;
+}
+
+int32 UGSUpgradePool::CountOfferable(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded) const
+{
+	TArray<UGSUpgradeData*> Legendary;
+	TArray<UGSUpgradeData*> Normal;
+	GatherCandidates(GetStacks, Excluded, Legendary, Normal);
+	int32 Count = 0;
+	for (const UGSUpgradeData* Upgrade : Legendary)
+	{
+		Count += Upgrade->AppearanceWeight > 0.f ? 1 : 0;
+	}
+	for (const UGSUpgradeData* Upgrade : Normal)
+	{
+		Count += Upgrade->AppearanceWeight > 0.f ? 1 : 0;
+	}
+	return Count;
+}
+
+bool UGSUpgradePool::RollCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>& Excluded,
+	bool bWeaponOnly, FGSUpgradeChoice& OutCard) const
+{
+	TArray<UGSUpgradeData*> Legendary;
+	TArray<UGSUpgradeData*> Normal;
+	GatherCandidates(GetStacks, &Excluded, Legendary, Normal);
+	if (bWeaponOnly)
+	{
+		const TArray<UGSUpgradeData*> Weapons = Normal.FilterByPredicate([](const UGSUpgradeData* U) { return U->Category == EGSUpgradeCategory::Weapon; });
+		if (UGSUpgradeData* Weapon = PickByWeight(Stream, Weapons))
+		{
+			OutCard = FGSUpgradeChoice{ Weapon, ResolveRarity(Weapon, RollRarity(Stream, Weapon->Category)) };
+			return true;
+		}
+	}
+	return RollOneCard(Stream, Legendary, Normal, OutCard);
+}
+
+TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard,
+	const TSet<const UGSUpgradeData*>* Excluded) const
+{
+	// Everything that could be offered right now, split into Legendary abilities and the rest.
+	TArray<UGSUpgradeData*> Legendary;
+	TArray<UGSUpgradeData*> Normal;
+	GatherCandidates(GetStacks, Excluded, Legendary, Normal);
 
 	// The first offer of a run: one weapon card first, put in at a random position at the end.
 	FGSUpgradeChoice WeaponCard;
@@ -231,33 +309,12 @@ TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunct
 	TArray<FGSUpgradeChoice> Offer;
 	while (Offer.Num() < OtherCards)
 	{
-		// 1. A Legendary ability (no rarity roll: it always comes as itself).
-		const bool bLegendaryCard = LegendaryAbilityChance > 0.f && Stream.FRand() < LegendaryAbilityChance;
-		UGSUpgradeData* Upgrade = bLegendaryCard ? PickByWeight(Stream, Legendary) : nullptr;
-		EGSUpgradeRarity Rarity = EGSUpgradeRarity::Legendary;
-
-		// 2. Otherwise a stat boost, ability or weapon by AppearanceWeight, then its rarity from its category's weights.
-		if (!Upgrade)
-		{
-			Upgrade = PickByWeight(Stream, Normal);
-			if (Upgrade)
-			{
-				Rarity = ResolveRarity(Upgrade, RollRarity(Stream, Upgrade->Category)); // whole units: Rare -> Common
-			}
-		}
-		// Nothing but Legendary abilities left: one of those.
-		if (!Upgrade)
-		{
-			Upgrade = PickByWeight(Stream, Legendary);
-			Rarity = EGSUpgradeRarity::Legendary;
-		}
-		if (!Upgrade)
+		FGSUpgradeChoice Card;
+		if (!RollOneCard(Stream, Legendary, Normal, Card))
 		{
 			break; // fewer upgrades available than choices
 		}
-		Offer.Add(FGSUpgradeChoice{ Upgrade, Rarity });
-		Legendary.Remove(Upgrade);
-		Normal.Remove(Upgrade);
+		Offer.Add(Card);
 	}
 	if (WeaponCard.Upgrade)
 	{

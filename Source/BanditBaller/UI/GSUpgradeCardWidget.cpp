@@ -14,6 +14,10 @@ void UGSUpgradeCardWidget::NativeOnInitialized()
 	{
 		CardButton->OnClicked.AddUniqueDynamic(this, &UGSUpgradeCardWidget::HandleButtonClicked);
 	}
+	if (BanishButton)
+	{
+		BanishButton->OnClicked.AddUniqueDynamic(this, &UGSUpgradeCardWidget::HandleBanishButtonClicked);
+	}
 }
 
 void UGSUpgradeCardWidget::SetChoice(const UGSUpgradeData* InUpgrade, EGSUpgradeRarity InRarity, float PickValue, int32 OwnedPicks,
@@ -133,4 +137,22 @@ FLinearColor UGSUpgradeCardWidget::GetBorderColor() const
 void UGSUpgradeCardWidget::HandleButtonClicked()
 {
 	OnCardClicked.ExecuteIfBound(CardIndex);
+}
+
+void UGSUpgradeCardWidget::HandleBanishButtonClicked()
+{
+	OnBanishClicked.ExecuteIfBound(CardIndex);
+}
+
+void UGSUpgradeCardWidget::SetBanishAllowed(bool bAllowed)
+{
+	if (BanishButton)
+	{
+		BanishButton->SetIsEnabled(bAllowed);
+	}
+}
+
+bool UGSUpgradeCardWidget::IsBanishAllowed() const
+{
+	return BanishButton && BanishButton->GetIsEnabled();
 }

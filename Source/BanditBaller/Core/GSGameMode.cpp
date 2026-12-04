@@ -464,6 +464,12 @@ bool AGSGameMode::RerollUpgradeOffer(AGSPlayerState* Player)
 	return Upgrades && Upgrades->RerollOffer();
 }
 
+bool AGSGameMode::BanishUpgradeCard(AGSPlayerState* Player, int32 Index)
+{
+	UGSUpgradeComponent* Upgrades = Player ? Player->GetUpgradeComponent() : nullptr;
+	return Upgrades && Upgrades->BanishCard(Index);
+}
+
 void AGSGameMode::QueueUpgradeOfferForDebug(AGSPlayerState* Player)
 {
 	if (UGSUpgradeComponent* Upgrades = Player ? Player->GetUpgradeComponent() : nullptr)

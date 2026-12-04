@@ -369,6 +369,9 @@ public:
 	/** Player spends a reroll on their open offer. False with no open offer or no rerolls left. */
 	bool RerollUpgradeOffer(AGSPlayerState* Player);
 
+	/** Prompt 73: Player banishes card Index of their open offer (replaced by a new roll). False if refused. */
+	bool BanishUpgradeCard(AGSPlayerState* Player, int32 Index);
+
 	/** Debug (gs.Upgrade.Offer): queue an offer for Player as a level-up would, without the level. */
 	void QueueUpgradeOfferForDebug(AGSPlayerState* Player);
 

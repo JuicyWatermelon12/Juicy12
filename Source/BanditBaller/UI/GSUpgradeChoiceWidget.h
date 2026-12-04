@@ -24,6 +24,7 @@ class UGSUpgradeCardWidget;
  * fire button or mashed key can't pick by accident.
  *
  * Input: click a card, keys 1-3, R / Reroll button; gamepad D-pad or left stick to select, A to pick, Y to reroll.
+ * Banish (Prompt 73): a card's Banish button, or B / gamepad X on the selected card.
  * TODO(co-op): picks and rerolls call AGSGameMode directly (single-player / listen-server host); clients need a
  * Server RPC in M6.
  */
@@ -39,6 +40,9 @@ public:
 	/** Spend a reroll (button / key path). False while hidden, locked, at 0 rerolls or refused. */
 	bool TryReroll();
 
+	/** Prompt 73: banish card Index (its Banish button, or the banish key on the selected card). False while hidden, locked or refused. */
+	bool TryBanish(int32 Index);
+
 	/** Keyboard / gamepad handling (NativeOnKeyDown; public for tests). True if the key was consumed. */
 	bool HandleChoiceKey(const FKey& Key);
 
@@ -53,6 +57,8 @@ public:
 	bool IsRerollEnabled() const;
 	/** "+N more upgrades after this", or empty while it is hidden (nothing queued). */
 	FString GetQueuedLabel() const;
+	/** "Banish (3 left)" (Prompt 73). */
+	FText GetBanishLabel() const;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -75,6 +81,10 @@ protected:
 	/** "Reroll (2 left)" */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> RerollText;
+
+	/** Prompt 73: "Banish (3 left)", next to the reroll button. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> BanishText;
 
 	/** "+2 more upgrades after this" (hidden when nothing is queued). */
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -101,6 +111,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Upgrade Choice|Input")
 	TArray<FKey> RerollKeys = { EKeys::R, EKeys::Gamepad_FaceButton_Top };
 
+	/** Prompt 73: banish the selected card (gamepad X, keyboard B). With nothing selected they do nothing. */
+	UPROPERTY(EditDefaultsOnly, Category = "Upgrade Choice|Input")
+	TArray<FKey> BanishKeys = { EKeys::B, EKeys::Gamepad_FaceButton_Left };
+
 	/** Picks the selected card (gamepad). With nothing selected yet it selects the first card. */
 	UPROPERTY(EditDefaultsOnly, Category = "Upgrade Choice|Input")
 	TArray<FKey> ConfirmKeys = { EKeys::Gamepad_FaceButton_Bottom };
@@ -122,6 +136,11 @@ private:
 	void HandleRerollClicked();
 
 	void HandleCardClicked(int32 Index);
+	void HandleCardBanishClicked(int32 Index);
+	void HandleBanishesLeftChanged(int32 BanishesLeft);
+	/** Banish label and every card's Banish button (enabled while that card may be banished). */
+	void UpdateBanish();
+	FDelegateHandle BanishesLeftChangedHandle;
 
 	bool TryBindUpgrades();
 	void UnbindUpgrades();

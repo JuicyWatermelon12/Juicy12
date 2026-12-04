@@ -128,7 +128,7 @@ MCP `spawn_enemies`) keep the code names.
   Levels are endless (M2c): there is no level cap, and the XP needed per level grows by
   a fixed amount.
   - **The design changed in Prompt 70** (`docs/PROGRESS.md`, **Design update — movement, fast levels and items
-    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71 and 72 done); until each is built the code follows the
+    (2026-12-02)**; where older text differs, it is right). Built in Prompts 71–83 (71–73 done); until each is built the code follows the
     lines after this list.
     - **The rule:** level-up cards are numbers that make the player stronger; moves and abilities are **items**, won from
       slot machines (and later the other gambling games).
@@ -146,7 +146,11 @@ MCP `spawn_enemies`) keep the code names.
       are out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items.
       Each pick of Move Speed, Magnet or XP Gain makes that card 2% less likely, never below a fifth of its start.
     - **Offers:** three cards, only the first offer's weapon card guaranteed; 3 rerolls plus one every 10 levels; 3
-      banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back.
+      banishes per run; no skip; the game pauses, and level-ups earned together are picked back to back. **Built in
+      Prompt 73** (rerolls, Banish): `DA_UpgradePool.RerollEveryLevels` 10 and `BanishesPerRun` 3; a BANISH button under each
+      card (`UGSUpgradeComponent::BanishCard`, through `AGSGameMode::BanishUpgradeCard`) removes the upgrade from the
+      run's offers and replaces the card at once (no reroll used; owned weapons can't be; refused if too few upgrades
+      would be left); `gs.Upgrade.Banish <card>`.
     - **Levels** (built in Prompt 72): 10 XP for level 2, then +5 per level; a standard run ends at level 50–200. Each level +2 MaxHealth and a
       10% heal. Starting pull range 6 m. Enemies are retuned to this pace in the rebalance, not before.
     - **Items:** Dash (+1 charge, limit 12), Extra Jump (+1, limit 12), Wall Kick (limit 5), Wall Run, Momentum, Trample
@@ -169,7 +173,8 @@ MCP `spawn_enemies`) keep the code names.
     weapons (21 upgrades); the weapons checkpoint (Prompt 53) is done. The design and its rules are in
     `docs/PROGRESS.md` (**Design update — upgrade rework (M2c)**; the original list is under **Design update — M2b
     upgrades**).
-  - The player must take one (no skip), but can reroll the 3 choices a limited number of times per run (3 to start).
+  - The player must take one (no skip), but can reroll the 3 choices a limited number of times per run (3 to start, one
+    more at every 10th level) and banish a card 3 times per run (Prompt 73).
   - The game pauses while the player chooses (the co-op party pause is M6).
 - **Current block: M2d** (Prompts 54–83 and on, after the weapons checkpoint and before the market, M3): the theme (cops,
   then the House since 66e), Blender placeholders, dodgeable shots, roll-over rounds, 100 enemies, six new enemy types and

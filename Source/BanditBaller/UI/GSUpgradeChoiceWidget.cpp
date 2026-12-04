@@ -50,6 +50,7 @@ bool UGSUpgradeChoiceWidget::TryBindUpgrades()
 	Upgrades->OnUpgradeOfferChanged.AddUniqueDynamic(this, &UGSUpgradeChoiceWidget::HandleOfferChanged);
 	Upgrades->OnRerollsLeftChanged.AddUniqueDynamic(this, &UGSUpgradeChoiceWidget::HandleRerollsLeftChanged);
 	QueuedOffersChangedHandle = Upgrades->OnQueuedOffersChangedNative.AddUObject(this, &UGSUpgradeChoiceWidget::UpdateQueuedText);
+	BanishesLeftChangedHandle = Upgrades->OnBanishesLeftChangedNative.AddUObject(this, &UGSUpgradeChoiceWidget::HandleBanishesLeftChanged);
 
 	// Bound late with an offer already open (e.g. the PlayerState replicated after this widget was made).
 	if (Upgrades->HasOpenOffer())
@@ -66,6 +67,7 @@ void UGSUpgradeChoiceWidget::UnbindUpgrades()
 		Upgrades->OnUpgradeOfferChanged.RemoveDynamic(this, &UGSUpgradeChoiceWidget::HandleOfferChanged);
 		Upgrades->OnRerollsLeftChanged.RemoveDynamic(this, &UGSUpgradeChoiceWidget::HandleRerollsLeftChanged);
 		Upgrades->OnQueuedOffersChangedNative.Remove(QueuedOffersChangedHandle);
+		Upgrades->OnBanishesLeftChangedNative.Remove(BanishesLeftChangedHandle);
 	}
 	BoundUpgrades.Reset();
 }
@@ -147,6 +149,7 @@ void UGSUpgradeChoiceWidget::HandleOfferChanged(EGSUpgradeOfferChange Change)
 		}
 		break;
 
+	case EGSUpgradeOfferChange::CardReplaced: // Prompt 73: a banished card replaced; the others are the same
 	case EGSUpgradeOfferChange::Rerolled:
 		if (bCardsShowing)
 		{
@@ -238,6 +241,7 @@ void UGSUpgradeChoiceWidget::RebuildCards()
 			break;
 		}
 		Card->OnCardClicked.BindUObject(this, &UGSUpgradeChoiceWidget::HandleCardClicked);
+		Card->OnBanishClicked.BindUObject(this, &UGSUpgradeChoiceWidget::HandleCardBanishClicked);
 		CardsBox->AddChild(Card);
 		Cards.Add(Card);
 	}
@@ -261,6 +265,7 @@ void UGSUpgradeChoiceWidget::RebuildCards()
 	SetSelectedIndex(INDEX_NONE);
 	UpdateRerollButton();
 	UpdateQueuedText();
+	UpdateBanish();
 }
 
 void UGSUpgradeChoiceWidget::UpdateRerollButton()
@@ -369,6 +374,14 @@ bool UGSUpgradeChoiceWidget::HandleChoiceKey(const FKey& Key)
 		TryChoose(CardIndex);
 		return true;
 	}
+	if (BanishKeys.Contains(Key))
+	{
+		if (SelectedIndex != INDEX_NONE)
+		{
+			TryBanish(SelectedIndex);
+		}
+		return true;
+	}
 	if (RerollKeys.Contains(Key))
 	{
 		TryReroll();
@@ -403,4 +416,50 @@ FReply UGSUpgradeChoiceWidget::NativeOnKeyDown(const FGeometry& InGeometry, cons
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+// ---------------------------------------------------------------------------
+// Banish (Prompt 73)
+// ---------------------------------------------------------------------------
+
+bool UGSUpgradeChoiceWidget::TryBanish(int32 Index)
+{
+	if (!bCardsShowing || IsInputLocked() || !Cards.IsValidIndex(Index))
+	{
+		return false;
+	}
+	UWorld* World = GetWorld();
+	AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr;
+	AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+	// The component's CardReplaced event refreshes the cards.
+	return GameMode && PS && GameMode->BanishUpgradeCard(PS, Index);
+}
+
+void UGSUpgradeChoiceWidget::HandleCardBanishClicked(int32 Index)
+{
+	TryBanish(Index);
+}
+
+void UGSUpgradeChoiceWidget::HandleBanishesLeftChanged(int32 BanishesLeft)
+{
+	UpdateBanish();
+}
+
+void UGSUpgradeChoiceWidget::UpdateBanish()
+{
+	const UGSUpgradeComponent* Upgrades = BoundUpgrades.Get();
+	const int32 Left = Upgrades ? Upgrades->GetBanishesLeft() : 0;
+	if (BanishText)
+	{
+		BanishText->SetText(FText::Format(NSLOCTEXT("GSUpgradeChoice", "Banish", "Banish ({0} left)"), FText::AsNumber(Left)));
+	}
+	for (int32 Index = 0; Index < Cards.Num(); ++Index)
+	{
+		Cards[Index]->SetBanishAllowed(Upgrades && Upgrades->CanBanishCard(Index));
+	}
+}
+
+FText UGSUpgradeChoiceWidget::GetBanishLabel() const
+{
+	return BanishText ? BanishText->GetText() : FText::GetEmpty();
 }

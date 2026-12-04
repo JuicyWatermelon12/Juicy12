@@ -71,7 +71,9 @@ enum class EGSUpgradeOfferChange : uint8
 	/** The open offer was replaced by a reroll. */
 	Rerolled,
 	/** No offer is open any more (the last one was picked, or the run reset). */
-	Closed
+	Closed,
+	/** Prompt 73: one card of the open offer was banished and replaced by a new roll (the other cards stay). */
+	CardReplaced
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FGSOnUpgradeStacksChangedSignature, const UGSUpgradeData*, Upgrade, int32, NewStacks);
@@ -79,6 +81,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSOnUpgradeOfferChangedSignature, E
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FGSOnRerollsLeftChangedSignature, int32, RerollsLeft);
 DECLARE_MULTICAST_DELEGATE_OneParam(FGSOnUpgradeOfferChangedNative, EGSUpgradeOfferChange);
 DECLARE_MULTICAST_DELEGATE_OneParam(FGSOnRerollsLeftChangedNative, int32);
+DECLARE_MULTICAST_DELEGATE_OneParam(FGSOnBanishesLeftChangedNative, int32);
 
 /**
  * Level-up upgrades this run, on AGSPlayerState (run state: AGSGameMode::StartRun calls ResetUpgrades).
@@ -171,6 +174,23 @@ public:
 	/** Replace the open offer with a fresh roll for one reroll. Refused with no open offer or no rerolls left. */
 	bool RerollOffer();
 
+	/**
+	 * Prompt 73: banish card Index of the open offer for one of this run's banishes. Its upgrade is in no later offer of the
+	 * run, and the card is replaced at once by a new roll (no reroll used; the other cards stay; on the first offer a
+	 * banished weapon card is replaced by another weapon card). False if refused (see CanBanishCard).
+	 */
+	bool BanishCard(int32 Index);
+
+	/** True if card Index of the open offer may be banished now; OutWhy says why not (logs, the card's button). */
+	bool CanBanishCard(int32 Index, FString* OutWhy = nullptr) const;
+
+	int32 GetBanishesLeft() const { return BanishesLeft; }
+
+	/** The upgrades banished this run, in order. */
+	const TArray<TObjectPtr<const UGSUpgradeData>>& GetBanished() const { return Banished; }
+
+	bool IsBanished(const UGSUpgradeData* Upgrade) const { return Upgrade && Banished.Contains(Upgrade); }
+
 	UFUNCTION(BlueprintPure, Category = "Upgrades")
 	bool HasOpenOffer() const { return CurrentChoices.Num() > 0; }
 
@@ -197,7 +217,7 @@ public:
 	/** The weapons picked this run, in the order they were first picked (the HUD's weapon slots). */
 	TArray<const UGSUpgradeData*> GetOwnedWeapons() const;
 
-	/** New run: remove every upgrade effect, forget all stacks, drop all offers and refill the rerolls. Authority only. */
+	/** New run: remove every upgrade effect, forget all stacks, drop all offers, refill the rerolls and banishes and forget the banished. Authority only. */
 	void ResetUpgrades();
 
 	/** "Offer: [0] DA_Upgrade_Damage (Common) ... | 1 queued | 3 rerolls" for logs and the console. */
@@ -219,6 +239,8 @@ public:
 	/** Native versions of the two events above, for C++ listeners (UI bases, tests); fired at the same time. */
 	FGSOnUpgradeOfferChangedNative OnUpgradeOfferChangedNative;
 	FGSOnRerollsLeftChangedNative OnRerollsLeftChangedNative;
+	/** Prompt 73: banishes left changed (a banish, or a new run). */
+	FGSOnBanishesLeftChangedNative OnBanishesLeftChangedNative;
 	/** The number of offers waiting behind the open one changed (Prompt 72: the choice screen's "+N more" line). */
 	FSimpleMulticastDelegate OnQueuedOffersChangedNative;
 
@@ -239,6 +261,10 @@ private:
 	void OpenNextOffer();
 
 	void SetRerollsLeft(int32 NewRerollsLeft);
+	void SetBanishesLeft(int32 NewBanishesLeft);
+
+	/** The banished upgrades as a set (RollOffer / RollCard leave them out). */
+	TSet<const UGSUpgradeData*> GetBanishedSet() const;
 	void BroadcastOfferChanged(EGSUpgradeOfferChange Change);
 
 	UPROPERTY()
@@ -250,6 +276,11 @@ private:
 
 	int32 QueuedOffers = 0;
 	int32 RerollsLeft = 0;
+	int32 BanishesLeft = 0;
+
+	/** Prompt 73: upgrades banished this run (run state; ResetUpgrades clears it). */
+	UPROPERTY()
+	TArray<TObjectPtr<const UGSUpgradeData>> Banished;
 
 	/** Set on a new run, cleared by the first pick (the first offer has a weapon card). */
 	bool bFirstOfferPending = true;

@@ -87,10 +87,10 @@ through Dash Charge, a run starts without it (61d); a crowd test (61f) ran 3,000
 VAT-animated instances) at 112–122 fps on this PC; the light cops can be fought (61g: health, hits from every weapon,
 kills through the kill path, drops in piles); the rounds' Beat Cops and Rushers are light cops, 50 in round 1 to 3,000
 from round 30, with full enemies as specials and roll-over at 10% left or 45 s (61h); 1,000 to 3,000 light cops in real
-combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); **next are rerolls and Banish (73), then the new cards, items and slot machines (74–83)**. After M2d's
+combat with three area weapons stay under 12 ms at p95 with no frame over 33 ms (61i); the Shield (62); the Heavy (63), and a type at its limit no longer holds up the other specials (63b); the Grenadier (64); twice as many specials, at most half of them ranged (64b); a round clears with its crowd (64c); the Sniper (65); the Drone, the first flying enemy and the last of the eight types (66); the Molotov and the Tomahawk don't aim at Drones (66f); a run starts with the pistol (66b); the player holds, aims, fires and reloads the pistol with the mannequin pistol animations (66g); the theme is the House: casino security named Bouncer, Runner and Armed Guard, recoloured in House black, grey and red (66e); the run map is the Strip, a 400 × 400 m neon casino strip at night with four suit quarters, a roulette plaza and 52 event spots (67); the crowd fits the Strip: a flow field near the player only, walkable roofs up their ramps, and a crowd that closes in as a swarm rather than in lines (67b); the design changed again (70, docs only): level-up cards are numbers, moves and abilities become items won from slot machines, and levels come about ten times as fast; slide-hop chains and the ramp boost are built (71); levels come about ten times as fast (72); the portal opens the Strip again after a test run (72b); a reroll every 10 levels and Banish (73); **next are the new cards (74), then the items and slot machines (75–83)**. After M2d's
 checkpoint (69): **M3** (shop, owned items, gear loadout, two-layer save); not planned in detail yet.
 
-State at the time of writing: `main` after "Fix: the portal opens the Strip after tests" (Prompt 72b), not pushed. The build is clean; the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
+State at the time of writing: `main` after "Rerolls every 10 levels and Banish" (Prompt 73), not pushed. The build is clean; the Upgrades tests and `UI.UpgradeChoice` pass (Prompt 73); the Map tests and `Player.ReturnToHubRestoresInput` pass (Prompt 72b); the Progression tests, `Upgrades.Offers`, `UI.UpgradeChoice`, the Economy tests and `Upgrades.FireRateAndMagnet` pass (Prompt 72); `Movement.SlideHop`, the Abilities tests and `Upgrades.MoveSpeedSlideDash` pass (Prompt 71); the Crowd tests pass (Prompt 67b); the last full suite ran in Prompt 66e: 89 of 90 (`Run.GameOver` failed once and passed alone; Known issues). Walking into the Start Run portal now opens the Strip (`L_Strip_Graybox`); the automation tests still play in `L_Town_Graybox`. The game and the editor start in the hub (`L_Hub_Graybox`). Walk into the Start Run portal to
 play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the run (GameOver) and shows the run summary;
 "Return to Market" (button, R, gamepad Start / Y) fades out and goes back to the hub.
 
@@ -197,7 +197,8 @@ play a run in `L_Town_Graybox` (300 × 300 m since Prompt 26b). Death ends the r
 | M2d 70 | Design update: movement, fast levels and items (docs only): level-up cards are numbers (9 new cards; Reload Speed and Bigger Mags out; Dash Charge, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind become items), slide-hop and ramp boost from the start, 10 XP for level 2 and +5 per level, +2 max health and a 10% heal per level, a 6 m pull range, rerolls every 10 levels and Banish, items from slot machines, run cash and banked cash; Prompts 71–83 planned | d41f610 |
 | M2d 71 | Slide-hop chains and ramp boost: a hop out of a slide keeps its speed in the air (×1.1 per hop up to `MaxChainSpeed` 1,800 × the Move Speed ratio; a ramp speed above it kept); landing with the slide held or pressed up to 0.15 s before slides on at once despite the cooldown and holds its speed 0.25 s; a slide down a slope over 5° doesn't slow or time out and gains 1,700 × sin(slope) cm/s a second up to `MaxRampSpeed` 2,250 × the ratio; `GetLastInputPressTime` on the ASC; `Movement.SlideHop` | 5e480dd |
 | M2d 72 | Faster levels: `DA_XPCurve` 10 XP for level 2, +5 per level (6,370 to level 50); +2 MaxHealth and a heal of 10% of MaxHealth per level (`DA_LevelRewards.LevelUpHealFraction`, replaces the full heal); starting pull range 6 m (`GE_InitPlayerStats`); the choice screen's "+N more" follows the queue (`OnQueuedOffersChangedNative`); `Progression.FastLevels`; 13 tests updated for the new numbers | eb5f2ee |
-| Fix 72b | The portal opens the Strip after tests: the tests' run-map override clears itself when the test that set it ends (`OnTestEndEvent`), and the hub no longer reads `GIsAutomationTesting`; `Map.StartRunPortal` checks that the hub would open the Strip | (this commit) |
+| Fix 72b | The portal opens the Strip after tests: the tests' run-map override clears itself when the test that set it ends (`OnTestEndEvent`), and the hub no longer reads `GIsAutomationTesting`; `Map.StartRunPortal` checks that the hub would open the Strip | fbf3af1 |
+| M2d 73 | Rerolls every 10 levels and Banish: one more reroll at level 10, 20, 30, … (`DA_UpgradePool.RerollEveryLevels`); 3 banishes per run (`BanishesPerRun`): a BANISH button under each card removes its upgrade from the run's offers and replaces the card at once (no reroll used; owned weapons can't be; the first offer keeps a weapon card); "Banish (N left)" on the choice screen; `gs.Upgrade.Banish`; `Upgrades.Banish`; `Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` set XPGain 0 (untrue since 72) | (this commit) |
 
 Paths below: C++ under `Source/BanditBaller/`, assets under `Content/BanditBaller/` (`/Game/BanditBaller/`).
 
@@ -6494,6 +6495,74 @@ was true, and that stayed true after a test run through the MCP tools.
   "starts a run (/Game/BanditBaller/Maps/L_Strip_Graybox …)" and the run started on the Strip. `gs.Market.Return` calls the
   same `StartRun`.
 
+### Prompt 73 — Rerolls every 10 levels and Banish
+The level-up screen gets earned rerolls and a Banish button on every card.
+- **Data** (`UGSUpgradePool`, class defaults; `DA_UpgradePool` uses them):
+  - `RerollsPerRun` 3, as before;
+  - `RerollEveryLevels` 10 (new; 0 = none);
+  - `BanishesPerRun` 3 (new).
+- **Earned rerolls:** `UGSUpgradeComponent::HandleLevelUp` adds one reroll on reaching level 10, 20, 30 and every 10th
+  level after (`[upgrade] … level 10, +1 reroll (4 left)`). There is no limit on how many are held. Several levels in
+  one gain add one for each 10th level crossed.
+- **Banish** (`UGSUpgradeComponent::BanishCard(Index)`, through `AGSGameMode::BanishUpgradeCard(PS, Index)` like
+  `ChooseUpgrade` / `RerollUpgradeOffer`):
+  - What it does:
+    - The card's upgrade goes on the run's banished list (`GetBanished`, `IsBanished`), and every later offer leaves it
+      out (`UGSUpgradePool::RollOffer` takes an excluded set).
+    - The card is replaced at once by one new roll from what is left, leaving out the offer's other cards
+      (`UGSUpgradePool::RollCard`, the same per-card roll as an offer).
+    - The other cards stay, no reroll is used, and one banish is.
+  - **Refused** (`CanBanishCard` says why, the log too):
+    - no offer open, or no such card;
+    - no banishes left;
+    - an owned weapon's card;
+    - fewer upgrades would be left than an offer needs (`UGSUpgradePool::CountOfferable` < `ChoicesPerOffer`).
+
+    A weapon not yet owned can be banished.
+  - **First offer:** a banished weapon card is replaced by another weapon card while no other card of the offer is a
+    weapon, as a reroll keeps one.
+  - New offer event `EGSUpgradeOfferChange::CardReplaced`; `OnBanishesLeftChangedNative`.
+  - **Run state:** `ResetUpgrades` (a new run) refills the banishes and forgets the banished list.
+  - There is still no skip.
+- **The pool's roll** was split into `GatherCandidates` / `RollOneCard` (shared by `RollOffer`, `RollCard` and
+  `CountOfferable`). With nothing excluded it draws from the stream exactly as before.
+- **Choice screen** (MCP):
+  - `WBP_UpgradeCard`: the card's overlay is wrapped in a VerticalBox with a dark red `BanishButton` ("BANISH") under
+    the card, outside the card's click area. It is greyed out while that card can't be banished
+    (`UGSUpgradeCardWidget::SetBanishAllowed`).
+  - `WBP_UpgradeChoice`: "Banish (N left)" (`BanishText`) next to the Reroll button, and the hint line mentions banish.
+  - Keys: B (keyboard) and X (gamepad) banish the selected card; with no card selected they do nothing.
+  - A banish swaps the cards in place and locks input for 0.3 s, like a reroll.
+- **Debug:**
+  - `gs.Upgrade.Banish <card index>` (new).
+  - `gs.Upgrade.List` adds "Rerolls: N left (+1 every 10 levels); banishes: N left; banished: …".
+  - The offer line (`gs.Upgrade.Offer` / `Choose` / `Reroll`) ends with "N banish(es) left".
+- **Test** `Upgrades.Banish` (four checks, see the test table).
+- **Tests changed** (both untrue since Prompt 72, found by this prompt's Upgrades run):
+  - `Upgrades.Dynamite`: its kills' XP orbs now level the player up and the pause stopped game time. XPGain 0 (it checks
+    Dynamite only).
+  - `Upgrades.PowderKegChainEnds`: the same, and the level's +2 MaxHealth read as Health 102. XPGain 0 (it checks blasts
+    only).
+- **Tests run:** the Upgrades tests (25) and `UI.UpgradeChoice`: all pass.
+- **PIE check** (the Strip, god mode, round paused):
+  - `gs.XP.Add 10` opened the first offer: Dash Charge, Lucky Coin, Barbed Wire.
+  - `gs.Upgrade.Banish 1` banished the Lucky Coin. The card became the Floating Gun; the other two stayed; banishes went
+    3 → 2 and rerolls stayed 3.
+  - `gs.Upgrade.Reroll` gave a new offer (rerolls 2).
+  - Picking and `gs.XP.Add 260` reached level 10: "level 10, +1 reroll (3 left)".
+  - A later offer showed BANISH under each card, greyed out on the owned weapon (Dynamite), and "Banish (2 left)" next to
+    "Reroll".
+  - Screenshot: `Saved/Screenshots/WindowsEditor/ScreenShot00180.png`.
+- **Decided here, to confirm:**
+  - An owned stat boost or ability can be banished (it stays owned, it just isn't offered again); only owned weapons are
+    protected.
+  - "Fewer upgrades would be left than an offer needs" counts every upgrade that could be offered now (weapon slots
+    respected, Legendary abilities included) after the banish.
+  - On the first offer, a banished weapon card is replaced by a weapon only when no other card is a weapon. With no
+    weapon left to roll, the card is replaced as usual.
+  - The banish key works on the selected card only (B / gamepad X); the mouse uses each card's button.
+  - The earned reroll comes on the level-up itself (before its offer opens).
+
 ---
 
 ## Console commands and CVars
@@ -6508,10 +6577,11 @@ Non-Shipping cheats. They run on the server; clients forward them through `Serve
 | `gs.GiveWeapon <Weapon>` | Equip `Rifle` / `Pistol` / `PatrolCarbine` with a full mag (replaces the equipped one if both slots are full). |
 | `gs.SetAttr <Attr> <Value>` | Set a player attribute base value (Health, MaxHealth, MoveSpeed, Damage, FireRate, PickupRadius, XPGain, ReloadSpeed). |
 | `gs.Upgrade.Grant <Name> [Count=1] [Rarity=Common]` | Add picks of an upgrade at a rarity (Common, Rare, Epic, Legendary or C / R / E / L; Count and Rarity in any order; whole-unit upgrades have no Rare) (`ReloadSpeed`, `Damage`, `MoveSpeed`, `FireRate`, `Magnet`, `BiggerMags`, `ExtraJump`, `DashCharge`, `Leech`, `LoadedDice`, `PiercingRounds`, `PowderKeg`, `FloatingShield`, `SecondWind`, `FloatingGun`, `RazorCards`, `BarbedWire`, `Dynamite`, `LuckyCoin`, `Molotov`, `Tomahawk` or `DA_Upgrade_*`). E.g. `gs.Upgrade.Grant ExtraJump 45`, `gs.Upgrade.Grant Damage 2 Epic`. |
-| `gs.Upgrade.List` | List every upgrade by category (Stat Boosts, Abilities, Legendary abilities, Weapons) with this run's picks by rarity, total value, Common pick value, cap and description, plus ReloadSpeed / Damage / FireRate / MoveSpeed / PickupRadius / ExtraJumps / MagazineSizeMultiplier / HealthOnKill / CritChance / Pierce / PowderKeg / Shields / SecondWinds / FloatingGunLevel / FloatingGunPower, the magazine (ammo / size), the dash charges (max = base + ExtraDashCharges, ready now), the floating shields (ready / each recharge / hits blocked), the Floating Gun (picks, power, guns, shots and target), Razor Cards (picks, power, damage per card, cards a second, cards thrown, target), Barbed Wire (picks, power, radius, damage per tick, ticks, hits, enemies inside on the last tick), Dynamite (picks, power, damage per blast, blast radius, interval, lead factor, throws, blasts and how many caught their target, hits, hits of the last blast), Lucky Coin (picks, power, damage per hit, bounces, interval, flips, hits, hits of the last flip, target), Molotov (picks, power, damage per burn, patch radius, interval, lead factor, throws, patches lit and how many caught their target at the first burn, patches burning now, burns, hits), Tomahawk (picks, power, damage per hit, tomahawks a throw, interval, throws, tomahawks thrown, in the air, hits), Second Wind (left / used this run) and Powder Keg (stacks, chance per kill, blast damage and radius). The Stats line also shows the slide / dash speed ratio (MoveSpeed / base walk speed, at least 1), the current slide speed cap and dash distance. |
+| `gs.Upgrade.List` | List every upgrade by category (Stat Boosts, Abilities, Legendary abilities, Weapons) with this run's picks by rarity, total value, Common pick value, cap and description, the rerolls and banishes left and what is banished (Prompt 73), plus ReloadSpeed / Damage / FireRate / MoveSpeed / PickupRadius / ExtraJumps / MagazineSizeMultiplier / HealthOnKill / CritChance / Pierce / PowderKeg / Shields / SecondWinds / FloatingGunLevel / FloatingGunPower, the magazine (ammo / size), the dash charges (max = base + ExtraDashCharges, ready now), the floating shields (ready / each recharge / hits blocked), the Floating Gun (picks, power, guns, shots and target), Razor Cards (picks, power, damage per card, cards a second, cards thrown, target), Barbed Wire (picks, power, radius, damage per tick, ticks, hits, enemies inside on the last tick), Dynamite (picks, power, damage per blast, blast radius, interval, lead factor, throws, blasts and how many caught their target, hits, hits of the last blast), Lucky Coin (picks, power, damage per hit, bounces, interval, flips, hits, hits of the last flip, target), Molotov (picks, power, damage per burn, patch radius, interval, lead factor, throws, patches lit and how many caught their target at the first burn, patches burning now, burns, hits), Tomahawk (picks, power, damage per hit, tomahawks a throw, interval, throws, tomahawks thrown, in the air, hits), Second Wind (left / used this run) and Powder Keg (stacks, chance per kill, blast damage and radius). The Stats line also shows the slide / dash speed ratio (MoveSpeed / base walk speed, at least 1), the current slide speed cap and dash distance. |
 | `gs.Upgrade.Offer` | Queue a level-up offer without the level (opens at once if none is open) and print the open offer. Refused in GameOver. |
 | `gs.Upgrade.Choose <0-2>` | Take a choice of the open offer; the next queued offer opens. |
 | `gs.Upgrade.Reroll` | Reroll the open offer for one of this run's rerolls (refused with none left or no offer). |
+| `gs.Upgrade.Banish <card index>` | Prompt 73: banish card N of the open offer for one of this run's banishes: its upgrade is in no later offer of the run, and the card is replaced at once by a new roll (no reroll used). Refused with no banishes left, for an owned weapon, or when too few upgrades would be left for an offer. |
 | `gs.Molotov.Patches [Count=4]` | Light Molotov fire patches 4 m around the local player at the current Molotov power (they burn for the usual 4 s). For frame-time checks (Prompt 51). |
 | `gs.HealthOrb.Spawn [Count=1]` | Drop health orbs around the local player (no drop roll). At full health they wait on the ground until the player is hurt. |
 | `gs.XP.Add <N>` | Grant N raw XP to the local player (XPGain not applied; may level up several times). |
@@ -6658,7 +6728,7 @@ MCP toolset `banditballer_toolset.toolsets.BanditBallerTools`:
 - Enemies (`DA_EnemyAbilities_*`): `GA_MeleeAttack`, `GA_EnemyFire`, `GA_GrenadeThrow` (Prompt 64, the Grenadier),
   `GA_SniperShot` (Prompt 65, the Sniper). The Drone (Prompt 66) uses `GA_EnemyFire` (`DA_EnemyAbilities_Drone`).
 
-## Automation tests (94 since Prompt 72; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
+## Automation tests (95 since Prompt 73; the last full run, Prompt 66e, passed 89 of 90 in 384 s: `Run.GameOver` failed once and passed 4 of 4 alone)
 
 `Tests/GSGameplayTests.cpp`. Each test opens L_Town_Graybox in the editor if needed (`Map.Hub`: L_Hub_Graybox),
 starts PIE, waits for the player, removes enemies, runs and ends PIE. Stop PIE before running. While working, run
@@ -6703,6 +6773,7 @@ runs its magnet part at ×4. `Upgrades.FloatingGun` and `Upgrades.FloatingGunLev
 | `Progression.XPAndLevels` | DA_XPCurve BaseXP 10 / XPIncreasePerLevel 5 (Prompt 72): L2 = 10, L3 = 15, L10 = 50, L51 = 255, L1000 = 5,000, every step +5 and the totals equal the per-level sums to level 300 (logs the table for L2–10, 25, 50, 100); partial XP; 26 XP → level 3 with 1 carried over (HUD level, bar, "LV 3", "1 / 20 XP"), one offer open + one queued; kill gives no XP but one orb; collected orb XP = XPValue × XPGain (×1, ×2); run stats XP/level; SetLevel 10 → 0 XP; level 10 → 60 + 7 XP in one gain (past the old cap of 50) queues one offer per level (50), the remainder carries over, a next level is always there; new run resets. |
 | `Progression.EndlessLevels` | Total XP to level 100 = 25,245 (Prompt 72); `gs.XP.Add` 10 → level 2 (measures the MaxHealth per level), then the rest in one `gs.XP.Add` → level 100, 0 XP, 505 for 101, total XP, run stats level 100; MaxHealth = base + 99 rewards and 98 heals of 10% bring Health back to full; HUD "LV 100", "0 / 505 XP", empty bar, MaxHealth; 99 offers (one open, 98 queued, paused; the first has a weapon card), taken one by one: each has 3 different cards and the queue goes down by one, 99 picks, no reroll used, unpaused; 250 XP → "250 / 505 XP", bar 250/505; another 255 → level 101 ("LV 101", "0 / 510 XP"), one offer; `gs.XP.SetLevel 250` → level 250, 1,255 for 251, "LV 250"; a new run → level 1, "LV 1", "0 / 10 XP", base MaxHealth. |
 | `Progression.FastLevels` | Prompt 72: 1) level 2 costs 10 XP (9 isn't enough) and level 3 15 more (14 isn't); 2) 6,370 XP in total gives exactly level 50 with 0 XP into it; 3) a level-up adds 2 MaxHealth and heals 10% of the new MaxHealth (Health set 50 under), not to full; 4) one XP gain worth three levels gives three offers in a row, the game paused before and after each pick until the last, the choice screen's line reading "+2 more", "+1 more", then hidden; 5) the starting pull range is 600 cm. About 0.5 s. |
+| `Upgrades.Banish` | Prompt 73: 2) banishing card 1 of a first offer replaces only that card (cards 0 and 2 the same, a new upgrade in 1), costs no reroll and one banish, and the upgrade is on the banished list; 1) a banished stat boost or ability is in none of the next 300 offers (each one taken, the next queued); 3) with Dynamite owned, its card can't be banished: refused, the offer and the banish count unchanged; 4) rerolls 3 at the start, 3 at level 9, 4 at 10, 4 at 19, 5 at 20. About 0.6 s. |
 | `Progression.LevelUpRewards` | DA_LevelRewards wiring; a 10% heal per level; +2 per stack (Prompt 72); damaged → two level-ups → MaxHealth +4, Health 70 → 90.6 (two 10% heals, not full), 2 stacks, HUD health/level/XP follow; same in RoundClear; new run (from full Health) removes stacks and clamps Health; dead player gets the stack but no heal. Takes each upgrade offer (choice 0) so the game unpauses. |
 | `Progression.LevelUpFeedback` | DescribeRewards "+2" / "+4 Max Health" (Prompt 72); kill → no popup, collected orb (XPGain 0.5, so it stays under level 2) → "+5 XP" at the collection point; double level-up → banner "Level 3" + "+4 Max Health", label, XP bar pulse, one sound, player glow; non-kill XP pops above the player; level-up during the banner merges (level 4, "+6"); 3 upgrade offers taken; banner/pulse/glow end. |
 | `UI.UpgradeChoice` | Choice widget from the PlayerController; level-up pauses (GameMode owns the pause) and the cards wait for the banner; cards match the offer (order; category, rolled rarity text and frame color, pick line, "Now:" line, a description); the pick gets the card's rarity; "Reroll (3 left)", cursor shown; key / click ignored during the 0.3 s lock; R, gamepad Y and the button reroll (label 2/1/0, new cards, lock again), greyed out at 0 and R does nothing; key 2 picks the 2nd card, last pick hides, unpauses, cursor off; 1000 XP → 1 open + 3 queued; D-pad selects, A picks; next offer swaps in at once (no banner wait), locked, still paused; click / numpad 1 / key 3 pick the rest; hidden and unpaused after the queue. |
@@ -6935,7 +7006,7 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   return pop 0.35 s.
 - **Upgrade offers** (DA_UpgradePool, 21 upgrades since Prompt 52, seven of them weapons; placeholders): per card a 0.8% Legendary ability
   chance, otherwise an upgrade by AppearanceWeight (all 1) and a rarity from its category's weights: Stat Boosts and
-  Weapons 100 / 20 / 6 / 1, Abilities 100 / 10 / 3 / 0.5 (whole units: Rare → Common). 3 choices, 3 rerolls per run.
+  Weapons 100 / 20 / 6 / 1, Abilities 100 / 10 / 3 / 0.5 (whole units: Rare → Common). 3 choices, 3 rerolls per run plus one at every 10th level (Prompt 73), 3 banishes per run.
   Pick values ×1 / ×1.5 / ×2 / ×3, whole units +1 / +2 / +3.
   - `simulate_upgrade_offers(10000, 1)` (Prompt 53, 21 upgrades): each weapon on 4.7–5.2% of cards (14.2–15.5% of offers); cards by category: Stat Boost 35.0%, Weapon 34.6% (in 74.2% of offers), Ability 29.7%, Legendary ability 0.77%. With three weapons owned (slots full): the three owned weapons on 5.9–6.2% of cards each, the other four on none; Weapon 18.2% of cards (48.1% of offers), Stat Boost 43.4%, Ability 37.6%. Earlier, Prompt 46 (16 upgrades): each of the 15 non-Legendary upgrades on 6.3–6.9% of cards
     (Razor Cards 6.6%), Second Wind on 0.77%. Cards by category: Stat Boost 46.3%, Ability 39.8%, Weapon 13.2% (in
@@ -7003,9 +7074,10 @@ All names start with `BanditBaller.`. Run them with `RunTestsByFilter("StartsWit
   pickups and cover, only the two enemy types, and the 300 × 300 m town.
 - Faster levels (Prompt 72):
   - A full enemy's XP orb (10–40 XP) is now a level-up or more on its own early in a run, and a level-up pauses the game.
-    Tests outside the areas run in Prompt 72 (Round, Enemies, Crowd, Upgrades, Weapons, Map, …) that collect XP orbs and
-    then wait on game time may stall; the full suite at the end of the block will show which. The fix is the one used
-    here: XPGain 0 in a test that doesn't check XP, or take the offers (`PickAllUpgradeOffers`).
+    Tests outside the areas run in Prompts 72–73 (Round, Enemies, Crowd, Weapons, Map, …) that collect XP orbs and then
+    wait on game time may stall; the full suite at the end of the block will show which. The fix is the one used there:
+    XPGain 0 in a test that doesn't check XP, or take the offers (`PickAllUpgradeOffers`). The Upgrades tests all pass
+    since Prompt 73 (`Upgrades.Dynamite` and `Upgrades.PowderKegChainEnds` were fixed that way).
   - `GE_FullHeal` / `UGSFullHealEffect` are unused (kept).
   - Enemies aren't retuned to the new pace (the rebalance).
 - Slide-hop chains (Prompt 71):
@@ -7693,7 +7765,7 @@ and round flow (M2d)** for the decisions and open questions). Each prompt update
 71. ~~**Slide-hop and ramp boost.**~~ Done (see Prompt 71).
 72. ~~**Faster levels.**~~ Done (see Prompt 72).
 72b. ~~**Fix: the portal opens the Strip after tests.**~~ Done (see Prompt 72b).
-73. **Rerolls and Banish:** 3 rerolls plus one every 10 levels; 3 banishes per run.
+73. ~~**Rerolls and Banish.**~~ Done (see Prompt 73).
 74. **The number cards:** the nine new cards, the falling chance for Move Speed, Magnet and XP Gain; Reload Speed, Bigger
     Mags and the seven future items leave the cards.
 75. **Fire Rate, Projectile Count and Size on every weapon.**

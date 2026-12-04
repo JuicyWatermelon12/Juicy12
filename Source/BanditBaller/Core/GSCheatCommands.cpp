@@ -233,6 +233,12 @@ namespace GSCheats
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("UpgradeChoose"), Args, World); }),
 		ECVF_Cheat);
 
+	FAutoConsoleCommandWithWorldAndArgs UpgradeBanishCommand(
+		TEXT("gs.Upgrade.Banish"),
+		TEXT("Banish a card of the open upgrade offer (one of this run's banishes): its upgrade is offered no more this run and the card is replaced by a new roll. Usage: gs.Upgrade.Banish <card index 0-2>"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("UpgradeBanish"), Args, World); }),
+		ECVF_Cheat);
+
 	FAutoConsoleCommandWithWorldAndArgs UpgradeRerollCommand(
 		TEXT("gs.Upgrade.Reroll"),
 		TEXT("Reroll the open upgrade offer for one of this run's rerolls."),

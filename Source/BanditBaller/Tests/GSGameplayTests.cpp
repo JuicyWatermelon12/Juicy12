@@ -11394,6 +11394,8 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
+		// Since Prompt 72 the kills' XP orbs level the player up (a pause, +2 MaxHealth); this test checks blasts only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		AGSGameMode* GameMode = GetGameMode();
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->SetHealthOrbDropChanceOverride(0.f);
@@ -11846,6 +11848,8 @@ bool FGSDynamiteTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
+		// Since Prompt 72 the kills' XP orbs level the player up (a pause stops game time); this test checks Dynamite only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		AGSGameMode* GameMode = GetGameMode();
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->SetHealthOrbDropChanceOverride(0.f);
@@ -22023,6 +22027,110 @@ bool FGSFastLevelsTest::RunTest(const FString& Parameters)
 		GameMode->AwardXP(PS, 6370.f, false);
 		TestTrue(FString::Printf(TEXT("2) 6,370 XP in total gives exactly level 50 (level %d, %d XP into it)"), Progression->GetLevel(), Progression->GetCurrentXP()),
 			Progression->GetLevel() == 50 && Progression->GetCurrentXP() == 0 && Curve->GetTotalXPToReachLevel(50) == 6370);
+		PickAllUpgradeOffers();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 73: Banish and the rerolls earned every 10 levels
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSBanishTest, "BanditBaller.Upgrades.Banish", GSTests::TestFlags)
+bool FGSBanishTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+		UGSProgressionComponent* Progression = PS ? PS->GetProgressionComponent() : nullptr;
+		const UGSUpgradePool* Pool = GameMode ? GameMode->GetUpgradePool() : nullptr;
+		if (!TestNotNull(TEXT("Upgrades"), Upgrades) || !TestNotNull(TEXT("Progression"), Progression) || !TestNotNull(TEXT("Pool"), Pool))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		auto Offers = [Upgrades]() { return Upgrades->GetCurrentOffer(); };
+
+		// 2) Banishing replaces only that card and costs no reroll.
+		GameMode->RestartRunWithSeed(7301);
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->QueueUpgradeOfferForDebug(PS);
+		const TArray<FGSUpgradeChoice> Before = Offers();
+		const int32 RerollsBefore = Upgrades->GetRerollsLeft();
+		const int32 BanishesBefore = Upgrades->GetBanishesLeft();
+		const bool bBanished = Before.Num() == 3 && GameMode->BanishUpgradeCard(PS, 1);
+		const TArray<FGSUpgradeChoice> After = Offers();
+		const bool bOnlyThatCard = After.Num() == 3 && After[0] == Before[0] && After[2] == Before[2] && After[1].Upgrade != Before[1].Upgrade
+			&& After[1].Upgrade != Before[0].Upgrade && After[1].Upgrade != Before[2].Upgrade;
+		AddInfo(FString::Printf(TEXT("Banished [1] %s -> %s; rerolls %d -> %d, banishes %d -> %d"), Before.Num() == 3 ? *Before[1].Upgrade->GetName() : TEXT("-"),
+			After.Num() == 3 ? *After[1].Upgrade->GetName() : TEXT("-"), RerollsBefore, Upgrades->GetRerollsLeft(), BanishesBefore, Upgrades->GetBanishesLeft()));
+		TestTrue(TEXT("2) Banishing card 1 replaces only that card (cards 0 and 2 the same, a new upgrade in 1) and costs no reroll, one banish"),
+			bBanished && bOnlyThatCard && Upgrades->GetRerollsLeft() == RerollsBefore && Upgrades->GetBanishesLeft() == BanishesBefore - 1
+			&& Upgrades->IsBanished(Before.Num() == 3 ? Before[1].Upgrade.Get() : nullptr));
+
+		// 1) A banished upgrade is in none of the next 300 offers (a stat boost or ability, so the weapon slots can't hide it).
+		GameMode->RestartRunWithSeed(7302);
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->QueueUpgradeOfferForDebug(PS);
+		const int32 Index = Offers().IndexOfByPredicate([](const FGSUpgradeChoice& C) { return C.Upgrade && C.Upgrade->Category != EGSUpgradeCategory::Weapon; });
+		const UGSUpgradeData* Gone = Offers().IsValidIndex(Index) ? Offers()[Index].Upgrade.Get() : nullptr;
+		bool bNeverOffered = Gone && GameMode->BanishUpgradeCard(PS, Index) && !Offers().ContainsByPredicate([Gone](const FGSUpgradeChoice& C) { return C.Upgrade == Gone; });
+		int32 Rolled = 0;
+		while (bNeverOffered && Rolled < 300)
+		{
+			bNeverOffered &= GameMode->ChooseUpgrade(PS, 0);
+			GameMode->QueueUpgradeOfferForDebug(PS);
+			++Rolled;
+			bNeverOffered &= Offers().Num() == 3 && !Offers().ContainsByPredicate([Gone](const FGSUpgradeChoice& C) { return C.Upgrade == Gone; });
+		}
+		TestTrue(FString::Printf(TEXT("1) The banished %s is in none of the next %d offers"), Gone ? *Gone->GetName() : TEXT("(none)"), Rolled),
+			bNeverOffered && Rolled == 300);
+		PickAllUpgradeOffers();
+
+		// 3) An owned weapon can't be banished and the count doesn't drop.
+		GameMode->RestartRunWithSeed(7303);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSUpgradeData* Weapon = UGSDebugLibrary::FindUpgradeData(TEXT("Dynamite"));
+		Upgrades->GrantUpgrade(Weapon, TEXT("Test"));
+		int32 WeaponIndex = INDEX_NONE;
+		for (int32 Tries = 0; Tries < 300 && WeaponIndex == INDEX_NONE; ++Tries)
+		{
+			GameMode->QueueUpgradeOfferForDebug(PS);
+			WeaponIndex = Offers().IndexOfByPredicate([Weapon](const FGSUpgradeChoice& C) { return C.Upgrade == Weapon; });
+			if (WeaponIndex == INDEX_NONE)
+			{
+				const int32 Other = Offers().IndexOfByPredicate([](const FGSUpgradeChoice& C) { return C.Upgrade && C.Upgrade->Category != EGSUpgradeCategory::Weapon; });
+				GameMode->ChooseUpgrade(PS, FMath::Max(Other, 0));
+			}
+		}
+		const TArray<FGSUpgradeChoice> WithWeapon = Offers();
+		const int32 BanishesHeld = Upgrades->GetBanishesLeft();
+		const bool bRefused = WeaponIndex != INDEX_NONE && !Upgrades->CanBanishCard(WeaponIndex) && !GameMode->BanishUpgradeCard(PS, WeaponIndex);
+		TestTrue(TEXT("3) An owned weapon's card can't be banished: refused, the offer and the banish count unchanged"),
+			bRefused && Offers() == WithWeapon && Upgrades->GetBanishesLeft() == BanishesHeld && !Upgrades->IsBanished(Weapon));
+		PickAllUpgradeOffers();
+
+		// 4) Reaching level 10 and level 20 adds one reroll each.
+		GameMode->RestartRunWithSeed(7304);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSXPCurve* Curve = GameMode->GetXPCurve();
+		auto ToLevel = [&](int32 Target) { GameMode->AwardXP(PS, static_cast<float>(Curve->GetTotalXPToReachLevel(Target) - Progression->GetTotalXP()), false); };
+		const int32 Start = Upgrades->GetRerollsLeft();
+		ToLevel(9);
+		const int32 At9 = Upgrades->GetRerollsLeft();
+		ToLevel(10);
+		const int32 At10 = Upgrades->GetRerollsLeft();
+		ToLevel(19);
+		const int32 At19 = Upgrades->GetRerollsLeft();
+		ToLevel(20);
+		const int32 At20 = Upgrades->GetRerollsLeft();
+		TestTrue(FString::Printf(TEXT("4) Rerolls: %d at the start, %d at level 9, %d at 10, %d at 19, %d at 20 (one each at 10 and 20)"), Start, At9, At10, At19, At20),
+			Pool->RerollEveryLevels == 10 && Start == Pool->RerollsPerRun && At9 == Start && At10 == Start + 1 && At19 == At10 && At20 == At10 + 1
+			&& Progression->GetLevel() == 20);
 		PickAllUpgradeOffers();
 	});
 	EndPIE();
