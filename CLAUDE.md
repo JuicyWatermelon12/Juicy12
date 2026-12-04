@@ -86,7 +86,7 @@ light guards and automatic weapons; **gambling events in the run are the highlig
       or more along a wall steeper than 80° within 60 cm, with 3 m of wall around the character and the input within 50°
       of the run, it runs in the Flying mode (no gravity; the anim plays the run cycle) at its speed (slide-hop speed
       kept) and height, the body tilted 20° (feet toward the wall, head away). Ends at the time, the wall's end, below 0.6 × running, the
-      input let go, a dash or the ground; a jump pushes off away and up (part of the run: no Wall Kick, no air jump). The
+      input let go, a dash or the ground; input pointing away from the wall (over 30° off the run: W+A or A with the wall on the right) steps off with a sidestep away (half running speed, no lift); a jump pushes off away and up (both part of the run: no Wall Kick, no air jump). The
       jump count is kept across the mode change. The same wall again only after landing or a kick off another wall.
     - Item data reuses `UGSUpgradeData` (Category Item, `ItemLimit`, `bLegendaryOnly`, `bMovementItem`; the assets stay
       `DA_Upgrade_*`), its `GE_Upgrade_*` effect and DA_UpgradePool's multipliers (`GetItemValue`).

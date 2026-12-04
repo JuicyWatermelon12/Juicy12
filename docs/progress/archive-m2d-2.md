@@ -1727,3 +1727,49 @@ block).
   - The beacon is a green neon column 16 m tall with a turning gold coin (green is no quarter's colour); the machine is
     1.74 m tall with its topper.
 
+
+### Prompt 80 — Wall Kick
+A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
+- **The item** (`DA_Upgrade_WallKick`, a copy of Extra Jump's data): "Wall Kick", "+1 wall kick per jump" ("+{Value} wall
+  kick(s)"), whole units (+1 / +1 / +2 / +3 by rarity), `ItemLimit` 5, a movement item. Effect `GE_Upgrade_WallKick`
+  (`UGSUpgradeEffect_WallKick`: additive on the new attribute `WallKicks`, clamped ≥ 0). DA_ItemPool holds 9 items.
+- **The kick** (`AGSCharacter::TryWallKick`, called first in `Jump()`; numbers in `DA_PlayerMovementSettings`, Wall Kick):
+  - When: in the air, a kick left this jump (`WallKicks`, rounded), at least `WallKickCooldown` 0.2 s since the last kick,
+    not in the coyote window of a ground jump still to come, and a wall in reach.
+  - The wall (`FindWallKickWall`): rays from the capsule in 16 directions at three heights, `WallKickReach` 60 cm past the
+    capsule's side; the nearest hit whose surface is steeper than `WallKickMinSteepness` 70°. World geometry only
+    (WorldStatic and WorldDynamic: towers, buildings, props); pawns and the map boundary (its own object type) don't count.
+  - The push: away from the wall at the running speed (`WallKickAwaySpeedScale` 1 × MaxWalkSpeed), the speed along the
+    wall kept (so it leaves at running speed or more), the speed into the wall replaced; up at the normal jump's speed
+    (`WallKickZVelocity` 0 = JumpZVelocity, 800), the same height as a jump from the ground.
+  - The kick doesn't call the engine's jump, so it uses no air jump; an air jump still works on a later press. Kicks
+    reset on landing; the same wall can be kicked again.
+  - No air braking for `WallKickCarryTime` 0.4 s after a kick (landing ends it), so a kick carries across a gap.
+  - The air jump's puff at the wall, facing out, and its sound (`WallKickEffect` / `WallKickSound` on BP_GSCharacter, unset
+    = the air jump's). A `[jump] wall kick N of M` log line.
+- **Slot machines:** the first item of a run was "a movement item"; Wall Kick is one too, so `DA_SlotMachineSettings`
+  has `FirstItemChoices` (Dash, Extra Jump); empty = every movement item.
+- **Debug:** `gs.Item.Grant WallKick [Rarity]`.
+- **Test** `Movement.WallKick` (four checks, see `docs/reference/tests.md`). Measured (capsule radius 42, the wall's face
+  35 cm away): with no Wall Kick the press did nothing (Z 143 → 100, no kick, no air jump); with one, the kick set
+  (−900, 0, 800) against a running speed of 900 and a jump of 800, and the second press changed nothing; after landing it
+  kicked again; with an Extra Jump the kick left the jump count at 1 and the air jumps at 0, and the next press was the
+  air jump (1 of 1).
+- **Test changed:** `Items.SlotMachine` check 4 names Dash and Extra Jump instead of "a movement item" (Wall Kick is one
+  now and is never the first item).
+- **Tests run:** Movement (2), Items (2) and `Upgrades.ExtraJump`, while working and once before the commit: all pass.
+- **PIE check** (the Strip, god mode): `gs.Item.Grant WallKick` three times (1, 2, 3 of 5 kicks), then an alley in Hearts
+  (x 14,000, y −11,205 to −11,789: walls 5.8 m apart), jump pressed every 4 frames with no stick input (slomo 0.5, an
+  editor script). The first try showed two problems: the three kicks went off one wall in 4 frames, and with no input the
+  air braking (1,500 cm/s²) stopped each kick after about 3 m. With the 0.2 s gap and the 0.4 s carry: kicks 1, 2 and 3
+  went off alternate walls about 1 s apart, the capsule's centre rose 5.4 m (1.3 to 6.7 m) and the player landed on the south building's roof.
+- **Decided here, to confirm:**
+  - "Within about 60 cm" is measured from the capsule's side; "steeper than 70°" from the ground.
+  - Added to the prompt's rules: 0.2 s between kicks (a mashed button spent every kick on one wall at once) and 0.4 s with
+    no air braking after a kick (with no stick input the air braking stopped a kick halfway across a 6 m alley). Both are
+    in data.
+  - The kick sets the jump's upward speed (not added to the current one), like the air jump.
+  - The coyote window's ground jump comes before a kick.
+  - Wall Kick is not one of the slot machines' first items (`FirstItemChoices` Dash and Extra Jump, as Prompt 79 said).
+  - No assets of its own yet: the air jump's puff and sound.
+

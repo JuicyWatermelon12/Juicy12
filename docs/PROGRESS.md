@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Wall run tilt" (Prompt 81b), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Wall run sidestep" (Prompt 81c), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -24,7 +24,7 @@ Wall Kick (80) and Wall Run (81). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 81 ran the Movement and Items tests, 81b the Movement tests (all pass).
+(Prompt 77's run cash). Prompt 81 ran the Movement and Items tests, 81b and 81c the Movement tests (all pass).
 
 ## Next up
 
@@ -139,57 +139,13 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   map boundary.
 - **Wall Run** (Prompt 81): an item (1.5 s, +0.5 s a grant × rarity, no limit, a movement item); in the air at running
   speed along a tall wall with the input along it, the character runs along it at its height and speed; a jump pushes
-  off (no Wall Kick, no air jump); the same wall again only after landing or another wall; the run cycle with a lean.
+  off (no Wall Kick, no air jump); input away from the wall (W+A or A with it on the right) steps off with a sidestep
+  (81c); the same wall again only after landing or another wall; the run cycle with a tilt (feet toward the wall, 81b).
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 80 — Wall Kick
-A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
-- **The item** (`DA_Upgrade_WallKick`, a copy of Extra Jump's data): "Wall Kick", "+1 wall kick per jump" ("+{Value} wall
-  kick(s)"), whole units (+1 / +1 / +2 / +3 by rarity), `ItemLimit` 5, a movement item. Effect `GE_Upgrade_WallKick`
-  (`UGSUpgradeEffect_WallKick`: additive on the new attribute `WallKicks`, clamped ≥ 0). DA_ItemPool holds 9 items.
-- **The kick** (`AGSCharacter::TryWallKick`, called first in `Jump()`; numbers in `DA_PlayerMovementSettings`, Wall Kick):
-  - When: in the air, a kick left this jump (`WallKicks`, rounded), at least `WallKickCooldown` 0.2 s since the last kick,
-    not in the coyote window of a ground jump still to come, and a wall in reach.
-  - The wall (`FindWallKickWall`): rays from the capsule in 16 directions at three heights, `WallKickReach` 60 cm past the
-    capsule's side; the nearest hit whose surface is steeper than `WallKickMinSteepness` 70°. World geometry only
-    (WorldStatic and WorldDynamic: towers, buildings, props); pawns and the map boundary (its own object type) don't count.
-  - The push: away from the wall at the running speed (`WallKickAwaySpeedScale` 1 × MaxWalkSpeed), the speed along the
-    wall kept (so it leaves at running speed or more), the speed into the wall replaced; up at the normal jump's speed
-    (`WallKickZVelocity` 0 = JumpZVelocity, 800), the same height as a jump from the ground.
-  - The kick doesn't call the engine's jump, so it uses no air jump; an air jump still works on a later press. Kicks
-    reset on landing; the same wall can be kicked again.
-  - No air braking for `WallKickCarryTime` 0.4 s after a kick (landing ends it), so a kick carries across a gap.
-  - The air jump's puff at the wall, facing out, and its sound (`WallKickEffect` / `WallKickSound` on BP_GSCharacter, unset
-    = the air jump's). A `[jump] wall kick N of M` log line.
-- **Slot machines:** the first item of a run was "a movement item"; Wall Kick is one too, so `DA_SlotMachineSettings`
-  has `FirstItemChoices` (Dash, Extra Jump); empty = every movement item.
-- **Debug:** `gs.Item.Grant WallKick [Rarity]`.
-- **Test** `Movement.WallKick` (four checks, see `docs/reference/tests.md`). Measured (capsule radius 42, the wall's face
-  35 cm away): with no Wall Kick the press did nothing (Z 143 → 100, no kick, no air jump); with one, the kick set
-  (−900, 0, 800) against a running speed of 900 and a jump of 800, and the second press changed nothing; after landing it
-  kicked again; with an Extra Jump the kick left the jump count at 1 and the air jumps at 0, and the next press was the
-  air jump (1 of 1).
-- **Test changed:** `Items.SlotMachine` check 4 names Dash and Extra Jump instead of "a movement item" (Wall Kick is one
-  now and is never the first item).
-- **Tests run:** Movement (2), Items (2) and `Upgrades.ExtraJump`, while working and once before the commit: all pass.
-- **PIE check** (the Strip, god mode): `gs.Item.Grant WallKick` three times (1, 2, 3 of 5 kicks), then an alley in Hearts
-  (x 14,000, y −11,205 to −11,789: walls 5.8 m apart), jump pressed every 4 frames with no stick input (slomo 0.5, an
-  editor script). The first try showed two problems: the three kicks went off one wall in 4 frames, and with no input the
-  air braking (1,500 cm/s²) stopped each kick after about 3 m. With the 0.2 s gap and the 0.4 s carry: kicks 1, 2 and 3
-  went off alternate walls about 1 s apart, the capsule's centre rose 5.4 m (1.3 to 6.7 m) and the player landed on the south building's roof.
-- **Decided here, to confirm:**
-  - "Within about 60 cm" is measured from the capsule's side; "steeper than 70°" from the ground.
-  - Added to the prompt's rules: 0.2 s between kicks (a mashed button spent every kick on one wall at once) and 0.4 s with
-    no air braking after a kick (with no stick input the air braking stopped a kick halfway across a 6 m alley). Both are
-    in data.
-  - The kick sets the jump's upward speed (not added to the current one), like the air jump.
-  - The coyote window's ground jump comes before a kick.
-  - Wall Kick is not one of the slot machines' first items (`FirstItemChoices` Dash and Extra Jump, as Prompt 79 said).
-  - No assets of its own yet: the air jump's puff and sound.
 
 ### Prompt 81 — Wall Run
 A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
@@ -255,3 +211,25 @@ The user saw the body tilt the wrong way during a wall run: the head into the wa
   wall and the head leaned out (the wall on the left of the camera). Screenshot: `Saved/Screenshots/Prompt81/WallRunTilt.png`.
 - **Decided here, to confirm:** the pivot is the capsule's centre, so at 20° the feet come about 30 cm toward the wall
   (still clear of it: the capsule's side runs 0–60 cm off the wall).
+
+### Prompt 81c — Wall run sidestep
+The user felt stuck to the wall: only a jump or the end of the time took them off it. They chose (asked first): any move
+input pointing away from the wall ends the run, judged on the world direction of the input (camera-relative, as movement
+is), with a small sidestep away.
+- **The sidestep** (`AGSCharacter::TickWallRun`, `IsWallRunLeaveInput`): while running, move input that points away from
+  the wall (toward its normal) and more than `WallRunLeaveAngle` 30° off the run direction ends the run ("Leave"). With the
+  camera behind the player that is W+A or A alone for a wall on the right, W+D or D for one on the left; the gamepad stick
+  the same. The player leaves at the speed along the wall plus `WallRunLeaveSpeedScale` 0.5 × the running speed away from
+  it, with no lift, then falls as normal. It uses no Wall Kick, no air jump and no push-off. The wall stays blocked until
+  landing or another wall, as for any end of a run.
+- A run doesn't start with the input already pointing that far away from the wall (it would step off at once).
+- Unchanged: holding the input along the wall or a little toward it keeps running; letting go or turning back past 80°
+  still ends it with no sidestep; a jump still pushes off.
+- **Test changed:** `Movement.WallRun` gets check 5: W+A (away from the wall) 0.3 s into a run ends it with the sidestep.
+  Measured: "Leave", velocity (883, −457, −14) against a running speed of 900, nothing else used.
+- **Tests run:** Movement (3): all pass.
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, the wall on the player's left, a Legendary Wall Run):
+  0.35 s into the run the input turned to forward-right (W+D); the run ended ("Leave") and the player moved 2.7 m off
+  the wall while falling and landed.
+- **Decided here, to confirm:** the 30° and the half running speed are in `DA_PlayerMovementSettings` (`WallRunLeaveAngle`,
+  `WallRunLeaveSpeedScale`); the stepped-off wall stays blocked until landing or another wall.

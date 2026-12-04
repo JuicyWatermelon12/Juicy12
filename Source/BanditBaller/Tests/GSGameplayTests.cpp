@@ -23640,6 +23640,47 @@ bool FGSMovementWallRunTest::RunTest(const FString& Parameters)
 			&& FMath::IsNearlyEqual(S->PushVelocity.Z, CMC->JumpZVelocity, 1.f) && S->PushVelocity.X >= 0.97f * CMC->MaxWalkSpeed
 			&& Player->GetWallKickCount() == S->KicksBefore && Player->GetAirJumpsSinceLanded() == S->AirJumpsBefore && Player->JumpCurrentCount == S->JumpCountBefore);
 	});
+
+	// 5) Prompt 81c: input away from the wall (W+A: +X and -Y, the wall at +Y) 0.3 s into the run steps off: the run ends
+	// ("Leave") with a sidestep away at about half running speed, no lift, the speed along the wall kept.
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("0.3 s into a wall run"), [S]()
+	{
+		HoldAlongWallRunWall(S);
+		return S->bSawRun && GetPIEWorld()->GetTimeSeconds() - S->RunStartTime >= 0.3;
+	}, 5.0);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->bRunningWhenPushed = Player->IsWallRunning();
+		S->KicksBefore = Player->GetWallKickCount();
+		S->AirJumpsBefore = Player->GetAirJumpsSinceLanded();
+		S->PushesBefore = Player->GetWallRunPushCount();
+		S->RunsBefore = Player->GetWallRunCount();
+		S->PushVelocity = FVector::ZeroVector;
+	});
+	WaitUntil(this, TEXT("the run to end on the input away from the wall"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector(1.f, -1.f, 0.f).GetSafeNormal(), 1.f);
+		if (!Player->IsWallRunning() && S->PushVelocity.IsZero())
+		{
+			S->PushVelocity = Player->GetCharacterMovement()->Velocity; // the frame the run ended
+		}
+		return !Player->IsWallRunning();
+	}, 2.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Run = Player->GetCharacterMovement()->MaxWalkSpeed;
+		AddInfo(FString::Printf(TEXT("Step off: ended %s; velocity (%.0f, %.0f, %.0f) (running %.0f); runs %d, push-offs %d -> %d, kicks %d -> %d, air jumps %d -> %d"),
+			*Player->GetLastWallRunEndReason().ToString(), S->PushVelocity.X, S->PushVelocity.Y, S->PushVelocity.Z, Run, Player->GetWallRunCount(),
+			S->PushesBefore, Player->GetWallRunPushCount(), S->KicksBefore, Player->GetWallKickCount(), S->AirJumpsBefore, Player->GetAirJumpsSinceLanded()));
+		TestTrue(TEXT("5) Input away from the wall steps off: the run ends with a sidestep away (about half running speed), no lift, the speed along the wall kept"),
+			S->bRunningWhenPushed && Player->GetLastWallRunEndReason() == FName(TEXT("Leave")) && Player->GetWallRunCount() == S->RunsBefore
+			&& -S->PushVelocity.Y >= 0.45f * Run && -S->PushVelocity.Y <= 0.6f * Run && S->PushVelocity.Z <= 0.f && S->PushVelocity.X >= 0.9f * Run
+			&& Player->GetWallRunPushCount() == S->PushesBefore && Player->GetWallKickCount() == S->KicksBefore && Player->GetAirJumpsSinceLanded() == S->AirJumpsBefore);
+	});
 	EndPIE();
 	return true;
 }

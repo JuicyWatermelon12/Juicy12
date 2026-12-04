@@ -1543,6 +1543,15 @@ void AGSCharacter::TickWallRun(float DeltaSeconds)
 		return;
 	}
 	const FVector Input = GetWallRunInput();
+	// Prompt 81c: the input pointing away from the wall (more than WallRunLeaveAngle off the run) steps off it: a sidestep
+	// away (no lift), the speed along the wall kept. Judged on the world direction of the move input (camera-relative).
+	if (IsWallRunLeaveInput(Input))
+	{
+		const FVector Leave = WallRunDir * WallRunSpeed + WallRunNormal * (RunSpeedRef * MovementSettings->WallRunLeaveSpeedScale);
+		EndWallRun(TEXT("Leave"));
+		CMC->Velocity = Leave; // no lift: it falls from here
+		return;
+	}
 	if (Input.IsZero() || FVector::DotProduct(Input, WallRunDir) < FMath::Cos(FMath::DegreesToRadians(80.f)))
 	{
 		EndWallRun(TEXT("Input"));
@@ -1630,6 +1639,11 @@ bool AGSCharacter::TryStartWallRun()
 	if (FVector::DotProduct(Input, Dir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunMaxInputAngle)))
 	{
 		return false; // the input isn't along the wall
+	}
+	if (FVector::DotProduct(Input, Normal) > 0.f
+		&& FVector::DotProduct(Input, Dir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunLeaveAngle)))
+	{
+		return false; // steering away from it: this run would step off at once (Prompt 81c)
 	}
 
 	// Tall enough: wall all the way from half the minimum height below the centre to half above.
@@ -1754,4 +1768,15 @@ void AGSCharacter::TickWallRunLean(float DeltaSeconds)
 	const FQuat CapsuleQuat = GetCapsuleComponent()->GetComponentQuat();
 	const FQuat LocalLean = CapsuleQuat.Inverse() * WorldLean * CapsuleQuat;
 	MeshComp->SetRelativeLocationAndRotation(LocalLean.RotateVector(BaseLocation), LocalLean * BaseMeshRelativeQuat);
+}
+
+bool AGSCharacter::IsWallRunLeaveInput(const FVector& Input) const
+{
+	if (!bWallRunning || !MovementSettings || Input.IsZero())
+	{
+		return false;
+	}
+	// Away from the wall (toward its normal) and far enough off the run direction: W+A or A alone with the wall on the right.
+	return FVector::DotProduct(Input, WallRunNormal) > KINDA_SMALL_NUMBER
+		&& FVector::DotProduct(Input, WallRunDir) < FMath::Cos(FMath::DegreesToRadians(MovementSettings->WallRunLeaveAngle));
 }

@@ -168,6 +168,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "cm/s"))
 	float WallRunPushZVelocity = 0.f;
 
+	/**
+	 * Prompt 81c: move input pointing away from the wall by more than this from the run direction (deg; W+A or A alone with
+	 * the wall on the right) steps off the wall: the run ends with a sidestep away.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float WallRunLeaveAngle = 30.f;
+
+	/** The sidestep off the wall: away from it at this x the running speed, no lift, the speed along the wall kept. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0"))
+	float WallRunLeaveSpeedScale = 0.5f;
+
 	/** How far the body tilts while running on a wall (deg; about the capsule's centre: feet toward the wall, head away), and how fast it tilts in and out (deg/s). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "60", Units = "deg"))
 	float WallRunLeanAngle = 20.f;

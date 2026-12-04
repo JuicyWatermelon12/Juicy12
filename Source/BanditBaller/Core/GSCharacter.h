@@ -541,6 +541,8 @@ private:
 	bool TryWallRunPushOff();
 	/** The move input this frame (pending, else the last consumed), flat. */
 	FVector GetWallRunInput() const;
+	/** Prompt 81c: Input points away from the running wall by more than WallRunLeaveAngle from the run direction. */
+	bool IsWallRunLeaveInput(const FVector& Input) const;
 	/** True if Hit is the wall the last run ended on (same component and instance, normal within 30 deg). */
 	bool IsBlockedWallRunWall(const FHitResult& Hit) const;
 	void TickWallRunLean(float DeltaSeconds);
