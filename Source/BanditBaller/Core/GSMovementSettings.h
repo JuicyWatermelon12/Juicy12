@@ -168,7 +168,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", Units = "cm/s"))
 	float WallRunPushZVelocity = 0.f;
 
-	/** How far the body leans toward the wall while running on it (deg), and how fast it leans in and out (deg/s). */
+	/** How far the body tilts while running on a wall (deg; about the capsule's centre: feet toward the wall, head away), and how fast it tilts in and out (deg/s). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Wall Run", meta = (ClampMin = "0", ClampMax = "60", Units = "deg"))
 	float WallRunLeanAngle = 20.f;
 

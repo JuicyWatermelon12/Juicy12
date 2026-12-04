@@ -1737,17 +1737,21 @@ void AGSCharacter::TickWallRunLean(float DeltaSeconds)
 	}
 	const float Target = bWallRunning ? MovementSettings->WallRunLeanAngle : 0.f;
 	WallRunLean = FMath::FInterpConstantTo(WallRunLean, Target, DeltaSeconds, MovementSettings->WallRunLeanSpeed);
+	// The mesh's resting place (ACharacter's base offset: it follows crouching).
+	const FVector BaseLocation = GetBaseTranslationOffset();
 	if (!bWallRunning && WallRunLean <= KINDA_SMALL_NUMBER)
 	{
 		WallRunLean = 0.f;
-		MeshComp->SetRelativeRotation(BaseMeshRelativeQuat);
+		MeshComp->SetRelativeLocationAndRotation(BaseLocation, BaseMeshRelativeQuat);
 		WallRunLeanNormal = FVector::ZeroVector; // upright again: nothing to do until the next run
 		return;
 	}
-	// The body (pivoting at the feet) tilts toward the wall: its up turns toward -Normal.
+	// The body tilts about the capsule's centre with the feet toward the wall and the head away from it: its up turns
+	// toward +Normal, so the feet (below the centre) swing in toward the wall.
 	const float Radians = FMath::DegreesToRadians(WallRunLean);
-	const FVector NewUp = (FVector::UpVector * FMath::Cos(Radians) - WallRunLeanNormal * FMath::Sin(Radians)).GetSafeNormal();
+	const FVector NewUp = (FVector::UpVector * FMath::Cos(Radians) + WallRunLeanNormal * FMath::Sin(Radians)).GetSafeNormal();
 	const FQuat WorldLean = FQuat::FindBetweenNormals(FVector::UpVector, NewUp);
 	const FQuat CapsuleQuat = GetCapsuleComponent()->GetComponentQuat();
-	MeshComp->SetRelativeRotation(CapsuleQuat.Inverse() * WorldLean * CapsuleQuat * BaseMeshRelativeQuat);
+	const FQuat LocalLean = CapsuleQuat.Inverse() * WorldLean * CapsuleQuat;
+	MeshComp->SetRelativeLocationAndRotation(LocalLean.RotateVector(BaseLocation), LocalLean * BaseMeshRelativeQuat);
 }

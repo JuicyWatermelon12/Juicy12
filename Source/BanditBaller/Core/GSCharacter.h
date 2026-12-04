@@ -566,7 +566,7 @@ private:
 	int32 WallRunPushCount = 0;
 	float LastWallRunTime = 0.f;
 	FName LastWallRunEndReason = NAME_None;
-	/** Lean toward the wall (deg, eased) and the mesh's own relative rotation it leans from. */
+	/** The wall-run tilt (deg, eased; feet toward the wall, head away) and the mesh's own relative rotation it tilts from. */
 	float WallRunLean = 0.f;
 	FVector WallRunLeanNormal = FVector::ZeroVector;
 	FQuat BaseMeshRelativeQuat = FQuat::Identity;

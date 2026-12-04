@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "Wall Run" (Prompt 81), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Wall run tilt" (Prompt 81b), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -24,7 +24,7 @@ Wall Kick (80) and Wall Run (81). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 79: 101 of 101 pass (405 s), after fixing `Camera.Presets` (Prompt 72's level-up pause) and `Map.StartRunPortal`
-(Prompt 77's run cash). Prompt 81 ran the Movement and Items tests (all pass).
+(Prompt 77's run cash). Prompt 81 ran the Movement and Items tests, 81b the Movement tests (all pass).
 
 ## Next up
 
@@ -60,7 +60,7 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   wall check is 48 rays (16 directions × 3 heights), so a thin pole can be missed; a kick off a guard or enemy isn't
   possible (pawns don't count); the kick is set locally (`TODO(co-op)`: not predicted for clients).
 - **Wall Run (Prompt 81):** it runs in the Flying movement mode, so the pistol's anim instance plays the ground run cycle (not
-  checked with the rifle's `ABP_Unarmed`) and the body leans by tilting the mesh at the feet (no animation of its own);
+  checked with the rifle's `ABP_Unarmed`) and the body tilts by turning the mesh about the capsule's centre (no animation of its own);
   the first frame can lose a little speed to air braking before the run starts (895 against 900 in the test); with the
   camera close to the wall it can sit tight against it (the camera wasn't changed); a run along a wall that curves away
   or has gaps ends there; enemies under the run don't stop it; the run is set locally (`TODO(co-op)`: not predicted);
@@ -145,82 +145,6 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 79 — Slot machines
-The first gambling event in a run and, for now, the only source of items. The full suite ran (it ends the cards-and-items
-block).
-- **Where** (`AGSGameMode::PlaceSlotMachines`, called by `StartRun` right after the run stream is seeded, before the crowd's
-  grid): `MachineCount` 5 machines on the map's `AGSEventSpot` markers, picked by `AGSSlotMachine::PickSpots` on the run
-  stream. One in each suit quarter first (Diamonds, Hearts, Clubs, Spades), the fifth anywhere (the plaza too). Each is
-  random among the spots at least `MinSpacing` 80 m from those already picked, or the farthest spot if none is. The spots
-  are sorted by position first, so the same seed gives the same five. A new run (or `gs.Run.Seed`) removes the old ones.
-  A machine stands on the ground under its spot and faces the plaza. The town has no event spots, so tests get no machines
-  unless they place spots.
-- **The machine** (`AGSSlotMachine`, `Casino/`; `BP_GSSlotMachine` in `/Game/BanditBaller/Casino/`): a Blender placeholder
-  `SM_SlotMachine` (`Art/Blender/Casino.blend`, a new group file; 0.61 × 0.68 × 1.74 m, 276 triangles: House-red cabinet,
-  gold trim, three glowing reels, a glowing panel and buttons, a lever, a green neon topper), a 16 m green neon column
-  `SM_SlotBeacon` (20 triangles, scaled to 50 cm wide) with a turning gold coin `SM_SlotCoin` on top (140 triangles), a
-  green point light, and box collision that blocks pawns. Materials `MI_Slot_Cabinet`, `_Trim`, `_Dark`, `_Screen`, `_Reel`,
-  `_Neon` (instances of `M_LowPoly`). Each machine keeps its own three bet prices.
-- **Using one:** within `UseRadius` 2.5 m (and 2 m in height) "[E] Play the slot machine" shows low on the screen. The Use input
-  (`IA_Use`, E in `IMC_Default`, `AGSCharacter::UseAction` → `AGSPlayerController::TryUseSlotMachine`) opens it:
-  `AGSGameMode::OpenSlotMachine` records the machine on the PlayerState (`ActiveSlotMachine`) and pauses the game (the
-  level-up pause, `UpdateUpgradeChoicePause`, now also holds while a machine is open). E or Esc closes it; during a spin the
-  first press stops the reels at the result. It stays open for any number of spins. Death or a new run closes it.
-- **The screen** (`UGSSlotMachineWidget`, `UI/`, on screen from the start at Z 5, between the HUD and the choice screen; its
-  layout is built in C++): the machine, run cash, three reels, the last result and three bet buttons (price, odds: item /
-  cash / nothing and the rarity shares with the player's Luck). A bet the player can't afford is greyed out. A spin (a
-  button or 1 / 2 / 3) is paid and rolled at once; the reels spin `SpinDuration` 1.5 s in real time (stopping one by one)
-  and then show the result: $ $ $ cash, 7 7 7 a jackpot, a suit by the item's rarity (♣ ♦ ♥ ♠), a mix for nothing.
-- **A spin** (`AGSSlotMachine::Spin`; numbers in `DA_SlotMachineSettings` on BP_GSGameMode as `SlotMachineSettings`):
-  - The price comes from run cash (`TrySpendRunCash`; refused, nothing changes, if it can't); that bet's price on that
-    machine rises 20%, rounded to whole dollars (150 → 180 → 216).
-  - One roll for the outcome: cash back 18% (the bet × a random 1.25–2.5; one cash win in 20 a jackpot of ×5; paid with
-    `AddRunCash`), nothing 2% / 1% / 0.25% (low / mid / high), an item the rest.
-  - An item's rarity from the bet's weights (low 70 / 22 / 7 / 1, mid 35 / 40 / 20 / 5, high 0 / 0 / 80 / 20); Luck
-    multiplies Rare, Epic and Legendary by (1 + Luck), as on cards. Luck never changes the three chances above.
-  - The item (`AGSSlotMachine::PickItem`): every item of DA_ItemPool that `CanGrantItem` accepts at that rarity, equally
-    likely; on a Legendary, one time in four (`LegendaryOnlyChance`) a Legendary-only item (Second Wind). The run's first
-    item (`UGSItemComponent::GetRunGrants` 0) is a movement item (Dash or Extra Jump), even odds, at the rolled rarity.
-    Given with `GrantItem` (source "SlotMachine").
-  - Every roll is on the run stream. Logged as `[slots]` lines.
-- **Run stats and summary:** `UGSRunStats` counts slot spins, the cash they took, the cash they paid back and the items
-  (`RecordSlotSpin`; not replicated, `TODO(co-op)`), also in `gs.Run.Stats`. WBP_RunSummary has two new rows: **Items**
-  (`ItemsValue`: the items held at the end, "Dash x3, Leech x1", the total for whole units, else the grants) after
-  Weapons, and **Slot machines** (`SlotsValue`: "6 spins, $2,400 bet, $560 won", or "None") after Cash spent.
-- **Debug:** `gs.Slots.Show [0|1]` (a tall cylinder in the quarter's colour over each machine with its number, quarter and
-  prices; lists them with their distance) and `gs.Slots.Spin <low|mid|high> [N]` (spins at the nearest machine, any
-  distance, without the screen).
-- **Test** `Items.SlotMachine` (five checks, see `docs/reference/tests.md`). Measured: 5 machines on the test's 10 spots,
-  every quarter, the closest two 100 m apart, seed 7901 twice the same five (7902 different); run cash −$150 for the spin,
-  the low bet 150 → 180 → 216 with mid, high and the other machine unchanged; 4,000 spins per bet: low item 80.4% / cash
-  17.7% / nothing 1.90%, rarities 69.5 / 22.8 / 6.4 / 1.3; mid 81.8 / 17.2 / 0.93, 34.7 / 40.1 / 19.9 / 5.3; high 81.8 /
-  18.0 / 0.17, 0 / 0 / 81.5 / 18.5; five runs' first items all Dash or Extra Jump; Dash and Extra Jump at 12: 3,000 picks
-  and 40 real spins never gave them.
-- **Full suite** (`StartsWith:BanditBaller`): first run 99 of 101. Fixed, then 101 of 101 (405 s):
-  - `Camera.Presets`: since Prompt 72 an XP orb it picks up levels the player up and the pause stalled its game-time waits
-    (311 s of time-outs). It now sets XPGain 0 (it checks no XP).
-  - `Map.StartRunPortal`: since Prompt 77 the tests' `GetPlayerCash()` is run cash in a run (0 on arrival), so "cash kept
-    across the map change" compared run cash with the bank. It now reads the profile, as its label says.
-- **PIE check** (the Strip, god mode, seed 79079): `gs.Slots.Show` listed the five (Diamonds, Hearts, Clubs, Spades, the
-  plaza). From the plaza the green beacon showed over the roofs 109 m off; walking to Machine 2 (Hearts) showed the prompt;
-  E opened the screen and paused the game. With $6,000: the low bet gave the run's first item, Extra Jump (Common); the
-  middle an Epic Floating Shield (+2); the high an Epic Spiked Jacket; the prices became $180 / $480 / $1,200 and run cash
-  $4,450. E closed it (unpaused). The two shields then blocked a `gs.Damage.Self`; after death the summary read "Items:
-  Extra Jump x1, Floating Shield x2, Spiked Jacket x1" and "Slot machines: 3 spins, $1,550 bet, $0 won". Screenshots:
-  `Saved/Screenshots/Prompt79/SlotMachine.png` (the machine) and `SlotScreen.png` (its screen).
-- **Decided here, to confirm:**
-  - A spin is paid, rolled and given at once; the reels are only a show (closing mid-spin keeps the win). The game stays
-    paused while the screen is open, like a level-up; a machine can't be opened while a level-up offer is open.
-  - If no item can be given (every item at its limit), the spin pays a cash win instead (bet × 1.25–2.5).
-  - "The first item of a run" is the first item granted in the run from any source (`GetRunGrants`), so after a
-    `gs.Item.Grant` the slots roll normally.
-  - Slot cash won goes to run cash but not to "Cash earned" (kills and round bonuses only); the summary lists it apart.
-  - The machines face the plaza; the fifth may share a quarter with another (the plaza is not required); in the town
-    (no event spots) there are none.
-  - The screen's layout is built in C++ (no WBP_SlotMachine); the Use input is E only (no gamepad button yet).
-  - The beacon is a green neon column 16 m tall with a turning gold coin (green is no quarter's colour); the machine is
-    1.74 m tall with its topper.
 
 ### Prompt 80 — Wall Kick
 A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so the slot machines give it.
@@ -319,3 +243,15 @@ A new movement item, built like the items of Prompt 78 and in DA_ItemPool, so th
   - Flying mode for the run, so the existing anim instances play the run cycle without an animation change; the lean
     tilts the whole mesh at the feet.
   - The push-off uses the wall kick's puff and sound.
+
+### Prompt 81b — Wall run tilt
+The user saw the body tilt the wrong way during a wall run: the head into the wall and the feet away from it.
+- `AGSCharacter::TickWallRunLean` now tilts the mesh the other way and about the capsule's centre instead of the feet: the
+  body's up turns toward the wall's normal (away from the wall), and the mesh's place (ACharacter's `BaseTranslationOffset`,
+  which follows crouching) turns with it, so the feet swing in toward the wall and the head leans out. 20° as before
+  (`WallRunLeanAngle`), eased in and out at 120°/s; upright again (place and rotation) after the run.
+- **Tests run:** Movement (3): all pass (no test checks the tilt).
+- **PIE check** (the Strip, the Diamonds corner tower's plaza face, a Legendary Wall Run): mid-run, the feet were at the
+  wall and the head leaned out (the wall on the left of the camera). Screenshot: `Saved/Screenshots/Prompt81/WallRunTilt.png`.
+- **Decided here, to confirm:** the pivot is the capsule's centre, so at 20° the feet come about 30 cm toward the wall
+  (still clear of it: the capsule's side runs 0–60 cm off the wall).
