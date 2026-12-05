@@ -38,7 +38,8 @@ int32 UGSGameplayAbility_Dash::GetUsedCharges(const FGameplayAbilityActorInfo* A
 
 int32 UGSGameplayAbility_Dash::GetMaxCharges(const FGameplayAbilityActorInfo* ActorInfo) const
 {
-	const int32 BaseCharges = Settings ? FMath::Max(Settings->MaxCharges, 1) : 1;
+	// 0 is allowed (Prompt 61d): the dash is earned through the Dash Charge upgrade.
+	const int32 BaseCharges = Settings ? FMath::Max(Settings->MaxCharges, 0) : 0;
 
 	// Read live (no cached value), so a Dash Charge pick or a new run's reset counts from the next check on.
 	const UAbilitySystemComponent* ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
@@ -86,7 +87,13 @@ bool UGSGameplayAbility_Dash::CheckCooldown(const FGameplayAbilitySpecHandle Han
 bool UGSGameplayAbility_Dash::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
-	if (!Settings || !Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	// No dash yet (no charge at all): refuse before anything else, so no cooldown or failure tags are reported and nothing
+	// plays. A player who has the dash but used every charge goes through the usual cooldown check below.
+	if (!Settings || GetMaxCharges(ActorInfo) <= 0)
+	{
+		return false;
+	}
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
 	{
 		return false;
 	}

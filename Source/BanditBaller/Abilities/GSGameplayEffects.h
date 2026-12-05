@@ -66,7 +66,7 @@ public:
 
 /**
  * Level-up reward (GE_LevelUp_MaxHealth derives from this). Infinite, stacks by target without limit; each stack adds
- * the modifier magnitude (default +10, edit it on the asset) to MaxHealth. UGSProgressionComponent adds one stack per
+ * the modifier magnitude (default +2 since Prompt 72, was +10; edit it on the asset) to MaxHealth. UGSProgressionComponent adds one stack per
  * level-up through UGSLevelRewards and removes all stacks when progression resets.
  */
 UCLASS()
@@ -98,6 +98,10 @@ public:
 
 	/** True if a modifier reads Data.UpgradeMultiplier: the upgrade's values are fractions of the base (0.1 = +10%). */
 	bool IsPercentUpgrade() const;
+
+	/** Prompt 74: each pick also heals the owner by the pick's value (Max Health: the new health comes filled). */
+	UPROPERTY(EditDefaultsOnly, Category = "Upgrade")
+	bool bHealsByPickValue = false;
 
 protected:
 	/** Adds a Multiply (Additive) modifier on Attribute from SetByCaller Data.UpgradeMultiplier (1 + total value). */
@@ -354,6 +358,68 @@ public:
 	UGSUpgradeEffect_LoadedDice(const FObjectInitializer& ObjectInitializer);
 };
 
+// --- Prompt 74: the number cards ---
+
+/** +7% XPGain per Common pick (GE_Upgrade_XPGain); orbs' XP x XPGain at pickup. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_XPGain : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_XPGain(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +15 MaxHealth per Common pick (GE_Upgrade_MaxHealth); each pick also heals what it added (bHealsByPickValue). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_MaxHealth : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_MaxHealth(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +0.3 HealthRegen (health a second) per Common pick (GE_Upgrade_Regen). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Regen : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Regen(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Armor = 1 - the product of (1 - each pick) (GE_Upgrade_Armor; DA_Upgrade_Armor multiplies its picks): 5% per Common pick. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Armor : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Armor(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +0.05 Luck per Common pick (GE_Upgrade_Luck); card rarity weights above Common and the Legendary ability chance x (1 + Luck). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Luck : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Luck(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +10% KillCashMultiplier per Common pick (GE_Upgrade_StickyFingers): cash from kills, not the round bonus. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_StickyFingers : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_StickyFingers(const FObjectInitializer& ObjectInitializer);
+};
+
 /**
  * Instant: adds the target's own HealthOnKill to its Health (captured live, not snapshotted). AGSGameMode applies it to
  * the killer for each enemy kill (Leech). Health's clamp keeps it at or below MaxHealth.
@@ -411,4 +477,86 @@ class BANDITBALLER_API UGSSafeZoneEffect : public UGameplayEffect
 
 public:
 	UGSSafeZoneEffect(const FObjectInitializer& ObjectInitializer);
+};
+
+// --- Prompt 75: the stats that reach every weapon ---
+
+/** +0.1 ProjectileCount per Common pick (GE_Upgrade_ProjectileCount): +10% chance of one extra projectile per attack. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_ProjectileCount : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_ProjectileCount(const FObjectInitializer& ObjectInitializer);
+};
+
+/** +8% Size per Common pick (GE_Upgrade_Size): blasts, rings, patches and how wide cards, coins and tomahawks hit. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Size : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Size(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Prompt 76: +0.1 RaiseTheStakes per Common pick (GE_Upgrade_RaiseTheStakes): rounds that start after it bring more guards. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_RaiseTheStakes : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_RaiseTheStakes(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Prompt 78, the Spiked Jacket item: +15 SpikedJacket per Common grant (GE_Upgrade_SpikedJacket). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_SpikedJacket : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_SpikedJacket(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Prompt 80, the Wall Kick item: +1 WallKicks per Common grant (GE_Upgrade_WallKick); whole units. */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_WallKick : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_WallKick(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Prompt 81, the Wall Run item: +0.5 s WallRunTime per Common grant, and (Prompt 81d) +1 WallRuns per grant (GE_Upgrade_WallRun). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_WallRun : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_WallRun(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Prompt 82, the Momentum item: +0.02 Momentum (+2% damage per m/s over running speed) per Common grant (GE_Upgrade_Momentum). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Momentum : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Momentum(const FObjectInitializer& ObjectInitializer);
+};
+
+/** Prompt 83, the Trample item (Legendary only): +30 Trample (damage per enemy run through) per grant (GE_Upgrade_Trample). */
+UCLASS()
+class BANDITBALLER_API UGSUpgradeEffect_Trample : public UGSUpgradeEffect
+{
+	GENERATED_BODY()
+
+public:
+	UGSUpgradeEffect_Trample(const FObjectInitializer& ObjectInitializer);
 };

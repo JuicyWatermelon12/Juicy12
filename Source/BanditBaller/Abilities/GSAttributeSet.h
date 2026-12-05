@@ -283,6 +283,117 @@ public:
 	FGameplayAttributeData TomahawkPower;
 	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, TomahawkPower)
 
+	/**
+	 * Prompt 74 (Regen): health healed per second during a run, never while dead (AGSGameMode's regen timer, in steps of
+	 * DA_CombatSettings RegenInterval). Default 0, clamped to >= 0. TODO(co-op): not replicated (single-player first).
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData HealthRegen;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, HealthRegen)
+
+	/**
+	 * Prompt 74 (Armor): the share of a hit that never reaches Health, 0..MaxArmor. It is applied after a Floating Shield
+	 * and before Second Wind. Picks multiply (UGSUpgradeData::bPicksMultiply: two 5% picks leave 0.95 x 0.95 of a hit, so
+	 * this is 0.0975), so it never reaches 1. Default 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Armor;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Armor)
+
+	/**
+	 * Prompt 74 (Luck): the Rare, Epic and Legendary rarity weights and the Legendary ability chance of every card roll are
+	 * multiplied by 1 + Luck (UGSUpgradePool). It never changes whether a bet wins. Default 0, clamped to >= 0.
+	 * TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Luck;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Luck)
+
+	/**
+	 * Prompt 74 (Sticky Fingers): cash from kills x this (the round bonus isn't); the fractions carry over between kills
+	 * (AGSPlayerState::TakeKillCashBonus). Default 1, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData KillCashMultiplier;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, KillCashMultiplier)
+
+	/**
+	 * Prompt 75 (Projectile Count): extra projectiles per attack (GSCombat::RollExtraProjectiles): the whole part is
+	 * certain, the fraction a chance (0.1 = 10% for one extra). The gun, Floating Gun, Razor Cards, Lucky Coin, Tomahawk,
+	 * Dynamite and Molotov; not Barbed Wire. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData ProjectileCount;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, ProjectileCount)
+
+	/**
+	 * Prompt 75 (Size): x the radius of the player's blasts (Dynamite, Powder Keg), the Barbed Wire ring and the Molotov
+	 * patch, and how wide cards, coins and tomahawks hit (and look). Bullets don't change. Default 1, clamped to >= 0.01.
+	 * TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Size;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Size)
+
+	/**
+	 * Prompt 76 (Raise the Stakes): extra guards as a share of a round's crowd (0.1 = +10%). A round's light guards are
+	 * its CopsByRound count x (1 + this) when it starts (UGSWaveDirector); rounds already open keep their size. Default 0,
+	 * clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData RaiseTheStakes;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, RaiseTheStakes)
+
+	/**
+	 * Prompt 78 (the Spiked Jacket item): damage an enemy takes when its hit costs the player Health (x the player's Damage;
+	 * AGSGameMode::TriggerSpikedJacket). Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData SpikedJacket;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, SpikedJacket)
+
+	/**
+	 * Prompt 80 (the Wall Kick item): wall kicks per jump (AGSCharacter::TryWallKick: in the air, a steep wall in reach, the
+	 * jump input kicks off it). Kicks reset on landing. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Movement")
+	FGameplayAttributeData WallKicks;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallKicks)
+
+	/**
+	 * Prompt 81 (the Wall Run item): seconds of wall run on top of DA_PlayerMovementSettings.WallRunBaseTime (+0.5 per Common
+	 * grant, so one grant runs 1.5 s). 0 = no wall run. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Movement")
+	FGameplayAttributeData WallRunTime;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallRunTime)
+
+	/**
+	 * Prompt 81d (the Wall Run item): wall runs per jump, one per Wall Run grant (GE_Upgrade_WallRun's picks); landing
+	 * gives them back. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Movement")
+	FGameplayAttributeData WallRuns;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, WallRuns)
+
+	/**
+	 * Prompt 82 (the Momentum item): extra damage per 1 m/s the player moves faster than their MoveSpeed (0.02 = +2% per
+	 * m/s per Common grant), read at each hit (GSCombat::GetMomentumMultiplier). Default 0, clamped to >= 0.
+	 * TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Momentum;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Momentum)
+
+	/**
+	 * Prompt 83 (the Trample item, Legendary only): damage (x the player's Damage) each enemy the player runs through at
+	 * DA_CrowdSettings.TrampleSpeedScale x running speed or more takes; light guards are also knocked down
+	 * (UGSCrowdSubsystem::UpdateTrample). +30 per grant. Default 0, clamped to >= 0. TODO(co-op): not replicated.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Combat")
+	FGameplayAttributeData Trample;
+	ATTRIBUTE_ACCESSORS_BASIC(UGSAttributeSet, Trample)
+
 	/** Meta attribute: damage to apply this execution. Server-only, never replicated; converted to Health loss. */
 	UPROPERTY(BlueprintReadOnly, Category = "Attributes|Meta")
 	FGameplayAttributeData IncomingDamage;
@@ -294,8 +405,14 @@ public:
 	/** Lowest MagazineSizeMultiplier allowed (a magazine keeps at least one round). */
 	static constexpr float MinMagazineSizeMultiplier = 0.1f;
 
+	/** Highest Armor allowed (a hit always does something; picks multiply, so they never reach it anyway). */
+	static constexpr float MaxArmor = 0.99f;
+
 	/** Server: who dealt the most recent damage (effect causer, else instigator). Used to report killers. */
 	AActor* GetLastDamageInstigator() const { return LastDamageInstigator.Get(); }
+
+	/** The attacking player's controller of a damage effect: the causer's (a pawn) first, then the instigator's. */
+	static class AGSPlayerController* FindAttackerController(const struct FGameplayEffectContextHandle& Context);
 
 protected:
 	TWeakObjectPtr<AActor> LastDamageInstigator;

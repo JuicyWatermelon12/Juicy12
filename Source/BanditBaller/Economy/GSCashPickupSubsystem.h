@@ -39,6 +39,20 @@ public:
 	/** Server: drop one XP orb worth XPValue near Origin. Returns the orb (nullptr if nothing dropped). */
 	AGSCashPickup* SpawnXPDrop(const UGSCashSettings* Settings, const FVector& Origin, int32 XPValue);
 
+	/**
+	 * Prompt 61g, drops in bulk (light cops): add Value of Kind (cash or XP) to the nearest pile of that kind and round
+	 * within MergeRadius that is on the ground; otherwise start a new pile (one pickup, no expiry, the coin / orb look);
+	 * with MaxPiles of that kind already out, add it to the nearest pile of that kind whatever its distance or state.
+	 * Nothing is lost. Returns the pile.
+	 */
+	AGSCashPickup* AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale,
+		float MaxMergeHeight = 220.f);
+
+	/** Piles of Kind on the ground or flying in (tests). */
+	int32 GetNumPiles(EGSPickupKind Kind) const;
+	/** The value of every active pile of Kind (tests). */
+	int64 GetPileValue(EGSPickupKind Kind) const;
+
 	/** Server: drop one health orb (worth the settings' HealthOrbHealAmount) near Origin. Returns the orb. */
 	AGSCashPickup* SpawnHealthDrop(const UGSCashSettings* Settings, const FVector& Origin);
 

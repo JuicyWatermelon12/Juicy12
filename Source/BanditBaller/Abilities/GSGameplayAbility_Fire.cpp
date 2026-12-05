@@ -1,10 +1,13 @@
 // BanditBaller
 
 #include "GSGameplayAbility_Fire.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
 #include "DrawDebugHelpers.h"
+#include "GSCombatSettings.h"
+#include "GSGameMode.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
 #include "GameplayEffect.h"
@@ -12,7 +15,10 @@
 #include "GSAttributeSet.h"
 #include "GSCharacter.h"
 #include "GSCriticalHit.h"
+#include "GSCrowdSubsystem.h"
+#include "GSTarget.h"
 #include "GSGameplayTags.h"
+#include "GSMovementSettings.h"
 #include "GSWeapon.h"
 #include "GSWeaponComponent.h"
 #include "GSWeaponData.h"
@@ -240,10 +246,37 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 
 	FCollisionQueryParams Query = Params;
 	const int32 MaxTargets = 1 + FMath::Max(Pierce, 0);
+	UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(World);
+	TArray<int32> CopsHit;
 	for (int32 Guard = 0; Guard < 256; ++Guard)
 	{
 		FHitResult Hit;
-		if (!World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query))
+		const bool bLineHit = World->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query);
+
+		// Prompt 61g: a light cop (no collision; the crowd's capsules) entered before the line's next hit comes first, and
+		// uses one Pierce like any enemy.
+		FGSCrowdQueryHit CopHit;
+		const FVector LineEnd = bLineHit ? FVector(Hit.ImpactPoint) : End;
+		if (Crowd && Crowd->TraceCops(Start, LineEnd, 0.f, &CopsHit, CopHit))
+		{
+			CopsHit.Add(CopHit.Id);
+			FHitResult CopResult;
+			CopResult.bBlockingHit = true;
+			CopResult.Location = CopResult.ImpactPoint = CopHit.Location;
+			CopResult.ImpactNormal = CopResult.Normal = -(End - Start).GetSafeNormal();
+			CopResult.TraceStart = Start;
+			CopResult.TraceEnd = End;
+			CopResult.Distance = CopHit.Distance;
+			Result.TargetHits.Add(CopResult);
+			Result.TargetCrowdIds.Add(CopHit.Id);
+			Result.End = CopHit.Location;
+			if (Result.TargetHits.Num() >= MaxTargets)
+			{
+				return Result;
+			}
+			continue;
+		}
+		if (!bLineHit)
 		{
 			return Result; // nothing more on the line: the shot runs to End
 		}
@@ -264,6 +297,7 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 			continue;
 		}
 		Result.TargetHits.Add(Hit);
+		Result.TargetCrowdIds.Add(INDEX_NONE);
 		Result.End = Hit.ImpactPoint;
 		if (Result.TargetHits.Num() >= MaxTargets)
 		{
@@ -273,8 +307,13 @@ FGSShotTrace UGSGameplayAbility_Fire::TraceShot(const UWorld* World, const FVect
 	return Result;
 }
 
+int32 UGSGameplayAbility_Fire::ShotsAlongCrosshair = 0;
+int32 UGSGameplayAbility_Fire::ExtraBullets = 0;
+bool UGSGameplayAbility_Fire::bLastShotAlongCrosshair = false;
+
 void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInfo, const UGSWeaponData& WeaponData)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Gun); // Prompt 61i: gs.Crowd.Stats
 	AGSCharacter* Character = GetGSCharacter(ActorInfo);
 	UGSWeaponComponent* Weapons = GetWeaponComponent(ActorInfo);
 	AGSWeapon* Weapon = Weapons ? Weapons->GetCurrentWeapon() : nullptr;
@@ -295,11 +334,21 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 
 	const float SpreadDegrees = Character->IsAiming() ? WeaponData.ADSSpread : WeaponData.HipSpread;
 	// Not on the run stream (UGSRunRandom): spread is rolled wherever the shot is predicted, including clients.
-	const FVector AimDirection = FMath::VRandCone(ViewRotation.Vector(), FMath::DegreesToRadians(SpreadDegrees));
+	const FVector CenterDirection = ViewRotation.Vector();
+	const FVector AimDirection = FMath::VRandCone(CenterDirection, FMath::DegreesToRadians(SpreadDegrees));
+
+	// The spread cone starts at most the pre-61b arm behind the player (Prompt 61b), so the same spread angle covers the
+	// same patch at a target from every camera preset. With the camera that close or closer, this is the camera itself,
+	// as before.
+	const float PawnDistanceOnCenter = FVector::DotProduct(Character->GetActorLocation() - ViewLocation, CenterDirection);
+	const UGSMovementSettings* CameraSettings = Character->GetMovementSettings();
+	const float ApexLimit = CameraSettings ? (Character->IsAiming() ? CameraSettings->AimSpreadApexDistance : CameraSettings->HipSpreadApexDistance) : TNumericLimits<float>::Max();
+	const float ApexBehindPawn = FMath::Clamp(PawnDistanceOnCenter, 0.f, ApexLimit);
+	const FVector SpreadApex = ViewLocation + CenterDirection * (FMath::Max(PawnDistanceOnCenter, 0.f) - ApexBehindPawn);
 
 	// Start the camera trace level with the pawn so objects between camera and pawn are ignored.
-	const float PawnDistanceAlongRay = FVector::DotProduct(Character->GetActorLocation() - ViewLocation, AimDirection);
-	const FVector CameraTraceStart = ViewLocation + AimDirection * FMath::Max(PawnDistanceAlongRay, 0.f);
+	const float PawnDistanceAlongRay = FVector::DotProduct(Character->GetActorLocation() - SpreadApex, AimDirection);
+	const FVector CameraTraceStart = SpreadApex + AimDirection * FMath::Max(PawnDistanceAlongRay, 0.f);
 	const FVector CameraTraceEnd = CameraTraceStart + AimDirection * WeaponData.Range;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSWeaponFire), false);
@@ -309,7 +358,16 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 
 	FHitResult CameraHit;
 	World->LineTraceSingleByChannel(CameraHit, CameraTraceStart, CameraTraceEnd, ECC_Visibility, Params);
-	const FVector AimPoint = CameraHit.bBlockingHit ? CameraHit.ImpactPoint : CameraTraceEnd;
+	FVector AimPoint = CameraHit.bBlockingHit ? FVector(CameraHit.ImpactPoint) : CameraTraceEnd;
+	// Prompt 61g: a light cop under the crosshair (nearer than what the ray hit) is the aim point too.
+	if (UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(World))
+	{
+		FGSCrowdQueryHit CopHit;
+		if (Crowd->TraceCops(CameraTraceStart, AimPoint, 0.f, nullptr, CopHit))
+		{
+			AimPoint = CopHit.Location;
+		}
+	}
 
 	// 2) Muzzle -> aim point. Without Pierce the trace ends just past the aim point (as it always has); with Pierce it
 	//    runs on to the weapon's range, through up to Pierce targets, and stops at walls.
@@ -319,7 +377,32 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 	const int32 Pierce = SourceASC ? FMath::Max(0, FMath::RoundToInt(SourceASC->GetNumericAttribute(UGSAttributeSet::GetPierceAttribute()))) : 0;
 	const FVector MuzzleTraceEnd = Pierce > 0 ? Muzzle + ShotDirection * WeaponData.Range : AimPoint + ShotDirection * 10.f;
 
-	const FGSShotTrace Shot = TraceShot(World, Muzzle, MuzzleTraceEnd, Pierce, Params);
+	FGSShotTrace Shot = TraceShot(World, Muzzle, MuzzleTraceEnd, Pierce, Params);
+
+	// 2b) Prompt 61b: from a camera far behind and above the player, the muzzle's line to the aim point can clip a
+	//     corner or the top of cover that the crosshair's ray clears (the camera sees past it, the gun doesn't). The
+	//     shot then flies along the crosshair's own ray, from where it passes the player, which is clear up to the aim
+	//     point by construction. Only when the gun can reach that point (nothing between the muzzle and it), so a gun
+	//     that is really behind a wall still hits the wall.
+	bool bAlongCrosshair = false;
+	const float AimDistanceFromMuzzle = FVector::Dist(Muzzle, AimPoint);
+	if (Shot.BlockingHit.bBlockingHit && Shot.BlockingHit.Distance < AimDistanceFromMuzzle - 25.f && Shot.TargetHits.Num() == 0)
+	{
+		FHitResult ToRayStart;
+		if (!World->LineTraceSingleByChannel(ToRayStart, Muzzle, CameraTraceStart, ECC_Visibility, Params))
+		{
+			if (bDebug)
+			{
+				UE_LOG(LogBanditBaller, Log, TEXT("[shot] the muzzle's line was blocked by %s %.0f cm out (aim point %.0f cm); fired along the crosshair's ray"),
+					*GetNameSafe(Shot.BlockingHit.GetActor()), Shot.BlockingHit.Distance, AimDistanceFromMuzzle);
+			}
+			const FVector RayEnd = Pierce > 0 ? CameraTraceStart + AimDirection * WeaponData.Range : AimPoint + AimDirection * 10.f;
+			Shot = TraceShot(World, CameraTraceStart, RayEnd, Pierce, Params);
+			bAlongCrosshair = true;
+		}
+	}
+	bLastShotAlongCrosshair = bAlongCrosshair;
+	ShotsAlongCrosshair += bAlongCrosshair ? 1 : 0;
 
 	// 3) Authority: ammo once per shot, then full damage to every target hit, each with its own crit roll (run stream;
 	//    Loaded Dice) and its own damage spec (so its own damage number at its own impact point).
@@ -328,41 +411,47 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 	if (bAuthority)
 	{
 		Weapons->ConsumeAmmo();
-
-		for (int32 Index = 0; Index < Shot.TargetHits.Num(); ++Index)
+		if (AGSGameMode* ShotGameMode = World->GetAuthGameMode<AGSGameMode>())
 		{
-			const FHitResult& Hit = Shot.TargetHits[Index];
-			UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Hit.GetActor());
-			if (!SourceASC || !TargetASC || !DamageEffectClass)
-			{
-				if (TargetASC && !DamageEffectClass)
-				{
-					UE_LOG(LogBanditBaller, Warning, TEXT("%s has no DamageEffectClass; hit on %s did nothing."), *GetNameSafe(this), *GetNameSafe(Hit.GetActor()));
-				}
-				continue;
-			}
+			ShotGameMode->NotifyGunFired(Character); // Prompt 86: a bookie bet hears the gun (Hands off)
+		}
 
-			const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
-			const float DamageMultiplier = SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute());
-			AppliedDamage[Index] = WeaponData.Damage * DamageMultiplier * Crit.DamageMultiplier;
+		ApplyShotDamage(World, WeaponData, Shot, Pierce, AppliedDamage);
 
-			FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(DamageEffectClass, GetAbilityLevel());
-			if (SpecHandle.IsValid())
+		// Prompt 75 (Projectile Count): extra bullets in the same shot, fanned out by DA_CombatSettings
+		// ExtraBulletSpread (alternating sides), each its own trace and its own damage; no extra ammo, no extra recoil.
+		const int32 Extra = GSCombat::RollExtraProjectiles(SourceASC);
+		const UGSCombatSettings* Combat = GetDefault<UGSCombatSettings>();
+		if (const AGSGameMode* GameMode = World->GetAuthGameMode<AGSGameMode>())
+		{
+			Combat = GameMode->GetCombatSettings() ? GameMode->GetCombatSettings() : Combat;
+		}
+		for (int32 Bullet = 1; Bullet <= Extra; ++Bullet)
+		{
+			const float Side = (Bullet % 2 == 1) ? 1.f : -1.f;
+			const float Yaw = Side * Combat->ExtraBulletSpread * ((Bullet + 1) / 2);
+			const FVector Direction = FRotator(0.f, Yaw, 0.f).RotateVector(ShotDirection);
+			const FGSShotTrace ExtraShot = TraceShot(World, Muzzle, Muzzle + Direction * WeaponData.Range, Pierce, Params);
+			TArray<float> ExtraApplied;
+			ApplyShotDamage(World, WeaponData, ExtraShot, Pierce, ExtraApplied);
+			if (WeaponData.ImpactEffect)
 			{
-				SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, AppliedDamage[Index]);
-				SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_Gun); // run stats by source
-				if (Crit.bCritical)
+				for (const FHitResult& Hit : ExtraShot.TargetHits)
 				{
-					SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel()); // 1 crit, 2 triple
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, WeaponData.ImpactEffect, Hit.ImpactPoint, Hit.ImpactNormal.Rotation());
 				}
-				SpecHandle.Data->GetContext().AddHitResult(Hit);
-				SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
 			}
+			if (bDebug)
+			{
+				DrawDebugLine(World, Muzzle, ExtraShot.End, FColor::Orange, false, GSWeaponDebug::DrawDuration, 0, 1.f);
+			}
+			++ExtraBullets;
 		}
 	}
 
 	// 4) Cosmetics (placeholders; null assets are skipped): an impact at every target hit and at the wall that stopped
 	//    the shot. The shot's line (debug draw; a tracer later) runs to the last thing hit.
+	Character->NotifyShotFired(); // Prompt 66g: the fire kick (TODO(co-op): local only)
 	if (WeaponData.MuzzleEffect)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, WeaponData.MuzzleEffect, Muzzle, ShotDirection.Rotation());
@@ -410,6 +499,68 @@ void UGSGameplayAbility_Fire::FireShot(const FGameplayAbilityActorInfo* ActorInf
 		ApplyRecoil(ActorInfo, WeaponData);
 	}
 }
+
+void UGSGameplayAbility_Fire::ApplyShotDamage(UWorld* World, const UGSWeaponData& WeaponData, const FGSShotTrace& Shot, int32 Pierce,
+	TArray<float>& AppliedDamage)
+{
+	// Full damage to every target the shot hit, each with its own crit roll (run stream; Loaded Dice) and its own damage
+	// spec (so its own damage number at its own impact point). Authority only.
+	UAbilitySystemComponent* SourceASC = GetAbilitySystemComponentFromActorInfo();
+	AppliedDamage.Init(0.f, Shot.TargetHits.Num());
+	for (int32 Index = 0; Index < Shot.TargetHits.Num(); ++Index)
+	{
+		const FHitResult& Hit = Shot.TargetHits[Index];
+		if (Shot.TargetCrowdIds.IsValidIndex(Index) && Shot.TargetCrowdIds[Index] != INDEX_NONE)
+		{
+			// A light cop: the same numbers through the crowd's damage function (Prompt 61g).
+			if (SourceASC)
+			{
+				const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+				AppliedDamage[Index] = WeaponData.Damage * SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()) * Crit.DamageMultiplier;
+				FGSTargetHit TargetHit;
+				TargetHit.SourceASC = SourceASC;
+				TargetHit.Amount = AppliedDamage[Index];
+				TargetHit.CritLevel = Crit.GetLevel();
+				TargetHit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+				TargetHit.HitResult = &Hit;
+				GSTargets::DamageTarget(World, FGSTarget::FromCrowd(Shot.TargetCrowdIds[Index]), TargetHit);
+			}
+			continue;
+		}
+		UAbilitySystemComponent* TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Hit.GetActor());
+		if (!SourceASC || !TargetASC || !DamageEffectClass)
+		{
+			if (TargetASC && !DamageEffectClass)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("%s has no DamageEffectClass; hit on %s did nothing."), *GetNameSafe(this), *GetNameSafe(Hit.GetActor()));
+			}
+			continue;
+		}
+
+		const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+		const float DamageMultiplier = SourceASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute());
+		AppliedDamage[Index] = WeaponData.Damage * DamageMultiplier * Crit.DamageMultiplier;
+
+		FGameplayEffectSpecHandle SpecHandle = MakeOutgoingGameplayEffectSpec(DamageEffectClass, GetAbilityLevel());
+		if (SpecHandle.IsValid())
+		{
+			SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, AppliedDamage[Index]);
+			SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_Gun); // run stats by source
+			if (Index < Pierce)
+			{
+				// Prompt 62: the shot still has Pierce left here, so it passes through a riot shield into the body.
+				SpecHandle.Data->AddDynamicAssetTag(GSGameplayTags::Damage_PiercesTarget);
+			}
+			if (Crit.bCritical)
+			{
+				SpecHandle.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel()); // 1 crit, 2 triple
+			}
+			SpecHandle.Data->GetContext().AddHitResult(Hit);
+			SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
+		}
+	}
+}
+
 
 void UGSGameplayAbility_Fire::ApplyRecoil(const FGameplayAbilityActorInfo* ActorInfo, const UGSWeaponData& WeaponData) const
 {

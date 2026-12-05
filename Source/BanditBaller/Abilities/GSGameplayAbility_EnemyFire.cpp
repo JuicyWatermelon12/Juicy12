@@ -16,6 +16,15 @@
 #include "GSWeaponData.h"
 #include "GSWeaponDebug.h"
 #include "BanditBaller.h"
+#include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	/** Prompt 66: aim-telegraph sounds played (the Drone's beep), for tests (name unique to this file: the unity build). */
+	int32 GSEnemyFireBeeps = 0;
+}
+
+int32 UGSGameplayAbility_EnemyFire::GetBeepsPlayed() { return GSEnemyFireBeeps; }
 
 UGSGameplayAbility_EnemyFire::UGSGameplayAbility_EnemyFire()
 {
@@ -39,6 +48,12 @@ void UGSGameplayAbility_EnemyFire::ActivateAbility(const FGameplayAbilitySpecHan
 	FaceTarget(*Enemy);
 	Enemy->SetTelegraphing(true);
 	ShotsRemaining = Data->BurstCount;
+	// Prompt 66: the Drone beeps as its light starts flashing: the sign it has targeted the player.
+	if (Data->AimTelegraphSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(Enemy, Data->AimTelegraphSound, Enemy->GetActorLocation());
+		++GSEnemyFireBeeps;
+	}
 
 	UAbilityTask_WaitDelay* Aim = UAbilityTask_WaitDelay::WaitDelay(this, Data->AimTelegraphTime);
 	Aim->OnFinish.AddDynamic(this, &UGSGameplayAbility_EnemyFire::OnAimFinished);

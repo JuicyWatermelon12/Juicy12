@@ -28,13 +28,12 @@ struct FGSUpgradeChoice
  * rarity weights per category, how much bigger a rarer pick is, how many choices an offer has and how many rerolls a
  * run starts with.
  *
- * An offer rolls ChoicesPerOffer cards, one at a time, each with a different upgrade (M2c):
- * 1. Roll LegendaryAbilityChance. On a hit the card is a Legendary ability (by AppearanceWeight) not yet in the offer.
- * 2. Otherwise pick a stat boost, ability or weapon not yet in the offer, by AppearanceWeight, then roll its rarity with
- *    its category's weights. A whole-unit upgrade has no Rare: a Rare roll counts as Common.
- * There are no pick caps. A weapon the player doesn't own is only offered while they own fewer than MaxWeapons
- * weapons. A hit with no Legendary ability left falls back to step 2 (and step 2 with nothing left falls back to a
- * Legendary ability). With nothing available at all the offer is shorter. The first offer of a run has a weapon card.
+ * An offer rolls ChoicesPerOffer cards, one at a time, each with a different upgrade (M2c): an upgrade not yet in the
+ * offer by AppearanceWeight, then its rarity from its category's weights (a whole-unit upgrade has no Rare: a Rare roll
+ * counts as Common). There are no pick caps. A weapon the player doesn't own is only offered while they own fewer than
+ * MaxWeapons weapons. With nothing available the offer is shorter. The first offer of a run has a weapon card.
+ * Prompt 78: items (Category Item) are never offered, even if listed here; the Legendary ability roll is gone.
+ * The rarity multipliers here are also the items' (GetItemValue).
  */
 UCLASS(BlueprintType, Const)
 class BANDITBALLER_API UGSUpgradePool : public UPrimaryDataAsset
@@ -48,9 +47,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pool")
 	TArray<TObjectPtr<UGSUpgradeData>> Upgrades;
 
-	/** Chance per card (0..1) to be a Legendary ability instead (placeholder 0.008, about the Legendary rate 1 / 127). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll", meta = (ClampMin = "0", ClampMax = "1"))
-	float LegendaryAbilityChance = 0.008f;
 
 	/** Rarity weights of a Stat Boost card (placeholders: Common 100, Rare 20, Epic 6, Legendary 1). 0 = never. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll")
@@ -83,6 +79,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pool", meta = (ClampMin = "0"))
 	int32 RerollsPerRun = 3;
 
+	/** Prompt 73: one more reroll on reaching every Nth level (10, 20, 30, ...). 0 = none. No limit on how many are held. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pool", meta = (ClampMin = "0"))
+	int32 RerollEveryLevels = 10;
+
+	/** Prompt 73: banishes per run (a banished upgrade is offered no more that run). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pool", meta = (ClampMin = "0"))
+	int32 BanishesPerRun = 3;
+
 	/**
 	 * Most different weapons a run holds (the HUD shows this many weapon slots). A weapon the player doesn't own is only
 	 * offered while they own fewer; owned weapons can always be offered, as upgrades. The rifle and pistol don't count.
@@ -112,8 +116,14 @@ public:
 	EGSUpgradeRarity ResolveRarity(const UGSUpgradeData* Upgrade, EGSUpgradeRarity Rarity) const;
 
 	/**
+	 * Prompt 78: the value of one grant of Item at Rarity, from the same multipliers as cards: Legendary-only items
+	 * BaseValue at Legendary (0 otherwise: refused); whole units BaseValue x +1 / +1 / +2 / +3 (a Rare one counts as
+	 * Common); otherwise BaseValue x RarityValueMultipliers[Rarity].
+	 */
+	float GetItemValue(const UGSUpgradeData* Item, EGSUpgradeRarity Rarity) const;
+
+	/**
 	 * The value of one pick of Upgrade at Rarity when the player already has PicksBefore picks of it:
-	 * - Legendary ability: BaseValue (one charge), whatever the rarity;
 	 * - whole units: BaseValue x WholeUnitValues[Rarity];
 	 * - weapon: BaseValue x (multiplier - 1) for the first WeaponGivingPicks picks (they give the weapon), else
 	 *   BaseValue x multiplier;
@@ -128,14 +138,36 @@ public:
 	 * rarity rolled as usual) at a random position, if any weapon may be offered. Pure apart from Stream: the run
 	 * stream for real offers, a private stream for simulations.
 	 */
-	TArray<FGSUpgradeChoice> RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard = false) const;
+	TArray<FGSUpgradeChoice> RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard = false,
+		const TSet<const UGSUpgradeData*>* Excluded = nullptr, float Luck = 0.f) const;
 
-	/** Roll a rarity for Category's weights (Common if every weight is 0). */
-	EGSUpgradeRarity RollRarity(FRandomStream& Stream, EGSUpgradeCategory Category) const;
+	/**
+	 * Prompt 73: roll one card (Banish's replacement) from the upgrades that could be offered now, leaving out Excluded
+	 * (the banished ones and the offer's other cards). bWeaponOnly: a weapon card (the first offer's); with no weapon
+	 * left it rolls a card as usual. False if nothing is left.
+	 */
+	bool RollCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>& Excluded,
+		bool bWeaponOnly, FGSUpgradeChoice& OutCard, float Luck = 0.f) const;
+
+	/** How many different upgrades an offer could hold now (weapon slots respected), leaving out Excluded. */
+	int32 CountOfferable(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded = nullptr) const;
+
+	/** Roll a rarity for Category's weights (Common if every weight is 0); Luck (Prompt 74) multiplies every weight above Common by 1 + Luck. */
+	EGSUpgradeRarity RollRarity(FRandomStream& Stream, EGSUpgradeCategory Category, float Luck = 0.f) const;
+
 
 	/** Every rarity value, in order (Common, Rare, Epic, Legendary). */
 	static TArray<EGSUpgradeRarity> GetAllRarities();
 
 	/** Every category, in order (Stat Boost, Ability, Weapon). */
 	static TArray<EGSUpgradeCategory> GetAllCategories();
+
+private:
+	/** Everything that could be offered now (no duplicates, no items, no Excluded). */
+	void GatherCandidates(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded,
+		TArray<UGSUpgradeData*>& OutCandidates) const;
+
+	/** One card from the candidates (the per-card roll); removes the picked upgrade from them. False if none is left. */
+	bool RollOneCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, float Luck, TArray<UGSUpgradeData*>& Candidates,
+		FGSUpgradeChoice& OutCard) const;
 };

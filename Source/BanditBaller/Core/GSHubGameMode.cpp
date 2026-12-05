@@ -8,6 +8,8 @@
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "TimerManager.h"
 #include "GSGameState.h"
 #include "GSPlayerController.h"
@@ -56,13 +58,14 @@ bool AGSHubGameMode::StartRun(APlayerController* Requester)
 	{
 		return false;
 	}
-	if (RunMap.IsNull())
+	const TSoftObjectPtr<UWorld> MapToOpen = GetRunMapToOpen();
+	if (MapToOpen.IsNull())
 	{
 		UE_LOG(LogBanditBaller, Error, TEXT("%s has no RunMap; can't start a run."), *GetName());
 		return false;
 	}
 	bStartingRun = true;
-	UE_LOG(LogBanditBaller, Log, TEXT("Hub: %s starts a run (%s, seed %s)."), *GetNameSafe(Requester), *RunMap.ToSoftObjectPath().GetLongPackageName(),
+	UE_LOG(LogBanditBaller, Log, TEXT("Hub: %s starts a run (%s, seed %s)."), *GetNameSafe(Requester), *MapToOpen.ToSoftObjectPath().GetLongPackageName(),
 		NextRunSeed > 0 ? *FString::FromInt(NextRunSeed) : TEXT("random"));
 
 	// Fade everyone out and stop them moving; the new map rebuilds the players.
@@ -93,7 +96,59 @@ void AGSHubGameMode::OpenRunMap()
 	// Only what is chosen explicitly carries over: the seed as a URL option (the profile lives on the GameInstance).
 	// TODO(co-op): ServerTravel for the whole party (M6).
 	const FString Options = NextRunSeed > 0 ? FString::Printf(TEXT("%s=%d"), AGSGameMode::RunSeedOption, NextRunSeed) : FString();
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, RunMap, /*bAbsolute*/ true, Options);
+	UGameplayStatics::OpenLevelBySoftObjectPtr(this, GetRunMapToOpen(), /*bAbsolute*/ true, Options);
+}
+
+namespace
+{
+	/** Tests only: the map Start Run opens instead of RunMap while it is set (empty = RunMap). */
+	FSoftObjectPath GHubTestRunMapOverride;
+
+#if WITH_AUTOMATION_TESTS
+	/** Clears the override when the automation test that set it ends (pass, fail, timeout or abort). */
+	FDelegateHandle GHubTestRunMapOverrideEndHandle;
+#endif
+}
+
+void AGSHubGameMode::SetRunMapOverrideForTests(const FString& MapPath)
+{
+	GHubTestRunMapOverride = MapPath.IsEmpty() ? FSoftObjectPath()
+		: FSoftObjectPath(FString::Printf(TEXT("%s.%s"), *MapPath, *FPackageName::GetShortName(MapPath)));
+
+#if WITH_AUTOMATION_TESTS
+	// Prompt 72b: the override lasts only as long as the test that set it. Every test end (StopTest, also after a
+	// failure, a latent timeout or an abort) clears it once, so a later Start Run in the same editor session opens
+	// RunMap again.
+	FOnTestEvent& OnTestEnd = FAutomationTestFramework::Get().OnTestEndEvent;
+	if (GHubTestRunMapOverrideEndHandle.IsValid())
+	{
+		OnTestEnd.Remove(GHubTestRunMapOverrideEndHandle);
+		GHubTestRunMapOverrideEndHandle.Reset();
+	}
+	if (GHubTestRunMapOverride.IsValid())
+	{
+		GHubTestRunMapOverrideEndHandle = OnTestEnd.AddLambda([](FAutomationTestBase*)
+		{
+			GHubTestRunMapOverride.Reset();
+			FAutomationTestFramework::Get().OnTestEndEvent.Remove(GHubTestRunMapOverrideEndHandle);
+			GHubTestRunMapOverrideEndHandle.Reset();
+		});
+	}
+#endif
+}
+
+bool AGSHubGameMode::HasRunMapOverrideForTests()
+{
+	return GHubTestRunMapOverride.IsValid();
+}
+
+TSoftObjectPtr<UWorld> AGSHubGameMode::GetRunMapToOpen() const
+{
+	if (GHubTestRunMapOverride.IsValid())
+	{
+		return TSoftObjectPtr<UWorld>(GHubTestRunMapOverride);
+	}
+	return RunMap;
 }
 
 void AGSHubGameMode::SetNextRunSeed(int32 Seed)

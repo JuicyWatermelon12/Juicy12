@@ -426,3 +426,96 @@ int32 UGSCashPickupSubsystem::GetNumForcedInFlight() const
 	}
 	return Count;
 }
+
+AGSCashPickup* UGSCashPickupSubsystem::AddToPile(const UGSCashSettings* Settings, EGSPickupKind Kind, const FVector& Origin, int32 Value, float MergeRadius, int32 MaxPiles, float MaxScale,
+	float MaxMergeHeight)
+{
+	UWorld* World = GetWorld();
+	if (!Settings || Value <= 0 || !World || World->GetNetMode() == NM_Client)
+	{
+		return nullptr;
+	}
+	LastSettings = Settings;
+	PrewarmOnce(*Settings);
+
+	// The nearest pile of this kind and round within MergeRadius on the ground; and the nearest of any kind's pile (the cap).
+	AGSCashPickup* NearbyPile = nullptr;
+	float NearbyDistSq = FMath::Square(MergeRadius);
+	AGSCashPickup* NearestPile = nullptr;
+	float NearestDistSq = TNumericLimits<float>::Max();
+	AGSCashPickup* NearestOfRound = nullptr; // Prompt 61h: at the cap, a pile of this round first (its drops stay its own)
+	float NearestOfRoundDistSq = TNumericLimits<float>::Max();
+	int32 NumPiles = 0;
+	for (AGSCashPickup* Pickup : Active)
+	{
+		if (!Pickup || !Pickup->IsActivePickup() || !Pickup->IsPile() || Pickup->GetKind() != Kind)
+		{
+			continue;
+		}
+		++NumPiles;
+		const float DistSq = FVector::DistSquared2D(Pickup->GetActorLocation(), Origin);
+		if (DistSq < NearestDistSq)
+		{
+			NearestDistSq = DistSq;
+			NearestPile = Pickup;
+		}
+		if (DistSq < NearestOfRoundDistSq && Pickup->GetSourceRound() == DropRound)
+		{
+			NearestOfRoundDistSq = DistSq;
+			NearestOfRound = Pickup;
+		}
+		// Prompt 67b: on the same level only (a kill on a roof doesn't join a pile on the ground under its edge).
+		if (DistSq <= NearbyDistSq && !Pickup->IsMagnetized() && Pickup->GetSourceRound() == DropRound
+			&& FMath::Abs(Pickup->GetActorLocation().Z - Origin.Z) <= MaxMergeHeight)
+		{
+			NearbyDistSq = DistSq;
+			NearbyPile = Pickup;
+		}
+	}
+	// At the cap a drop joins the nearest pile of its round; a round with no pile yet starts one (its drops stay its own).
+	AGSCashPickup* Pile = NearbyPile ? NearbyPile : (NumPiles >= FMath::Max(MaxPiles, 1) ? NearestOfRound : nullptr);
+	if (Pile)
+	{
+		Pile->AddPileValue(Value, MaxScale);
+	}
+	else
+	{
+		// A new pile, dropped straight down where the cop fell (no scatter: no run-stream roll).
+		const FVector Landing = FindLanding(*Settings, Origin, Origin);
+		Pile = AcquirePickup();
+		if (!Pile)
+		{
+			UE_LOG(LogBanditBaller, Error, TEXT("[cash] could not create a pile."));
+			return nullptr;
+		}
+		Pile->ActivatePickup(Kind, Value, /*bBill*/ false, Settings, Origin, Landing, /*no expiry*/ 0.0);
+		Pile->SetSourceRound(DropRound);
+		Pile->MakePile(MaxScale);
+		Active.Add(Pile);
+		NumXPOrbsDropped += Kind == EGSPickupKind::XP ? 1 : 0;
+	}
+	return Pile;
+}
+
+int32 UGSCashPickupSubsystem::GetNumPiles(EGSPickupKind Kind) const
+{
+	int32 Count = 0;
+	for (const AGSCashPickup* Pickup : Active)
+	{
+		Count += Pickup && Pickup->IsActivePickup() && Pickup->IsPile() && Pickup->GetKind() == Kind ? 1 : 0;
+	}
+	return Count;
+}
+
+int64 UGSCashPickupSubsystem::GetPileValue(EGSPickupKind Kind) const
+{
+	int64 Total = 0;
+	for (const AGSCashPickup* Pickup : Active)
+	{
+		if (Pickup && Pickup->IsActivePickup() && Pickup->IsPile() && Pickup->GetKind() == Kind)
+		{
+			Total += Pickup->GetValue();
+		}
+	}
+	return Total;
+}

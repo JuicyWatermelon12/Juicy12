@@ -15,11 +15,14 @@ class UAbilitySystemComponent;
 class UPanelWidget;
 class UProgressBar;
 class UTextBlock;
+class UImage;
+class UTexture2D;
 class UGSWeaponComponent;
 class UGSProgressionComponent;
 class UGSComboComponent;
 class UGSSecondWindComponent;
 class UGSUpgradeComponent;
+class UGSItemComponent;
 class UGSUpgradeData;
 class UGSUpgradeIconWidget;
 class UGSRunStats;
@@ -70,6 +73,15 @@ public:
 	 */
 	void AddDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel);
 
+	/** Prompt 62: damage a riot shield stopped (the Shield): a grey number, normal size. */
+	void AddShieldDamageNumber(const FVector& WorldLocation, float Damage);
+	int32 GetShieldDamageNumbersAdded() const { return ShieldDamageNumbersAdded; }
+
+	/** Prompt 61g: a damage number on a light cop (own pool of Limit, DA_CrowdSettings MaxDamageNumbers; the oldest goes first). */
+	void AddCrowdDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel, int32 Limit);
+	int32 GetActiveCrowdDamageNumbers() const;
+	int32 GetCrowdDamageNumbersAdded() const { return CrowdDamageNumbersAdded; }
+
 	// --- Damage number test hooks ---
 	int32 GetDamageNumbersAdded() const { return DamageNumbersAdded; }
 	int32 GetCriticalDamageNumbersAdded() const { return CriticalDamageNumbersAdded; }
@@ -90,8 +102,14 @@ public:
 	/** Floating "+$N" where cash was collected; pickups collected in quick succession merge into one popup. */
 	void AddCashPopup(const FVector& WorldLocation, int32 Amount);
 
-	/** Cash currently shown by CashText (from UGSProfileSubsystem::OnCashChanged). */
+	/** Cash currently shown by CashText: run cash in a run, banked cash in the hub (Prompt 77). */
 	int32 GetDisplayedCash() const { return DisplayedCash; }
+
+	/** True while the cash counter shows run cash (a run), false while it shows the bank (the hub; tests). */
+	bool IsShowingRunCash() const { return bShowingRunCash; }
+
+	/** The texture CashIcon shows now (RunCashIcon or BankCashIcon; tests). */
+	const UTexture2D* GetShownCashIcon() const;
 
 	/** The ammo line as shown ("28 / 35"); empty without AmmoText or a weapon (tests). */
 	FString GetAmmoText() const;
@@ -182,6 +200,9 @@ public:
 	const UGSUpgradeData* GetWeaponInSlot(int32 Index) const;
 	const UGSUpgradeIconWidget* GetWeaponSlot(int32 Index) const { return WeaponSlots.IsValidIndex(Index) ? WeaponSlots[Index].Get() : nullptr; }
 	const UGSUpgradeIconWidget* FindUpgradeIcon(const UGSUpgradeData* Upgrade) const;
+	/** Prompt 78 (tests): the item icons. */
+	int32 GetItemIconCount() const { return ItemIcons.Num(); }
+	const UGSUpgradeIconWidget* FindItemIcon(const UGSUpgradeData* Item) const;
 
 	// --- Safe area (tests) ---
 	/** The party is in the Market District (the hub): combat elements are hidden. */
@@ -214,9 +235,16 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> HealthText;
 
-	/** "$120": the permanent balance (UGSProfileSubsystem::OnCashChanged). */
+	/**
+	 * "$120": in a run the run cash (AGSPlayerState::OnRunCashChanged), in the hub the banked cash
+	 * (UGSProfileSubsystem::OnCashChanged) (Prompt 77).
+	 */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CashText;
+
+	/** Prompt 77: next to CashText, RunCashIcon in a run and BankCashIcon in the hub (placeholders). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UImage> CashIcon;
 
 	/** "LV 3" (UGSProgressionComponent::OnLevelUp / OnXPChanged). */
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -306,6 +334,13 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> UpgradeIconsBox;
 
+	/**
+	 * Prompt 78: one icon per item held (WBP_UpgradeIcon), in the order first granted, with its count: the total for a
+	 * whole-unit item (dash charges, air jumps, shields), else the grants. Under the upgrade row (a HorizontalBox).
+	 */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> ItemIconsBox;
+
 	/** The weapon slots (MaxWeapons of them, a HorizontalBox next to the upgrade icons): icon only, empty until a weapon is picked. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UPanelWidget> WeaponSlotsBox;
@@ -374,6 +409,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Damage Numbers")
 	FLinearColor CritColor = FLinearColor(1.f, 0.8f, 0.1f);
 
+	/** Prompt 62: damage a riot shield stopped. */
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Damage Numbers")
+	FLinearColor ShieldHitColor = FLinearColor(0.55f, 0.58f, 0.62f);
+
 	/** Pool size (shared with cash popups); the oldest number is recycled when full. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Damage Numbers", meta = (ClampMin = "1"))
 	int32 MaxDamageNumbers = 24;
@@ -401,6 +440,20 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash", meta = (Units = "s"))
 	float CashPunchDuration = 0.2f;
+
+	/** Prompt 77: CashIcon's texture and tint while the counter shows run cash (placeholder). */
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	TObjectPtr<UTexture2D> RunCashIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	FLinearColor RunCashIconTint = FLinearColor(1.f, 0.8f, 0.15f);
+
+	/** Prompt 77: CashIcon's texture and tint while the counter shows the bank, in the hub (placeholder). */
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	TObjectPtr<UTexture2D> BankCashIcon;
+
+	UPROPERTY(EditDefaultsOnly, Category = "HUD|Cash")
+	FLinearColor BankCashIconTint = FLinearColor(0.35f, 1.f, 0.45f);
 
 	/** LevelText briefly scales up by this much on a level-up. */
 	UPROPERTY(EditDefaultsOnly, Category = "HUD|Level", meta = (ClampMin = "1"))
@@ -563,15 +616,19 @@ private:
 		bool bCash = false;
 		bool bXP = false;
 		bool bHeal = false;
+		/** Prompt 62: damage a riot shield stopped (grey). */
+		bool bShield = false;
 		bool bActive = false;
 	};
 
 	FDamageNumber& AllocateFloatingNumber();
 
-	// Cash counter (UGSProfileSubsystem::OnCashChanged).
+	// Cash counter: run cash in a run (AGSPlayerState), banked cash in the hub (UGSProfileSubsystem) (Prompt 77).
 	bool TryBindCash();
 	void UnbindCash();
 	void RefreshCashDisplay();
+	void RefreshCashIcon();
+	void HandleRunCashChanged(int32 NewCash, int32 Delta);
 
 	UFUNCTION()
 	void HandleCashChanged(int32 NewCash, int32 Delta);
@@ -622,6 +679,11 @@ private:
 	// Owned upgrade icons + open offers (UGSUpgradeComponent on the PlayerState).
 	bool TryBindUpgrades();
 	void UnbindUpgrades();
+	// Prompt 78: the item row (UGSItemComponent::OnItemChanged).
+	bool TryBindItems();
+	void UnbindItems();
+	void SetItemIcon(const UGSUpgradeData* Item, float Total);
+	void HandleItemChanged(const UGSUpgradeData* Item, float NewTotal);
 	void RebuildUpgradeIcons();
 	void SetUpgradeIcon(const UGSUpgradeData* Upgrade, int32 Stacks);
 	void RefreshWeaponSlots();
@@ -705,16 +767,24 @@ private:
 	/** Fixed-size pool, reused round-robin. */
 	TArray<FDamageNumber> DamageNumbers;
 	int32 NextDamageNumber = 0;
+	TArray<FDamageNumber> CrowdDamageNumbers;
+	int32 NextCrowdDamageNumber = 0;
+	int32 CrowdDamageNumbersAdded = 0;
 
 	// Damage number test hooks.
 	int32 DamageNumbersAdded = 0;
 	int32 CriticalDamageNumbersAdded = 0;
 	int32 TripleDamageNumbersAdded = 0;
+	int32 ShieldDamageNumbersAdded = 0;
 	uint8 LastDamageNumberCritLevel = 0;
 	float LastDamageNumber = 0.f;
 	bool bLastDamageNumberCritical = false;
 
 	TWeakObjectPtr<UGSProfileSubsystem> BoundProfile;
+	TWeakObjectPtr<AGSPlayerState> BoundRunCashPlayerState;
+	FDelegateHandle RunCashChangedHandle;
+	bool bShowingRunCash = false;
+	bool bCashIconSet = false;
 	int32 DisplayedCash = 0;
 	float CashPunchRemaining = 0.f;
 	/** Pool index of the newest cash popup (merge target), or INDEX_NONE. */
@@ -738,6 +808,10 @@ private:
 	int32 DisplayedCountdown = -1;
 
 	TWeakObjectPtr<UGSUpgradeComponent> BoundUpgrades;
+	TWeakObjectPtr<UGSItemComponent> BoundItems;
+	FDelegateHandle ItemChangedHandle;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UGSUpgradeIconWidget>> ItemIcons;
 	FDelegateHandle OfferChangedHandle;
 
 	UPROPERTY(Transient)

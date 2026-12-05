@@ -16,6 +16,9 @@ struct FGSShotTrace
 	/** Damageable targets hit (actors with an ASC), nearest first, each at most once. */
 	TArray<FHitResult> TargetHits;
 
+	/** Prompt 61g: per TargetHits entry, the light cop it hit (UGSCrowdSubsystem id), or INDEX_NONE for an actor. */
+	TArray<int32> TargetCrowdIds;
+
 	/** World geometry that stopped the shot (bBlockingHit false if nothing did). */
 	FHitResult BlockingHit;
 
@@ -74,12 +77,29 @@ public:
 	 */
 	static FGSShotTrace TraceShot(const UWorld* World, const FVector& Start, const FVector& End, int32 Pierce, const FCollisionQueryParams& Params);
 
+	/**
+	 * Shots (in this process) that flew along the crosshair's ray because the muzzle's line was blocked by something
+	 * the crosshair cleared (Prompt 61b), and whether the last shot did (tests / debug).
+	 */
+	static int32 GetShotsAlongCrosshair() { return ShotsAlongCrosshair; }
+	static bool WasLastShotAlongCrosshair() { return bLastShotAlongCrosshair; }
+
+	/** Prompt 75: extra bullets fired by Projectile Count (in this process; tests). */
+	static int32 GetExtraBullets() { return ExtraBullets; }
+
 protected:
 	/** Instant GE using SetByCaller Data.Damage into IncomingDamage (GE_Damage). */
 	UPROPERTY(EditDefaultsOnly, Category = "Damage")
 	TSubclassOf<UGameplayEffect> DamageEffectClass;
 
 private:
+	static int32 ShotsAlongCrosshair;
+	static bool bLastShotAlongCrosshair;
+	static int32 ExtraBullets;
+
+	/** Damage for every target Shot hit (authority): own crit roll and spec each; AppliedDamage gets each hit's amount. */
+	void ApplyShotDamage(UWorld* World, const UGSWeaponData& WeaponData, const FGSShotTrace& Shot, int32 Pierce, TArray<float>& AppliedDamage);
+
 	/** What happens when the next shot is due. */
 	enum class ENextShot : uint8
 	{

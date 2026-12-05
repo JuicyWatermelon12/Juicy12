@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GSTarget.h"
 #include "GSRazorCardsComponent.generated.h"
 
 class AGSCharacter;
@@ -57,27 +58,35 @@ public:
 	FVector GetThrowOrigin() const;
 
 	/** The nearest living enemy within Range of the throw origin with a clear line, or nullptr. */
-	AGSEnemyCharacter* FindTarget() const;
+	FGSTarget FindAnyTarget() const;
+	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
+	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
 	/** It could throw now if it had a target: owned, settings, alive, not in a safe zone, server. */
 	bool CanThrow() const;
 
 	// --- State for tests / debug ---
-	AGSEnemyCharacter* GetTarget() const { return Target.Get(); }
+	AGSEnemyCharacter* GetTarget() const { return Target.GetEnemy(); }
+	/** The current target, a light cop included (Prompt 61g). */
+	const FGSTarget& GetAnyTarget() const { return Target; }
 	int32 GetCardsThrown() const { return CardsThrown; }
+	/** Prompt 75: extra cards thrown by Projectile Count. */
+	int32 GetExtraCards() const { return ExtraCards; }
+	/** Prompt 75: Count targets for one attack: First, then the next nearest with a clear line; First again when none is left. */
+	TArray<FGSTarget> FindTargetsFor(const FGSTarget& First, int32 Count) const;
 	double GetBurstStartTime() const { return BurstStartTime; }
 	int32 GetBurstShots() const { return BurstShots; }
 	double GetBurstInterval() const { return BurstInterval; }
 
 private:
 	AGSCharacter* GetCharacter() const;
-	bool HasClearLine(const AActor* Candidate) const;
-	bool IsValidTarget(const AGSEnemyCharacter* Candidate) const;
+	bool HasClearLine(const FGSTarget& Candidate) const;
+	bool IsValidTarget(const FGSTarget& Candidate) const;
 	void UpdateThrowing(float DeltaSeconds);
 	void StopThrowing(double Now);
-	void ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness);
+	void ThrowAt(const FGSTarget& AtTarget, float Lateness);
 
-	TWeakObjectPtr<AGSEnemyCharacter> Target;
+	FGSTarget Target;
 	float TargetRefreshRemaining = 0.f;
 	double NextThrowTime = 0.0;
 	bool bThrowing = false;
@@ -86,6 +95,7 @@ private:
 	double LastThrowTime = 0.0;
 	int32 BurstShots = 0;
 	int32 CardsThrown = 0;
+	int32 ExtraCards = 0;
 	bool bPrewarmed = false;
 	int32 LoggedLevel = 0;
 	float LoggedPower = 0.f;

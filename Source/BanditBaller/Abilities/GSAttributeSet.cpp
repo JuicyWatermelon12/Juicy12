@@ -1,8 +1,11 @@
 // BanditBaller
 
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GameFramework/PlayerState.h"
 #include "GameplayEffectExtension.h"
+#include "GSEnemyCharacter.h"
+#include "GSEnemyShieldComponent.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSPlayerController.h"
@@ -39,6 +42,19 @@ UGSAttributeSet::UGSAttributeSet()
 	InitMolotovPower(0.f);
 	InitTomahawkLevel(0.f);
 	InitTomahawkPower(0.f);
+	InitHealthRegen(0.f);
+	InitArmor(0.f);
+	InitLuck(0.f);
+	InitKillCashMultiplier(1.f);
+	InitProjectileCount(0.f);
+	InitSize(1.f);
+	InitRaiseTheStakes(0.f);
+	InitSpikedJacket(0.f);
+	InitWallKicks(0.f);
+	InitWallRunTime(0.f);
+	InitWallRuns(0.f);
+	InitMomentum(0.f);
+	InitTrample(0.f);
 }
 
 void UGSAttributeSet::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -91,7 +107,18 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 		|| Attribute == GetMolotovLevelAttribute()
 		|| Attribute == GetMolotovPowerAttribute()
 		|| Attribute == GetTomahawkLevelAttribute()
-		|| Attribute == GetTomahawkPowerAttribute())
+		|| Attribute == GetTomahawkPowerAttribute()
+		|| Attribute == GetHealthRegenAttribute()
+		|| Attribute == GetLuckAttribute()
+		|| Attribute == GetKillCashMultiplierAttribute()
+		|| Attribute == GetProjectileCountAttribute()
+		|| Attribute == GetRaiseTheStakesAttribute()
+		|| Attribute == GetSpikedJacketAttribute()
+		|| Attribute == GetWallKicksAttribute()
+		|| Attribute == GetWallRunTimeAttribute()
+		|| Attribute == GetWallRunsAttribute()
+		|| Attribute == GetMomentumAttribute()
+		|| Attribute == GetTrampleAttribute())
 	{
 		NewValue = FMath::Max(NewValue, 0.f);
 	}
@@ -102,6 +129,14 @@ void UGSAttributeSet::PreAttributeChange(const FGameplayAttribute& Attribute, fl
 	else if (Attribute == GetMagazineSizeMultiplierAttribute())
 	{
 		NewValue = FMath::Max(NewValue, MinMagazineSizeMultiplier);
+	}
+	else if (Attribute == GetSizeAttribute())
+	{
+		NewValue = FMath::Max(NewValue, 0.01f);
+	}
+	else if (Attribute == GetArmorAttribute())
+	{
+		NewValue = FMath::Clamp(NewValue, 0.f, MaxArmor);
 	}
 	else if (Attribute == GetCritChanceAttribute())
 	{
@@ -131,19 +166,40 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 
 	if (Data.EvaluatedData.Attribute == GetIncomingDamageAttribute())
 	{
-		const float LocalDamage = GetIncomingDamage();
+		float LocalDamage = GetIncomingDamage();
 		SetIncomingDamage(0.f);
 
 		// Damage order: dash invulnerability (State.Invulnerable keeps GE_Damage from applying at all, so it never gets
-		// here) -> a ready Floating Shield cancels the whole hit -> Health -> Second Wind if the hit would kill.
+		// here) -> a ready Floating Shield cancels the whole hit -> Armor takes its share of what reaches Health (Prompt 74)
+		// -> Health -> Second Wind if the hit would kill.
 		const AGSPlayerState* OwnerPS = Cast<AGSPlayerState>(GetOwningActor());
+		// Prompt 82, Momentum: the attacker's speed over running speed at this moment, on every source of a player's damage
+		// (1 for enemies, who have no Momentum, and for damage to oneself). On top of the Damage stat already in the amount.
+		const UAbilitySystemComponent* AttackerASC = Data.EffectSpec.GetContext().GetInstigatorAbilitySystemComponent();
+		if (LocalDamage > 0.f && AttackerASC && AttackerASC != &Data.Target)
+		{
+			LocalDamage *= GSCombat::GetMomentumMultiplier(AttackerASC);
+		}
 		if (LocalDamage > 0.f)
 		{
 			UGSShieldComponent* ShieldComponent = OwnerPS ? OwnerPS->GetShieldComponent() : nullptr;
 			if (ShieldComponent && ShieldComponent->TryAbsorbHit(LocalDamage, Data.EffectSpec.GetEffectContext().GetOriginalInstigator()))
 			{
+				if (AGSGameMode* BlockGameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr)
+				{
+					BlockGameMode->HandlePlayerHitBlocked(Data.Target.GetAvatarActor()); // Prompt 89: the run log
+				}
 				return; // blocked: no Health lost (no damage taken, combo and no-damage bonus unaffected)
 			}
+			// Prompt 62: an enemy's riot shield takes a single-target hit from the front instead of the body.
+			const AGSEnemyCharacter* Enemy = Cast<AGSEnemyCharacter>(GetOwningActor());
+			UGSEnemyShieldComponent* RiotShield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+			if (RiotShield && RiotShield->TryBlockHit(Data.EffectSpec, LocalDamage))
+			{
+				return; // the shield took it: no Health lost
+			}
+			// Prompt 74: Armor (0 for enemies and a player without the card).
+			LocalDamage *= 1.f - FMath::Clamp(GetArmor(), 0.f, MaxArmor);
 		}
 
 		if (LocalDamage > 0.f)
@@ -160,7 +216,11 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 			// (it never reaches 0, so nothing dies), then the component uses one up and makes the player invulnerable.
 			UGSSecondWindComponent* SecondWind = OwnerPS ? OwnerPS->GetSecondWindComponent() : nullptr;
 			const bool bSecondWind = OldHealth > 0.f && NewHealth <= 0.f && SecondWind && SecondWind->CanSave();
-			SetHealth(bSecondWind ? SecondWind->GetRestoredHealth(GetMaxHealth()) : NewHealth);
+			{
+				// Prompt 89: a death inside SetHealth counts this hit's source as its killing blow (the run log).
+				const FGSKillSourceScope KillSource(GetWorld(), GSDamageSource::FromTags(Data.EffectSpec.GetDynamicAssetTags()));
+				SetHealth(bSecondWind ? SecondWind->GetRestoredHealth(GetMaxHealth()) : NewHealth);
+			}
 			if (bSecondWind)
 			{
 				SecondWind->UseSecondWind(OldHealth, LastDamageInstigator.Get());
@@ -189,29 +249,33 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 	}
 }
 
+AGSPlayerController* UGSAttributeSet::FindAttackerController(const FGameplayEffectContextHandle& Context)
+{
+	// The effect causer (pawn) first, then the instigator (pawn or PlayerState).
+	if (const APawn* CauserPawn = Cast<APawn>(Context.GetEffectCauser()))
+	{
+		if (AGSPlayerController* PC = Cast<AGSPlayerController>(CauserPawn->GetController()))
+		{
+			return PC;
+		}
+	}
+	AActor* Instigator = Context.GetOriginalInstigator();
+	if (const APlayerState* InstigatorPS = Cast<APlayerState>(Instigator))
+	{
+		return Cast<AGSPlayerController>(InstigatorPS->GetPlayerController());
+	}
+	if (const APawn* InstigatorPawn = Cast<APawn>(Instigator))
+	{
+		return Cast<AGSPlayerController>(InstigatorPawn->GetController());
+	}
+	return nullptr;
+}
+
 void UGSAttributeSet::NotifyDamageDealt(const FGameplayEffectModCallbackData& Data, float DamageAmount, uint8 CritLevel, bool bKilled) const
 {
 	const FGameplayEffectContextHandle& Context = Data.EffectSpec.GetEffectContext();
 	AActor* TargetAvatar = Data.Target.GetAvatarActor();
-
-	// Find the attacking player's controller: effect causer (pawn) first, then the instigator (pawn or PlayerState).
-	AGSPlayerController* AttackerPC = nullptr;
-	if (const APawn* CauserPawn = Cast<APawn>(Context.GetEffectCauser()))
-	{
-		AttackerPC = Cast<AGSPlayerController>(CauserPawn->GetController());
-	}
-	if (!AttackerPC)
-	{
-		AActor* Instigator = Context.GetOriginalInstigator();
-		if (const APlayerState* InstigatorPS = Cast<APlayerState>(Instigator))
-		{
-			AttackerPC = Cast<AGSPlayerController>(InstigatorPS->GetPlayerController());
-		}
-		else if (const APawn* InstigatorPawn = Cast<APawn>(Instigator))
-		{
-			AttackerPC = Cast<AGSPlayerController>(InstigatorPawn->GetController());
-		}
-	}
+	AGSPlayerController* AttackerPC = FindAttackerController(Context);
 
 	// No feedback for self-damage (e.g. gs.Damage.Self).
 	if (!AttackerPC || !TargetAvatar || AttackerPC->GetPawn() == TargetAvatar)

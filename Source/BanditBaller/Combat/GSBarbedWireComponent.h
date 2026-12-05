@@ -50,6 +50,8 @@ public:
 
 	/** Radius and damage multiplier at the current power. */
 	float GetRadius() const;
+	/** Prompt 75: seconds between hits: DA_BarbedWireSettings TickInterval / the player's Fire Rate. */
+	double GetTickInterval() const;
 	float GetDamageMultiplier() const;
 
 	/** Damage one tick deals to one enemy now, before a crit (Damage x power bonus x the player's Damage). */

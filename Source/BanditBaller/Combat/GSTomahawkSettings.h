@@ -41,6 +41,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throwing", meta = (ClampMin = "0", Units = "s"))
 	float TargetRefreshInterval = 0.1f;
 
+	/**
+	 * Prompt 66f: may it pick a flying enemy (UGSEnemyData::bFlying, the Drone) as a target. Off on DA_TomahawkSettings: it
+	 * flies level at the throw height (1.4 m), under a Drone 3 m up. Off = it picks among the enemies that don't fly (full
+	 * enemies and light cops alike), and with only flying ones in range it doesn't throw.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Targeting")
+	bool bCanTargetFlyingEnemies = true;
+
 	/** Tomahawks per throw at power 0, each at the next nearest target. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throwing", meta = (ClampMin = "1"))
 	int32 BaseTomahawks = 1;

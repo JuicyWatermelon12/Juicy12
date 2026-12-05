@@ -1,11 +1,13 @@
 // BanditBaller
 
 #include "GSTomahawkComponent.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSGameMode.h"
@@ -76,7 +78,10 @@ float UGSTomahawkComponent::GetHitDamage() const
 double UGSTomahawkComponent::GetThrowInterval() const
 {
 	const UGSTomahawkSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSTomahawkComponent::GetThrowOrigin() const
@@ -105,48 +110,55 @@ bool UGSTomahawkComponent::CanThrow() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool UGSTomahawkComponent::HasClearLine(const AActor* Candidate) const
+bool UGSTomahawkComponent::HasClearLine(const FGSTarget& Candidate) const
 {
 	// World geometry blocks the line; other enemies and the player don't (pawns aren't queried).
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSTomahawkLine), false, GetOwner());
-	Params.AddIgnoredActor(Candidate);
-	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByObjectType(Hit, GetThrowOrigin(), Candidate->GetActorLocation(), Objects, Params);
+	return GSTargets::HasClearLine(GetWorld(), GetThrowOrigin(), Candidate, GetOwner());
 }
 
-TArray<AGSEnemyCharacter*> UGSTomahawkComponent::FindTargets() const
+TArray<FGSTarget> UGSTomahawkComponent::FindAnyTargets(int32 MaxCount) const
 {
-	TArray<AGSEnemyCharacter*> Targets;
+	TArray<FGSTarget> Targets;
 	const UGSTomahawkSettings* Settings = GetSettings();
-	if (!Settings)
+	if (!Settings || MaxCount <= 0)
 	{
 		return Targets;
 	}
-	const FVector From = GetThrowOrigin();
-	const float RangeSq = FMath::Square(Settings->Range);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
+	// Enemies and light cops (Prompt 61g) in range with a clear line, nearest first; only as many as are needed (a crowd
+	// would otherwise mean a line check per cop).
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), GetThrowOrigin(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
 	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq)
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f: it flies level at 1.4 m, under a Drone 3 m up
 	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(Candidate.Value))
 		{
 			Targets.Add(Candidate.Value);
+			if (Targets.Num() >= MaxCount)
+			{
+				break;
+			}
 		}
 	}
 	return Targets;
 }
+
+TArray<AGSEnemyCharacter*> UGSTomahawkComponent::FindTargets() const
+{
+	TArray<AGSEnemyCharacter*> Enemies;
+	for (const FGSTarget& Target : FindAnyTargets(MAX_int32))
+	{
+		if (AGSEnemyCharacter* Enemy = Target.GetEnemy())
+		{
+			Enemies.Add(Enemy);
+		}
+	}
+	return Enemies;
+}
+
 
 TArray<AGSTomahawk*> UGSTomahawkComponent::GetActiveTomahawks() const
 {
@@ -167,6 +179,7 @@ TArray<AGSTomahawk*> UGSTomahawkComponent::GetActiveTomahawks() const
 void UGSTomahawkComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Tomahawk); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -215,7 +228,7 @@ void UGSTomahawkComponent::UpdateThrowing(float DeltaSeconds)
 	TargetRefreshRemaining -= DeltaSeconds;
 	if (TargetRefreshRemaining <= 0.f || !bTargetInRange)
 	{
-		bTargetInRange = FindTargets().Num() > 0;
+		bTargetInRange = FindAnyTargets(1).Num() > 0;
 		TargetRefreshRemaining = GetSettings()->TargetRefreshInterval;
 	}
 	if (!bTargetInRange)
@@ -234,19 +247,24 @@ void UGSTomahawkComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxTomahawkThrowsPerFrame; ++Guard)
 	{
-		const TArray<AGSEnemyCharacter*> Targets = FindTargets();
+		// Prompt 75 (Projectile Count): extra tomahawks in the volley, at the next nearest targets (round again if few).
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		const int32 Count = GetTomahawksPerThrow() + Extra;
+		const TArray<FGSTarget> Targets = FindAnyTargets(Count);
 		if (Targets.Num() == 0)
 		{
 			StopThrowing(Now);
 			return;
 		}
-		ThrowVolley(Targets, static_cast<float>(Now - NextThrowTime));
+		ThrowVolley(Targets, static_cast<float>(Now - NextThrowTime), Count);
+		ExtraTomahawks += Extra;
 		NextThrowTime += Interval;
 		++BurstShots;
 	}
 }
 
-void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets, float Lateness)
+void UGSTomahawkComponent::ThrowVolley(const TArray<FGSTarget>& Targets, float Lateness, int32 InCount)
 {
 	const UGSTomahawkSettings* Settings = GetSettings();
 	AGSCharacter* Character = GetCharacter();
@@ -256,13 +274,20 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets
 		return;
 	}
 	const FVector Origin = GetThrowOrigin();
-	const int32 Count = GetTomahawksPerThrow();
+	const int32 Count = InCount > 0 ? InCount : GetTomahawksPerThrow();
 	const float Damage = GetHitDamage(); // set at the throw
+	const float Size = GSCombat::GetSize(Character->GetAbilitySystemComponent()); // Prompt 75: how wide it hits, and looks
 	LastTargets.Reset();
+	LastAnyTargets.Reset();
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		// The nearest first, then the next nearest; with fewer targets than tomahawks they go round the targets again.
-		AGSEnemyCharacter* Target = Targets[Index % Targets.Num()];
+		const FGSTarget& Target = Targets[Index % Targets.Num()];
+		FVector TargetCenter;
+		if (!GSTargets::GetCenter(GetWorld(), Target, TargetCenter))
+		{
+			continue;
+		}
 		AGSTomahawk* Tomahawk = Thrown->Acquire<AGSTomahawk>();
 		if (!Tomahawk)
 		{
@@ -270,10 +295,10 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets
 		}
 		FGSTomahawkLaunch Launch;
 		Launch.Start = Origin;
-		Launch.Direction = Target->GetActorLocation() - Origin; // flattened by the tomahawk: it flies level
+		Launch.Direction = TargetCenter - Origin; // flattened by the tomahawk: it flies level
 		Launch.Distance = Settings->Distance;
 		Launch.Speed = Settings->Speed;
-		Launch.SweepRadius = Settings->SweepRadius;
+		Launch.SweepRadius = Settings->SweepRadius * Size;
 		Launch.CatchDistance = Settings->CatchDistance;
 		Launch.MaxFlightTime = Settings->MaxFlightTime;
 		Launch.AlreadyFlown = FMath::Max(Lateness, 0.f);
@@ -285,12 +310,16 @@ void UGSTomahawkComponent::ThrowVolley(const TArray<AGSEnemyCharacter*>& Targets
 		Launch.Owner = this;
 		Launch.Mesh = Settings->TomahawkMesh;
 		Launch.Material = Settings->TomahawkMaterial;
-		Launch.Scale = Settings->TomahawkScale;
+		Launch.Scale = Settings->TomahawkScale * Size;
 		Launch.SpinRate = Settings->SpinRate;
 		Launch.HitEffect = Settings->HitEffect;
 		Launch.HitEffectScale = Settings->HitEffectScale;
 		Tomahawk->Launch(Launch);
-		LastTargets.Add(Target);
+		if (AGSEnemyCharacter* Enemy = Target.GetEnemy())
+		{
+			LastTargets.Add(Enemy);
+		}
+		LastAnyTargets.Add(Target);
 		++TomahawksThrown;
 	}
 	++Throws;

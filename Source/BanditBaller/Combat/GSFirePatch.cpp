@@ -1,6 +1,8 @@
 // BanditBaller
 
 #include "GSFirePatch.h"
+#include "GSFrameProfile.h"
+#include "GSTarget.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/StaticMeshComponent.h"
@@ -55,6 +57,7 @@ bool AGSFirePatch::IsInside(const AGSEnemyCharacter* Enemy) const
 void AGSFirePatch::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Molotov); // Prompt 61i: gs.Crowd.Stats
 	if (!bActive)
 	{
 		return;
@@ -91,43 +94,31 @@ void AGSFirePatch::Burn()
 		return;
 	}
 
-	// Everyone inside first, then the damage (a kill can spawn pickups or set off Powder Keg mid-loop).
-	TArray<AGSEnemyCharacter*> Inside;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
+	// Everyone inside first, then the damage (a kill can spawn pickups or set off Powder Keg mid-loop). Enemies and light
+	// cops (Prompt 61g): the same flat radius and height band.
+	TArray<FGSTarget> Inside;
+	GSTargets::GatherInCylinder(GetWorld(), Params.Center, Params.Radius, Params.MaxHeightDifference, Inside);
+	GSTargets::FAreaHitScope Area(GetWorld(), Params.Center + FVector(0.f, 0.f, 60.f)); // one damage number for the light cops in it
+	for (const FGSTarget& Target : Inside)
 	{
-		if (IsInside(*It))
-		{
-			Inside.Add(*It);
-		}
-	}
-	for (AGSEnemyCharacter* Enemy : Inside)
-	{
-		UAbilitySystemComponent* TargetASC = IsInside(Enemy) ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy) : nullptr;
-		if (!TargetASC)
+		FVector Where;
+		if (!GSTargets::IsAlive(GetWorld(), Target) || !GSTargets::GetCenter(GetWorld(), Target, Where))
 		{
 			continue; // died this burn (a Powder Keg blast)
 		}
-		// Its own critical roll per enemy (Loaded Dice); GE_Damage from the player (kills are the player's).
+		// Its own critical roll per enemy (Loaded Dice); GE_Damage from the player (kills are the player's), or the crowd's
+		// damage function with the same numbers.
 		const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
-		FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Params.DamageEffect, 1.f, SourceASC->MakeEffectContext());
-		if (!Spec.IsValid())
-		{
-			continue;
-		}
-		Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, Params.Damage * Crit.DamageMultiplier);
-		if (Params.DamageSource.IsValid())
-		{
-			Spec.Data->AddDynamicAssetTag(Params.DamageSource); // run stats by source
-		}
-		if (Crit.bCritical)
-		{
-			Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel());
-		}
-		const FVector Where = Enemy->GetActorLocation();
-		FHitResult Hit(Enemy, nullptr, Where, FVector::UpVector);
+		FHitResult Hit(Target.GetEnemy(), nullptr, Where, FVector::UpVector);
 		Hit.ImpactPoint = Where;
-		Spec.Data->GetContext().AddHitResult(Hit);
-		SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
+		FGSTargetHit TargetHit;
+		TargetHit.SourceASC = SourceASC;
+		TargetHit.DamageEffect = Params.DamageEffect;
+		TargetHit.Amount = Params.Damage * Crit.DamageMultiplier;
+		TargetHit.CritLevel = Crit.GetLevel();
+		TargetHit.SourceTag = Params.DamageSource; // run stats by source
+		TargetHit.HitResult = &Hit;
+		GSTargets::DamageTarget(GetWorld(), Target, TargetHit);
 		++LastBurnHits;
 	}
 	Molotov->NotifyPatchBurned(LastBurnHits);

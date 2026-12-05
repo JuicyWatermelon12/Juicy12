@@ -59,6 +59,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon")
 	int32 GetNumWeapons() const { return Slots.Num(); }
 
+	/** Prompt 66b: the gun in slot Index (0 = slot 1), null for an empty slot. */
+	const UGSWeaponData* GetWeaponDataAt(int32 Index) const { return Slots.IsValidIndex(Index) ? Slots[Index].Data.Get() : nullptr; }
+
 	/**
 	 * Magazine size of WeaponData for this owner: ceil(MagazineSize x the owner's MagazineSizeMultiplier attribute),
 	 * read live (Bigger Mags). Owners without the attribute get MagazineSize.
@@ -98,7 +101,10 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
-	/** Granted on spawn, in slot order (max MaxWeapons). */
+	/**
+	 * The guns a run starts with, granted on spawn in slot order (max MaxWeapons). Since Prompt 66b BP_GSCharacter lists the
+	 * pistol only (slot 2 empty); a loadout bought in the Black Market (M3) will fill it. The hub uses the same character.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TArray<TObjectPtr<UGSWeaponData>> StartingWeapons;
 

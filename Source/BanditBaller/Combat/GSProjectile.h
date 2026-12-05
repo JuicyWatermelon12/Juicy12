@@ -52,6 +52,8 @@ struct FGSProjectileLaunch
 	 * keeping its speed. If the target dies or goes away first, it flies on straight. No target = straight from the start.
 	 */
 	TWeakObjectPtr<AActor> HomingTarget;
+	/** Prompt 61g: or a light cop (UGSCrowdSubsystem id; INDEX_NONE = none). Dropped when it dies. */
+	int32 HomingCrowdId = INDEX_NONE;
 	float HomingTurnRate = 0.f;
 
 	/** Cosmetic spin around the projectile's own up axis (degrees a second; a thrown card). */
@@ -68,13 +70,15 @@ struct FGSProjectileLaunch
 
 	/** Living targets it passes through without hitting (the Lucky Coin: enemies a flip already hit). Optional. */
 	TArray<TWeakObjectPtr<AActor>> IgnoredTargets;
+	/** Light cops it passes through (Prompt 61g; the Lucky Coin). */
+	TArray<int32> IgnoredCrowdIds;
 
 	/**
 	 * Optional: called once when the flight ends by hitting a target, hitting the world or expiring (not when a new run
-	 * releases it), after the damage and after it went back to the pool. HitActor is the target hit (null otherwise).
+	 * releases it), after the damage and after it went back to the pool. HitActor is the target hit (null otherwise), HitCrowdId the light cop hit (INDEX_NONE otherwise).
 	 * The Lucky Coin bounces from here.
 	 */
-	TFunction<void(EGSProjectileEnd Reason, AActor* HitActor, const FVector& Where)> OnFinished;
+	TFunction<void(EGSProjectileEnd Reason, AActor* HitActor, int32 HitCrowdId, const FVector& Where)> OnFinished;
 };
 
 /**
@@ -118,6 +122,10 @@ public:
 	AActor* GetHomingTarget() const { return Params.HomingTarget.Get(); }
 	/** The actor the current / last flight hit (null if it hit nothing living). */
 	AActor* GetLastHitActor() const { return LastHitActor.Get(); }
+	/** The light cop the current / last flight hit (INDEX_NONE if none; Prompt 61g). */
+	int32 GetLastHitCrowdId() const { return LastHitCrowdId; }
+	/** The light cop it is homing in on (INDEX_NONE if none). */
+	int32 GetHomingCrowdId() const { return Params.HomingCrowdId; }
 
 protected:
 	UPROPERTY(VisibleAnywhere, Category = "Projectile")
@@ -133,6 +141,9 @@ private:
 	void UpdateHoming(float DeltaSeconds);
 
 	TWeakObjectPtr<AActor> LastHitActor;
+	int32 LastHitCrowdId = INDEX_NONE;
+	/** Prompt 61g: a light cop entered this tick (it has no collision: the crowd's capsules). */
+	bool HandleCrowdHit(int32 CopId, const FVector& Where);
 
 	FGSProjectileLaunch Params;
 	FVector Velocity = FVector::ZeroVector;

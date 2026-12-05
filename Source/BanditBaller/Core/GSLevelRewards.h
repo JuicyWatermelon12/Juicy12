@@ -25,7 +25,7 @@ struct FGSLevelReward
 /**
  * What a player gets on level-up (DA_LevelRewards, set as LevelRewards on BP_GSGameMode). Applied on the server by
  * UGSProgressionComponent for every level gained: EveryLevelEffects, then the LevelSpecificRewards entries for that
- * level; after all levels of one XP gain, FullHealEffect once. Duration/infinite rewards are removed when progression
+ * level, then a heal of LevelUpHealFraction x MaxHealth. Duration/infinite rewards are removed when progression
  * resets (new run).
  */
 UCLASS(BlueprintType, Const)
@@ -74,7 +74,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards")
 	TArray<FGSLevelReward> LevelSpecificRewards;
 
-	/** Applied once after the rewards of a level-up (GE_FullHeal: Health = new MaxHealth). Skipped for dead players. */
+	/**
+	 * Every level gained heals this share of MaxHealth (measured after that level's rewards), never above MaxHealth;
+	 * several levels at once heal it once each. Skipped for dead players. Prompt 72: 0.1 (was a full heal).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards", meta = (ClampMin = "0", ClampMax = "1"))
+	float LevelUpHealFraction = 0.1f;
+
+	/** The heal effect (SetByCaller Data.Heal on Health). Unset: the native UGSHealEffect, as health orbs use. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rewards")
-	TSubclassOf<UGameplayEffect> FullHealEffect;
+	TSubclassOf<UGameplayEffect> LevelUpHealEffect;
 };

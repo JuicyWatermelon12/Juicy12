@@ -74,6 +74,15 @@ public:
 	int32 GetSourceRound() const { return SourceRound; }
 	void SetSourceRound(int32 Round) { SourceRound = Round; }
 
+	/**
+	 * Prompt 61g: a pile (the crowd drops in bulk): drops are added to it, it never expires and it is drawn at its look's
+	 * scale x the cube root of its value (its volume grows with the value), at most MaxScale. Server-local look (TODO(co-op)).
+	 */
+	void MakePile(float MaxScale);
+	void AddPileValue(int32 Amount, float MaxScale);
+	bool IsPile() const { return bPile; }
+	float GetPileScale() const { return PileScale; }
+
 	/** Flying in because the RoundClear vacuum sent it (collected even at full health). */
 	bool IsForcedMagnet() const { return IsMagnetized() && bForcedMagnet; }
 
@@ -120,6 +129,9 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Look)
 	int32 Value = 0;
+
+	bool bPile = false;
+	float PileScale = 1.f;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Look)
 	bool bBill = false;

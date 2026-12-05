@@ -32,6 +32,18 @@ public:
 	/** The GA_Slide granted on this ASC (debug and tests), or null. */
 	static const UGSGameplayAbility_Slide* FindGrantedSlide(const UAbilitySystemComponent* ASC);
 
+	/** A slide started on a slide-hop's landing (AGSCharacter::IsChainSlideRequested) isn't held back by the cooldown. */
+	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
+	/**
+	 * Prompt 84: a chain slide on a hop's landing after an air dash isn't held back by State.Dashing once the dash's move
+	 * is over (GA_Dash keeps the tag until its i-frames end, 0.1 s longer). Everything else as usual.
+	 */
+	virtual bool DoesAbilitySatisfyTagRequirements(const UAbilitySystemComponent& AbilitySystemComponent,
+		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 protected:
 	virtual float GetCooldownDuration(const FGameplayAbilityActorInfo* ActorInfo) const override;
 

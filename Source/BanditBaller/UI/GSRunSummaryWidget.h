@@ -52,6 +52,9 @@ public:
 	FText GetKillsText() const;
 	FText GetBestComboText() const;
 	FText GetCashEarnedText() const;
+	/** Prompt 77: run cash spent (slot machines) and the run cash banked when the run ended. */
+	FText GetCashSpentText() const;
+	FText GetCashBankedText() const;
 	FText GetTotalCashText() const;
 	FText GetRunTimeText() const;
 	FText GetSeedText() const;
@@ -59,6 +62,18 @@ public:
 	FText GetUpgradesText() const;
 	/** "Floating Gun, Razor Cards" in the order they were picked, or "None". */
 	FText GetWeaponsText() const;
+	/** Prompt 79: "6 spins, $2,400 bet, $560 won" or "None". */
+	FText GetSlotsText() const;
+	/** Prompt 85: "4 deals, $1,150 staked, $300 won, 3 items", or "None". */
+	FText GetBlackjackText() const;
+	/** Prompt 86: "3 bets, 2 won, $950 staked", or "None". */
+	FText GetBookieText() const;
+	/** Prompt 87: "2 hands, best: Flush", or "None". */
+	FText GetPokerText() const;
+	/** Prompt 88: "2 spins, $2,200 staked, 3 items", or "None". */
+	FText GetRouletteText() const;
+	/** Prompt 79: the items held at the run's end, "Dash x3, Leech x1" (whole units: the total, else the grants), or "None". */
+	FText GetItemsText() const;
 	int32 GetUpgradeIconCount() const { return UpgradeIcons.Num(); }
 	UGSUpgradeIconWidget* GetUpgradeIcon(int32 Index) const { return UpgradeIcons.IsValidIndex(Index) ? UpgradeIcons[Index] : nullptr; }
 
@@ -92,7 +107,15 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> CashEarnedValue;
 
-	/** "$1,880": the permanent balance. */
+	/** Prompt 77: "$0": run cash spent this run. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CashSpentValue;
+
+	/** Prompt 77: "$540": the run cash left, banked when the run ended. */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CashBankedValue;
+
+	/** "$1,880": the banked cash (the profile), with this run's added. */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> TotalCashValue;
 
@@ -113,6 +136,30 @@ protected:
 	/** The weapons held ("Floating Gun", or "None"). */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> WeaponsValue;
+
+	/** Prompt 79: the slot machines this run (GetSlotsText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> SlotsValue;
+
+	/** Prompt 85: the blackjack tables this run (GetBlackjackText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> BlackjackValue;
+
+	/** Prompt 86: the bookie bets this run (GetBookieText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> BookieValue;
+
+	/** Prompt 87: the poker hands this run (GetPokerText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PokerValue;
+
+	/** Prompt 88: the roulette spins this run (GetRouletteText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> RouletteValue;
+
+	/** Prompt 79: the items held at the end (GetItemsText). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> ItemsValue;
 
 	/** "Return to Market" (non-focusable; keys are handled here). */
 	UPROPERTY(meta = (BindWidgetOptional))

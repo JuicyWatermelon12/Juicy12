@@ -48,10 +48,11 @@ void AGSGameState::SetEnemyRoundMultipliers(float InHealth, float InDamage)
 	}
 }
 
-void AGSGameState::SetWaveCounts(int32 InTotal, int32 InRemaining, int32 InAlive)
+void AGSGameState::SetWaveCounts(int32 InTotal, int32 InRemaining, int32 InAlive, int32 InCrowdAlive)
 {
-	if (HasAuthority() && (InTotal != WaveEnemiesTotal || InRemaining != WaveEnemiesRemaining || InAlive != WaveEnemiesAlive))
+	if (HasAuthority() && (InTotal != WaveEnemiesTotal || InRemaining != WaveEnemiesRemaining || InAlive != WaveEnemiesAlive || InCrowdAlive != WaveCrowdAlive))
 	{
+		WaveCrowdAlive = InCrowdAlive;
 		WaveEnemiesTotal = InTotal;
 		WaveEnemiesRemaining = InRemaining;
 		WaveEnemiesAlive = InAlive;
@@ -111,8 +112,8 @@ FString AGSGameState::GetRoundDebugString() const
 	const FString Time = PhaseEndTime > 0.0 ? FString::Printf(TEXT("%.1f s"), GetPhaseTimeRemaining()) : TEXT("--");
 	const AGSGameMode* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
 	const FString Loop = GameMode ? FString(TEXT(" | ")) + GameMode->DescribeRoundLoop() : FString();
-	return FString::Printf(TEXT("Round %d | %s | %s | Enemies alive %d, newest round remaining %d/%d | Enemy HP x%.2f DMG x%.2f%s"), RoundNumber, *Phase, *Time,
-		WaveEnemiesAlive, WaveEnemiesRemaining, WaveEnemiesTotal, EnemyHealthMultiplier, EnemyDamageMultiplier, *Loop);
+	return FString::Printf(TEXT("Round %d | %s | %s | Guards alive %d, specials alive %d, newest round remaining %d/%d | Enemy HP x%.2f DMG x%.2f%s"), RoundNumber, *Phase, *Time,
+		WaveCrowdAlive, WaveEnemiesAlive, WaveEnemiesRemaining, WaveEnemiesTotal, EnemyHealthMultiplier, EnemyDamageMultiplier, *Loop);
 }
 
 void AGSGameState::Tick(float DeltaSeconds)

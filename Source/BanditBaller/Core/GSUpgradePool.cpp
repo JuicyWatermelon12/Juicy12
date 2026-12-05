@@ -47,13 +47,19 @@ EGSUpgradeRarity UGSUpgradePool::ResolveRarity(const UGSUpgradeData* Upgrade, EG
 	return HasRarity(Upgrade, Rarity) ? Rarity : EGSUpgradeRarity::Common;
 }
 
-EGSUpgradeRarity UGSUpgradePool::RollRarity(FRandomStream& Stream, EGSUpgradeCategory Category) const
+EGSUpgradeRarity UGSUpgradePool::RollRarity(FRandomStream& Stream, EGSUpgradeCategory Category, float Luck) const
 {
+	// Prompt 74: Luck multiplies every weight above Common.
+	auto LuckyWeight = [this, Category, Luck](EGSUpgradeRarity Rarity)
+	{
+		const float Weight = GetRarityWeight(Category, Rarity);
+		return Rarity == EGSUpgradeRarity::Common ? Weight : Weight * (1.f + FMath::Max(Luck, 0.f));
+	};
 	const TArray<EGSUpgradeRarity> Rarities = GetAllRarities();
 	float Total = 0.f;
 	for (const EGSUpgradeRarity Rarity : Rarities)
 	{
-		Total += GetRarityWeight(Category, Rarity);
+		Total += LuckyWeight(Rarity);
 	}
 	if (Total <= 0.f)
 	{
@@ -64,7 +70,7 @@ EGSUpgradeRarity UGSUpgradePool::RollRarity(FRandomStream& Stream, EGSUpgradeCat
 	EGSUpgradeRarity Last = EGSUpgradeRarity::Common;
 	for (const EGSUpgradeRarity Rarity : Rarities)
 	{
-		const float Weight = GetRarityWeight(Category, Rarity);
+		const float Weight = LuckyWeight(Rarity);
 		if (Weight <= 0.f)
 		{
 			continue;
@@ -102,11 +108,31 @@ bool UGSUpgradePool::HasRarity(const UGSUpgradeData* Upgrade, EGSUpgradeRarity R
 	{
 		return false;
 	}
-	if (Upgrade->bLegendaryAbility)
+	if (Upgrade->bLegendaryOnly)
 	{
-		return true; // no rarities: any pick is one charge
+		return Rarity == EGSUpgradeRarity::Legendary; // Prompt 78: Legendary-only items
 	}
 	return Upgrade->bWholeUnits ? WholeUnitValues.Contains(Rarity) : RarityValueMultipliers.Contains(Rarity);
+}
+
+float UGSUpgradePool::GetItemValue(const UGSUpgradeData* Item, EGSUpgradeRarity Rarity) const
+{
+	if (!Item)
+	{
+		return 0.f;
+	}
+	if (Item->bLegendaryOnly)
+	{
+		return Rarity == EGSUpgradeRarity::Legendary ? Item->BaseValue : 0.f;
+	}
+	if (Item->bWholeUnits)
+	{
+		// An item has every rarity: a whole-unit one at Rare gives what a Common one does (+1 / +1 / +2 / +3).
+		const float* Units = WholeUnitValues.Find(Rarity);
+		const float* CommonUnits = WholeUnitValues.Find(EGSUpgradeRarity::Common);
+		return Item->BaseValue * FMath::Max(Units ? *Units : (CommonUnits ? *CommonUnits : 1.f), 0.f);
+	}
+	return Item->BaseValue * GetRarityValueMultiplier(Rarity);
 }
 
 float UGSUpgradePool::GetPickValue(const UGSUpgradeData* Upgrade, EGSUpgradeRarity Rarity, int32 PicksBefore) const
@@ -115,7 +141,7 @@ float UGSUpgradePool::GetPickValue(const UGSUpgradeData* Upgrade, EGSUpgradeRari
 	{
 		return 0.f;
 	}
-	if (Upgrade->bLegendaryAbility)
+	if (Upgrade->bLegendaryOnly)
 	{
 		return Upgrade->BaseValue;
 	}
@@ -144,13 +170,13 @@ TArray<EGSUpgradeRarity> UGSUpgradePool::GetAllRarities()
 
 namespace
 {
-	/** One of Candidates by AppearanceWeight (nullptr if none has a weight above 0). */
-	UGSUpgradeData* PickByWeight(FRandomStream& Stream, const TArray<UGSUpgradeData*>& Candidates)
+	/** One of Candidates by Weight (AppearanceWeight after the falling chance; nullptr if none has a weight above 0). */
+	UGSUpgradeData* PickByWeight(FRandomStream& Stream, const TArray<UGSUpgradeData*>& Candidates, TFunctionRef<float(const UGSUpgradeData*)> Weight)
 	{
 		float Total = 0.f;
 		for (const UGSUpgradeData* Upgrade : Candidates)
 		{
-			Total += FMath::Max(Upgrade->AppearanceWeight, 0.f);
+			Total += FMath::Max(Weight(Upgrade), 0.f);
 		}
 		if (Total <= 0.f)
 		{
@@ -161,13 +187,13 @@ namespace
 		UGSUpgradeData* Last = nullptr;
 		for (UGSUpgradeData* Upgrade : Candidates)
 		{
-			const float Weight = FMath::Max(Upgrade->AppearanceWeight, 0.f);
-			if (Weight <= 0.f)
+			const float UpgradeWeight = FMath::Max(Weight(Upgrade), 0.f);
+			if (UpgradeWeight <= 0.f)
 			{
 				continue;
 			}
 			Last = Upgrade;
-			Cumulative += Weight;
+			Cumulative += UpgradeWeight;
 			if (Roll < Cumulative)
 			{
 				return Upgrade;
@@ -195,16 +221,19 @@ bool UGSUpgradePool::CanOfferWeapon(const UGSUpgradeData* Weapon, TFunctionRef<i
 	return GetStacks(Weapon) > 0 || CountOwnedWeapons(GetStacks) < MaxWeapons;
 }
 
-TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard) const
+void UGSUpgradePool::GatherCandidates(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded,
+	TArray<UGSUpgradeData*>& OutCandidates) const
 {
-	// Everything that could be offered right now, split into Legendary abilities and the rest. A weapon the player
-	// doesn't own is left out once they hold MaxWeapons weapons.
+	// A weapon the player doesn't own is left out once they hold MaxWeapons weapons; banished upgrades (Excluded) too;
+	// items always (Prompt 78: never on a card).
 	const bool bWeaponSlotFree = CountOwnedWeapons(GetStacks) < MaxWeapons;
-	TArray<UGSUpgradeData*> Legendary;
-	TArray<UGSUpgradeData*> Normal;
 	for (UGSUpgradeData* Upgrade : Upgrades)
 	{
-		if (!Upgrade || !Upgrade->Effect || Legendary.Contains(Upgrade) || Normal.Contains(Upgrade))
+		if (!Upgrade || !Upgrade->Effect || Upgrade->IsItem() || OutCandidates.Contains(Upgrade))
+		{
+			continue;
+		}
+		if (Excluded && Excluded->Contains(Upgrade))
 		{
 			continue;
 		}
@@ -212,17 +241,71 @@ TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunct
 		{
 			continue;
 		}
-		(Upgrade->bLegendaryAbility ? Legendary : Normal).Add(Upgrade);
+		OutCandidates.Add(Upgrade);
 	}
+}
+
+bool UGSUpgradePool::RollOneCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, float Luck,
+	TArray<UGSUpgradeData*>& Candidates, FGSUpgradeChoice& OutCard) const
+{
+	// Prompt 74: the falling chance (each pick of an upgrade lowers its weight).
+	auto Weight = [&GetStacks](const UGSUpgradeData* U) { return U->GetAppearanceWeight(GetStacks(U)); };
+
+	// An upgrade by weight, then its rarity from its category's weights (x Luck). Prompt 78: no Legendary ability roll.
+	UGSUpgradeData* Upgrade = PickByWeight(Stream, Candidates, Weight);
+	if (!Upgrade)
+	{
+		return false;
+	}
+	OutCard = FGSUpgradeChoice{ Upgrade, ResolveRarity(Upgrade, RollRarity(Stream, Upgrade->Category, Luck)) }; // whole units: Rare -> Common
+	Candidates.Remove(Upgrade);
+	return true;
+}
+
+int32 UGSUpgradePool::CountOfferable(TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>* Excluded) const
+{
+	TArray<UGSUpgradeData*> Candidates;
+	GatherCandidates(GetStacks, Excluded, Candidates);
+	int32 Count = 0;
+	for (const UGSUpgradeData* Upgrade : Candidates)
+	{
+		Count += Upgrade->AppearanceWeight > 0.f ? 1 : 0;
+	}
+	return Count;
+}
+
+bool UGSUpgradePool::RollCard(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, const TSet<const UGSUpgradeData*>& Excluded,
+	bool bWeaponOnly, FGSUpgradeChoice& OutCard, float Luck) const
+{
+	TArray<UGSUpgradeData*> Normal;
+	GatherCandidates(GetStacks, &Excluded, Normal);
+	if (bWeaponOnly)
+	{
+		const TArray<UGSUpgradeData*> Weapons = Normal.FilterByPredicate([](const UGSUpgradeData* U) { return U->Category == EGSUpgradeCategory::Weapon; });
+		if (UGSUpgradeData* Weapon = PickByWeight(Stream, Weapons, [&GetStacks](const UGSUpgradeData* U) { return U->GetAppearanceWeight(GetStacks(U)); }))
+		{
+			OutCard = FGSUpgradeChoice{ Weapon, ResolveRarity(Weapon, RollRarity(Stream, Weapon->Category, Luck)) };
+			return true;
+		}
+	}
+	return RollOneCard(Stream, GetStacks, Luck, Normal, OutCard);
+}
+
+TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunctionRef<int32(const UGSUpgradeData*)> GetStacks, bool bWeaponCard,
+	const TSet<const UGSUpgradeData*>* Excluded, float Luck) const
+{
+	// Everything that could be offered right now.
+	TArray<UGSUpgradeData*> Normal;
+	GatherCandidates(GetStacks, Excluded, Normal);
 
 	// The first offer of a run: one weapon card first, put in at a random position at the end.
 	FGSUpgradeChoice WeaponCard;
 	if (bWeaponCard && ChoicesPerOffer > 0)
 	{
 		const TArray<UGSUpgradeData*> Weapons = Normal.FilterByPredicate([](const UGSUpgradeData* U) { return U->Category == EGSUpgradeCategory::Weapon; });
-		if (UGSUpgradeData* Weapon = PickByWeight(Stream, Weapons))
+		if (UGSUpgradeData* Weapon = PickByWeight(Stream, Weapons, [&GetStacks](const UGSUpgradeData* U) { return U->GetAppearanceWeight(GetStacks(U)); }))
 		{
-			WeaponCard = FGSUpgradeChoice{ Weapon, ResolveRarity(Weapon, RollRarity(Stream, Weapon->Category)) };
+			WeaponCard = FGSUpgradeChoice{ Weapon, ResolveRarity(Weapon, RollRarity(Stream, Weapon->Category, Luck)) };
 			Normal.Remove(Weapon);
 		}
 	}
@@ -231,33 +314,12 @@ TArray<FGSUpgradeChoice> UGSUpgradePool::RollOffer(FRandomStream& Stream, TFunct
 	TArray<FGSUpgradeChoice> Offer;
 	while (Offer.Num() < OtherCards)
 	{
-		// 1. A Legendary ability (no rarity roll: it always comes as itself).
-		const bool bLegendaryCard = LegendaryAbilityChance > 0.f && Stream.FRand() < LegendaryAbilityChance;
-		UGSUpgradeData* Upgrade = bLegendaryCard ? PickByWeight(Stream, Legendary) : nullptr;
-		EGSUpgradeRarity Rarity = EGSUpgradeRarity::Legendary;
-
-		// 2. Otherwise a stat boost, ability or weapon by AppearanceWeight, then its rarity from its category's weights.
-		if (!Upgrade)
-		{
-			Upgrade = PickByWeight(Stream, Normal);
-			if (Upgrade)
-			{
-				Rarity = ResolveRarity(Upgrade, RollRarity(Stream, Upgrade->Category)); // whole units: Rare -> Common
-			}
-		}
-		// Nothing but Legendary abilities left: one of those.
-		if (!Upgrade)
-		{
-			Upgrade = PickByWeight(Stream, Legendary);
-			Rarity = EGSUpgradeRarity::Legendary;
-		}
-		if (!Upgrade)
+		FGSUpgradeChoice Card;
+		if (!RollOneCard(Stream, GetStacks, Luck, Normal, Card))
 		{
 			break; // fewer upgrades available than choices
 		}
-		Offer.Add(FGSUpgradeChoice{ Upgrade, Rarity });
-		Legendary.Remove(Upgrade);
-		Normal.Remove(Upgrade);
+		Offer.Add(Card);
 	}
 	if (WeaponCard.Upgrade)
 	{

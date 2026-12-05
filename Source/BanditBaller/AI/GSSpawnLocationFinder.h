@@ -77,8 +77,12 @@ class BANDITBALLER_API UGSSpawnLocationFinder : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Up to Count locations around PC's pawn. Fewer if the player has no pawn or nothing valid exists. */
-	static TArray<FGSSpawnPoint> FindSpawnLocations(APlayerController* PC, int32 Count, FGSSpawnSearchStats* OutStats = nullptr);
+	/**
+	 * Up to Count locations around PC's pawn. Fewer if the player has no pawn or nothing valid exists. Prompt 65: a type
+	 * with its own ring (UGSEnemyData::SpawnRingMin / Max, the Sniper's 30-45 m) passes it; 0 = DA_SpawnSettings'.
+	 */
+	static TArray<FGSSpawnPoint> FindSpawnLocations(APlayerController* PC, int32 Count, FGSSpawnSearchStats* OutStats = nullptr,
+		float RingMinOverride = 0.f, float RingMaxOverride = 0.f);
 
 	/** Settings in use for this world (GameMode's asset, or class defaults). */
 	static const UGSSpawnSettings& GetSettings(const UWorld* World);

@@ -29,6 +29,14 @@ public:
 	/** True while InputTag's input is held (pressed and not released or cleared). GA_Fire checks it before each shot. */
 	bool IsAbilityInputHeld(const FGameplayTag& InputTag) const { return HeldInputTags.HasTagExact(InputTag); }
 
+	/** World time (game seconds) of InputTag's last press, or a large negative value if never pressed. The slide-hop
+	 *  chain buffers a slide press made just before landing with it. */
+	double GetLastInputPressTime(const FGameplayTag& InputTag) const
+	{
+		const double* Time = LastInputPressTimes.Find(InputTag);
+		return Time ? *Time : -1.0e9;
+	}
+
 protected:
 	//~ UAbilitySystemComponent
 	virtual void AbilitySpecInputPressed(FGameplayAbilitySpec& Spec) override;
@@ -36,4 +44,5 @@ protected:
 
 private:
 	FGameplayTagContainer HeldInputTags;
+	TMap<FGameplayTag, double> LastInputPressTimes;
 };

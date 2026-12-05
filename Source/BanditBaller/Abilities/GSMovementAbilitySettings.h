@@ -8,7 +8,8 @@
 
 /**
  * Tuning for GA_Slide (DA_SlideSettings). The speeds are the values at the base Move Speed: AGSCharacter scales
- * SpeedBoost, MaxSpeed and EndSpeed by its speed ratio (MoveSpeed / base walk speed, at least 1) when a slide starts.
+ * SpeedBoost, MaxSpeed, EndSpeed and the ramp cap by its speed ratio (MoveSpeed / base walk speed, at least 1) when a
+ * slide starts, and the chain cap when a hop leaves.
  */
 UCLASS(BlueprintType, Const)
 class BANDITBALLER_API UGSSlideSettings : public UPrimaryDataAsset
@@ -49,9 +50,47 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slide", meta = (ClampMin = "0"))
 	float SteerRate = 90.f;
 
-	/** Horizontal speed multiplier applied when jumping out of a slide. */
+	/** Horizontal speed multiplier applied when jumping out of a slide (never past MaxChainSpeed; see GetHopSpeed). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slide", meta = (ClampMin = "0"))
 	float SlideHopSpeedMultiplier = 1.1f;
+
+	/** MaxChainSpeed and MaxRampSpeed for a speed ratio (AGSCharacter::GetMoveSpeedRatio). */
+	float GetMaxChainSpeed(float SpeedRatio) const { return MaxChainSpeed * SpeedRatio; }
+	float GetMaxRampSpeed(float SpeedRatio) const { return MaxRampSpeed * SpeedRatio; }
+
+	/**
+	 * The horizontal speed a hop out of a slide leaves with: Speed x SlideHopSpeedMultiplier, but never past the chain cap.
+	 * A speed already above the cap (from a ramp) is kept: the cap only stops hops from adding more.
+	 */
+	float GetHopSpeed(float Speed, float SpeedRatio) const
+	{
+		const float Cap = GetMaxChainSpeed(SpeedRatio);
+		return Speed >= Cap ? Speed : FMath::Min(Speed * SlideHopSpeedMultiplier, Cap);
+	}
+
+	/** Slide-hop chain (Prompt 71): hops can't raise the speed past this (2 x the base running speed of 900). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slide Hop", meta = (ClampMin = "0", Units = "cm/s"))
+	float MaxChainSpeed = 1800.f;
+
+	/** A hop that lands with the slide input held, or pressed this long before landing, slides on at once (no cooldown). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slide Hop", meta = (ClampMin = "0", Units = "s"))
+	float ChainSlideBufferTime = 0.15f;
+
+	/** A slide started on a hop's landing keeps its landing speed this long before it starts to slow. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slide Hop", meta = (ClampMin = "0", Units = "s"))
+	float ChainSlideHoldTime = 0.25f;
+
+	/** Ramp boost (Prompt 71): a slide moving down a slope steeper than this doesn't slow or time out, and speeds up. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ramp Boost", meta = (ClampMin = "0", ClampMax = "60", Units = "deg"))
+	float RampMinAngle = 5.f;
+
+	/** Speed gained per second on a ramp: this x the sine of the slope along the slide (20 deg: +581 cm/s a second). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ramp Boost", meta = (ClampMin = "0"))
+	float RampAcceleration = 1700.f;
+
+	/** A ramp can't raise the slide past this (2.5 x the base running speed of 900). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ramp Boost", meta = (ClampMin = "0", Units = "cm/s"))
+	float MaxRampSpeed = 2250.f;
 
 	/** Capsule half-height while sliding (standing is 96). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Slide", meta = (ClampMin = "20", Units = "cm"))
@@ -100,8 +139,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dash")
 	bool bAllowInAir = true;
 
-	/** Charges the player starts a run with. The Dash Charge upgrade adds the ExtraDashCharges attribute on top. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charges", meta = (ClampMin = "1"))
+	/**
+	 * Charges the player starts a run with. The Dash Charge upgrade adds the ExtraDashCharges attribute on top. 0 (the
+	 * asset since Prompt 61d): the dash is earned in a run; with no charge the dash input does nothing.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Charges", meta = (ClampMin = "0"))
 	int32 MaxCharges = 2;
 
 	/** Seconds to recharge one charge (charges recharge one after another). */

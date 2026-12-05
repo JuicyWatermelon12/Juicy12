@@ -40,6 +40,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Throwing", meta = (ClampMin = "0", Units = "s"))
 	float TargetRefreshInterval = 0.1f;
 
+	/** Prompt 66f: may it pick a flying enemy (the Drone) as its target. On: the cards home on its centre. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Targeting")
+	bool bCanTargetFlyingEnemies = true;
+
 	/**
 	 * Each point of weapon power (the RazorCardsPower attribute: Common picks after the first add 1, a Rare one 1.5, ...)
 	 * adds this much damage and fire rate (0.1 = +10% of the base per point, added up, not compounded; fractions count).

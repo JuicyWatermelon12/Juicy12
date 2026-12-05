@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GSTarget.h"
 #include "GSDynamiteComponent.generated.h"
 
 class AGSCharacter;
@@ -65,10 +66,17 @@ public:
 	 * The living enemy within Range of the player with the most other living enemies within the current blast radius of
 	 * it; the nearest one on a tie. nullptr if none is in range.
 	 */
-	AGSEnemyCharacter* FindTarget() const;
+	FGSTarget FindAnyTarget() const;
+	/** Prompt 75: Count targets for one attack: FindAnyTarget, then the next groups (outside the blasts already chosen). */
+	TArray<FGSTarget> FindAnyTargets(int32 Count) const;
+	/** Prompt 75: extra sticks thrown by Projectile Count. */
+	int32 GetExtraThrows() const { return ExtraThrows; }
+	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
+	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
-	/** Other living enemies within the current blast radius of Enemy (the number FindTarget ranks by). */
-	int32 CountNeighbours(const AGSEnemyCharacter* Enemy) const;
+	/** Other living enemies and light cops within the current blast radius of Target (the number FindTarget ranks by). */
+	int32 CountNeighboursOf(const FGSTarget& Target) const;
+	int32 CountNeighbours(const AGSEnemyCharacter* Enemy) const { return CountNeighboursOf(FGSTarget::FromEnemy(Enemy)); }
 
 	/** It could throw now if an enemy were in range: owned, settings, alive, not in a safe zone, server. */
 	bool CanThrow() const;
@@ -77,7 +85,8 @@ public:
 	 * Blow up a stick at Center now (what a landing does): returns the number of enemies hit. Target is the enemy the stick
 	 * was thrown at (optional): whether the blast caught it is counted (GetTargetHits) and logged.
 	 */
-	int32 Explode(const FVector& Center, float Radius, float Damage, const AGSEnemyCharacter* Target = nullptr);
+	int32 ExplodeAt(const FVector& Center, float Radius, float Damage, const FGSTarget& Target);
+	int32 Explode(const FVector& Center, float Radius, float Damage, const AGSEnemyCharacter* Target = nullptr) { return ExplodeAt(Center, Radius, Damage, FGSTarget::FromEnemy(Target)); }
 
 	// --- State for tests / debug ---
 	int32 GetThrows() const { return Throws; }
@@ -87,7 +96,8 @@ public:
 	FVector GetLastBlastCenter() const { return LastBlastCenter; }
 	float GetLastBlastRadius() const { return LastBlastRadius; }
 	FVector GetLastLanding() const { return LastLanding; }
-	AGSEnemyCharacter* GetLastTarget() const { return LastTarget.Get(); }
+	AGSEnemyCharacter* GetLastTarget() const { return LastTarget.GetEnemy(); }
+	const FGSTarget& GetLastAnyTarget() const { return LastTarget; }
 	/** Whether the last stick's landing was led ahead of its target (it was moving and LeadFactor > 0). */
 	bool WasLastThrowLed() const { return bLastThrowLed; }
 	/** Blasts that caught the enemy their stick was thrown at, and whether the last one did. */
@@ -99,11 +109,10 @@ public:
 
 private:
 	AGSCharacter* GetCharacter() const;
-	bool IsLivingEnemy(const AGSEnemyCharacter* Enemy) const;
-	bool IsInRange(const AGSEnemyCharacter* Enemy) const;
+	bool HasAnyInRange() const;
 	void UpdateThrowing(float DeltaSeconds);
 	void StopThrowing(double Now);
-	void ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness);
+	void ThrowAt(const FGSTarget& AtTarget, float Lateness);
 
 	bool bTargetInRange = false;
 	float TargetRefreshRemaining = 0.f;
@@ -112,13 +121,14 @@ private:
 	double BurstStartTime = 0.0;
 	int32 BurstShots = 0;
 	int32 Throws = 0;
+	int32 ExtraThrows = 0;
 	int32 Blasts = 0;
 	int32 LastBlastHits = 0;
 	int32 HitsDealt = 0;
 	FVector LastBlastCenter = FVector::ZeroVector;
 	float LastBlastRadius = 0.f;
 	FVector LastLanding = FVector::ZeroVector;
-	TWeakObjectPtr<AGSEnemyCharacter> LastTarget;
+	FGSTarget LastTarget;
 	bool bLastThrowLed = false;
 	int32 TargetHits = 0;
 	bool bLastBlastHitTarget = false;

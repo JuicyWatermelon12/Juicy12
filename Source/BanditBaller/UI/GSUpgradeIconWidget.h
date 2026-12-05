@@ -40,6 +40,10 @@ public:
 	/** "x3" */
 	FText GetStackText() const;
 
+	/** Prompt 82: lit (a bright frame and icon) while the item works right now, e.g. Momentum above zero. */
+	void SetLit(bool bInLit);
+	bool IsLit() const { return bLit; }
+
 protected:
 	/** Frame tinted with the rarity color. */
 	UPROPERTY(meta = (BindWidgetOptional))
@@ -72,7 +76,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Upgrade Icon")
 	FLinearColor EmptyWeaponSlotColor = FLinearColor(0.25f, 0.25f, 0.27f, 0.8f);
 
+	/** Prompt 82: the frame color while lit, and the icon's tint (above 1 brightens it). */
+	UPROPERTY(EditDefaultsOnly, Category = "Upgrade Icon")
+	FLinearColor LitFrameColor = FLinearColor(1.f, 0.95f, 0.45f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Upgrade Icon")
+	FLinearColor LitIconTint = FLinearColor(1.8f, 1.7f, 1.2f);
+
 private:
+	/** The rarity frame color (what the frame goes back to when unlit). */
+	FLinearColor FrameColor = FLinearColor::White;
+	bool bLit = false;
+
 	UPROPERTY(Transient)
 	TObjectPtr<const UGSUpgradeData> Upgrade;
 

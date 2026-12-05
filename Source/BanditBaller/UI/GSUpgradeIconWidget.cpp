@@ -19,7 +19,8 @@ void UGSUpgradeIconWidget::SetUpgrade(const UGSUpgradeData* InUpgrade, int32 InS
 	if (IconBorder)
 	{
 		const FLinearColor* Color = RarityColors.Find(BestRarity);
-		IconBorder->SetBrushColor(Color ? *Color : FLinearColor::White);
+		FrameColor = Color ? *Color : FLinearColor::White;
+		IconBorder->SetBrushColor(bLit ? LitFrameColor : FrameColor);
 	}
 	if (bNewUpgrade)
 	{
@@ -79,4 +80,21 @@ void UGSUpgradeIconWidget::SetWeaponSlot(const UGSUpgradeData* Weapon)
 bool UGSUpgradeIconWidget::IsIconShown() const
 {
 	return IconImage && IconImage->GetVisibility() != ESlateVisibility::Hidden && IconImage->GetVisibility() != ESlateVisibility::Collapsed;
+}
+
+void UGSUpgradeIconWidget::SetLit(bool bInLit)
+{
+	if (bInLit == bLit)
+	{
+		return;
+	}
+	bLit = bInLit;
+	if (IconBorder)
+	{
+		IconBorder->SetBrushColor(bLit ? LitFrameColor : FrameColor);
+	}
+	if (IconImage)
+	{
+		IconImage->SetColorAndOpacity(bLit ? LitIconTint : FLinearColor::White);
+	}
 }

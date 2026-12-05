@@ -1,6 +1,8 @@
 // BanditBaller
 
 #include "GSBarbedWireComponent.h"
+#include "GSFrameProfile.h"
+#include "GSTarget.h"
 #include "GSEffects.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -60,7 +62,18 @@ float UGSBarbedWireComponent::GetPower() const
 float UGSBarbedWireComponent::GetRadius() const
 {
 	const UGSBarbedWireSettings* Settings = GetSettings();
-	return Settings ? Settings->GetRadius(GetPower()) : 0.f;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: x the player's Size (the ring is rebuilt when the radius changes).
+	return Settings ? Settings->GetRadius(GetPower()) * GSCombat::GetSize(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.f;
+}
+
+double UGSBarbedWireComponent::GetTickInterval() const
+{
+	const UGSBarbedWireSettings* Settings = GetSettings();
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: the time between hits is divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->TickInterval) / FireRate, 0.02) : 0.0;
 }
 
 float UGSBarbedWireComponent::GetDamageMultiplier() const
@@ -124,6 +137,7 @@ bool UGSBarbedWireComponent::IsRingShown() const
 void UGSBarbedWireComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::BarbedWire); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -170,7 +184,7 @@ void UGSBarbedWireComponent::TickComponent(float DeltaTime, ELevelTick TickType,
 	{
 		DamageTick();
 		++ScheduledTicks;
-		NextTickTime += Settings->TickInterval;
+		NextTickTime += GetTickInterval();
 	}
 }
 
@@ -262,51 +276,44 @@ void UGSBarbedWireComponent::DamageTick()
 	}
 	++Ticks;
 
-	// Everyone inside first, then the damage (a kill can spawn pickups or set off Powder Keg mid-loop).
-	TArray<AGSEnemyCharacter*> Inside;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		if (IsInside(*It))
-		{
-			Inside.Add(*It);
-		}
-	}
+	// Everyone inside first, then the damage (a kill can spawn pickups or set off Powder Keg mid-loop). Enemies and light
+	// cops (Prompt 61g): the same flat radius and height band.
+	TArray<FGSTarget> Inside;
+	GSTargets::GatherInCylinder(GetWorld(), Character->GetActorLocation(), GetRadius(), Settings->MaxHeightDifference, Inside);
 	LastTickHits = 0;
 	const float Damage = GetTickDamage();
 	if (!Settings->DamageEffect || Damage <= 0.f)
 	{
 		return;
 	}
-	for (AGSEnemyCharacter* Enemy : Inside)
+	GSTargets::FAreaHitScope Area(GetWorld(), Character->GetActorLocation()); // one damage number for the light cops inside
+	for (const FGSTarget& Target : Inside)
 	{
-		UAbilitySystemComponent* TargetASC = IsValid(Enemy) ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy) : nullptr;
-		if (!TargetASC || !IsInside(Enemy))
+		if (!GSTargets::IsAlive(GetWorld(), Target))
 		{
 			continue; // died this tick (a blast)
 		}
-		// Its own critical roll per enemy (Loaded Dice); GE_Damage from the player (kills are the player's).
+		FVector Where;
+		GSTargets::GetCenter(GetWorld(), Target, Where);
+		// Its own critical roll per enemy (Loaded Dice); GE_Damage from the player (kills are the player's), or the crowd's
+		// damage function with the same numbers.
 		const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
-		FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Settings->DamageEffect, 1.f, SourceASC->MakeEffectContext());
-		if (!Spec.IsValid())
-		{
-			continue;
-		}
-		Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, Damage * Crit.DamageMultiplier);
-		Spec.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_BarbedWire); // run stats by source
-		if (Crit.bCritical)
-		{
-			Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel());
-		}
-		const FVector Where = Enemy->GetActorLocation();
-		FHitResult Hit(Enemy, nullptr, Where, FVector::UpVector);
+		FHitResult Hit(Target.GetEnemy(), nullptr, Where, FVector::UpVector);
 		Hit.ImpactPoint = Where;
-		Spec.Data->GetContext().AddHitResult(Hit);
-		SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
+		FGSTargetHit TargetHit;
+		TargetHit.SourceASC = SourceASC;
+		TargetHit.DamageEffect = Settings->DamageEffect;
+		TargetHit.Amount = Damage * Crit.DamageMultiplier;
+		TargetHit.CritLevel = Crit.GetLevel();
+		TargetHit.SourceTag = GSGameplayTags::Damage_Source_BarbedWire; // run stats by source
+		TargetHit.HitResult = &Hit;
+		GSTargets::DamageTarget(GetWorld(), Target, TargetHit);
 		++LastTickHits;
 		++HitsDealt;
 
-		// Placeholder hit effect (local: single-player). TODO(co-op): play it on every machine.
-		if (Settings->HitEffect)
+		// Placeholder hit effect (local: single-player), on full enemies only: a crowd would mean hundreds of effects a
+		// tick. TODO(co-op): play it on every machine.
+		if (Settings->HitEffect && !Target.IsCrowd())
 		{
 			GSEffects::SpawnOneShot(GetWorld(), Settings->HitEffect, Where, FRotator::ZeroRotator, Settings->HitEffectScale);
 		}

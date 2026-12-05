@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Curves/CurveFloat.h"
 #include "Engine/DataAsset.h"
 #include "GSWaveSettings.generated.h"
 
@@ -12,8 +11,9 @@ class UGSEnemyData;
 class UMaterialInterface;
 
 /**
- * Wave tuning for UGSWaveDirector (DA_WaveSettings): budget for generated waves (rounds past the last DT_Waves
- * row), the enemy pool they buy from, the alive cap and the spawn telegraph.
+ * Wave tuning for UGSWaveDirector (DA_WaveSettings). Since Prompt 61h every round is a crowd of light cops (their count
+ * is DA_CrowdSettings CopsByRound) plus special enemies, full AGSEnemyCharacters bought from EnemyPool with a budget of
+ * the round's crowd count / CrowdPerBudgetPoint. Also the full enemies' alive cap and their spawn telegraph.
  */
 UCLASS(BlueprintType, Const)
 class BANDITBALLER_API UGSWaveSettings : public UPrimaryDataAsset
@@ -21,53 +21,42 @@ class BANDITBALLER_API UGSWaveSettings : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
-	/** Budget for a generated round: BudgetCurve(round) if the curve has keys, else BudgetBase + BudgetPerRound * round. */
-	float GetBudget(int32 Round) const
+	/** The special enemies' budget for a round with this many light cops. */
+	float GetSpecialsBudget(int32 CrowdCount) const
 	{
-		const FRichCurve* Curve = BudgetCurve.GetRichCurveConst();
-		if (Curve && Curve->GetNumKeys() > 0)
-		{
-			return FMath::Max(0.f, Curve->Eval(static_cast<float>(Round)));
-		}
-		return FMath::Max(0.f, BudgetBase + BudgetPerRound * Round);
+		return CrowdPerBudgetPoint > 0.f ? FMath::Max(0.f, static_cast<float>(CrowdCount) / CrowdPerBudgetPoint) : 0.f;
 	}
 
-	// --- Generated waves ---
+	// --- Special enemies ---
 
-	/** Enemies a generated wave can buy (each needs SpawnCost and MinRound set in its UGSEnemyData). */
+	/** Special enemies a round can buy (each needs SpawnCost and MinRound set in its UGSEnemyData). Since Prompt 61h: the Patrol Officer. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget")
 	TArray<TObjectPtr<UGSEnemyData>> EnemyPool;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "0"))
-	float BudgetBase = 5.f;
-
-	/** Prompt 60: 5 (was 2.5), so the waves are big enough for the alive cap of 100 to matter. Placeholder. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "0"))
-	float BudgetPerRound = 5.f;
-
-	/** Optional: budget by round (X = round, Y = budget). Overrides Base + PerRound when it has keys. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget")
-	FRuntimeFloatCurve BudgetCurve;
+	/**
+	 * A round's specials get one budget point per this many light cops (Prompt 61h: 50; Prompt 64b: 25, twice the specials;
+	 * a Patrol Officer costs 2: about 1 per 50 light cops).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "1"))
+	float CrowdPerBudgetPoint = 25.f;
 
 	/**
-	 * At most this share of a generated wave is ranged (UGSEnemyData::bRanged, all ranged types together), by count.
-	 * Budget the wave can't spend on ranged enemies goes to the other types. DT_Waves rows are not capped.
+	 * At most this share of a round's special enemies is ranged (UGSEnemyData::bRanged, all ranged types together), by
+	 * count (Prompt 64b: 0.5, measured against the specials only; before, the whole wave with its light cops). It holds while
+	 * a non-ranged type is unlocked; a ranged pick that would go over isn't bought and the budget goes to the other types.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "0", ClampMax = "1"))
-	float MaxRangedShare = 0.4f;
+	float MaxRangedShare = 0.5f;
 
-	/** Safety cap on how many enemies one generated wave may contain. */
+	/** Safety cap on how many special enemies one round may contain (the budget buys at most 60 up to round 35). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Budget", meta = (ClampMin = "1"))
 	int32 MaxGeneratedEnemies = 150;
 
-	// The spawn interval and batch size were removed in Prompt 59: every round's enemies arrive one at a time over
-	// DA_RoundSettings RoundSpawnWindow.
-
 	// --- All waves ---
 
-	/** Max enemies alive at once, every open round together (spawns showing their telegraph count too); extra spawns wait. */
+	/** Max full enemies alive at once, every open round together (spawns showing their telegraph count too); extra spawns wait. 60 since Prompt 61h. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits", meta = (ClampMin = "1"))
-	int32 MaxAliveEnemies = 100;
+	int32 MaxAliveEnemies = 60;
 
 	/** At most this many ragdoll corpses at a time; when another enemy dies the oldest corpse is removed (0 = no limit). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Limits", meta = (ClampMin = "0"))

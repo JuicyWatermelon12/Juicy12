@@ -19,16 +19,21 @@ enum class EGSUpgradeRarity : uint8
 	Legendary
 };
 
-/** The three kinds of level-up upgrade (M2c). */
+/** The kinds of level-up upgrade (M2c) and, since Prompt 78, items. */
 UENUM(BlueprintType)
 enum class EGSUpgradeCategory : uint8
 {
 	/** A bigger number on an existing stat (Damage, Fire Rate, ..., Loaded Dice). */
 	StatBoost,
-	/** Something new the player can do or that now happens (Extra Jump, ..., Powder Keg; Legendary abilities too). */
+	/** Something new the player can do (no card has it since Prompt 78: the abilities became items). */
 	Ability,
 	/** An automatic attack (Floating Gun). A run holds at most MaxWeapons of them (Prompt 42). */
-	Weapon
+	Weapon,
+	/**
+	 * Prompt 78: an item, won during a run (slot machines from Prompt 79), never on a level-up card. Listed in DA_ItemPool and
+	 * granted by UGSItemComponent::GrantItem.
+	 */
+	Item
 };
 
 /**
@@ -65,16 +70,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
 	TSoftObjectPtr<UTexture2D> Icon;
 
-	/** Stat Boost, Ability or Weapon. */
+	/** Stat Boost, Ability, Weapon or (Prompt 78) Item. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
 	EGSUpgradeCategory Category = EGSUpgradeCategory::StatBoost;
 
-	/**
-	 * A Legendary ability (Second Wind): no rarities, every pick adds BaseValue (one charge). From Prompt 42 a card has a
-	 * small fixed chance to be one.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (EditCondition = "Category == EGSUpgradeCategory::Ability"))
-	bool bLegendaryAbility = false;
+	// --- Prompt 78: items (Category Item) ---
+
+	/** Items: at most this total (BaseValue units: 12 dash charges). A grant that would pass it gives up to it. 0 = no limit. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "0", EditCondition = "Category == EGSUpgradeCategory::Item"))
+	float ItemLimit = 0.f;
+
+	/** Items: only ever granted as Legendary (Second Wind, Trample); a grant adds BaseValue (one charge). Other rarities are refused. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (EditCondition = "Category == EGSUpgradeCategory::Item"))
+	bool bLegendaryOnly = false;
+
+	/** Items: a movement item (Dash, Extra Jump, Wall Kick, ...); the first item of a run is one of them (Prompt 79). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (EditCondition = "Category == EGSUpgradeCategory::Item"))
+	bool bMovementItem = false;
+
+	bool IsItem() const { return Category == EGSUpgradeCategory::Item; }
 
 	/** Relative chance to be the upgrade on a card within its category (used by the offer roll from Prompt 42). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0"))
@@ -124,6 +138,33 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0"))
 	float SecondaryDisplayScale = 0.f;
 
+	/**
+	 * Prompt 74: each pick takes its share of what is left instead of adding up (Armor): the total is 1 - the product of
+	 * (1 - each pick), so two 5% picks give 9.75% and the total never reaches 1. Each pick adds less than the one before.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
+	bool bPicksMultiply = false;
+
+	/**
+	 * Prompt 74 (falling chance): each pick of this upgrade (any rarity) multiplies its AppearanceWeight by 1 - this
+	 * (0.02 = 2% less likely per pick). 0 = none. Picks reset with the run.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0", ClampMax = "1"))
+	float ChanceFalloffPerPick = 0.f;
+
+	/** Prompt 74: the lowest share of its starting AppearanceWeight the falling chance can take it to (0.2 = a fifth). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade", meta = (ClampMin = "0", ClampMax = "1"))
+	float MinChanceShare = 0.2f;
+
+	/** AppearanceWeight after Picks picks: x (1 - ChanceFalloffPerPick)^Picks, never below MinChanceShare of it. */
+	float GetAppearanceWeight(int32 Picks) const;
+
+	/** The total after one more pick of Value: Total + Value, or for bPicksMultiply 1 - (1 - Total)(1 - Value). */
+	float AddPickToTotal(float Total, float Value) const
+	{
+		return bPicksMultiply ? 1.f - (1.f - Total) * (1.f - FMath::Clamp(Value, 0.f, 1.f)) : Total + Value;
+	}
+
 	/** Infinite effect, applied once and updated with the total of every pick (UGSUpgradeEffect subclasses). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Upgrade")
 	TSubclassOf<UGameplayEffect> Effect;
@@ -133,9 +174,8 @@ public:
 
 	/** DisplayScale, or the automatic one (100 for percent upgrades, 1 otherwise). */
 	float GetDisplayScale() const { return DisplayScale > 0.f ? DisplayScale : (IsPercentUpgrade() ? 100.f : 1.f); }
-
-	/** Value as shown to the player (x GetDisplayScale, rounded to 0.1): 0.15 on Damage -> 15, 1.5 on Powder Keg -> 4.5. */
-	float ToDisplayValue(float Value) const { return FMath::RoundToFloat(Value * GetDisplayScale() * 10.f) / 10.f; }
+	/** Value as shown to the player (x GetDisplayScale, rounded to 0.01; 0.1 before Prompt 74): 0.15 on Damage -> 15, 0.45 on Regen -> 0.45. */
+	float ToDisplayValue(float Value) const { return FMath::RoundToFloat(Value * GetDisplayScale() * 100.f) / 100.f; }
 
 	/** ValueText with Value filled in ("+15% damage", "+2 dash charges"); the raw number if ValueText is empty. */
 	UFUNCTION(BlueprintPure, Category = "Upgrade")

@@ -116,7 +116,8 @@ bool UGSSpawnLocationFinder::IsVisibleToAnyPlayer(const UWorld& World, const FVe
 	return false;
 }
 
-TArray<FGSSpawnPoint> UGSSpawnLocationFinder::FindSpawnLocations(APlayerController* PC, int32 Count, FGSSpawnSearchStats* OutStats)
+TArray<FGSSpawnPoint> UGSSpawnLocationFinder::FindSpawnLocations(APlayerController* PC, int32 Count, FGSSpawnSearchStats* OutStats,
+	float RingMinOverride, float RingMaxOverride)
 {
 	TArray<FGSSpawnPoint> Chosen;
 	FGSSpawnSearchStats Stats;
@@ -142,8 +143,12 @@ TArray<FGSSpawnPoint> UGSSpawnLocationFinder::FindSpawnLocations(APlayerControll
 	}
 
 	const UGSSpawnSettings& Settings = GetSettings(World);
-	const float MinRadius = FMath::Min(Settings.MinRadius, Settings.MaxRadius);
-	const float MaxRadius = FMath::Max(Settings.MinRadius, Settings.MaxRadius);
+	// A type's own ring (Prompt 65) replaces the settings' when it has one.
+	const bool bOwnRing = RingMaxOverride > 0.f;
+	const float RingMin = bOwnRing ? RingMinOverride : Settings.MinRadius;
+	const float RingMax = bOwnRing ? RingMaxOverride : Settings.MaxRadius;
+	const float MinRadius = FMath::Min(RingMin, RingMax);
+	const float MaxRadius = FMath::Max(RingMin, RingMax);
 	const FVector Origin = Player->GetActorLocation();
 
 	// Spawns stay inside the map boundary (with room for an enemy capsule), if the map has one.

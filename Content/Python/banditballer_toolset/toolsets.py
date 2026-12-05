@@ -37,7 +37,8 @@ class BanditBallerTools(unreal.ToolsetDefinition):
         with an EnemySpawn Target Point fallback. Refused while the party is in the Market District.
 
         Args:
-            type: Enemy data asset name, e.g. "BeatCop", "PatrolOfficer" or "DA_Enemy_BeatCop".
+            type: Enemy data asset (code) name, e.g. "BeatCop" (the full Bouncer), "PatrolOfficer" (the Armed Guard)
+                or "DA_Enemy_BeatCop". Always full enemies; gs.Spawn takes the on-screen names.
             count: How many to spawn (1-200).
 
         Returns:

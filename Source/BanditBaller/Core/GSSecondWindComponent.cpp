@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSSecondWindComponent.h"
+#include "GSItemComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemInterface.h"
 #include "BanditBaller.h"
@@ -71,10 +72,10 @@ void UGSSecondWindComponent::UseSecondWind(float HealthBefore, const AActor* Kil
 		}
 	}
 
-	// Used up: one stack of the upgrade comes off (the attribute drops with it).
+	// Used up: one grant of the item comes off (the attribute drops with it). Prompt 78: Second Wind is an item.
 	const AGSPlayerState* PS = Cast<AGSPlayerState>(GetOwner());
-	UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
-	if (!Upgrades || !Upgrades->RemoveStackByEffect(UGSUpgradeEffect_SecondWind::StaticClass(), TEXT("Second Wind")))
+	UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (!Items || !Items->RemoveStackByEffect(UGSUpgradeEffect_SecondWind::StaticClass(), TEXT("Second Wind")))
 	{
 		// Not from the upgrade (e.g. gs.SetAttr SecondWinds): take it off the base value instead.
 		const float Base = ASC->GetNumericAttributeBase(UGSAttributeSet::GetSecondWindsAttribute());

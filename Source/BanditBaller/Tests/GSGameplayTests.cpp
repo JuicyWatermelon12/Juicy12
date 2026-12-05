@@ -27,12 +27,19 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GSStartRunPortal.h"
 #include "GSEnemyData.h"
+#include "GSEnemyShieldComponent.h"
+#include "GSGameplayAbility_EnemyFire.h"
+#include "GSGameplayAbility_GrenadeThrow.h"
+#include "GSGameplayAbility_SniperShot.h"
+#include "GSGroundMarker.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSGameState.h"
 #include "GSRoundSettings.h"
 #include "GSRunRandom.h"
 #include "GSRunStats.h"
+#include "GSAutoPlay.h"
+#include "Misc/FileHelper.h"
 #include "GSSpawnLocationFinder.h"
 #include "GSSpawnSettings.h"
 #include "GSWaveDirector.h"
@@ -42,6 +49,11 @@
 #include "GSCashSettings.h"
 #include "GSComboComponent.h"
 #include "GSComboSettings.h"
+#include "GSCrowdSettings.h"
+#include "GSCrowdSubsystem.h"
+#include "GSTarget.h"
+#include "GSComboSettings.h"
+#include "GSCombatSettings.h"
 #include "GSRoundClearSettings.h"
 
 #include "GSRunSummaryWidget.h"
@@ -52,6 +64,9 @@
 #include "GSHUDWidget.h"
 #include "GSSpawnTelegraph.h"
 #include "HAL/IConsoleManager.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Materials/Material.h"
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "NavigationPath.h"
@@ -77,6 +92,8 @@
 #include "GSCriticalHit.h"
 #include "GSGameplayAbility_Fire.h"
 #include "GSWeapon.h"
+#include "GSWeaponAnimInstance.h"
+#include "GSWeaponAnimSet.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
@@ -113,10 +130,27 @@
 #include "GSSecondWindComponent.h"
 #include "GSShieldComponent.h"
 #include "GSUpgradeComponent.h"
+#include "GSItemComponent.h"
+#include "GSItemPool.h"
 #include "GSUpgradeData.h"
 #include "GSUpgradePool.h"
 #include "GSCollisionChannels.h"
 #include "GSMapBoundary.h"
+#include "GSEventSpot.h"
+#include "GSSlotMachine.h"
+#include "GSBlackjackTable.h"
+#include "GSBookie.h"
+#include "GSBookieBetComponent.h"
+#include "GSBookieSettings.h"
+#include "GSBookieWidget.h"
+#include "GSPoker.h"
+#include "GSPokerCard.h"
+#include "GSPokerHandComponent.h"
+#include "GSPokerHandIn.h"
+#include "GSPokerSettings.h"
+#include "GSRouletteSettings.h"
+#include "GSRouletteWheel.h"
+#include "GSSlotMachineSettings.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GSUpgradeCardWidget.h"
@@ -131,6 +165,9 @@ namespace GSTests
 {
 	constexpr EAutomationTestFlags TestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter;
 	constexpr double DefaultTimeout = 15.0;
+
+	/** Prompt 78: grant an item Count times (defined with the upgrade helpers; declared here for the earlier tests). */
+	int32 GrantItemTimes(const TCHAR* Name, int32 Count = 1, EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common);
 
 	UWorld* GetPIEWorld()
 	{
@@ -241,6 +278,14 @@ namespace GSTests
 		return Picked;
 	}
 
+	/** The raw XP (gs.XP.Add) that takes the local player exactly to the next level (Prompt 72: tests no longer use 100). */
+	FString XPToNextLevel()
+	{
+		const AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		const UGSProgressionComponent* Progression = PS ? PS->GetProgressionComponent() : nullptr;
+		return FString::FromInt(Progression ? FMath::Max(Progression->GetXPForNextLevel() - Progression->GetCurrentXP(), 1) : 1);
+	}
+
 	/** Spawns one enemy near the player (server) for target-side tests. */
 	AGSEnemyCharacter* SpawnTestEnemy()
 	{
@@ -293,6 +338,8 @@ namespace GSTests
 	/** The run map most tests play in, and the hub (the editor's startup map). */
 	const FString TownMap = TEXT("/Game/BanditBaller/Maps/L_Town_Graybox");
 	const FString HubMap = TEXT("/Game/BanditBaller/Maps/L_Hub_Graybox");
+	/** Prompt 67: the run map the portal opens. Tests still play in the town (BeginPIE points Start Run at it). */
+	const FString StripMap = TEXT("/Game/BanditBaller/Maps/L_Strip_Graybox");
 
 	/** Enqueue: open MapPath in the editor unless it already is the editor's map. */
 	void OpenEditorMap(const FString& MapPath)
@@ -310,9 +357,19 @@ namespace GSTests
 	/** Open MapPath (the town by default; the startup map is the hub), start PIE and wait for the player. */
 	void BeginPIE(FAutomationTestBase* Test, const FString& MapPath = TownMap)
 	{
+		// Prompt 67: Start Run opens the Strip; the tests keep playing their runs in the town (a test that checks the real
+		// portal clears this after BeginPIE).
+		Step([]() { AGSHubGameMode::SetRunMapOverrideForTests(TownMap); });
 		OpenEditorMap(MapPath);
 		ADD_LATENT_AUTOMATION_COMMAND(FStartPIECommand(false));
 		WaitUntil(Test, TEXT("PIE player ready (pawn, ASC, weapon, grounded)"), &IsPlayerReady, 30.0);
+		// Prompt 61h: the run map builds the crowd's grid a few rows a frame during the countdown; tests start once it is done.
+		WaitUntil(Test, TEXT("the crowd grid built (run map)"), []()
+		{
+			const UGSCrowdSubsystem* Crowd = GetPIEWorld() ? GetPIEWorld()->GetSubsystem<UGSCrowdSubsystem>() : nullptr;
+			const AGSGameMode* RunMode = GetPIEWorld() ? GetPIEWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+			return !RunMode || !Crowd || Crowd->IsGridBuilt();
+		}, 10.0);
 		Step([]() { if (UWorld* World = GetPIEWorld()) { RemoveAllEnemies(World); } });
 	}
 
@@ -326,6 +383,10 @@ namespace GSTests
 
 	/** Enqueue: wait Seconds of real time (defined with the HUD helpers below). */
 	void WaitRealSeconds(FAutomationTestBase* Test, double Seconds);
+
+	/** Camera cvars (Prompt 61b; defined with the camera tests at the end). */
+	void SetCameraCVar(const TCHAR* Name, float Value);
+	void ResetCameraCVars();
 
 	/** The PIE world's round GameMode (defined with the map helpers below). */
 	AGSGameMode* GetGameMode();
@@ -382,10 +443,27 @@ namespace GSTests
 	}
 
 	/**
-	 * Prompt 59: a copy of the GameMode's round settings, set as its override (cleared by the next PIE's new GameMode).
-	 * Tests that check one round alone use RollOverRemaining 0, so the next round starts only at the full clear.
+	 * Prompt 76: this PIE GameMode's XP curve becomes a copy with level 2 at BaseXP, so XP from orbs is earned and counted but
+	 * opens no level-up offer (whose pause stops game time; Prompt 72). Restart the run after it. The asset is untouched.
 	 */
-	UGSRoundSettings* OverrideRoundSettings(int32 RollOverRemaining)
+	void OverrideXPCurveForTest(int32 BaseXP)
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		FObjectProperty* Property = GameMode ? FindFProperty<FObjectProperty>(AGSGameMode::StaticClass(), TEXT("XPCurve")) : nullptr;
+		if (Property && GameMode->GetXPCurve())
+		{
+			UGSXPCurve* Copy = DuplicateObject<UGSXPCurve>(GameMode->GetXPCurve(), GetTransientPackage());
+			Copy->BaseXP = BaseXP;
+			Property->SetObjectPropertyValue_InContainer(GameMode, Copy);
+		}
+	}
+
+	/**
+	 * Prompt 59: a copy of the GameMode's round settings, set as its override (cleared by the next PIE's new GameMode).
+	 * Tests that check one round alone use RollOverShare 0 (and no time limit), so the next round starts only at the full
+	 * clear (Prompt 61h: the roll-over rule is a share of the round and a time limit).
+	 */
+	UGSRoundSettings* OverrideRoundSettings(float RollOverShare, float RoundTimeLimit = 100000.f)
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		if (!GameMode)
@@ -393,7 +471,8 @@ namespace GSTests
 			return nullptr;
 		}
 		UGSRoundSettings* Copy = DuplicateObject<UGSRoundSettings>(&GameMode->GetRoundSettings(), GetTransientPackage());
-		Copy->RollOverRemaining = RollOverRemaining;
+		Copy->RollOverShare = RollOverShare;
+		Copy->RoundTimeLimit = RoundTimeLimit;
 		GameMode->SetRoundSettingsOverride(Copy);
 		return Copy;
 	}
@@ -785,6 +864,7 @@ bool FGSHeldFireTest::RunTest(const FString& Parameters)
 		SpeedUpWorld(4.f);
 		GetGameMode()->SetRoundTimerPaused(true); // stay in PreRound: no enemies
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
 		if (!TestNotNull(TEXT("A weapon is equipped"), Rifle))
@@ -1012,6 +1092,8 @@ bool FGSDashInvulnerabilityTest::RunTest(const FString& Parameters)
 	BeginPIE(this);
 	Step([]()
 	{
+		// Prompt 61d: the dash is earned; one Dash Charge pick gives the charge this test dashes with.
+		GrantItemTimes(TEXT("DashCharge"));
 		UGSAbilitySystemComponent* ASC = GetPlayerASC();
 		ASC->AbilityInputTagPressed(GSGameplayTags::Ability_Dash);
 		ASC->AbilityInputTagReleased(GSGameplayTags::Ability_Dash);
@@ -1535,7 +1617,56 @@ namespace GSTests
 			ApplyDamage(Enemy->GetAbilitySystemComponent(), 100000.f, GetPlayerASC());
 			++Count;
 		}
+		// Prompt 61h: the light cops too (every Beat Cop and Rusher of a round is one), as the player's kills.
+		if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			Count += Crowd->KillAllCops(GetPlayer());
+		}
 		return Count;
+	}
+
+	/** Prompt 61h: kill (as the player) every living enemy of Round only: its light cops and its full enemies. */
+	int32 KillRoundAsPlayer(int32 Round)
+	{
+		int32 Count = 0;
+		TArray<AGSEnemyCharacter*> Targets;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if ((!Health || !Health->IsDead()) && It->GetWaveRound() == Round)
+			{
+				Targets.Add(*It);
+			}
+		}
+		for (AGSEnemyCharacter* Enemy : Targets)
+		{
+			ApplyDamage(Enemy->GetAbilitySystemComponent(), 100000.f, GetPlayerASC());
+			++Count;
+		}
+		if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			TArray<int32> Ids;
+			for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
+			{
+				const int32 Id = Crowd->GetCopId(i);
+				if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round)
+				{
+					Ids.Add(Id);
+				}
+			}
+			for (const int32 Id : Ids)
+			{
+				Count += Crowd->KillCop(Id, GetPlayer()) ? 1 : 0;
+			}
+		}
+		return Count;
+	}
+
+	/** Light cops alive (every round and none). */
+	int32 CountAllLivingCops()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		return Crowd ? Crowd->GetNumCops() : 0;
 	}
 
 	int32 CountLivingEnemies()
@@ -1563,29 +1694,38 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		const FGSWaveRow* Row = Director->FindWaveRow(1);
-		if (!TestNotNull(TEXT("DT_Waves has a Round1 row"), Row))
+		// Prompt 61h: a round is its crowd of light cops (DA_CrowdSettings CopsByRound) plus its bought specials; DT_Waves
+		// is no longer read. Round 1: 50 light cops, and a specials budget of 1 buys no Patrol Officer (cost 2).
+		const UGSCrowdSettings* CrowdSettings = GameMode->GetCrowdSettings();
+		if (!TestNotNull(TEXT("DA_CrowdSettings on the GameMode"), CrowdSettings))
 		{
 			return;
 		}
-		for (const FGSWaveEntry& Entry : Row->Enemies)
-		{
-			*Expected += Entry.Count;
-		}
+		TArray<TObjectPtr<UGSEnemyData>> Specials;
+		TArray<uint8> Crowd;
+		Director->BuildRoundWave(1, Specials, nullptr, nullptr, &Crowd);
+		TestEqual(TEXT("Round 1's crowd is CopsByRound(1) = 50 light cops"), Crowd.Num(), 50);
+		TestEqual(TEXT("Round 1 has no specials (none is unlocked before round 2)"), Specials.Num(), 0);
+		*Expected = Crowd.Num() + Specials.Num();
 
 		// Prompt 59: round 1 alone (no roll-over until it is fully cleared), so its wave can be checked by itself.
-		OverrideRoundSettings(/*RollOverRemaining*/ 0);
+		// Prompt 61i: faster (game time x4, its light cops over 5 s instead of 20 on this copy of the round settings); the
+		// checks are about which round clears and starts, not about the spawn window.
+		SpeedUpWorld(4.f);
+		UGSRoundSettings* Fast = OverrideRoundSettings(/*RollOverShare*/ 0.f);
+		Fast->RoundSpawnWindow = 5.f;
 		GameMode->RestartRunWithSeed(5);   // round 1, PreRound
 		GameMode->AdvancePhase();          // -> Combat: wave starts
 		TestTrue(TEXT("Combat started a wave"), Director->IsWaveActive());
-		TestTrue(TEXT("Round 1's wave is open"), Director->FindRoundWave(1) != nullptr);
-		TestEqual(TEXT("Wave size matches DT_Waves Round1"), Director->GetTotal(), *Expected);
-		TestTrue(TEXT("First enemy chosen immediately (telegraphing)"), Director->GetPending() > 0 || Director->GetSpawned() > 0);
+		const FGSRoundWave* Round1 = Director->FindRoundWave(1);
+		TestTrue(TEXT("Round 1's wave is open"), Round1 != nullptr);
+		TestEqual(TEXT("Wave size = round 1's crowd + specials"), Director->GetTotal(), *Expected);
+		TestTrue(TEXT("First light cop placed at once"), Round1 && Round1->CrowdSpawned > 0);
 		TestEqual(TEXT("GameState mirrors the wave total"), GetGameState()->GetWaveEnemiesTotal(), *Expected);
 	});
 
 	// Killing the first arrivals while the rest of the wave is still to come doesn't clear the round.
-	WaitUntil(this, TEXT("first wave enemies alive"), []() { return GetGameMode()->GetWaveDirector()->GetAlive() > 0; }, 10.0);
+	WaitUntil(this, TEXT("first wave enemies alive"), []() { return GetGameMode()->GetWaveDirector()->GetCrowdAlive() > 0; }, 10.0);
 	Step([this, Expected]()
 	{
 		const int32 Killed = KillAllEnemiesAsPlayer();
@@ -1593,7 +1733,7 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Some of the wave killed"), Killed > 0 && Killed < *Expected);
 		TestTrue(TEXT("Enemies still to come"), Director->GetRemaining() > 0);
 		TestTrue(TEXT("Round 1 stays open while its enemies remain"), Director->FindRoundWave(1) != nullptr);
-		TestEqual(TEXT("No new round while round 1 has enemies left (RollOverRemaining 0)"), GetGameState()->GetRoundNumber(), 1);
+		TestEqual(TEXT("No new round while round 1 has enemies left (RollOverShare 0)"), GetGameState()->GetRoundNumber(), 1);
 		TestTrue(TEXT("Still Combat"), IsPhase(EGSRoundPhase::Combat));
 	});
 
@@ -1614,13 +1754,17 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Round 2 started at round 1's full clear"), GetGameState()->GetRoundNumber(), 2);
 		const FGSRoundWave* Round2 = Director->FindRoundWave(2);
 		TestTrue(TEXT("Round 2's wave is open"), Round2 != nullptr);
-		TestEqual(TEXT("GameState counts are round 2's now"), GetGameState()->GetWaveEnemiesTotal(), Round2 ? Round2->Total : -1);
+		TestEqual(TEXT("GameState counts are round 2's now"), GetGameState()->GetWaveEnemiesTotal(), Round2 ? Round2->GetTotalAll() : -1);
 
 		// A skip mid-wave removes the leftovers and clears the round.
-		TestTrue(TEXT("Round 2 started its first enemy"), Director->GetPending() > 0 || CountLivingEnemies() > 0);
+		TestTrue(TEXT("Round 2 started its first enemy"), Round2 && (Round2->CrowdSpawned > 0 || Director->GetPending() > 0));
 		GetGameMode()->AdvancePhase(); // skip: round 2 cleared, round 3 starts
 	});
-	WaitUntil(this, TEXT("leftovers removed after skipping"), []() { return CountLivingEnemies() == 0; }, 5.0);
+	WaitUntil(this, TEXT("leftovers removed after skipping"), []()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		return CountLivingEnemies() == 0 && (!Crowd || Crowd->GetAliveInRound(2) == 0);
+	}, 5.0);
 	Step([this]()
 	{
 		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
@@ -1634,6 +1778,7 @@ bool FGSWaveDirectorTest::RunTest(const FString& Parameters)
 			Round2Telegraphs += Pending.Round == 2 ? 1 : 0;
 		}
 		TestEqual(TEXT("No telegraph of round 2 left"), Round2Telegraphs, 0);
+		RestoreWorldSpeed();
 	});
 	EndPIE();
 	return true;
@@ -1665,21 +1810,31 @@ bool FGSWaveBudgetTest::RunTest(const FString& Parameters)
 		AGSGameMode* GameMode = GetGameMode();
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		const UGSWaveSettings& Settings = Director->GetSettings();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause (Prompt 72)
 		if (!TestTrue(TEXT("DA_WaveSettings has an enemy pool"), Settings.EnemyPool.Num() > 0))
 		{
 			return;
 		}
-		TestTrue(TEXT("DT_Waves defines some rounds"), Director->GetLastTableRound() > 0);
+		// Prompt 61h: the specials of a round are bought with its crowd count / CrowdPerBudgetPoint (Prompt 64b: 25, so
+		// round 12: 700 / 25 = 28).
+		const UGSCrowdSettings* CrowdSettings = GameMode->GetCrowdSettings();
+		if (!TestNotNull(TEXT("DA_CrowdSettings"), CrowdSettings))
+		{
+			return;
+		}
+		TestEqual(TEXT("A specials budget point per 25 light cops"), Settings.CrowdPerBudgetPoint, 25.f);
 
 		// Purchase respects the budget, unlocks and the seed.
-		const int32 Round = Director->GetLastTableRound() + 10;
-		const float Budget = Settings.GetBudget(Round);
+		const int32 Round = 12;
+		const float Budget = Settings.GetSpecialsBudget(CrowdSettings->GetCopsForRound(Round));
+		TestEqual(TEXT("Round 12's specials budget is 700 / 25"), Budget, 28.f, 0.001f);
+		// The cheapest thing a wave can buy is one arrival: a single enemy, or a pack of PackMin (Prompt 61: the Rusher).
 		float CheapestUnlocked = TNumericLimits<float>::Max();
 		for (const UGSEnemyData* Data : Settings.EnemyPool)
 		{
 			if (Data && Data->MinRound <= Round)
 			{
-				CheapestUnlocked = FMath::Min(CheapestUnlocked, Data->SpawnCost);
+				CheapestUnlocked = FMath::Min(CheapestUnlocked, Data->GetMinArrivalCost());
 			}
 		}
 
@@ -1715,7 +1870,8 @@ bool FGSWaveBudgetTest::RunTest(const FString& Parameters)
 		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(4);
 		GameMode->SetRound(Round);
 		GameMode->AdvancePhase(); // Combat
-		TestTrue(TEXT("Generated wave started"), Director->IsWaveActive() && Director->GetTotal() > 4);
+		const FGSRoundWave* Started = Director->FindRoundWave(Round);
+		TestTrue(TEXT("Generated wave started with more than 4 specials"), Director->IsWaveActive() && Started && Started->Total > 4);
 		TestTrue(TEXT("First batch shows telegraphs before spawning"), Director->GetPending() > 0 && CountTelegraphs() > 0);
 		TestEqual(TEXT("Nothing spawned during the telegraph"), Director->GetSpawned(), 0);
 	});
@@ -1736,7 +1892,8 @@ bool FGSWaveBudgetTest::RunTest(const FString& Parameters)
 		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
 		TestTrue(TEXT("Alive + telegraphing never exceeded the cap"), *bCapRespected);
 		TestEqual(TEXT("Alive enemies at the cap"), Director->GetAlive(), 4);
-		TestTrue(TEXT("Remaining spawns are waiting"), Director->GetSpawned() < Director->GetTotal());
+		const FGSRoundWave* Wave = Director->FindRoundWave(GetGameState()->GetRoundNumber());
+		TestTrue(TEXT("Remaining specials are waiting"), Wave && Director->GetSpawned() < Wave->Total);
 		TestEqual(TEXT("Telegraphs are cleaned up after spawning"), CountTelegraphs(), Director->GetPending());
 
 		// Killing frees room for the waiting spawns.
@@ -1841,11 +1998,8 @@ namespace GSTests
 	/** Point the local player's view at Target's chest. */
 	void AimAt(const AActor& Target)
 	{
-		AGSPlayerController* PC = GetPC();
-		FVector ViewLocation;
-		FRotator ViewRotation;
-		PC->GetPlayerViewPoint(ViewLocation, ViewRotation);
-		PC->SetControlRotation((Target.GetActorLocation() + FVector(0.f, 0.f, 30.f) - ViewLocation).Rotation());
+		// Solved on the boom (Prompt 61b), so the crosshair meets the chest once the camera has swung round.
+		GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(Target.GetActorLocation() + FVector(0.f, 0.f, 30.f)));
 	}
 }
 
@@ -2015,9 +2169,17 @@ namespace GSTests
 		return World ? World->GetSubsystem<UGSCashPickupSubsystem>() : nullptr;
 	}
 
-	/** The permanent cash balance (UGSProfileSubsystem of the PIE GameInstance). */
+	/**
+	 * The cash the player has now (Prompt 77): in a run (the run GameMode) the local player's run cash, in the hub the
+	 * banked cash (UGSProfileSubsystem of the PIE GameInstance). Before Prompt 77 it was always the profile.
+	 */
 	int32 GetPlayerCash()
 	{
+		const AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		if (PS && GetPIEWorld() && GetPIEWorld()->GetAuthGameMode<AGSGameMode>())
+		{
+			return PS->GetRunCash();
+		}
 		const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(GetPIEWorld());
 		return Profile ? Profile->GetCash() : -1;
 	}
@@ -2137,6 +2299,8 @@ bool FGSCashPickupsTest::RunTest(const FString& Parameters)
 		}
 		GameMode->SetRound(1);
 		GameMode->SetRoundTimerPaused(true);
+		// Since Prompt 72 the kills' XP orbs (10 XP each) level up and pause the game; this test checks cash only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		GetPlayer()->TeleportTo(State->PlayerHome, FRotator::ZeroRotator);
@@ -2376,6 +2540,9 @@ bool FGSXPOrbsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("+N XP popup shown"), HUD && HUD->GetActiveXPPopupTotal() >= S->ExpectedXP);
 		TestTrue(TEXT("Popup where the orb was collected"), HUD && HUD->GetLastXPPopupAnchor().Equals(GetCashSubsystem()->GetLastXPCollectLocation(), 1.f));
 
+		// Since Prompt 72 that orb (15 XP) is a level-up: take the offer so the world runs again.
+		PickAllUpgradeOffers();
+
 		GetPlayer()->TeleportTo(S->PlayerHome, FRotator::ZeroRotator);
 		S->TotalBefore = GetPlayerTotalXP();
 		KillEnemyForCash(this, S->EnemyAt, S->DropOrigin, S->CashValue);
@@ -2393,6 +2560,7 @@ bool FGSXPOrbsTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		TestEqual(TEXT("The vacuum paid the orb"), GetPlayerTotalXP() - S->TotalBefore, S->ExpectedXP);
+		PickAllUpgradeOffers(); // the vacuumed orb may level up too (Prompt 72)
 
 		const int32 Before = GetPlayerTotalXP();
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("5") });
@@ -2461,24 +2629,24 @@ bool FGSXPAndLevelsTest::RunTest(const FString& Parameters)
 			return;
 		}
 
-		// Curve (DA_XPCurve): level 2 = 100 XP, then +30 more for each level after that. No cap.
-		TestEqual(TEXT("DA_XPCurve BaseXP"), Curve->BaseXP, 100);
-		TestEqual(TEXT("DA_XPCurve XPIncreasePerLevel"), Curve->XPIncreasePerLevel, 30);
+		// Curve (DA_XPCurve): level 2 = 10 XP, then +5 more for each level after that (Prompt 72). No cap.
+		TestEqual(TEXT("DA_XPCurve BaseXP"), Curve->BaseXP, 10);
+		TestEqual(TEXT("DA_XPCurve XPIncreasePerLevel"), Curve->XPIncreasePerLevel, 5);
 		TestEqual(TEXT("XP to reach level 1"), Curve->GetXPToReachLevel(1), 0);
-		TestEqual(TEXT("XP to reach level 2"), Curve->GetXPToReachLevel(2), 100);
-		TestEqual(TEXT("XP to reach level 3 (+30)"), Curve->GetXPToReachLevel(3), 130);
-		TestEqual(TEXT("XP to reach level 10"), Curve->GetXPToReachLevel(10), 340);
-		TestEqual(TEXT("XP to reach level 51 (past the old cap)"), Curve->GetXPToReachLevel(51), 1570);
-		TestEqual(TEXT("XP to reach level 1000"), Curve->GetXPToReachLevel(1000), 30040);
+		TestEqual(TEXT("XP to reach level 2"), Curve->GetXPToReachLevel(2), 10);
+		TestEqual(TEXT("XP to reach level 3 (+5)"), Curve->GetXPToReachLevel(3), 15);
+		TestEqual(TEXT("XP to reach level 10"), Curve->GetXPToReachLevel(10), 50);
+		TestEqual(TEXT("XP to reach level 51 (past the old cap)"), Curve->GetXPToReachLevel(51), 255);
+		TestEqual(TEXT("XP to reach level 1000"), Curve->GetXPToReachLevel(1000), 5000);
 		bool bStepsEqual = true;
 		int64 Sum = 0;
 		for (int32 Level = 2; Level <= 300; ++Level)
 		{
-			bStepsEqual &= Level == 2 || Curve->GetXPToReachLevel(Level) - Curve->GetXPToReachLevel(Level - 1) == 30;
+			bStepsEqual &= Level == 2 || Curve->GetXPToReachLevel(Level) - Curve->GetXPToReachLevel(Level - 1) == 5;
 			Sum += Curve->GetXPToReachLevel(Level);
 			bStepsEqual &= Curve->GetTotalXPToReachLevel(Level) == Sum;
 		}
-		TestTrue(TEXT("Each level needs exactly 30 more, and the totals match the per-level sum (to level 300)"), bStepsEqual);
+		TestTrue(TEXT("Each level needs exactly 5 more, and the totals match the per-level sum (to level 300)"), bStepsEqual);
 		FString Table;
 		for (const int32 Level : { 2, 3, 4, 5, 6, 7, 8, 9, 10, 25, 50, 100 })
 		{
@@ -2491,23 +2659,23 @@ bool FGSXPAndLevelsTest::RunTest(const FString& Parameters)
 		GameMode->RestartRunWithSeed(777);
 		TestEqual(TEXT("Start level"), Progression->GetLevel(), 1);
 		TestEqual(TEXT("Start XP"), Progression->GetCurrentXP(), 0);
-		TestEqual(TEXT("XP for level 2"), Progression->GetXPForNextLevel(), 100);
+		TestEqual(TEXT("XP for level 2"), Progression->GetXPForNextLevel(), 10);
 		TestEqual(TEXT("XPGain default"), ASC->GetNumericAttribute(UGSAttributeSet::GetXPGainAttribute()), 1.f, 0.001f);
 
 		// Partial XP, then one big gain: two level-ups in a row with the remainder carried over.
-		GameMode->AwardXP(PS, 60.f, false);
-		TestEqual(TEXT("60 XP stays in level 1"), Progression->GetLevel(), 1);
-		TestEqual(TEXT("60 XP into level 1"), Progression->GetCurrentXP(), 60);
-		GameMode->AwardXP(PS, 200.f, false);
-		TestEqual(TEXT("260 XP -> level 3"), Progression->GetLevel(), 3);
-		TestEqual(TEXT("Leftover carries over (260 - 100 - 130)"), Progression->GetCurrentXP(), 30);
+		GameMode->AwardXP(PS, 6.f, false);
+		TestEqual(TEXT("6 XP stays in level 1"), Progression->GetLevel(), 1);
+		TestEqual(TEXT("6 XP into level 1"), Progression->GetCurrentXP(), 6);
+		GameMode->AwardXP(PS, 20.f, false);
+		TestEqual(TEXT("26 XP -> level 3"), Progression->GetLevel(), 3);
+		TestEqual(TEXT("Leftover carries over (26 - 10 - 15)"), Progression->GetCurrentXP(), 1);
 		TestEqual(TEXT("XP for level 4"), Progression->GetXPForNextLevel(), Curve->GetXPToReachLevel(4));
 		if (const UGSHUDWidget* HUD = PC->GetGSHUD())
 		{
 			TestEqual(TEXT("HUD level follows OnLevelUp"), HUD->GetDisplayedLevel(), 3);
-			TestEqual(TEXT("HUD XP bar fill"), HUD->GetDisplayedXPPercent(), 30.f / Curve->GetXPToReachLevel(4), 0.001f);
+			TestEqual(TEXT("HUD XP bar fill"), HUD->GetDisplayedXPPercent(), 1.f / Curve->GetXPToReachLevel(4), 0.001f);
 			TestEqual(TEXT("HUD level label"), HUD->GetLevelLabelText(), FString(TEXT("LV 3")));
-			TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("30 / 160 XP")));
+			TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("1 / 20 XP")));
 		}
 		else
 		{
@@ -2556,7 +2724,7 @@ bool FGSXPAndLevelsTest::RunTest(const FString& Parameters)
 
 		// Run stats.
 		const int32 MeleeXP = S->MeleeXP;
-		TestEqual(TEXT("Run stats XP earned"), Stats->GetXPEarned(), 260 + MeleeXP * 3);
+		TestEqual(TEXT("Run stats XP earned"), Stats->GetXPEarned(), 26 + MeleeXP * 3);
 		TestEqual(TEXT("Run stats level reached"), Stats->GetLevelReached(), Progression->GetLevel());
 
 		// Debug set level: exactly level N with 0 XP into it.
@@ -2626,7 +2794,7 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		return C;
 	};
 
-	// Damage, level up once (XP for exactly the next level), check +1 stack and full health (and the HUD).
+	// Damage, level up once (XP for exactly the next level), check +1 stack and a 10% heal, not to full (and the HUD; Prompt 72).
 	auto LevelUpOnceDamaged = [this, State, GetContext](const TCHAR* Where, float Damage, int32 ExpectedStacks)
 	{
 		const FContext C = GetContext();
@@ -2638,10 +2806,12 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		ApplyDamage(C.ASC, Damage);
 		TestTrue(FString::Printf(TEXT("%s: damaged before the level-up"), Where), GetHealth(C.ASC) < GetMaxHealth(C.ASC));
 		const int32 LevelBefore = C.Progression->GetLevel();
+		const float HealthBefore = GetHealth(C.ASC);
 		C.GameMode->AwardXP(C.PS, static_cast<float>(C.Progression->GetXPForNextLevel()), false);
 		TestEqual(FString::Printf(TEXT("%s: one level gained"), Where), C.Progression->GetLevel(), LevelBefore + 1);
 		TestEqual(FString::Printf(TEXT("%s: MaxHealth +%d stacks"), Where, ExpectedStacks), GetMaxHealth(C.ASC), State->BaseMaxHealth + ExpectedStacks * State->PerStack, 0.01f);
-		TestEqual(FString::Printf(TEXT("%s: fully healed"), Where), GetHealth(C.ASC), GetMaxHealth(C.ASC), 0.01f);
+		const float ExpectedHealth = FMath::Min(HealthBefore + 0.1f * GetMaxHealth(C.ASC), GetMaxHealth(C.ASC));
+		TestEqual(FString::Printf(TEXT("%s: healed 10%% of MaxHealth (%.1f -> %.1f)"), Where, HealthBefore, GetHealth(C.ASC)), GetHealth(C.ASC), ExpectedHealth, 0.01f);
 		if (C.HUD)
 		{
 			TestEqual(FString::Printf(TEXT("%s: HUD MaxHealth"), Where), C.HUD->GetDisplayedMaxHealth(), GetMaxHealth(C.ASC), 0.01f);
@@ -2659,7 +2829,7 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		const UGSXPCurve* Curve = C.GameMode ? C.GameMode->GetXPCurve() : nullptr;
 		if (!TestTrue(TEXT("Context"), C.IsValid()) || !TestNotNull(TEXT("LevelRewards on the GameMode (DA_LevelRewards)"), Rewards)
 			|| !TestNotNull(TEXT("XP curve"), Curve) || !TestTrue(TEXT("At least one every-level reward"), Rewards->EveryLevelEffects.Num() > 0)
-			|| !TestNotNull(TEXT("Full heal effect"), Rewards->FullHealEffect.Get()))
+			|| !TestEqual(TEXT("A 10% heal per level (DA_LevelRewards)"), Rewards->LevelUpHealFraction, 0.1f, 0.0001f))
 		{
 			return;
 		}
@@ -2676,21 +2846,21 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		{
 			StackCDO->Modifiers[0].ModifierMagnitude.GetStaticMagnitudeIfPossible(1.f, State->PerStack);
 		}
-		TestEqual(TEXT("+10 MaxHealth per stack"), State->PerStack, 10.f, 0.001f);
+		TestEqual(TEXT("+2 MaxHealth per stack (Prompt 72)"), State->PerStack, 2.f, 0.001f);
 		State->BaseMaxHealth = GetMaxHealth(C.ASC);
 
-		// Damaged, then two level-ups from one XP gain: +20 MaxHealth, full health.
+		// Damaged, then two level-ups from one XP gain: +4 MaxHealth, and 10% of MaxHealth healed per level (70 -> 80.2 -> 90.6).
 		ApplyDamage(C.ASC, 30.f);
 		TestEqual(TEXT("Took 30 damage"), GetHealth(C.ASC), State->BaseMaxHealth - 30.f, 0.01f);
 		C.GameMode->AwardXP(C.PS, static_cast<float>(Curve->GetTotalXPToReachLevel(3)), false);
 		TestEqual(TEXT("Two level-ups -> level 3"), C.Progression->GetLevel(), 3);
-		TestEqual(TEXT("MaxHealth +20 after two level-ups"), GetMaxHealth(C.ASC), State->BaseMaxHealth + 20.f, 0.01f);
-		TestEqual(TEXT("Health full after level-ups"), GetHealth(C.ASC), GetMaxHealth(C.ASC), 0.01f);
+		TestEqual(TEXT("MaxHealth +4 after two level-ups"), GetMaxHealth(C.ASC), State->BaseMaxHealth + 4.f, 0.01f);
+		TestEqual(TEXT("Two 10% heals, not to full"), GetHealth(C.ASC), State->BaseMaxHealth - 30.f + 0.1f * (State->BaseMaxHealth + 2.f) + 0.1f * (State->BaseMaxHealth + 4.f), 0.01f);
 		TestEqual(TEXT("Two MaxHealth stacks"), C.ASC->GetGameplayEffectCount(State->StackEffect, nullptr), 2);
 		if (TestNotNull(TEXT("HUD"), C.HUD))
 		{
-			TestEqual(TEXT("HUD MaxHealth follows"), C.HUD->GetDisplayedMaxHealth(), State->BaseMaxHealth + 20.f, 0.01f);
-			TestEqual(TEXT("HUD Health follows"), C.HUD->GetDisplayedHealth(), State->BaseMaxHealth + 20.f, 0.01f);
+			TestEqual(TEXT("HUD MaxHealth follows"), C.HUD->GetDisplayedMaxHealth(), State->BaseMaxHealth + 4.f, 0.01f);
+			TestEqual(TEXT("HUD Health follows"), C.HUD->GetDisplayedHealth(), GetHealth(C.ASC), 0.01f);
 			TestEqual(TEXT("HUD level still follows"), C.HUD->GetDisplayedLevel(), 3);
 			TestEqual(TEXT("HUD XP bar still follows (0 XP into level 3)"), C.HUD->GetDisplayedXPPercent(), 0.f, 0.001f);
 		}
@@ -2713,7 +2883,9 @@ bool FGSLevelUpRewardsTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		// A new run removes the stacks; Health is clamped to the lower MaxHealth.
+		// A new run removes the stacks; Health is clamped to the lower MaxHealth. Health is set full first: since Prompt 72 the
+		// level-ups heal 10% each and no longer fill it, so it would already be under the base MaxHealth.
+		C.ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetMaxHealth(C.ASC));
 		C.GameMode->RestartRunWithSeed(902);
 		TestEqual(TEXT("New run: level 1"), C.Progression->GetLevel(), 1);
 		TestEqual(TEXT("New run: no MaxHealth stacks"), C.ASC->GetGameplayEffectCount(State->StackEffect, nullptr), 0);
@@ -2760,15 +2932,17 @@ bool FGSLevelUpFeedbackTest::RunTest(const FString& Parameters)
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->RestartRunWithSeed(903);
 
-		// Reward text comes from the reward effects (no second copy of the +10).
-		TestEqual(TEXT("Describe one level"), Rewards->DescribeRewards(2, 2).ToString(), FString(TEXT("+10 Max Health")));
-		TestEqual(TEXT("Describe two levels"), Rewards->DescribeRewards(2, 3).ToString(), FString(TEXT("+20 Max Health")));
+		// Reward text comes from the reward effects (no second copy of the +2).
+		TestEqual(TEXT("Describe one level"), Rewards->DescribeRewards(2, 2).ToString(), FString(TEXT("+2 Max Health")));
+		TestEqual(TEXT("Describe two levels"), Rewards->DescribeRewards(2, 3).ToString(), FString(TEXT("+4 Max Health")));
 		TestFalse(TEXT("Banner hidden before any level-up"), HUD->IsLevelUpBannerShowing());
 
-		// Kill: no "+N XP" yet (no XP on the kill); the orb's XP pops where the orb is collected.
+		// Kill: no "+N XP" yet (no XP on the kill); the orb's XP pops where the orb is collected. XPGain 0.5 for it (Prompt 72):
+		// its 10 XP would otherwise be a level-up on its own, and the next step needs two level-ups from one gain.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.5f);
 		*PopupsBefore = HUD->GetActiveXPPopupTotal();
 		const AGSEnemyCharacter* Enemy = KillTestEnemyAsPlayer(this);
-		*KillXP = Enemy && Enemy->GetEnemyData() ? Enemy->GetEnemyData()->XPValue : 0;
+		*KillXP = Enemy && Enemy->GetEnemyData() ? FMath::RoundToInt(Enemy->GetEnemyData()->XPValue * 0.5f) : 0;
 		TestEqual(TEXT("Kill alone shows no XP popup"), HUD->GetActiveXPPopupTotal(), *PopupsBefore);
 		GetCashSubsystem()->VacuumAll();
 	});
@@ -2780,18 +2954,20 @@ bool FGSLevelUpFeedbackTest::RunTest(const FString& Parameters)
 		UGSProgressionComponent* Progression = PS->GetProgressionComponent();
 		const UGSHUDWidget* HUD = GetPC()->GetGSHUD();
 		const AGSCharacter* Player = GetPlayer();
-		TestEqual(TEXT("Collected orb shows +XPValue XP popup"), HUD->GetActiveXPPopupTotal() - *PopupsBefore, *KillXP);
+		TestEqual(TEXT("Collected orb shows +XP (XPValue x 0.5) popup"), HUD->GetActiveXPPopupTotal() - *PopupsBefore, *KillXP);
 		TestTrue(TEXT("Popup anchored where the orb was collected"),
 			HUD->GetLastXPPopupAnchor().Equals(GetCashSubsystem()->GetLastXPCollectLocation(), 1.f));
 
-		// Two level-ups from one gain: banner "Level 3" + "+20 Max Health", pulse, one sound, glow.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 1.f);
+
+		// Two level-ups from one gain: banner "Level 3" + "+4 Max Health", pulse, one sound, glow.
 		const int32 SoundsBefore = HUD->GetLevelUpSoundsPlayed();
 		*NonKillXP = static_cast<int32>(GameMode->GetXPCurve()->GetTotalXPToReachLevel(3)) - Progression->GetTotalXP();
 		GameMode->AwardXP(PS, static_cast<float>(*NonKillXP), false);
 		TestEqual(TEXT("Level 3"), Progression->GetLevel(), 3);
 		TestTrue(TEXT("Banner showing"), HUD->IsLevelUpBannerShowing());
 		TestEqual(TEXT("Banner shows the new level"), HUD->GetLevelUpBannerLevel(), 3);
-		TestEqual(TEXT("Banner rewards for both levels"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+20 Max Health")));
+		TestEqual(TEXT("Banner rewards for both levels"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+4 Max Health")));
 		TestEqual(TEXT("Level label follows"), HUD->GetDisplayedLevel(), 3);
 		TestTrue(TEXT("XP bar pulses"), HUD->IsXPBarPulsing());
 		TestEqual(TEXT("One level-up sound for both levels"), HUD->GetLevelUpSoundsPlayed() - SoundsBefore, 1);
@@ -2814,7 +2990,7 @@ bool FGSLevelUpFeedbackTest::RunTest(const FString& Parameters)
 		const UGSHUDWidget* HUD = PC->GetGSHUD();
 		GetGameMode()->AwardXP(PS, static_cast<float>(Progression->GetXPForNextLevel()), false);
 		TestEqual(TEXT("Merged banner: level 4"), HUD->GetLevelUpBannerLevel(), 4);
-		TestEqual(TEXT("Merged banner: rewards for levels 2-4"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+30 Max Health")));
+		TestEqual(TEXT("Merged banner: rewards for levels 2-4"), HUD->GetLevelUpRewardText().ToString(), FString(TEXT("+6 Max Health")));
 
 		// The three level-ups opened upgrade offers (game paused); take them so the glow can play out.
 		TestEqual(TEXT("Three upgrade offers"), PickAllUpgradeOffers(), 3);
@@ -2878,50 +3054,57 @@ bool FGSProfileCashTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Reset: save file deleted"), GetSavedCash(*Profile), -1);
 		TestEqual(TEXT("Reset: HUD shows 0"), HUD->GetDisplayedCash(), 0);
 
-		// A pickup goes into the profile; the HUD follows OnCashChanged; CashEarned counts it for this run.
+		// Prompt 77: a pickup goes to run cash (the HUD shows it in a run), not the profile; CashEarned counts it.
+		AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>();
 		const int32 EarnedBefore = Stats->GetCashEarned();
 		GameMode->AwardCash(PC, 25, PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector);
-		TestEqual(TEXT("Pickup -> profile"), Profile->GetCash(), 25);
-		TestEqual(TEXT("Pickup -> HUD"), HUD->GetDisplayedCash(), 25);
+		TestEqual(TEXT("Pickup -> run cash"), PS->GetRunCash(), 25);
+		TestEqual(TEXT("Pickup leaves the bank alone"), Profile->GetCash(), 0);
+		TestEqual(TEXT("Pickup -> HUD (run cash in a run)"), HUD->GetDisplayedCash(), 25);
 		TestEqual(TEXT("Pickup -> run stats CashEarned"), Stats->GetCashEarned() - EarnedBefore, 25);
 
-		// Spending.
+		// Spending from the bank (the hub's shop and casino).
+		Profile->AddCash(25, TEXT("Test"));
 		TestTrue(TEXT("Spend 10"), Profile->TrySpendCash(10, TEXT("Test")));
 		TestEqual(TEXT("After spending"), Profile->GetCash(), 15);
-		TestEqual(TEXT("HUD after spending"), HUD->GetDisplayedCash(), 15);
+		TestEqual(TEXT("The run's HUD keeps showing run cash"), HUD->GetDisplayedCash(), 25);
 		TestFalse(TEXT("Can't overspend"), Profile->TrySpendCash(100, TEXT("Test")));
 		TestEqual(TEXT("Overspend changes nothing"), Profile->GetCash(), 15);
 		TestEqual(TEXT("Not saved on change"), GetSavedCash(*Profile), -1);
 
-		// A round's clear pays its bonus into the profile and saves (Prompt 59: at the clear, once its vacuum has landed;
-		// nothing is on the ground here, so at once).
+		// A round's clear pays its bonus into run cash and saves the profile (Prompt 59: at the clear, once its vacuum has
+		// landed; nothing is on the ground here, so at once).
 		GameMode->AdvancePhase(); // PreRound -> Combat
 		const int32 SavesBefore = GameMode->GetRoundClearSaves();
 		TestEqual(TEXT("Not saved before the clear"), GetSavedCash(*Profile), -1);
 		GameMode->AdvancePhase(); // skip: round 1 cleared
 		*Bonus = Stats->GetLastRoundClearPayout().GetTotal();
 		TestTrue(TEXT("The clear paid a bonus"), *Bonus > 0);
-		TestEqual(TEXT("Round-clear bonus -> profile"), Profile->GetCash(), 15 + *Bonus);
+		TestEqual(TEXT("Round-clear bonus -> run cash"), PS->GetRunCash(), 25 + *Bonus);
+		TestEqual(TEXT("The bonus leaves the bank alone"), Profile->GetCash(), 15);
 		TestEqual(TEXT("One round-clear save"), GameMode->GetRoundClearSaves(), SavesBefore + 1);
-		TestEqual(TEXT("Saved at the clear (bonus included)"), GetSavedCash(*Profile), 15 + *Bonus);
+		TestEqual(TEXT("Saved at the clear (the bank)"), GetSavedCash(*Profile), 15);
 		if (const UGSProfileSaveGame* Saved = Cast<UGSProfileSaveGame>(UGameplayStatics::LoadGameFromSlot(Profile->GetSlotName(), 0)))
 		{
 			TestEqual(TEXT("Save has the current version"), Saved->SaveVersion, UGSProfileSaveGame::CurrentVersion);
 			TestEqual(TEXT("No owned items yet"), Saved->OwnedItems.Num(), 0);
 		}
 
-		// A new run resets the run's CashEarned but keeps the permanent balance.
+		// A new run (restarted in place) ends the old one: its run cash is banked and saved; CashEarned starts over.
 		GameMode->RestartRunWithSeed(906);
 		TestEqual(TEXT("New run: CashEarned back to 0"), Stats->GetCashEarned(), 0);
-		TestEqual(TEXT("New run: balance kept"), Profile->GetCash(), 15 + *Bonus);
+		TestEqual(TEXT("New run: run cash 0"), PS->GetRunCash(), 0);
+		TestEqual(TEXT("New run: the old run's cash banked, balance kept"), Profile->GetCash(), 40 + *Bonus);
+		TestEqual(TEXT("New run: saved with the banked cash"), GetSavedCash(*Profile), 40 + *Bonus);
 
-		// Run end (death) saves.
+		// Run end (death) banks the run cash and saves.
 		Profile->AddCash(5, TEXT("Test"));
-		TestEqual(TEXT("Unsaved change"), GetSavedCash(*Profile), 15 + *Bonus);
+		GameMode->AwardCash(PC, 7, PC->GetPawn() ? PC->GetPawn()->GetActorLocation() : FVector::ZeroVector);
+		TestEqual(TEXT("Unsaved change"), GetSavedCash(*Profile), 40 + *Bonus);
 		*OldWorld = GetPIEWorld();
 		ApplyDamage(GetPlayerASC(), 100000.f);
 		TestTrue(TEXT("Player died"), GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Dead));
-		TestEqual(TEXT("Saved at run end (death)"), GetSavedCash(*Profile), 20 + *Bonus);
+		TestEqual(TEXT("Saved at run end (death), the run cash banked"), GetSavedCash(*Profile), 52 + *Bonus);
 	});
 
 	// Going back to the hub after death keeps the balance (the profile lives on the GameInstance).
@@ -2935,10 +3118,11 @@ bool FGSProfileCashTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestNotNull(TEXT("Death + R leads to the hub"), GetHubGameMode());
-		TestEqual(TEXT("Balance survives death + return to the hub"), Profile->GetCash(), 20 + *Bonus);
+		TestEqual(TEXT("Balance survives death + return to the hub"), Profile->GetCash(), 52 + *Bonus);
 		if (const UGSHUDWidget* HUD = GetPC() ? GetPC()->GetGSHUD() : nullptr)
 		{
-			TestEqual(TEXT("New HUD shows the balance"), HUD->GetDisplayedCash(), 20 + *Bonus);
+			TestEqual(TEXT("The hub's HUD shows the bank"), HUD->GetDisplayedCash(), 52 + *Bonus);
+			TestFalse(TEXT("...not run cash"), HUD->IsShowingRunCash());
 		}
 
 		// A known balance for the next session: quitting (end of PIE) saves it.
@@ -2962,7 +3146,8 @@ bool FGSProfileCashTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Next session loads the balance"), Profile->GetCash(), 321);
 		if (const UGSHUDWidget* HUD = GetPC() ? GetPC()->GetGSHUD() : nullptr)
 		{
-			TestEqual(TEXT("Loaded balance on the HUD"), HUD->GetDisplayedCash(), 321);
+			// Prompt 77: this session starts in a run (the town), whose HUD shows its run cash, not the bank.
+			TestTrue(TEXT("The run's HUD shows run cash ($0), not the loaded bank"), HUD->IsShowingRunCash() && HUD->GetDisplayedCash() == 0);
 		}
 
 		// gs.Profile.Reset (the console command) clears it and deletes the save.
@@ -2989,6 +3174,29 @@ namespace GSTests
 		const AGSPlayerController* PC = GetPC();
 		const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
 		return PS ? PS->GetUpgradeComponent() : nullptr;
+	}
+
+	/** Prompt 78: the player's items this run. */
+	UGSItemComponent* GetPlayerItems()
+	{
+		const AGSPlayerController* PC = GetPC();
+		const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+		return PS ? PS->GetItemComponent() : nullptr;
+	}
+
+	/**
+	 * Prompt 78: grant the item Name (DA_ItemPool) Count times at Rarity, as gs.Item.Grant does; returns the grants that added
+	 * something. The seven abilities (Dash, Extra Jump, Floating Shield, Piercing Rounds, Leech, Powder Keg, Second Wind) are
+	 * items now, so the tests that used gs.Upgrade.Grant for them grant items.
+	 */
+	int32 GrantItemTimes(const TCHAR* Name, int32 Count, EGSUpgradeRarity Rarity)
+	{
+		int32 Granted = 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Granted += UGSDebugLibrary::GrantItemTo(GetPC(), Name, Rarity) > 0.f ? 1 : 0;
+		}
+		return Granted;
 	}
 
 	float GetAttr(const FGameplayAttribute& Attribute)
@@ -3183,8 +3391,9 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 
 		TestEqual(TEXT("FireRate starts at 1"), GetAttr(UGSAttributeSet::GetFireRateAttribute()), 1.f, 0.001f);
 		S->BaseRadius = GetAttr(UGSAttributeSet::GetPickupRadiusAttribute());
-		TestEqual(TEXT("PickupRadius starts at 300 (GE_InitPlayerStats)"), S->BaseRadius, 300.f, 0.5f);
+		TestEqual(TEXT("PickupRadius starts at 600 (GE_InitPlayerStats; 300 before Prompt 72)"), S->BaseRadius, 600.f, 0.5f);
 
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
 		if (TestNotNull(TEXT("A weapon is equipped"), Rifle))
 		{
@@ -3236,7 +3445,7 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 		KillEnemyForCash(this, FVector(1000.f, 0.f, 0.f), S->DropOrigin, S->CashValue);
 	});
 	WaitWorldSeconds(this, 1.0);
-	Step([S]() { GetPlayer()->TeleportTo(S->DropOrigin - FVector(520.f, 0.f, 0.f), FRotator::ZeroRotator); });
+	Step([S]() { GetPlayer()->TeleportTo(S->DropOrigin - FVector(900.f, 0.f, 0.f), FRotator::ZeroRotator); });
 	WaitWorldSeconds(this, 1.0);
 	Step([this, S]()
 	{
@@ -3263,6 +3472,7 @@ bool FGSFireRateAndMagnetTest::RunTest(const FString& Parameters)
 	});
 	WaitUntil(this, TEXT("the cash and the XP orb to fly in"), []()
 	{
+		PickAllUpgradeOffers(); // since Prompt 72 the 10 XP orb is a level-up (offer, pause); take it so the cash can land
 		const UGSCashPickupSubsystem* Cash = GetCashSubsystem();
 		return Cash->GetNumActiveOfKind(EGSPickupKind::Cash) == 0 && Cash->GetNumActiveOfKind(EGSPickupKind::XP) == 0;
 	}, 10.0);
@@ -3328,7 +3538,7 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 		const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
 		struct FExpect { const TCHAR* Name; EGSUpgradeCategory Category; const TCHAR* Text; UClass* EffectClass; };
 		for (const FExpect& E : { FExpect{ TEXT("BiggerMags"), EGSUpgradeCategory::StatBoost, TEXT("+15%"), UGSUpgradeEffect_BiggerMags::StaticClass() },
-			FExpect{ TEXT("Leech"), EGSUpgradeCategory::Ability, TEXT("+1"), UGSUpgradeEffect_Leech::StaticClass() } })
+			FExpect{ TEXT("Leech"), EGSUpgradeCategory::Item, TEXT("+1"), UGSUpgradeEffect_Leech::StaticClass() } })
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(E.Name);
 			if (!TestNotNull(FString::Printf(TEXT("DA_Upgrade_%s exists"), E.Name), Upgrade))
@@ -3340,11 +3550,14 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s effect is GE_Upgrade_%s"), E.Name, E.Name), Upgrade->Effect && Upgrade->Effect->IsChildOf(E.EffectClass));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("%s description '%s' shows %s"), E.Name, *Description, E.Text), Description.Contains(E.Text));
-			TestTrue(FString::Printf(TEXT("%s is in DA_UpgradePool"), E.Name), Pool && Pool->Upgrades.Contains(Upgrade));
+			// Since Prompt 74 Bigger Mags is kept but no longer offered (out of DA_UpgradePool); since Prompt 78 Leech is an item
+			// (DA_ItemPool), never offered on a card either.
+			TestFalse(FString::Printf(TEXT("%s is not in DA_UpgradePool"), E.Name), Pool && Pool->Upgrades.Contains(Upgrade));
 		}
 
 		TestEqual(TEXT("MagazineSizeMultiplier starts at 1"), GetAttr(UGSAttributeSet::GetMagazineSizeMultiplierAttribute()), 1.f, 0.001f);
 		TestEqual(TEXT("HealthOnKill starts at 0"), GetAttr(UGSAttributeSet::GetHealthOnKillAttribute()), 0.f, 0.001f);
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponData* Rifle = GetPlayer()->GetWeaponComponent()->GetCurrentWeaponData();
 		TestTrue(TEXT("The rifle is equipped"), Rifle && Rifle->MagazineSize == 30);
 		TestEqual(TEXT("Rifle magazine 30"), GetPlayerMagazineSize(), 30);
@@ -3412,12 +3625,12 @@ bool FGSBiggerMagsAndLeechTest::RunTest(const FString& Parameters)
 		KillEnemyWithSource(this, ASC);
 		TestEqual(TEXT("No Leech: a kill heals nothing"), GetHealth(ASC), 70.f, 0.01f);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
+		GrantItemTimes(TEXT("Leech"));
 		TestEqual(TEXT("HealthOnKill = 1"), GetAttr(UGSAttributeSet::GetHealthOnKillAttribute()), 1.f, 0.001f);
 		KillEnemyWithSource(this, ASC);
 		TestEqual(TEXT("Leech x1: a kill heals 1"), GetHealth(ASC), 71.f, 0.01f);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech"), TEXT("4") });
+		GrantItemTimes(TEXT("Leech"), 4);
 		TestEqual(TEXT("HealthOnKill = 5"), GetAttr(UGSAttributeSet::GetHealthOnKillAttribute()), 5.f, 0.001f);
 		KillEnemyWithSource(this, ASC);
 		TestEqual(TEXT("Leech x5: a kill heals 5"), GetHealth(ASC), 76.f, 0.01f);
@@ -3619,6 +3832,7 @@ bool FGSLoadedDiceTest::RunTest(const FString& Parameters)
 	// hit deals 40 and shows a critical number (bigger, another colour).
 	Step([S]()
 	{
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		GetPlayer()->TeleportTo(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator);
 		S->Target = SpawnFrozenCop(FVector(400.f, 0.f, 0.f));
 	});
@@ -3768,12 +3982,12 @@ bool FGSPiercingRoundsTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("PiercingRounds"));
 		if (TestNotNull(TEXT("DA_Upgrade_PiercingRounds exists"), Upgrade))
 		{
-			TestTrue(TEXT("Piercing Rounds is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Piercing Rounds is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestTrue(TEXT("Effect is GE_Upgrade_PiercingRounds"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_PiercingRounds::StaticClass()));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
-			TestTrue(TEXT("Piercing Rounds is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Piercing Rounds is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GetGameMode()->GetItemPool() && GetGameMode()->GetItemPool()->Items.Contains(Upgrade));
 		}
 		TestEqual(TEXT("Pierce starts at 0"), GetAttr(UGSAttributeSet::GetPierceAttribute()), 0.f, 0.001f);
 
@@ -3854,7 +4068,7 @@ bool FGSPiercingRoundsTest::RunTest(const FString& Parameters)
 		Exact->HipSpread = 0.f;
 		Exact->ADSSpread = 0.f;
 		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PiercingRounds"), TEXT("2") });
+		GrantItemTimes(TEXT("PiercingRounds"), 2);
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("LoadedDice"), TEXT("10") });
 		TestEqual(TEXT("Pierce 2"), GetAttr(UGSAttributeSet::GetPierceAttribute()), 2.f, 0.001f);
 		GetPlayer()->TeleportTo(FVector(0.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f));
@@ -4016,7 +4230,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("PowderKeg"));
 		if (TestNotNull(TEXT("DA_Upgrade_PowderKeg exists"), Upgrade))
 		{
-			TestTrue(TEXT("Powder Keg is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Powder Keg is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestEqual(TEXT("Overflow shown past 100% (40 stacks)"), Upgrade->FormatNowText(40.f).ToString(),
 				FString(TEXT("+120% chance that a kill explodes (20% of blasts are double size)")));
 			TestEqual(TEXT("No overflow at 99%"), Upgrade->FormatNowText(33.f).ToString(), FString(TEXT("+99% chance that a kill explodes")));
@@ -4028,7 +4242,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("A Rare pick (1.5 stacks) reads +4.5%"), Upgrade->FormatValueText(1.5f).ToString().StartsWith(TEXT("+4.5% chance")));
 			TestTrue(TEXT("Effect is GE_Upgrade_PowderKeg"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_PowderKeg::StaticClass()));
 			const UGSUpgradePool* Pool = GameMode->GetUpgradePool();
-			TestTrue(TEXT("Powder Keg is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Powder Keg is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GameMode->GetItemPool() && GameMode->GetItemPool()->Items.Contains(Upgrade));
 		}
 		TestEqual(TEXT("PowderKeg starts at 0"), GetAttr(UGSAttributeSet::GetPowderKegAttribute()), 0.f, 0.001f);
 
@@ -4062,8 +4276,8 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg"), TEXT("34") });
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
+		GrantItemTimes(TEXT("PowderKeg"), 34);
+		GrantItemTimes(TEXT("Leech"));
 		TestEqual(TEXT("PowderKeg 34"), GetAttr(UGSAttributeSet::GetPowderKegAttribute()), 34.f, 0.001f);
 		// 34 stacks is 102%: a 2% double-size roll per blast. This part checks the normal blast's reach, so it uses a copy of
 		// the settings where a double-size blast has the same size.
@@ -4145,7 +4359,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		for (const int32 Stacks : { 1, 20 })
 		{
 			const int32 Have = FMath::RoundToInt(GetAttr(UGSAttributeSet::GetPowderKegAttribute()));
-			UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), Stacks - Have);
+			GrantItemTimes(TEXT("PowderKeg"), Stacks - Have);
 			TestEqual(FString::Printf(TEXT("PowderKeg %d"), Stacks), GetAttr(UGSAttributeSet::GetPowderKegAttribute()), static_cast<float>(Stacks), 0.001f);
 			const TWeakObjectPtr<AGSEnemyCharacter> Inside = SpawnFrozenCop(Ground + FVector(0.f, -290.f, 0.f));
 			const TWeakObjectPtr<AGSEnemyCharacter> Outside = SpawnFrozenCop(Ground + FVector(0.f, 310.f, 0.f));
@@ -4175,7 +4389,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		// No cap: 67 stacks (201%). Every blast is double size without a roll: twice the radius (6 m), the same damage.
 		GameMode->RestartRunWithSeed(64);
 		GameMode->SetRoundTimerPaused(true);
-		TestEqual(TEXT("67 picks granted (no cap)"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 67), 67);
+		TestEqual(TEXT("67 picks granted (no cap)"), GrantItemTimes(TEXT("PowderKeg"), 67), 67);
 		{
 			const TWeakObjectPtr<AGSEnemyCharacter> Inside = SpawnFrozenCop(Ground + FVector(0.f, -590.f, 0.f));
 			const TWeakObjectPtr<AGSEnemyCharacter> Outside = SpawnFrozenCop(Ground + FVector(0.f, 610.f, 0.f));
@@ -4198,7 +4412,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		// 40 stacks (120%): every kill explodes, and 1,000 blasts' size rolls come out close to 20% double, replayable.
 		GameMode->RestartRunWithSeed(65);
 		GameMode->SetRoundTimerPaused(true);
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 40);
+		GrantItemTimes(TEXT("PowderKeg"), 40);
 		TestEqual(TEXT("40 stacks: every kill explodes"), GameMode->GetPowderKegChance(GetPS()), 1.f);
 		{
 			const FRandomStream SavedSize = GameMode->GetRunStream();
@@ -4221,7 +4435,7 @@ bool FGSPowderKegTest::RunTest(const FString& Parameters)
 		// 10 stacks: 1,000 kill rolls on the run stream come out close to 30%, and the same stream state replays them.
 		GameMode->RestartRunWithSeed(62);
 		GameMode->SetRoundTimerPaused(true);
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 10);
+		GrantItemTimes(TEXT("PowderKeg"), 10);
 		TestEqual(TEXT("10 stacks: 30% chance"), GameMode->GetPowderKegChance(GetPS()), 0.3f, 0.0001f);
 		const FRandomStream Saved = GameMode->GetRunStream();
 		auto CountExplosions = [GameMode, GetPS]()
@@ -4327,7 +4541,7 @@ bool FGSExtraJumpTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"));
 		if (TestNotNull(TEXT("DA_Upgrade_ExtraJump exists"), Upgrade))
 		{
-			TestTrue(TEXT("Extra Jump is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Extra Jump is a movement item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item && Upgrade->bMovementItem);
 			TestTrue(TEXT("Extra Jump effect is an upgrade effect"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect::StaticClass()));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
@@ -4359,11 +4573,11 @@ bool FGSExtraJumpTest::RunTest(const FString& Parameters)
 	{
 		for (int32 i = 0; i < 3; ++i)
 		{
-			UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("ExtraJump") });
+			GrantItemTimes(TEXT("ExtraJump"));
 		}
 		TestEqual(TEXT("ExtraJumps = 3"), GetAttr(UGSAttributeSet::GetExtraJumpsAttribute()), 3.f, 0.001f);
 		TestEqual(TEXT("JumpMaxCount = 1 + 3"), GetPlayer()->JumpMaxCount, 4);
-		TestEqual(TEXT("Stacks tracked"), GetPlayerUpgrades()->GetStacks(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
+		TestEqual(TEXT("Stacks tracked"), GetPlayerItems()->GetItemGrants(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
 	});
 
 	// Ground jump, then three air jumps: one while still rising, two while falling ever faster. Each sets the same Z.
@@ -4488,16 +4702,16 @@ bool FGSExtraJumpTest::RunTest(const FString& Parameters)
 	});
 	WaitLanded(this);
 
-	// No cap: many more stacks keep JumpMaxCount = 1 + stacks.
+	// Since Prompt 78 Extra Jump is an item with a limit of 12: 25 more grants stop there, and JumpMaxCount = 1 + the total.
 	Step([this]()
 	{
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"));
-		const int32 Before = GetPlayerUpgrades()->GetStacks(Upgrade);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("ExtraJump"), TEXT("25") });
-		const int32 Stacks = GetPlayerUpgrades()->GetStacks(Upgrade);
-		TestEqual(TEXT("No cap: 25 more stacks granted"), Stacks, Before + 25);
-		TestEqual(TEXT("No cap: ExtraJumps = stacks"), GetAttr(UGSAttributeSet::GetExtraJumpsAttribute()), static_cast<float>(Stacks), 0.001f);
-		TestEqual(TEXT("No cap: JumpMaxCount = 1 + stacks"), GetPlayer()->JumpMaxCount, 1 + Stacks);
+		AddExpectedMessage(TEXT("is at its limit"), EAutomationExpectedErrorFlags::Contains, 16); // 3 + 9 granted, 16 refused
+		GrantItemTimes(TEXT("ExtraJump"), 25);
+		const int32 Total = FMath::RoundToInt(GetPlayerItems()->GetItemTotal(Upgrade));
+		TestEqual(TEXT("Limit: 25 more grants stop at 12 extra jumps"), Total, 12);
+		TestEqual(TEXT("Limit: ExtraJumps = the total"), GetAttr(UGSAttributeSet::GetExtraJumpsAttribute()), static_cast<float>(Total), 0.001f);
+		TestEqual(TEXT("Limit: JumpMaxCount = 1 + the total"), GetPlayer()->JumpMaxCount, 1 + Total);
 	});
 
 	// A new run removes the extra jumps.
@@ -4586,6 +4800,24 @@ namespace GSTests
 		const UGSAbilityIconWidget* Icon = GetDashIcon();
 		return Icon ? Icon->GetStatusString() : FString(TEXT("<no dash icon>"));
 	}
+
+	/** Prompt 61d: the dash icon is hidden (fully transparent) while the player has no dash charge at all. */
+	bool IsDashIconShown()
+	{
+		const UGSAbilityIconWidget* Icon = GetDashIcon();
+		return Icon && Icon->IsIconShown() && Icon->GetRenderOpacity() > 0.f;
+	}
+
+	/**
+	 * Prompt 61d: the dash is earned. Tests that use the real dash input give the player a dash charge first (one Common
+	 * Dash Charge pick); before the pick they check the player had none.
+	 */
+	void GrantFirstDashCharge(FAutomationTestBase* Test)
+	{
+		Test->TestEqual(TEXT("No dash charge before the pick (the dash is earned)"), GetDashMaxCharges(), 0);
+		GrantItemTimes(TEXT("DashCharge"));
+		Test->TestEqual(TEXT("One Dash Charge pick: one dash charge"), GetDashMaxCharges(), 1);
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSDashChargeTest, "BanditBaller.Upgrades.DashCharge", GSTests::TestFlags)
@@ -4599,10 +4831,13 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		double FirstDashTime = 0.0;
 		double FirstChargeBack = 0.0;
 		double SecondChargeBack = 0.0;
+		int32 Failures = 0;
+		bool bFailureHadTags = false;
+		FDelegateHandle FailedHandle;
 	};
 	TSharedRef<FState> S = MakeShared<FState>();
 
-	// Data and the one-charge start. Dashes and recharges run in game time, 4x faster.
+	// Data and the start with no dash (Prompt 61d: the dash is earned). Dashes and recharges run in game time, 4x faster.
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
@@ -4613,27 +4848,77 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		TestEqual(TEXT("DA_DashSettings: the player starts with 1 charge"), Dash->GetSettings()->MaxCharges, 1);
+		TestEqual(TEXT("DA_DashSettings: the player starts with 0 charges (the dash is earned)"), Dash->GetSettings()->MaxCharges, 0);
 		S->RechargeTime = Dash->GetSettings()->RechargeTime;
-		TestTrue(TEXT("Recharge time longer than a few dashes"), S->RechargeTime > 1.5);
+		TestEqual(TEXT("Recharge time 3 s"), S->RechargeTime, 3.0, 0.0001);
 
 		const UGSUpgradeData* Upgrade = GetDashChargeUpgrade();
 		if (TestNotNull(TEXT("DA_Upgrade_DashCharge exists"), Upgrade))
 		{
-			TestTrue(TEXT("Dash Charge is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Dash Charge is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestTrue(TEXT("Dash Charge effect is GE_Upgrade_DashCharge"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_DashCharge::StaticClass()));
 			const FString Description = Upgrade->FormatValueText(Upgrade->BaseValue).ToString(); // a Common pick's card line
 			TestTrue(FString::Printf(TEXT("Description '%s' shows +1"), *Description), Description.Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GetGameMode()->GetUpgradePool();
-			TestTrue(TEXT("Dash Charge is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Dash Charge is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GetGameMode()->GetItemPool() && GetGameMode()->GetItemPool()->Items.Contains(Upgrade));
+
+			// The card text by picks owned (the Floating Gun's per-owned-picks text): with none it unlocks the dash, after
+			// that it reads as before (the Description).
+			TestEqual(TEXT("Two card texts: before and after the dash is unlocked"), Upgrade->DescriptionsByOwnedStacks.Num(), 2);
+			const FString Unlock = Upgrade->GetFormattedDescription(0).ToString();
+			TestTrue(FString::Printf(TEXT("No dash yet: the card unlocks the dash ('%s')"), *Unlock),
+				Unlock.Contains(TEXT("unlock"), ESearchCase::IgnoreCase) && Unlock.Contains(TEXT("dash"), ESearchCase::IgnoreCase));
+			const FString Usual = Upgrade->GetFormattedDescription(1).ToString();
+			TestEqual(TEXT("One owned: the card reads as before (the Description)"), Usual, Upgrade->Description.ToString());
+			TestEqual(TEXT("Five owned: the same"), Upgrade->GetFormattedDescription(5).ToString(), Usual);
+			TestFalse(TEXT("The unlock text isn't the usual one"), Unlock == Usual);
 		}
 
 		TestEqual(TEXT("ExtraDashCharges starts at 0"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 0.f, 0.001f);
-		TestEqual(TEXT("1 max charge"), GetDashMaxCharges(), 1);
-		TestEqual(TEXT("1 charge ready"), GetDashChargesReady(), 1);
+		TestEqual(TEXT("0 max charges"), GetDashMaxCharges(), 0);
+		TestEqual(TEXT("0 charges ready"), GetDashChargesReady(), 0);
+
+		// Watch for activation failures reported with tags (a cooldown failure would carry the cooldown tag).
+		S->FailedHandle = GetPlayerASC()->AbilityFailedCallbacks.AddLambda([S](const UGameplayAbility*, const FGameplayTagContainer& Tags)
+		{
+			++S->Failures;
+			S->bFailureHadTags |= !Tags.IsEmpty();
+		});
 	});
 	WaitFrames(this, 2);
-	Step([this]() { TestEqual(TEXT("One charge: the icon shows READY"), GetDashIconStatus(), FString(TEXT("READY"))); });
+	Step([this, S]()
+	{
+		TestFalse(TEXT("No dash: the dash icon is hidden"), IsDashIconShown());
+
+		// The dash input does nothing: no dash, no i-frames, no move, no cooldown, nothing reported but a plain refusal.
+		const FVector Before = GetPlayer()->GetActorLocation();
+		TestFalse(TEXT("No dash: the dash input does nothing"), TapDash());
+		TestFalse(TEXT("No dash: not dashing"), GetPlayer()->IsDashing());
+		TestFalse(TEXT("No dash: no i-frames"), GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Invulnerable));
+		TestEqual(TEXT("No dash: no charge used (still 0 of 0)"), GetDashChargesReady(), 0);
+		TestTrue(TEXT("No dash: the player didn't move"), FVector::Dist2D(Before, GetPlayer()->GetActorLocation()) < 1.f);
+		TestFalse(TEXT("No dash: the refusal carries no cooldown or failure tags"), S->bFailureHadTags);
+	});
+	WaitFrames(this, 2);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("No dash: still not dashing a moment later"), IsDashActive());
+		TestFalse(TEXT("No dash: the icon is still hidden"), IsDashIconShown());
+		GetPlayerASC()->AbilityFailedCallbacks.Remove(S->FailedHandle);
+
+		// The first Common pick gives the first charge.
+		GrantItemTimes(TEXT("DashCharge"));
+		TestEqual(TEXT("First pick: ExtraDashCharges 1"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 1.f, 0.001f);
+		TestEqual(TEXT("First pick: 1 max charge"), GetDashMaxCharges(), 1);
+		TestEqual(TEXT("First pick: 1 charge ready"), GetDashChargesReady(), 1);
+		TestEqual(TEXT("First pick: 1 stack"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 1);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestTrue(TEXT("One charge: the icon is shown"), IsDashIconShown());
+		TestEqual(TEXT("One charge: the icon shows READY"), GetDashIconStatus(), FString(TEXT("READY")));
+	});
 
 	// One dash uses the only charge; a second press during the recharge is refused.
 	Step([this, S]()
@@ -4660,11 +4945,11 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 	// A pick during the recharge adds a charge at once: it is ready right away, and the icon switches to the count.
 	Step([this]()
 	{
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge") });
-		TestEqual(TEXT("ExtraDashCharges = 1"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 1.f, 0.001f);
-		TestEqual(TEXT("Max charges = 1 + 1 at once"), GetDashMaxCharges(), 2);
+		GrantItemTimes(TEXT("DashCharge"));
+		TestEqual(TEXT("ExtraDashCharges = 2"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 2.f, 0.001f);
+		TestEqual(TEXT("Max charges = 0 + 2 at once"), GetDashMaxCharges(), 2);
 		TestEqual(TEXT("The new charge is ready at once"), GetDashChargesReady(), 1);
-		TestEqual(TEXT("Stacks tracked"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 1);
+		TestEqual(TEXT("Stacks tracked"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 2);
 	});
 	WaitFrames(this, 1);
 	Step([this]()
@@ -4706,13 +4991,13 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Second charge back one recharge after the first"), Second, S->RechargeTime, 0.25);
 	});
 
-	// gs.Upgrade.Grant DashCharge 2: 3 stacks, 4 charges, all ready. Four dashes in a row, the fifth refused.
+	// gs.Upgrade.Grant DashCharge 2: 4 stacks, 4 charges, all ready. Four dashes in a row, the fifth refused.
 	Step([this]()
 	{
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("DashCharge"), TEXT("2") });
-		TestEqual(TEXT("3 stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 3);
-		TestEqual(TEXT("ExtraDashCharges = 3"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 3.f, 0.001f);
-		TestEqual(TEXT("Max charges = 1 + 3"), GetDashMaxCharges(), 4);
+		GrantItemTimes(TEXT("DashCharge"), 2);
+		TestEqual(TEXT("4 stacks"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 4);
+		TestEqual(TEXT("ExtraDashCharges = 4"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 4.f, 0.001f);
+		TestEqual(TEXT("Max charges = 0 + 4"), GetDashMaxCharges(), 4);
 		TestEqual(TEXT("All 4 ready"), GetDashChargesReady(), 4);
 	});
 	WaitFrames(this, 1);
@@ -4734,13 +5019,47 @@ bool FGSDashChargeTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("All used: the icon shows 0/4 and the countdown ('%s')"), *Status), Status.StartsWith(TEXT("0/4")));
 	});
 
-	// New run: the stacks are removed and the player is back to one charge.
+	// New run: the stacks are removed and the player has no dash again.
 	Step([this]()
 	{
 		GetGameMode()->RestartRunWithSeed(5);
 		TestEqual(TEXT("New run: ExtraDashCharges 0"), GetAttr(UGSAttributeSet::GetExtraDashChargesAttribute()), 0.f, 0.001f);
-		TestEqual(TEXT("New run: 1 max charge"), GetDashMaxCharges(), 1);
-		TestEqual(TEXT("New run: no Dash Charge stacks"), GetPlayerUpgrades()->GetStacks(GetDashChargeUpgrade()), 0);
+		TestEqual(TEXT("New run: 0 max charges"), GetDashMaxCharges(), 0);
+		TestEqual(TEXT("New run: no Dash Charge stacks"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 0);
+	});
+	// The four charges spent before the restart recharge one after another (up to 4 x 3 s); once they are back the new
+	// run still has no dash.
+	WaitWorldSeconds(this, 12.5);
+	Step([this]()
+	{
+		TestEqual(TEXT("New run: still 0 max charges"), GetDashMaxCharges(), 0);
+		TestFalse(TEXT("New run: the dash input does nothing"), TapDash());
+		TestFalse(TEXT("New run: the dash icon is hidden"), IsDashIconShown());
+
+		// An Epic first pick gives 2 charges.
+		GrantItemTimes(TEXT("DashCharge"), 1, EGSUpgradeRarity::Epic);
+		TestEqual(TEXT("Epic first pick: 2 max charges"), GetDashMaxCharges(), 2);
+		TestEqual(TEXT("Epic first pick: both ready"), GetDashChargesReady(), 2);
+		TestEqual(TEXT("Epic first pick: 1 pick"), GetPlayerItems()->GetItemGrants(GetDashChargeUpgrade()), 1);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestTrue(TEXT("Epic first pick: the icon is shown"), IsDashIconShown());
+		TestEqual(TEXT("Epic first pick: the icon shows 2/2"), GetDashIconStatus(), FString(TEXT("2/2")));
+		TestTrue(TEXT("Epic first pick: it dashes"), TapDash());
+
+		// A Legendary first pick gives 3.
+		GetGameMode()->RestartRunWithSeed(6);
+		TestEqual(TEXT("New run: 0 max charges again"), GetDashMaxCharges(), 0);
+	});
+	WaitUntil(this, TEXT("the Epic dash to end"), []() { return !IsDashActive(); });
+	WaitWorldSeconds(this, 3.5);
+	Step([this]()
+	{
+		GrantItemTimes(TEXT("DashCharge"), 1, EGSUpgradeRarity::Legendary);
+		TestEqual(TEXT("Legendary first pick: 3 max charges"), GetDashMaxCharges(), 3);
+		TestEqual(TEXT("Legendary first pick: all 3 ready"), GetDashChargesReady(), 3);
 		RestoreWorldSpeed();
 	});
 	EndPIE();
@@ -4764,7 +5083,7 @@ namespace GSTests
 	}
 
 	UGSUpgradeData* MakeTestUpgrade(const TCHAR* Name, EGSUpgradeCategory Category = EGSUpgradeCategory::StatBoost,
-		bool bWholeUnits = false, bool bLegendaryAbility = false)
+		bool bWholeUnits = false)
 	{
 		// Unique name: a fixed one would collide when the tests run again in the same editor session.
 		UGSUpgradeData* Upgrade = NewObject<UGSUpgradeData>(GetTransientPackage(),
@@ -4773,7 +5092,6 @@ namespace GSTests
 		Upgrade->BaseValue = 0.1f;
 		Upgrade->Category = Category;
 		Upgrade->bWholeUnits = bWholeUnits;
-		Upgrade->bLegendaryAbility = bLegendaryAbility;
 		return Upgrade;
 	}
 
@@ -4825,7 +5143,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			return;
 		}
 		TestEqual(TEXT("Pool asset"), Pool->GetName(), FString(TEXT("DA_UpgradePool")));
-		TestEqual(TEXT("Pool has the 21 upgrades"), Pool->Upgrades.Num(), 21);
+		TestEqual(TEXT("Pool has the 21 upgrades (the seven abilities are items since Prompt 78)"), Pool->Upgrades.Num(), 21);
 		const float StatWeights[] = { 100.f, 20.f, 6.f, 1.f };
 		const float AbilityWeights[] = { 100.f, 10.f, 3.f, 0.5f };
 		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
@@ -4836,7 +5154,12 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("Weapon %s weight"), *Name), Pool->GetRarityWeight(EGSUpgradeCategory::Weapon, Rarity), StatWeights[R]);
 			TestEqual(FString::Printf(TEXT("Ability %s weight"), *Name), Pool->GetRarityWeight(EGSUpgradeCategory::Ability, Rarity), AbilityWeights[R]);
 		}
-		TestEqual(TEXT("Legendary ability chance 0.8%"), Pool->LegendaryAbilityChance, 0.008f, 0.00001f);
+		bool bNoItems = true;
+		for (const UGSUpgradeData* Upgrade : Pool->Upgrades)
+		{
+			bNoItems &= Upgrade && !Upgrade->IsItem();
+		}
+		TestTrue(TEXT("No item in DA_UpgradePool (Prompt 78)"), bNoItems);
 		TestEqual(TEXT("3 choices per offer"), Pool->ChoicesPerOffer, 3);
 		TestEqual(TEXT("3 rerolls per run"), Pool->RerollsPerRun, 3);
 		TestEqual(TEXT("Four rarities"), UGSUpgradePool::GetAllRarities().Num(), 4);
@@ -4850,15 +5173,15 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 
 		auto NoStacks = [](const UGSUpgradeData*) { return 0; };
 
-		// Real pool, 30,000 offers (90,000 cards): always 3 different upgrades; Legendary ability cards at the 0.8% chance
-		// (always "Legendary"); the other cards spread evenly over the 14 upgrades (AppearanceWeight 1 each) with their
-		// category's rarity split; a whole-unit upgrade never comes up Rare (its Rare roll counts as Common).
+		// Real pool, 30,000 offers (90,000 cards): always 3 different upgrades; the cards spread evenly over the 21 upgrades
+		// (AppearanceWeight 1 each) with their category's rarity split; a whole-unit upgrade never comes up Rare (its Rare
+		// roll counts as Common). Since Prompt 78 there are no ability cards (the abilities are items) and no Legendary roll.
 		FRandomStream Stream(7);
 		constexpr int32 NumOffers = 30000;
-		bool bAllFull = true, bAllDifferent = true, bLegendaryCardsLegendary = true, bWholeNeverRare = true;
-		int32 Cards = 0, LegendaryCards = 0, NormalCards = 0;
+		bool bAllFull = true, bAllDifferent = true, bWholeNeverRare = true, bNoItemCards = true;
+		int32 Cards = 0, NormalCards = 0;
 		TMap<const UGSUpgradeData*, int32> PerUpgrade;
-		// [kind][rarity]: 0 stat boosts, 1 abilities (not whole units: Powder Keg), 2 whole-unit abilities, 3 weapons
+		// [kind][rarity]: 0 stat boosts, 1 and 2 unused (abilities before Prompt 78), 3 weapons
 		int32 Split[4][4] = {};
 		for (int32 i = 0; i < NumOffers; ++i)
 		{
@@ -4868,12 +5191,7 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			for (const FGSUpgradeChoice& Choice : Offer)
 			{
 				++Cards;
-				if (Choice.Upgrade->bLegendaryAbility)
-				{
-					++LegendaryCards;
-					bLegendaryCardsLegendary &= Choice.Rarity == EGSUpgradeRarity::Legendary;
-					continue;
-				}
+				bNoItemCards &= !Choice.Upgrade->IsItem();
 				++NormalCards;
 				++PerUpgrade.FindOrAdd(Choice.Upgrade);
 				bWholeNeverRare &= !(Choice.Upgrade->bWholeUnits && Choice.Rarity == EGSUpgradeRarity::Rare);
@@ -4884,36 +5202,32 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("Every offer has 3 choices"), bAllFull);
 		TestTrue(TEXT("Choices in an offer are different"), bAllDifferent);
-		TestTrue(TEXT("Legendary ability cards are Legendary"), bLegendaryCardsLegendary);
+		TestTrue(TEXT("No card offers an item"), bNoItemCards);
 		TestTrue(TEXT("A whole-unit upgrade is never Rare"), bWholeNeverRare);
-		const double LegendaryShare = static_cast<double>(LegendaryCards) / Cards;
-		AddInfo(FString::Printf(TEXT("Legendary ability cards: %d of %d (%.3f%%, chance 0.8%% per card)"), LegendaryCards, Cards, 100.0 * LegendaryShare));
-		TestTrue(TEXT("Legendary ability cards at about 0.8% of cards"), FMath::Abs(LegendaryShare - 0.008) < 0.0015);
-		bool bEven = PerUpgrade.Num() == 20;
+		AddInfo(FString::Printf(TEXT("%d cards over %d upgrades"), Cards, PerUpgrade.Num()));
+		bool bEven = PerUpgrade.Num() == 21;
 		for (const TPair<const UGSUpgradeData*, int32>& Entry : PerUpgrade)
 		{
-			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 20.0) < 0.01;
+			bEven &= FMath::Abs(static_cast<double>(Entry.Value) / NormalCards - 1.0 / 21.0) < 0.01;
 		}
-		TestTrue(TEXT("The 20 other upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
+		TestTrue(TEXT("The 21 upgrades come up evenly (AppearanceWeight 1 each)"), bEven);
 		auto Share = [&Split](int32 Kind, EGSUpgradeRarity Rarity)
 		{
 			const int32 Total = Split[Kind][0] + Split[Kind][1] + Split[Kind][2] + Split[Kind][3];
 			return Total > 0 ? static_cast<double>(Split[Kind][static_cast<int32>(Rarity)]) / Total : 0.0;
 		};
-		const TCHAR* KindNames[] = { TEXT("Stat Boost"), TEXT("Ability (Powder Keg)"), TEXT("Whole-unit ability"), TEXT("Weapon") };
-		for (int32 Kind = 0; Kind < 4; ++Kind)
+		const TCHAR* KindNames[] = { TEXT("Stat Boost"), TEXT("(unused)"), TEXT("(unused)"), TEXT("Weapon") };
+		for (const int32 Kind : { 0, 3 })
 		{
 			AddInfo(FString::Printf(TEXT("%s cards: Common %.2f%%, Rare %.2f%%, Epic %.2f%%, Legendary %.2f%%"), KindNames[Kind],
 				100.0 * Share(Kind, EGSUpgradeRarity::Common), 100.0 * Share(Kind, EGSUpgradeRarity::Rare),
 				100.0 * Share(Kind, EGSUpgradeRarity::Epic), 100.0 * Share(Kind, EGSUpgradeRarity::Legendary)));
 		}
-		// Expected: 100 / 20 / 6 / 1 of 127; 100 / 10 / 3 / 0.5 of 113.5; whole units (100 + 10) / 0 / 3 / 0.5 of 113.5.
+		// Expected: 100 / 20 / 6 / 1 of 127. No card is an ability any more (Prompt 78), so the ability split has nothing to
+		// measure here; its weights are checked above and used by the test pool below.
 		TestTrue(TEXT("Stat Boost Rare 15.7%"), FMath::Abs(Share(0, EGSUpgradeRarity::Rare) - 20.0 / 127.0) < 0.01);
 		TestTrue(TEXT("Stat Boost Epic 4.7%"), FMath::Abs(Share(0, EGSUpgradeRarity::Epic) - 6.0 / 127.0) < 0.006);
 		TestTrue(TEXT("Stat Boost Legendary 0.8%"), FMath::Abs(Share(0, EGSUpgradeRarity::Legendary) - 1.0 / 127.0) < 0.003);
-		TestTrue(TEXT("Ability Rare 8.8%"), FMath::Abs(Share(1, EGSUpgradeRarity::Rare) - 10.0 / 113.5) < 0.02);
-		TestTrue(TEXT("Whole-unit ability Common 96.9% (Rare counts as Common)"), FMath::Abs(Share(2, EGSUpgradeRarity::Common) - 110.0 / 113.5) < 0.006);
-		TestTrue(TEXT("Whole-unit ability Epic 2.6%"), FMath::Abs(Share(2, EGSUpgradeRarity::Epic) - 3.0 / 113.5) < 0.005);
 		TestTrue(TEXT("Weapon Rare 15.7%"), FMath::Abs(Share(3, EGSUpgradeRarity::Rare) - 20.0 / 127.0) < 0.02);
 
 		// Same seed -> same offers (upgrades and rarities).
@@ -4931,24 +5245,18 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Two upgrades -> offer of 2"), SmallOffer.Num(), 2);
 		TestTrue(TEXT("Small offer different"), AllDifferent(SmallOffer));
 
-		// A Legendary ability: at chance 1 the first card is one, the next cards fall back (it is already in the offer);
-		// at chance 0 it only comes up when nothing else is left.
-		UGSUpgradeData* TestLegendary = MakeTestUpgrade(TEXT("TestUp_Legendary"), EGSUpgradeCategory::Ability, false, true);
-		UGSUpgradePool* WithLegendary = MakeTestPool({ TestLegendary, MakeTestUpgrade(TEXT("TestUp_F")), MakeTestUpgrade(TEXT("TestUp_G")), MakeTestUpgrade(TEXT("TestUp_H")) });
-		WithLegendary->LegendaryAbilityChance = 1.f;
-		const TArray<FGSUpgradeChoice> Forced = WithLegendary->RollOffer(Stream, NoStacks);
-		TestTrue(TEXT("Chance 1: the first card is the Legendary ability, Legendary"), Forced.Num() == 3 && Forced[0].Upgrade == TestLegendary && Forced[0].Rarity == EGSUpgradeRarity::Legendary);
-		TestTrue(TEXT("Chance 1: it is on one card only"), Forced.Num() == 3 && Forced[1].Upgrade != TestLegendary && Forced[2].Upgrade != TestLegendary);
-		WithLegendary->LegendaryAbilityChance = 0.f;
-		bool bLegendaryNever = true;
+		// An item (Prompt 78) put in a card pool by mistake is never offered, not even to fill the offer.
+		UGSUpgradeData* TestItem = MakeTestUpgrade(TEXT("TestUp_Item"), EGSUpgradeCategory::Item);
+		UGSUpgradePool* WithItem = MakeTestPool({ TestItem, MakeTestUpgrade(TEXT("TestUp_F")), MakeTestUpgrade(TEXT("TestUp_G")), MakeTestUpgrade(TEXT("TestUp_H")) });
+		bool bItemNever = true;
 		for (int32 i = 0; i < 200; ++i)
 		{
-			bLegendaryNever &= !OfferContains(WithLegendary->RollOffer(Stream, NoStacks), TestLegendary);
+			bItemNever &= !OfferContains(WithItem->RollOffer(Stream, NoStacks), TestItem);
 		}
-		TestTrue(TEXT("Chance 0: never while three others are left"), bLegendaryNever);
-		UGSUpgradePool* OnlyLegendary = MakeTestPool({ TestLegendary, MakeTestUpgrade(TEXT("TestUp_I")) });
-		OnlyLegendary->LegendaryAbilityChance = 0.f;
-		TestTrue(TEXT("Chance 0 but nothing else left: it fills the offer"), OfferContains(OnlyLegendary->RollOffer(Stream, NoStacks), TestLegendary));
+		TestTrue(TEXT("An item in a card pool is never offered"), bItemNever);
+		UGSUpgradePool* OnlyItem = MakeTestPool({ TestItem, MakeTestUpgrade(TEXT("TestUp_I")) });
+		const TArray<FGSUpgradeChoice> ItemOffer = OnlyItem->RollOffer(Stream, NoStacks);
+		TestTrue(TEXT("Nothing else left: the offer is short rather than show the item"), ItemOffer.Num() == 1 && !OfferContains(ItemOffer, TestItem));
 
 		// The rarity roll: a pool that only rolls Rare gives Rare to a normal upgrade and Common to a whole-unit one.
 		UGSUpgradeData* Fractional = MakeTestUpgrade(TEXT("TestUp_Fractional"));
@@ -5013,14 +5321,14 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 	// One level-up opens one offer, after the MaxHealth reward and heal.
 	Step([this, S]()
 	{
-		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), 100.f, /*bApplyXPGain*/ false);
+		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), /*bApplyXPGain*/ false);
 		const UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
 		TestTrue(TEXT("Level-up opened an offer"), Upgrades->HasOpenOffer());
 		TestEqual(TEXT("3 choices"), Upgrades->GetCurrentChoices().Num(), 3);
 		TestTrue(TEXT("Choices different"), AllDifferent(Upgrades->GetCurrentChoices()));
 		TestTrue(TEXT("Opened event"), S->Changes.Num() == 1 && S->Changes[0] == EGSUpgradeOfferChange::Opened);
-		TestEqual(TEXT("Offer opened after the MaxHealth reward"), S->MaxHealthAtOpen, S->BaseMaxHealth + 10.f, 0.01f);
-		TestEqual(TEXT("Offer opened after the heal"), S->HealthAtOpen, S->MaxHealthAtOpen, 0.01f);
+		TestEqual(TEXT("Offer opened after the MaxHealth reward"), S->MaxHealthAtOpen, S->BaseMaxHealth + 2.f, 0.01f);
+		TestEqual(TEXT("Offer opened after the 10% heal"), S->HealthAtOpen, S->BaseMaxHealth - 30.f + 0.1f * S->MaxHealthAtOpen, 0.01f);
 
 		// Two more level-ups at once queue two offers behind the open one.
 		const UGSXPCurve* Curve = GetGameMode()->GetXPCurve();
@@ -5084,10 +5392,10 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Refused reroll costs nothing"), Upgrades->GetRerollsLeft(), 3);
 
 		// Same run seed -> same first offer (the roll uses the run stream).
-		GetGameMode()->AwardXP(PS, 100.f, false);
+		GetGameMode()->AwardXP(PS, static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), false);
 		S->FirstOffer = Upgrades->GetCurrentOffer();
 		GetGameMode()->RestartRunWithSeed(31);
-		GetGameMode()->AwardXP(PS, 100.f, false);
+		GetGameMode()->AwardXP(PS, static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), false);
 		TestTrue(TEXT("Same seed -> same first offer (upgrades and rarities)"), Upgrades->GetCurrentOffer() == S->FirstOffer);
 
 		// The simulator uses its own stream: same result for the same seed, run stream untouched.
@@ -5107,9 +5415,9 @@ bool FGSUpgradeOffersTest::RunTest(const FString& Parameters)
 			CategoryCards += Entry.Value;
 		}
 		TestEqual(TEXT("Simulator: every card has a category"), CategoryCards, Sim1.TotalChoices);
-		TestTrue(TEXT("Simulator: all four categories counted"), Sim1.CategoryChoices.FindRef(TEXT("Stat Boost")) > 0 && Sim1.CategoryChoices.FindRef(TEXT("Ability")) > 0
-			&& Sim1.CategoryChoices.FindRef(TEXT("Weapon")) > 0 && Sim1.CategoryChoices.Contains(TEXT("Legendary ability")));
-		TestEqual(TEXT("Simulator: no Rare Legendary ability"), Sim1.CategoryRarityChoices.FindRef(TEXT("Legendary ability / Rare")), 0);
+		// Since Prompt 78 the cards are Stat Boosts and Weapons only (the abilities are items, never on a card).
+		TestTrue(TEXT("Simulator: the card categories counted (Stat Boost, Weapon; no ability or item)"), Sim1.CategoryChoices.FindRef(TEXT("Stat Boost")) > 0
+			&& Sim1.CategoryChoices.FindRef(TEXT("Weapon")) > 0 && Sim1.CategoryChoices.Num() == 2);
 	});
 	EndPIE();
 	return true;
@@ -5207,7 +5515,7 @@ bool FGSUpgradeChoiceUITest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("No cards at start"), Widget->AreCardsShowing());
 		TestFalse(TEXT("Not paused at start"), IsWorldPaused());
 
-		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), 100.f, false);
+		GetGameMode()->AwardXP(GetPC()->GetPlayerState<AGSPlayerState>(), static_cast<float>(GetGameMode()->GetXPCurve()->GetXPToReachLevel(2)), false);
 		TestTrue(TEXT("Offer pauses the game"), IsWorldPaused());
 		TestTrue(TEXT("GameMode owns the pause"), GetGameMode()->IsPausedForUpgradeChoice());
 		TestTrue(TEXT("Cards wait for the banner"), Widget->IsRevealPending() && !Widget->AreCardsShowing());
@@ -5509,9 +5817,9 @@ bool FGSMapBoundaryTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No damage from the ceiling"), GetHealth(GetPlayerASC()), S->HealthBefore, 0.01f);
 		TestTrue(TEXT("No teleport (same XY)"), FVector2D::Distance(FVector2D(GetPlayer()->GetActorLocation()), S->LaunchXY) < 50.f);
 
-		// Air jumps still work under the ceiling (gs.Upgrade.Grant with a count).
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("ExtraJump"), TEXT("3") });
-		TestEqual(TEXT("gs.Upgrade.Grant ExtraJump 3"), GetPlayerUpgrades()->GetStacks(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
+		// Air jumps still work under the ceiling (three Extra Jump items, Prompt 78).
+		GrantItemTimes(TEXT("ExtraJump"), 3);
+		TestEqual(TEXT("gs.Item.Grant ExtraJump, three times"), GetPlayerItems()->GetItemGrants(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))), 3);
 		S->MaxPlayerTop = -1e9f;
 		GetPlayer()->Jump();
 	});
@@ -5753,7 +6061,7 @@ bool FGSKillComboTest::RunTest(const FString& Parameters)
 		KillForCombo(this);
 		const UGSComboComponent* Combo = GetPlayerCombo();
 		TestEqual(TEXT("New combo"), Combo->GetComboCount(), 1);
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("100") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { XPToNextLevel() });
 		TestTrue(TEXT("Level-up opened an upgrade offer and paused the game"), GameMode->IsPausedForUpgradeChoice() && GetPIEWorld()->IsPaused());
 		S->PausedRemaining = Combo->GetTimeRemaining();
 		TestTrue(TEXT("Window running when the pause starts"), S->PausedRemaining > 0.f);
@@ -5895,22 +6203,28 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Base bonus $20"), Settings->BaseBonus, 20);
 		TestEqual(TEXT("No-damage bonus $15"), Settings->NoDamageBonus, 15);
 		TestEqual(TEXT("Fast-clear bonus $15"), Settings->FastClearBonus, 15);
-		TestEqual(TEXT("Fast-clear time: 8 s + 1.5 s per enemy (4 enemies -> 14 s)"), Settings->GetFastClearTime(4), 14.f);
+		// Prompt 61h: the fast-clear limit is the round's time limit (DA_RoundSettings RoundTimeLimit 45 s; was 8 s + 1.5 s per enemy).
+		TestEqual(TEXT("Fast-clear limit: RoundTimeLimit 45 s"), GameMode->GetRoundSettings().RoundTimeLimit, 45.f);
 
 		// Wave spawns and the vacuum run in game time (clear times are game time too): 4x faster. The HUD's banners
 		// run in real time: short ones on this HUD.
 		SpeedUpWorld(4.f);
 		SetFloatProperty(HUD, TEXT("RoundBannerDuration"), 0.3f);
 		SetFloatProperty(HUD, TEXT("RoundClearPopupDuration"), 1.0f);
-		// One round at a time here (the next starts at the full clear); overlapping rounds: Round.RollOver.
-		OverrideRoundSettings(/*RollOverRemaining*/ 0);
+		// One round at a time here (the next starts at the full clear or at the time limit); overlapping rounds: Round.RollOver.
+		// Prompt 61i: faster on this copy of the round settings: the light cops over 5 s and a 12 s limit instead of 45 s (the
+		// asset's 45 s is checked above); the fast-clear and time-limit checks read the copy.
+		UGSRoundSettings* Fast = OverrideRoundSettings(/*RollOverShare*/ 0.f, /*RoundTimeLimit*/ 12.f);
+		Fast->RoundSpawnWindow = 5.f;
+		OverrideXPCurveForTest(1000000); // the clears' XP is checked, without a level-up pause (Prompt 72 made it pause)
 		GameMode->RestartRunWithSeed(2301);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		GetPlayer()->TeleportTo(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator);
-		const UGSEnemyData* Data = UGSDebugLibrary::FindEnemyData(TEXT("BeatCop"));
-		S->CashValue = Data ? Data->CashValue : 0;
-		S->XPValue = Data ? Data->XPValue : 0;
+		// Round 1 is light Beat Cops (Prompt 61h): their pay.
+		const FGSCrowdCopType* Cop = GameMode->GetCrowdSettings() ? GameMode->GetCrowdSettings()->GetType(0) : nullptr;
+		S->CashValue = Cop ? Cop->CashPerKill : 0;
+		S->XPValue = Cop ? Cop->XPPerKill : 0;
 
 		TestEqual(TEXT("PreRound starts round 1's stats"), GetGameState()->GetRunStats()->GetCurrentRound().Round, 1);
 		TestTrue(TEXT("Combat hasn't started"), GetRoundStatsOf(1).CombatStartTime < 0.0);
@@ -5934,7 +6248,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("The payout is kept in round 1's record"), Round.Payout.GetTotal(), Payout.GetTotal());
 		TestEqual(TEXT("Base bonus"), Payout.BaseBonus, Settings->BaseBonus);
 		TestTrue(TEXT("No damage taken"), Payout.bNoDamage && Payout.NoDamageBonus == Settings->NoDamageBonus);
-		TestEqual(TEXT("Fast-clear limit from the wave size"), Payout.FastClearTime, Settings->GetFastClearTime(Round.WaveEnemies));
+		TestEqual(TEXT("Fast-clear limit = the round's time limit"), Payout.FastClearTime, GetGameMode()->GetRoundSettings().RoundTimeLimit);
 		TestTrue(FString::Printf(TEXT("Cleared fast (%.1f s of %.1f s)"), Payout.ClearTime, Payout.FastClearTime),
 			Payout.ClearTime > 0.f && Payout.bFastClear && Payout.FastClearBonus == Settings->FastClearBonus);
 		TestEqual(TEXT("Total = base + no damage + fast clear"), Payout.GetTotal(), Settings->BaseBonus + Settings->NoDamageBonus + Settings->FastClearBonus);
@@ -5968,12 +6282,8 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Profile += cash collected + bonus"), GetPlayerCash() - S->CashBefore, Round.CashCollected + Payout.GetTotal());
 		TestEqual(TEXT("Run stats CashEarned += cash collected + bonus"), GetCashEarnedStat() - S->EarnedBefore, Round.CashCollected + Payout.GetTotal());
 
-		// Round 2: damage taken and an impossible time limit -> base bonus only.
+		// Round 2: damage taken, and not cleared within its time limit -> base bonus only (and round 3 starts at the limit).
 		AGSGameMode* GameMode = GetGameMode();
-		UGSRoundClearSettings* Slow = DuplicateObject<UGSRoundClearSettings>(GameMode->GetRoundClearSettings(), GetTransientPackage());
-		Slow->FastClearBaseTime = 0.f;
-		Slow->FastClearTimePerEnemy = 0.f;
-		GameMode->SetRoundClearSettingsOverride(Slow);
 		const FGSRoundStats& Round2 = GetRoundStatsOf(2);
 		TestTrue(TEXT("Round 2 stats start from zero"), Round2.Round == 2 && Round2.Kills == 0 && Round2.CashCollected == 0
 			&& Round2.XPEarned == 0 && Round2.DamageTaken == 0.f);
@@ -5985,13 +6295,29 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A cleared round takes no more damage"), GetRoundStatsOf(1).DamageTaken, 0.f, 0.01f);
 		S->CashBefore = GetPlayerCash();
 	});
-	ClearRoundAsPlayer(this, 2);
+	// Prompt 61h: nothing of round 2 is killed until its time limit is up; round 3 starts at that limit.
+	WaitUntil(this, TEXT("round 3 starts at round 2's time limit"), []() { return GetGameState()->GetRoundNumber() == 3; }, 40.0);
+	Step([this]()
+	{
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		const FGSRoundWave* Round2 = Director->FindRoundWave(2);
+		const FGSRoundWave* Round3 = Director->FindRoundWave(3);
+		TestTrue(TEXT("Round 2 still open (not cleared)"), Round2 != nullptr && !GetRoundStatsOf(2).bCleared);
+		TestTrue(TEXT("Round 3 started at round 2's time limit"), Round2 && Round3
+			&& Round3->StartTime - Round2->StartTime >= GetGameMode()->GetRoundSettings().RoundTimeLimit - 0.1);
+	});
+	WaitUntil(this, TEXT("round 2 killed -> cleared (round 3 untouched)"), []()
+	{
+		KillRoundAsPlayer(2);
+		return GetRoundStatsOf(2).bCleared;
+	}, 30.0);
 	Step([this, S]()
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		const UGSRoundClearSettings* Settings = GameMode->GetRoundClearSettings();
 		const FGSRoundClearPayout& Payout = GetLastPayout();
 		TestEqual(TEXT("Payout for round 2"), Payout.Round, 2);
+		TestTrue(TEXT("Round 2 cleared after its time limit"), Payout.ClearTime > Payout.FastClearTime);
 		TestEqual(TEXT("Same base bonus in round 2"), Payout.BaseBonus, Settings->BaseBonus);
 		TestTrue(TEXT("Damage taken: no no-damage bonus"), !Payout.bNoDamage && Payout.NoDamageBonus == 0);
 		TestTrue(TEXT("Over the time limit: no fast-clear bonus"), !Payout.bFastClear && Payout.FastClearBonus == 0);
@@ -5999,7 +6325,7 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Profile += base bonus + cash collected so far"), GetPlayerCash() - S->CashBefore, Payout.GetTotal() + GetRoundStatsOf(2).CashCollected);
 	});
 	// Round 2's vacuumed XP orbs level the player up: take the offers so the HUD can show the pop-up.
-	WaitUntil(this, TEXT("round 2's vacuum to finish"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 15.0);
+	WaitUntil(this, TEXT("round 2's vacuum to finish"), []() { PickAllUpgradeOffers(); return GetCashSubsystem()->GetNumActive() == 0; }, 15.0); // Prompt 61h: its XP levels up mid-vacuum (the pause would hold it)
 	Step([]() { PickAllUpgradeOffers(); });
 	WaitForClearPopup(this, 2);
 	Step([this, S]()
@@ -6011,7 +6337,6 @@ bool FGSRoundClearBonusTest::RunTest(const FString& Parameters)
 		const FString Lines = HUD->GetRoundClearPopupLines().ToString();
 		TestTrue(TEXT("Missed no-damage line"), Lines.Contains(TEXT("No damage missed")));
 		TestTrue(TEXT("Missed fast-clear line"), Lines.Contains(TEXT("Fast clear missed")));
-		GameMode->SetRoundClearSettingsOverride(nullptr);
 
 		// A debug jump (gs.Round.Set) stops the open round 3 without a bonus.
 		TestEqual(TEXT("Round 3 open"), GetGameState()->GetRoundNumber(), 3);
@@ -6064,6 +6389,14 @@ namespace GSTests
 			*Overlaps += IsRoundBannerOverlapping() ? 1 : 0;
 			return Predicate();
 		}, Timeout);
+	}
+
+	/** Prompt 61h: what the HUD's round line says now ("N guards · N specials" since Prompt 66e). */
+	FString CopsLine()
+	{
+		const int32 Cops = GetGameState()->GetWaveCrowdAlive();
+		const int32 Specials = GetGameState()->GetWaveEnemiesAlive();
+		return FString::Printf(TEXT("%d %s · %d %s"), Cops, Cops == 1 ? TEXT("guard") : TEXT("guards"), Specials, Specials == 1 ? TEXT("special") : TEXT("specials"));
 	}
 
 	FString Ellipsis(const FString& Text)
@@ -6134,7 +6467,7 @@ bool FGSRoundHUDTest::RunTest(const FString& Parameters)
 	{
 		UGSHUDWidget* HUD = GetHUD();
 		S->ShownBefore = HUD->GetRoundBannersShown();
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("100") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { XPToNextLevel() });
 		TestTrue(TEXT("LEVEL UP! shows"), HUD->IsLevelUpBannerShowing());
 		TestTrue(TEXT("Upgrade offer open (game paused)"), GetPlayerUpgrades()->HasOpenOffer() && GetPIEWorld()->IsPaused());
 		TestFalse(TEXT("The level-up hides the round banner"), HUD->IsRoundBannerShowing());
@@ -6186,24 +6519,36 @@ bool FGSRoundHUDTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Phase text in Combat"), HUD->GetPhaseText().ToString(), FString(TEXT("COMBAT")));
 		TestFalse(TEXT("No countdown in Combat"), HUD->IsCountdownShowing());
 		TestTrue(TEXT("Enemy count in Combat"), HUD->IsEnemiesShowing());
-		TestEqual(TEXT("Enemies left = the wave, alive = every round's"), HUD->GetEnemiesText().ToString(),
-			FString::Printf(TEXT("%d enemies left · %d alive"), GetGameMode()->GetWaveDirector()->GetTotal(), GetGameState()->GetWaveEnemiesAlive()));
+		// Prompt 61h: the round line shows the light cops alive and the specials alive (was "N enemies left · N alive").
+		TestEqual(TEXT("The round line: light cops and specials alive"), HUD->GetEnemiesText().ToString(), CopsLine());
 	});
-	WaitWatchingBanners(this, TEXT("a wave enemy to spawn"), Overlaps, []() { return CountLivingEnemies() > 0; });
-	Step([this]()
+	// Prompt 64c: "enemies left" is the round's light cops, so the kill is a light cop of the newest round (was any enemy).
+	TSharedRef<int32> LeftBefore = MakeShared<int32>(0);
+	WaitWatchingBanners(this, TEXT("a wave enemy and a light cop to arrive"), Overlaps, []()
 	{
-		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		return CountLivingEnemies() > 0 && Crowd && Crowd->GetNumCops() > 0;
+	});
+	Step([this, LeftBefore]()
+	{
+		*LeftBefore = GetGameState()->GetWaveEnemiesRemaining();
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const int32 Newest = GetGameState()->GetRoundNumber();
+		for (int32 Index = 0; Index < Crowd->GetNumCops(); ++Index)
 		{
-			if (!It->GetHealthComponent()->IsDead())
+			const int32 Id = Crowd->GetCopId(Index);
+			if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Newest)
 			{
-				ApplyDamage(It->GetAbilitySystemComponent(), 100000.f, GetPlayerASC());
+				Crowd->DamageCop(Id, FGSCrowdHit{ GetPlayerASC(), 100000.f });
 				break;
 			}
 		}
-		const int32 Remaining = GetGameState()->GetWaveEnemiesRemaining();
-		TestEqual(TEXT("A kill updates the count"), Remaining, GetGameMode()->GetWaveDirector()->GetTotal() - 1);
-		TestEqual(TEXT("Enemies left text follows"), GetHUD()->GetEnemiesText().ToString(),
-			FString::Printf(TEXT("%d enemies left · %d alive"), Remaining, GetGameState()->GetWaveEnemiesAlive()));
+	});
+	WaitUntil(this, TEXT("the count to follow the kill"), [LeftBefore]() { return GetGameState()->GetWaveEnemiesRemaining() != *LeftBefore; }, 2.0);
+	Step([this, LeftBefore]()
+	{
+		TestEqual(TEXT("A kill updates the count"), GetGameState()->GetWaveEnemiesRemaining(), *LeftBefore - 1);
+		TestEqual(TEXT("The round line follows"), GetHUD()->GetEnemiesText().ToString(), CopsLine());
 	});
 	// Round 2 rolls over into round 3 (no countdown: still Combat, a ROUND 3 banner), then clears: a small pop-up, no
 	// ROUND CLEAR banner.
@@ -6240,7 +6585,7 @@ bool FGSRoundHUDTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		UGSHUDWidget* HUD = GetHUD();
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("200") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { XPToNextLevel() });
 		TestFalse(TEXT("Level-up hides the pop-up"), HUD->IsAnyBannerShowing());
 		const int32 QueuedBefore = HUD->GetQueuedRoundBannerCount();
 		GetGameMode()->AdvancePhase(); // skip: round 3 cleared, round 4 starts (a direct call works while paused)
@@ -6370,6 +6715,11 @@ bool FGSHubMapTest::RunTest(const FString& Parameters)
 		const AGSCharacter* Player = GetPlayer();
 		TestEqual(TEXT("No shot fired: ammo unchanged"), Player ? Player->GetWeaponComponent()->GetCurrentAmmo() : -1, *AmmoBefore);
 		TestEqual(TEXT("Still no round loop half a second later"), GetGameState()->GetRoundNumber(), 0);
+
+		// Prompt 61d: no run upgrades in the hub, so no dash: 0 charges, the input does nothing, the icon is hidden.
+		TestEqual(TEXT("Hub: no dash charges"), GetDashMaxCharges(), 0);
+		TestFalse(TEXT("Hub: the dash input does nothing"), TapDash());
+		TestFalse(TEXT("Hub: the dash icon is hidden"), IsDashIconShown());
 	});
 	EndPIE();
 	return true;
@@ -6387,6 +6737,8 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 	static constexpr int32 ChosenSeed = 4242;
 
 	BeginPIE(this, HubMap);
+	// Prompt 67: this test checks the real portal, which opens the Strip.
+	Step([]() { AGSHubGameMode::SetRunMapOverrideForTests(FString()); });
 	Step([this, HubWorld, CashBefore]()
 	{
 		UWorld* World = GetPIEWorld();
@@ -6403,7 +6755,10 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		const AActor* Spot = FindTagged(World, TEXT("MarketExitPortalSpot"));
 		TestTrue(TEXT("Portal stands at MarketExitPortalSpot"), Spot && FVector::Dist2D(Portal->GetActorLocation(), Spot->GetActorLocation()) < 50.f);
 		TestEqual(TEXT("Portal prompt"), Portal->GetPromptText().ToString(), FString(TEXT("START RUN")));
-		TestEqual(TEXT("Portal opens the town (RunMap)"), Hub->GetRunMap().ToSoftObjectPath().GetLongPackageName(), TownMap);
+		TestEqual(TEXT("Portal opens the Strip (RunMap, Prompt 67)"), Hub->GetRunMap().ToSoftObjectPath().GetLongPackageName(), StripMap);
+		// Prompt 72b: with the test's own override cleared, the hub opens the Strip (no automation-test flag consulted).
+		TestEqual(TEXT("Override cleared: the run map the hub would open is the Strip"),
+			Hub->GetRunMapToOpen().ToSoftObjectPath().GetLongPackageName(), StripMap);
 
 		// gs.Run.Seed in the hub picks the next run's seed.
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("RunSeed"), { FString::FromInt(ChosenSeed) });
@@ -6422,14 +6777,14 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Entering the portal fades the screen out"), Camera && Camera->bEnableFading && Camera->FadeColor.Equals(FLinearColor::Black));
 		TestFalse(TEXT("A second start is refused while one is under way"), GetHubGameMode()->StartRun(GetPC()));
 	});
-	WaitForMapTravel(this, HubWorld, TownMap);
+	WaitForMapTravel(this, HubWorld, StripMap);
 
-	// The run starts when the town loads: the chosen seed, fresh stats, round 1, the cash kept.
+	// The run starts when the Strip loads: the chosen seed, fresh stats, round 1, the cash kept.
 	Step([this, CashBefore]()
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		const AGSGameState* GS = GetGameState();
-		if (!TestNotNull(TEXT("Town GameMode after the portal"), GameMode) || !TestNotNull(TEXT("GameState"), GS))
+		if (!TestNotNull(TEXT("Run GameMode (the Strip) after the portal"), GameMode) || !TestNotNull(TEXT("GameState"), GS))
 		{
 			return;
 		}
@@ -6439,32 +6794,58 @@ bool FGSStartRunPortalTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Area is the town"), GS->GetCurrentArea() == EGSArea::Town);
 		const UGSRunStats* Stats = GS->GetRunStats();
 		TestTrue(TEXT("Fresh run stats"), Stats && Stats->GetTotalKills() == 0 && Stats->GetCashEarned() == 0 && Stats->GetRoundsCleared() == 0);
-		TestEqual(TEXT("Cash kept across the map change (profile)"), GetPlayerCash(), *CashBefore);
+		// Prompt 77: GetPlayerCash() is run cash in a run (0 here); the bank carried over is the profile's.
+		const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(GetPIEWorld());
+		TestEqual(TEXT("Cash kept across the map change (profile)"), Profile ? Profile->GetCash() : -1, *CashBefore);
 		TestFalse(TEXT("No safe zone in the town"), GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone));
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 	});
 
-	// The first wave spawns in the ring around the player.
-	WaitUntil(this, TEXT("round 1's first spawns"), []() { return GetGameMode() && GetGameMode()->GetWaveDirector()->GetSpawned() >= 2; }, 20.0);
+	// The first wave spawns around the player (Prompt 61h: round 1 is light cops, 35-60 m out on reachable cells; it has no
+	// specials, so the spawn ring of full enemies isn't used).
+	WaitUntil(this, TEXT("round 1's first spawns"), []()
+	{
+		const FGSRoundWave* Wave = GetGameMode() ? GetGameMode()->GetWaveDirector()->FindRoundWave(1) : nullptr;
+		return Wave && Wave->CrowdSpawned >= 2;
+	}, 20.0);
 	Step([this]()
 	{
 		const UGSWaveDirector* Waves = GetGameMode()->GetWaveDirector();
-		const UGSSpawnSettings* Spawn = GetGameMode()->GetSpawnSettings();
-		if (!TestNotNull(TEXT("Spawn settings"), Spawn))
+		const FGSRoundWave* Wave = Waves->FindRoundWave(1);
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GetGameMode()->GetCrowdSettings();
+		if (!TestNotNull(TEXT("Round 1 open"), Wave) || !TestNotNull(TEXT("Crowd"), Crowd) || !TestNotNull(TEXT("Crowd settings"), Settings))
 		{
 			return;
 		}
-		TestEqual(TEXT("No fallback spawn points"), Waves->GetFallbackSpawns(), 0);
-		TestTrue(FString::Printf(TEXT("Closest spawn %.0f cm >= ring min %.0f"), Waves->GetClosestSpawnDistance(), Spawn->MinRadius),
-			Waves->GetClosestSpawnDistance() >= Spawn->MinRadius - 1.f);
-		TestTrue(FString::Printf(TEXT("Farthest spawn %.0f cm <= ring max %.0f"), Waves->GetFarthestSpawnDistance(), Spawn->MaxRadius),
-			Waves->GetFarthestSpawnDistance() <= Spawn->MaxRadius + 1.f);
+		TestEqual(TEXT("Round 1 has no specials"), Wave->Total, 0);
+		TestEqual(TEXT("No full enemy"), CountLivingEnemies() + Waves->GetPending(), 0);
+		const FVector Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 		const AGSMapBoundary* Boundary = AGSMapBoundary::Find(GetPIEWorld());
-		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		float Closest = TNumericLimits<float>::Max();
+		float Farthest = 0.f;
+		int32 Checked = 0;
+		for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
 		{
-			TestTrue(FString::Printf(TEXT("%s on the NavMesh"), *It->GetName()), IsOnNavMesh(GetPIEWorld(), It->GetActorLocation()));
-			TestTrue(FString::Printf(TEXT("%s inside the boundary"), *It->GetName()), Boundary && Boundary->IsInside(It->GetActorLocation()));
+			const int32 Id = Crowd->GetCopId(i);
+			FVector Center;
+			if (!Crowd->IsCopAlive(Id) || Crowd->GetCopRound(Id) != 1 || !Crowd->GetCopCenter(Id, Center))
+			{
+				continue;
+			}
+			++Checked;
+			const float Dist = FVector::Dist2D(Center, Feet);
+			Closest = FMath::Min(Closest, Dist);
+			Farthest = FMath::Max(Farthest, Dist);
+			TestTrue(TEXT("A light cop on a cell the flow field reaches"), Crowd->GetFlowCost(Center) >= 0);
+			TestTrue(TEXT("A light cop inside the boundary"), Boundary && Boundary->IsInside(Center));
 		}
+		TestTrue(FString::Printf(TEXT("Round 1's light cops placed (%d)"), Checked), Checked >= 2);
+		// They start walking at once: a few metres of slack inside the ring.
+		TestTrue(FString::Printf(TEXT("Closest light cop %.0f cm >= ring min %.0f (less a few metres walked)"), Closest, Settings->RoundSpawnRingMin),
+			Closest >= Settings->RoundSpawnRingMin - 600.f);
+		TestTrue(FString::Printf(TEXT("Farthest light cop %.0f cm <= ring max %.0f"), Farthest, Settings->RoundSpawnRingMax),
+			Farthest <= Settings->RoundSpawnRingMax + 100.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 	});
 	EndPIE();
@@ -6762,7 +7143,8 @@ bool FGSRunGameOverTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("Its offer picked"), Picked, 1);
 		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("Damage"), TEXT("2") });
-		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("ExtraJump") });
+		// Prompt 78: Extra Jump is an item (not in the upgrades line); Luck is the second upgrade instead.
+		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("Luck") });
 		TestEqual(TEXT("4 upgrade picks"), PS->GetUpgradeComponent()->GetTotalPicks(), 4);
 
 		// Round 1: two kills (combo 2) and a pickup, then cleared with its bonus.
@@ -6925,7 +7307,7 @@ bool FGSRunGameOverTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("Weapons line"), Summary->GetWeaponsText().ToString(), ExpectedWeapons.IsEmpty() ? FString(TEXT("None")) : FString::Join(ExpectedWeapons, TEXT(", ")));
 		TestEqual(TEXT("Upgrades line"), Summary->GetUpgradesText().ToString(), FString::Join(Expected, TEXT(", ")));
 		TestTrue(TEXT("Upgrades line has Damage"), Summary->GetUpgradesText().ToString().Contains(TEXT("Damage x")));
-		TestTrue(TEXT("Upgrades line has Extra Jump"), Summary->GetUpgradesText().ToString().Contains(TEXT("Extra Jump x")));
+		TestTrue(TEXT("Upgrades line has Luck"), Summary->GetUpgradesText().ToString().Contains(TEXT("Luck x")));
 		if (TestEqual(TEXT("One icon per upgrade"), Summary->GetUpgradeIconCount(), Stacks.Num()))
 		{
 			for (int32 Index = 0; Index < Stacks.Num(); ++Index)
@@ -7035,6 +7417,20 @@ namespace GSTests
 			{
 				Lines.Add(FString::Printf(TEXT("  %s at (%.1f, %.1f)"), *GetNameSafe(Spawn.EnemyData), Spawn.Location.X, Spawn.Location.Y));
 			}
+			// Prompt 61h: its first light cops too (10 placed now, same rules), type and spot.
+			Director->SpawnNextCrowdNow(10);
+			if (const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+			{
+				for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
+				{
+					const int32 Id = Crowd->GetCopId(i);
+					FVector Center;
+					if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round && Crowd->GetCopCenter(Id, Center))
+					{
+						Lines.Add(FString::Printf(TEXT("  light cop type %d at (%.1f, %.1f)"), Crowd->GetCopType(Id), Center.X, Center.Y));
+					}
+				}
+			}
 		}
 		GameMode->SetRound(1); // PreRound: the last wave stops
 
@@ -7105,8 +7501,14 @@ bool FGSRunSameSeedTest::RunTest(const FString& Parameters)
 			for (int32 Round = 1; Round <= 20; ++Round)
 			{
 				TArray<TObjectPtr<UGSEnemyData>> Queue;
-				Director->BuildRoundWave(Round, Queue);
-				Out += FString::Printf(TEXT("%d:"), Round) + FString::JoinBy(Queue, TEXT(","), [](const TObjectPtr<UGSEnemyData>& D) { return GetNameSafe(D); }) + TEXT(";");
+				TArray<uint8> Cops;
+				Director->BuildRoundWave(Round, Queue, nullptr, nullptr, &Cops);
+				Out += FString::Printf(TEXT("%d:"), Round) + FString::JoinBy(Queue, TEXT(","), [](const TObjectPtr<UGSEnemyData>& D) { return GetNameSafe(D); }) + TEXT("|");
+				for (const uint8 Type : Cops)
+				{
+					Out.AppendChar(TCHAR('0' + Type));
+				}
+				Out += TEXT(";");
 			}
 			return Out;
 		};
@@ -7182,18 +7584,21 @@ bool FGSRunNewRunResetsTest::RunTest(const FString& Parameters)
 			++Picked;
 		}
 		TestEqual(TEXT("Both offers picked"), Picked, 2);
-		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("ExtraJump"), TEXT("2") });
+		GrantItemTimes(TEXT("ExtraJump"), 2);
 		UGSDebugLibrary::ExecuteDebugCommand(PC, TEXT("UpgradeGrant"), { TEXT("Damage"), TEXT("2") });
 		GameMode->AdvancePhase(); // Combat
 		KillTestEnemyAsPlayer(this);
 		GameMode->AwardCash(PC, 77, PC->GetPawn()->GetActorLocation());
-		TestEqual(TEXT("6 upgrade picks"), Upgrades->GetTotalPicks(), 6);
+		// Prompt 78: the two Extra Jumps are items now, not upgrade picks.
+		TestTrue(TEXT("4 upgrade picks and 2 Extra Jump items"), Upgrades->GetTotalPicks() == 4 && GetPlayerItems()->GetItemGrants(UGSDebugLibrary::FindUpgradeData(TEXT("ExtraJump"))) == 2);
 		TestEqual(TEXT("A reroll spent"), Upgrades->GetRerollsLeft(), S->RerollsPerRun - 1);
 		TestTrue(TEXT("Air jumps"), GetPlayer()->JumpMaxCount >= 3);
-		TestEqual(TEXT("MaxHealth stacks"), GetMaxHealth(ASC), S->BaseMaxHealth + 20.f, 0.01f);
+		// Prompt 72: +2 MaxHealth per level (was +10); a level-up pick may add more (a Max Health card, Prompt 74).
+		TestTrue(TEXT("MaxHealth raised by the two levels"), GetMaxHealth(ASC) >= S->BaseMaxHealth + 4.f - 0.01f);
 		TestEqual(TEXT("A kill"), GetGameState()->GetRunStats()->GetTotalKills(), 1);
-		S->Cash = Profile->GetCash();
-		TestEqual(TEXT("Cash earned"), S->Cash, 77);
+		S->Cash = PS->GetRunCash(); // Prompt 77: run cash, banked when the run ends
+		TestEqual(TEXT("Cash earned (run cash)"), S->Cash, 77);
+		TestEqual(TEXT("The bank untouched during the run"), Profile->GetCash(), 0);
 
 		// The run ends.
 		*OldWorld = GetPIEWorld();
@@ -7248,7 +7653,7 @@ bool FGSRunNewRunResetsTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(TEXT("New run: HUD level 1"), HUD->GetDisplayedLevel(), 1);
 			TestEqual(TEXT("New run: no upgrade icons"), HUD->GetUpgradeIconCount(), 0);
-			TestEqual(TEXT("New run: HUD cash"), HUD->GetDisplayedCash(), S->Cash);
+			TestEqual(TEXT("New run: HUD shows run cash $0 (the bank kept)"), HUD->GetDisplayedCash(), 0);
 		}
 		GetProfile()->ResetProfile(); // leave the test slot empty
 	});
@@ -7570,7 +7975,7 @@ bool FGSHealthOrbsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A kill that isn't the player's drops no health orb"), Pickups->GetNumActiveOfKind(EGSPickupKind::Health), 0);
 
 		// Powder Keg x34: every kill explodes (100%), so the shot kill's blast surely kills the neighbour.
-		TestEqual(TEXT("Powder Keg x34"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 34), 34);
+		TestEqual(TEXT("Powder Keg x34"), GrantItemTimes(TEXT("PowderKeg"), 34), 34);
 		AGSEnemyCharacter* Neighbour = SpawnFrozenMeleeAt(this, S->EnemyAt + FVector(0.f, 150.f, 0.f));
 		if (Neighbour)
 		{
@@ -7677,12 +8082,12 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 		const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingShield"));
 		if (TestNotNull(TEXT("DA_Upgrade_FloatingShield exists"), Upgrade))
 		{
-			TestTrue(TEXT("Floating Shield is an Ability"), Upgrade->Category == EGSUpgradeCategory::Ability);
+			TestTrue(TEXT("Floating Shield is an item (Prompt 78)"), Upgrade->Category == EGSUpgradeCategory::Item);
 			TestTrue(TEXT("Effect is GE_Upgrade_FloatingShield"), Upgrade->Effect && Upgrade->Effect->IsChildOf(UGSUpgradeEffect_FloatingShield::StaticClass()));
 			TestTrue(FString::Printf(TEXT("Card says +1 shield: %s"), *Upgrade->FormatValueText(Upgrade->BaseValue).ToString()),
 				Upgrade->FormatValueText(Upgrade->BaseValue).ToString().Contains(TEXT("+1")));
 			const UGSUpgradePool* Pool = GameMode->GetUpgradePool();
-			TestTrue(TEXT("Floating Shield is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(Upgrade));
+			TestTrue(TEXT("Floating Shield is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(Upgrade) && GameMode->GetItemPool() && GameMode->GetItemPool()->Items.Contains(Upgrade));
 		}
 		const UGSCombatSettings* Combat = GameMode->GetCombatSettings();
 		TestTrue(TEXT("ShieldCooldown 10 s"), Combat && FMath::IsNearlyEqual(Combat->ShieldCooldown, 10.f));
@@ -7703,7 +8108,7 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No shield: the hit takes Health"), GetHealth(GetPlayerASC()), Before - 10.f, 0.01f);
 		TestEqual(TEXT("No shield: nothing blocked"), Shields->GetHitsBlocked(), 0);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield"), TEXT("2") });
+		GrantItemTimes(TEXT("FloatingShield"), 2);
 		TestEqual(TEXT("Shields 2"), GetAttr(UGSAttributeSet::GetShieldsAttribute()), 2.f, 0.001f);
 		TestEqual(TEXT("Two shields"), Shields->GetNumShields(), 2);
 		TestEqual(TEXT("Both ready"), Shields->GetNumReady(), 2);
@@ -7738,7 +8143,9 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Two shields 180 degrees apart"), Apart, 180.f, 1.f);
 		}
 
-		// Dash invulnerability comes first: the hit is blocked without using a shield.
+		// Dash invulnerability comes first: the hit is blocked without using a shield. (Prompt 61d: the dash is earned; one
+		// Dash Charge pick gives the charge.)
+		GrantFirstDashCharge(this);
 		TapInput(GSGameplayTags::Ability_Dash);
 	});
 	WaitUntil(this, TEXT("dash i-frames"), []() { return GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Invulnerable); });
@@ -7821,7 +8228,7 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 
 		// A pick while a shield recharges: the new one is ready at once; three shields 120 degrees apart.
 		ApplyDamage(GetPlayerASC(), 25.f, GetPlayerASC());
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield") });
+		GrantItemTimes(TEXT("FloatingShield"));
 		UGSShieldComponent* Shields = GetPlayerShields();
 		TestEqual(TEXT("Three shields"), Shields->GetNumShields(), 3);
 		TestEqual(TEXT("The new one is ready at once (2 of 3)"), Shields->GetNumReady(), 2);
@@ -7843,7 +8250,7 @@ bool FGSFloatingShieldTest::RunTest(const FString& Parameters)
 		}
 
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield"), TEXT("5") });
+		GrantItemTimes(TEXT("FloatingShield"), 5);
 		GetPlayerShields()->ResetShields(); // all 8 ready
 		S->Health = GetHealth(GetPlayerASC());
 		S->BlockedBefore = GetPlayerShields()->GetHitsBlocked();
@@ -7922,7 +8329,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 	auto Stacks = [S]()
 	{
 		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
-		return PS ? PS->GetUpgradeComponent()->GetStacks(S->Upgrade) : -1;
+		return PS ? PS->GetItemComponent()->GetItemGrants(S->Upgrade) : -1; // Prompt 78: Second Wind is an item
 	};
 
 	BeginPIE(this);
@@ -7941,12 +8348,12 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		TestTrue(TEXT("Second Wind is a Legendary ability"), S->Upgrade->Category == EGSUpgradeCategory::Ability && S->Upgrade->bLegendaryAbility);
+		TestTrue(TEXT("Second Wind is a Legendary-only item (Prompt 78)"), S->Upgrade->Category == EGSUpgradeCategory::Item && S->Upgrade->bLegendaryOnly);
 		TestTrue(TEXT("Effect is GE_Upgrade_SecondWind"), S->Upgrade->Effect && S->Upgrade->Effect->IsChildOf(UGSUpgradeEffect_SecondWind::StaticClass()));
 		TestTrue(FString::Printf(TEXT("Card says +1: %s"), *S->Upgrade->FormatValueText(S->Upgrade->BaseValue).ToString()),
 			S->Upgrade->FormatValueText(S->Upgrade->BaseValue).ToString().Contains(TEXT("+1")));
 		const UGSUpgradePool* Pool = GameMode->GetUpgradePool();
-		TestTrue(TEXT("Second Wind is in DA_UpgradePool"), Pool && Pool->Upgrades.Contains(S->Upgrade));
+		TestTrue(TEXT("Second Wind is in DA_ItemPool, not DA_UpgradePool (Prompt 78)"), Pool && !Pool->Upgrades.Contains(S->Upgrade) && GameMode->GetItemPool() && GameMode->GetItemPool()->Items.Contains(S->Upgrade));
 		const UGSCombatSettings* Combat = GameMode->GetCombatSettings();
 		TestTrue(TEXT("Back at 30% Health"), Combat && FMath::IsNearlyEqual(Combat->SecondWindHealthFraction, 0.3f));
 		TestTrue(TEXT("Invulnerable for 2 s"), Combat && FMath::IsNearlyEqual(Combat->SecondWindInvulnerableTime, 2.f));
@@ -7959,7 +8366,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("SecondWinds starts at 0"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 0.f, 0.001f);
 		TestFalse(TEXT("No Second Wind: can't save"), SecondWind->CanSave());
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("SecondWind"), TEXT("2") });
+		GrantItemTimes(TEXT("SecondWind"), 2, EGSUpgradeRarity::Legendary);
 		TestEqual(TEXT("SecondWinds 2"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 2.f, 0.001f);
 		TestEqual(TEXT("Two stacks (Owned: 2)"), Stacks(), 2);
 
@@ -7996,7 +8403,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("SECOND WIND banner"), HUD->IsSecondWindBannerShowing());
 			TestEqual(TEXT("Banner title"), HUD->GetRoundBannerTitle().ToString(), FString(TEXT("SECOND WIND")));
 			TestEqual(TEXT("Banner subtitle"), HUD->GetRoundBannerSubtitle().ToString(), FString(TEXT("1 left")));
-			const UGSUpgradeIconWidget* Icon = HUD->FindUpgradeIcon(S->Upgrade);
+			const UGSUpgradeIconWidget* Icon = HUD->FindItemIcon(S->Upgrade); // Prompt 78: the item row
 			TestTrue(TEXT("The HUD icon shows 1 left"), Icon && Icon->GetStacks() == 1);
 		}
 
@@ -8020,7 +8427,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("A hit that doesn't kill takes Health"), GetHealth(GetPlayerASC()), S->Restored - 10.f, 0.01f);
 		TestEqual(TEXT("... and uses no Second Wind"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 1.f, 0.001f);
 
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield") });
+		GrantItemTimes(TEXT("FloatingShield"));
 		ApplyDamage(GetPlayerASC(), 9999.f, AttackerASC());
 		TestEqual(TEXT("Shield first: no Health lost"), GetHealth(GetPlayerASC()), S->Restored - 10.f, 0.01f);
 		TestEqual(TEXT("Shield first: the shield is used"), GetPlayerShields()->GetNumReady(), 0);
@@ -8033,7 +8440,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("No stacks left (Owned: 0)"), Stacks(), 0);
 		const UGSHUDWidget* HUD = GetPC()->GetGSHUD();
 		TestEqual(TEXT("Banner: that was the last"), HUD->GetRoundBannerSubtitle().ToString(), FString(TEXT("THAT WAS YOUR LAST")));
-		TestNull(TEXT("The HUD icon is gone"), HUD->FindUpgradeIcon(S->Upgrade));
+		TestNull(TEXT("The HUD icon is gone"), HUD->FindItemIcon(S->Upgrade));
 		TestEqual(TEXT("Two sounds in all"), HUD->GetSecondWindSoundsPlayed(), 2);
 	});
 	WaitUntil(this, TEXT("the invulnerability to end"), []() { return !IsPlayerInvulnerable(); }, 10.0);
@@ -8041,7 +8448,7 @@ bool FGSSecondWindTest::RunTest(const FString& Parameters)
 	// Picking it again adds one; a new run clears it; without one, a killing blow kills.
 	Step([this, S, AttackerASC, Stacks]()
 	{
-		TestEqual(TEXT("Picked again"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("SecondWind"), 1), 1);
+		TestEqual(TEXT("Picked again"), GrantItemTimes(TEXT("SecondWind"), 1, EGSUpgradeRarity::Legendary), 1);
 		TestEqual(TEXT("Picked again: SecondWinds 1"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 1.f, 0.001f);
 		TestEqual(TEXT("Picked again: Owned 1"), Stacks(), 1);
 
@@ -8172,6 +8579,13 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("FloatingGunLevel 1"), GetAttr(UGSAttributeSet::GetFloatingGunLevelAttribute()), 1.f, 0.001f);
 	});
 	WaitWorldSeconds(this, 0.5);
+	// Since Prompt 61b the camera may still be easing out from cover near the PlayerStart (and the gun sliding off the
+	// crosshair with it): wait until the gun has followed to its spot rather than a fixed time.
+	WaitUntil(this, TEXT("the gun to settle at its rest point"), []()
+	{
+		const AGSFloatingGun* Gun = GetFloatingGun();
+		return Gun && Gun->GetActorLocation().Equals(Gun->GetRestLocation() + Gun->GetCrosshairAvoidOffset(), 5.f);
+	}, 10.0);
 
 	// Placement: over the right shoulder, above the head; no collision; nothing to shoot yet.
 	Step([this, S, Health]()
@@ -8364,8 +8778,8 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		// Leave the safe zone. Kill credit: a weak cop, Leech, a sure health orb, Powder Keg at 100%.
 		GetPlayerASC()->RemoveActiveGameplayEffect(S->SafeZone);
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Leech") });
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("PowderKeg"), TEXT("34") });
+		GrantItemTimes(TEXT("Leech"));
+		GrantItemTimes(TEXT("PowderKeg"), 34);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		ApplyDamage(GetPlayerASC(), 10.f);
 		S->PlayerHealthBefore = GetHealth(GetPlayerASC());
@@ -8412,39 +8826,68 @@ bool FGSFloatingGunTest::RunTest(const FString& Parameters)
 		RemoveAllEnemies(GetPIEWorld());
 		S->Config = 0;
 	});
-	for (int32 Config = 0; Config < 24; ++Config)
+	// Since Prompt 61b: the 24 views in every camera preset (0 = the camera before 61b).
+	TSharedRef<double> ViewStart = MakeShared<double>(0.0);
+	TSharedRef<FVector> LastGunLocation = MakeShared<FVector>(FVector::ZeroVector);
+	for (int32 Preset = 0; Preset < 4; ++Preset)
 	{
-		const float Pitch = TArray<float>{ -70.f, -50.f, -30.f, 0.f, 25.f, 50.f }[Config % 6];
-		const bool bAim = (Config / 6) % 2 == 1;
-		const bool bLeft = Config >= 12;
-		Step([this, Pitch, bAim, bLeft]()
+		Step([Preset]() { SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Preset)); });
+		for (int32 Config = 0; Config < 24; ++Config)
 		{
-			AGSCharacter* Player = GetPlayer();
-			if ((Player->GetShoulderSide() < 0.f) != bLeft)
+			const float Pitch = TArray<float>{ -70.f, -50.f, -30.f, 0.f, 25.f, 50.f }[Config % 6];
+			const bool bAim = (Config / 6) % 2 == 1;
+			const bool bLeft = Config >= 12;
+			Step([this, Pitch, bAim, bLeft, ViewStart, LastGunLocation]()
 			{
-				Player->SwapShoulderForDebug();
-			}
-			Player->SetAimingForDebug(bAim);
-			GetPC()->SetControlRotation(FRotator(Pitch, 0.f, 0.f));
-		});
-		WaitWorldSeconds(this, 1.0); // the camera blends in, the gun follows and slides off the crosshair
-		Step([this, S, Pitch, bAim, bLeft]()
-		{
-			const AGSFloatingGun* Gun = GetFloatingGun();
-			const float Distance = Gun->GetCrosshairDistance();
-			const float Radius = GetGameMode()->GetFloatingGunSettings()->CrosshairClearRadius;
-			AddInfo(FString::Printf(TEXT("[gun] %s shoulder, %s, pitch %+.0f: %.3f of the screen height from the crosshair (clear radius %.2f), pushed %.0f cm"),
-				bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance, Radius, Gun->GetCrosshairAvoidOffset().Size()));
-			if (Distance >= 0.f)
+				AGSCharacter* Player = GetPlayer();
+				if ((Player->GetShoulderSide() < 0.f) != bLeft)
+				{
+					Player->SwapShoulderForDebug();
+				}
+				Player->SetAimingForDebug(bAim);
+				GetPC()->SetControlRotation(FRotator(Pitch, 0.f, 0.f));
+				*ViewStart = GetPIEWorld()->GetTimeSeconds();
+				*LastGunLocation = FVector(1e9);
+			});
+			// The camera blends in, the gun follows and slides off the crosshair. Since Prompt 61e: wait until that has
+			// all settled (the aim and shoulder blends done, the soft collision eased, the gun still for a frame), at
+			// least 0.25 s and at most the 1.0 s this always waited before.
+			WaitUntil(this, TEXT("the camera and the gun to settle"), [ViewStart, LastGunLocation, bAim, bLeft]()
 			{
-				S->WorstDistance = FMath::Min(S->WorstDistance, Distance);
-				TestTrue(FString::Printf(TEXT("Off the crosshair (%s, %s, pitch %+.0f): %.3f"), bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance),
-					Distance >= Radius * 0.9f);
-			}
-		});
+				const AGSCharacter* Player = GetPlayer();
+				const AGSFloatingGun* Gun = GetFloatingGun();
+				const double Elapsed = GetPIEWorld()->GetTimeSeconds() - *ViewStart;
+				if (Elapsed >= 1.0 || !Player || !Gun)
+				{
+					return true;
+				}
+				const FVector GunLocation = Gun->GetActorLocation();
+				const bool bGunStill = FVector::Dist(GunLocation, *LastGunLocation) < 0.2f;
+				*LastGunLocation = GunLocation;
+				const bool bCameraSettled = FMath::Abs(Player->GetAimBlend() - (bAim ? 1.f : 0.f)) < 0.002f
+					&& FMath::Abs(Player->GetCameraShoulderY() - (bLeft ? -60.f : 60.f)) < 0.2f
+					&& FMath::Abs(Player->GetCameraCollisionFraction() - Player->GetCameraSoftProbeFraction()) < 0.002f;
+				return Elapsed >= 0.25 && bCameraSettled && bGunStill;
+			}, 10.0);
+			Step([this, S, Pitch, bAim, bLeft, Preset]()
+			{
+				const AGSFloatingGun* Gun = GetFloatingGun();
+				const float Distance = Gun->GetCrosshairDistance();
+				const float Radius = GetGameMode()->GetFloatingGunSettings()->CrosshairClearRadius;
+				AddInfo(FString::Printf(TEXT("[gun] preset %d, %s shoulder, %s, pitch %+.0f: %.3f of the screen height from the crosshair (clear radius %.2f), pushed %.0f cm"),
+					Preset, bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance, Radius, Gun->GetCrosshairAvoidOffset().Size()));
+				if (Distance >= 0.f)
+				{
+					S->WorstDistance = FMath::Min(S->WorstDistance, Distance);
+					TestTrue(FString::Printf(TEXT("Off the crosshair (preset %d, %s, %s, pitch %+.0f): %.3f"), Preset, bLeft ? TEXT("left") : TEXT("right"), bAim ? TEXT("ADS") : TEXT("hip"), Pitch, Distance),
+						Distance >= Radius * 0.9f);
+				}
+			});
+		}
 	}
 	Step([this, S]()
 	{
+		ResetCameraCVars();
 		AddInfo(FString::Printf(TEXT("[gun] closest to the crosshair in any view: %.3f of the screen height"), S->WorstDistance));
 		AGSCharacter* Player = GetPlayer();
 		Player->SetAimingForDebug(false);
@@ -8752,6 +9195,7 @@ bool FGSFloatingGunLevelsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("Level 5: about 40.6 damage a second from both guns"), Dps > 34.f && Dps < 47.f);
 
 		// Next to the rifle (held fire, Damage 1).
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), UGSDebugLibrary::FindWeaponData(TEXT("Rifle"))); // Prompt 66b: a run starts with the pistol only
 		const UGSWeaponComponent* Weapons = GetPlayer()->GetWeaponComponent();
 		const UGSWeaponData* Rifle = Weapons ? Weapons->GetCurrentWeaponData() : nullptr;
 		if (TestNotNull(TEXT("The rifle"), Rifle))
@@ -8796,28 +9240,43 @@ namespace GSTests
 		float BaseValue; // = the old per-stack value
 		bool bPercent;
 		FGameplayAttribute Attribute;
+		/** Prompt 74: Reload Speed and Bigger Mags left the pool (their assets stay). */
+		bool bInPool = true;
+		/** Prompt 74: the picks multiply (Armor): total = 1 - the product of (1 - each pick). */
+		bool bMultiply = false;
 	};
 
 	TArray<FPickExpect> GetPickExpectations()
 	{
 		using A = UGSAttributeSet;
 		const EGSUpgradeCategory Stat = EGSUpgradeCategory::StatBoost;
-		const EGSUpgradeCategory Ability = EGSUpgradeCategory::Ability;
+		const EGSUpgradeCategory Item = EGSUpgradeCategory::Item; // Prompt 78: the seven abilities are items (DA_ItemPool)
 		return {
 			{ TEXT("Damage"), Stat, false, false, 0.10f, true, A::GetDamageAttribute() },
 			{ TEXT("FireRate"), Stat, false, false, 0.08f, true, A::GetFireRateAttribute() },
-			{ TEXT("ReloadSpeed"), Stat, false, false, 0.10f, true, A::GetReloadSpeedAttribute() },
+			{ TEXT("ReloadSpeed"), Stat, false, false, 0.10f, true, A::GetReloadSpeedAttribute(), false },
 			{ TEXT("MoveSpeed"), Stat, false, false, 0.08f, true, A::GetMoveSpeedAttribute() },
 			{ TEXT("Magnet"), Stat, false, false, 0.15f, true, A::GetPickupRadiusAttribute() },
-			{ TEXT("BiggerMags"), Stat, false, false, 0.15f, true, A::GetMagazineSizeMultiplierAttribute() },
+			{ TEXT("BiggerMags"), Stat, false, false, 0.15f, true, A::GetMagazineSizeMultiplierAttribute(), false },
 			{ TEXT("LoadedDice"), Stat, false, false, 0.05f, false, A::GetCritChanceAttribute() },
-			{ TEXT("ExtraJump"), Ability, false, true, 1.f, false, A::GetExtraJumpsAttribute() },
-			{ TEXT("DashCharge"), Ability, false, true, 1.f, false, A::GetExtraDashChargesAttribute() },
-			{ TEXT("FloatingShield"), Ability, false, true, 1.f, false, A::GetShieldsAttribute() },
-			{ TEXT("PiercingRounds"), Ability, false, true, 1.f, false, A::GetPierceAttribute() },
-			{ TEXT("Leech"), Ability, false, true, 1.f, false, A::GetHealthOnKillAttribute() },
-			{ TEXT("PowderKeg"), Ability, false, false, 1.f, false, A::GetPowderKegAttribute() },
-			{ TEXT("SecondWind"), Ability, true, false, 1.f, false, A::GetSecondWindsAttribute() },
+			// Prompt 74: the number cards.
+			{ TEXT("XPGain"), Stat, false, false, 0.07f, true, A::GetXPGainAttribute() },
+			{ TEXT("MaxHealth"), Stat, false, false, 15.f, false, A::GetMaxHealthAttribute() },
+			{ TEXT("Regen"), Stat, false, false, 0.3f, false, A::GetHealthRegenAttribute() },
+			{ TEXT("Armor"), Stat, false, false, 0.05f, false, A::GetArmorAttribute(), true, true },
+			{ TEXT("Luck"), Stat, false, false, 0.05f, false, A::GetLuckAttribute() },
+			{ TEXT("StickyFingers"), Stat, false, false, 0.1f, true, A::GetKillCashMultiplierAttribute() },
+			// Prompt 75.
+			{ TEXT("ProjectileCount"), Stat, false, false, 0.1f, false, A::GetProjectileCountAttribute() },
+			{ TEXT("Size"), Stat, false, false, 0.08f, true, A::GetSizeAttribute() },
+			{ TEXT("RaiseTheStakes"), Stat, false, false, 0.1f, false, A::GetRaiseTheStakesAttribute() }, // Prompt 76
+			{ TEXT("ExtraJump"), Item, false, true, 1.f, false, A::GetExtraJumpsAttribute(), false },
+			{ TEXT("DashCharge"), Item, false, true, 1.f, false, A::GetExtraDashChargesAttribute(), false },
+			{ TEXT("FloatingShield"), Item, false, true, 1.f, false, A::GetShieldsAttribute(), false },
+			{ TEXT("PiercingRounds"), Item, false, true, 1.f, false, A::GetPierceAttribute(), false },
+			{ TEXT("Leech"), Item, false, true, 1.f, false, A::GetHealthOnKillAttribute(), false },
+			{ TEXT("PowderKeg"), Item, false, false, 1.f, false, A::GetPowderKegAttribute(), false },
+			{ TEXT("SecondWind"), Item, true, false, 1.f, false, A::GetSecondWindsAttribute(), false },
 			{ TEXT("FloatingGun"), EGSUpgradeCategory::Weapon, false, false, 1.f, false, A::GetFloatingGunPowerAttribute() },
 			{ TEXT("RazorCards"), EGSUpgradeCategory::Weapon, false, false, 1.f, false, A::GetRazorCardsPowerAttribute() },
 			{ TEXT("BarbedWire"), EGSUpgradeCategory::Weapon, false, false, 1.f, false, A::GetBarbedWirePowerAttribute() },
@@ -8863,6 +9322,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		}
 
 		TArray<const UGSUpgradeData*> Seen;
+		int32 InPool = 0;
 		for (const GSTests::FPickExpect& E : GSTests::GetPickExpectations())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(E.Name);
@@ -8872,15 +9332,21 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			}
 			Seen.Add(Upgrade);
 			TestTrue(FString::Printf(TEXT("%s: category"), E.Name), Upgrade->Category == E.Category);
-			TestEqual(FString::Printf(TEXT("%s: Legendary ability"), E.Name), Upgrade->bLegendaryAbility, E.bLegendary);
+			TestEqual(FString::Printf(TEXT("%s: Legendary only"), E.Name), Upgrade->bLegendaryOnly, E.bLegendary);
 			TestEqual(FString::Printf(TEXT("%s: whole units"), E.Name), Upgrade->bWholeUnits, E.bWhole);
 			TestEqual(FString::Printf(TEXT("%s: BaseValue (one Common pick = one pick before Prompt 41)"), E.Name), Upgrade->BaseValue, E.BaseValue, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: AppearanceWeight 1"), E.Name), Upgrade->AppearanceWeight, 1.f, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: percent upgrade"), E.Name), Upgrade->IsPercentUpgrade(), E.bPercent);
-			TestTrue(FString::Printf(TEXT("%s: in DA_UpgradePool"), E.Name), Pool->Upgrades.Contains(Upgrade));
+			TestEqual(FString::Printf(TEXT("%s: in DA_UpgradePool (Reload Speed and Bigger Mags out since Prompt 74, the items since 78)"), E.Name), Pool->Upgrades.Contains(Upgrade), E.bInPool);
+			if (E.Category == EGSUpgradeCategory::Item)
+			{
+				const UGSItemPool* Items = GameMode->GetItemPool();
+				TestTrue(FString::Printf(TEXT("%s: in DA_ItemPool"), E.Name), Items && Items->Items.Contains(Upgrade));
+			}
+			InPool += E.bInPool ? 1 : 0;
 		}
-		TestEqual(TEXT("All 21 upgrades checked"), Seen.Num(), 21);
-		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), Seen.Num());
+		TestEqual(TEXT("All 30 upgrades and items checked (21 in the pool; Reload Speed, Bigger Mags and the seven items out)"), Seen.Num(), 30);
+		TestEqual(TEXT("Every pool upgrade checked"), Pool->Upgrades.Num(), InPool);
 		const UGSUpgradeData* Gun = UGSDebugLibrary::FindUpgradeData(TEXT("FloatingGun"));
 		TestEqual(TEXT("Floating Gun: its first two picks give the guns"), Gun ? Gun->WeaponGivingPicks : 0, 2);
 
@@ -8899,6 +9365,15 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			FText2{ TEXT("Magnet"), TEXT("+15% pickup radius"), TEXT("+45% pickup radius") },
 			FText2{ TEXT("BiggerMags"), TEXT("+15% magazine size"), TEXT("+45% magazine size") },
 			FText2{ TEXT("LoadedDice"), TEXT("+5% critical hit chance"), TEXT("+15% critical hit chance") },
+			FText2{ TEXT("XPGain"), TEXT("+7% XP"), TEXT("+21% XP") },
+			FText2{ TEXT("MaxHealth"), TEXT("+15 max health"), TEXT("+45 max health") },
+			FText2{ TEXT("Regen"), TEXT("+0.3 health a second"), TEXT("+0.9 health a second") },
+			FText2{ TEXT("Armor"), TEXT("5% less damage taken"), TEXT("15% less damage taken") },
+			FText2{ TEXT("Luck"), TEXT("+5% luck"), TEXT("+15% luck") },
+			FText2{ TEXT("StickyFingers"), TEXT("+10% cash from kills"), TEXT("+30% cash from kills") },
+			FText2{ TEXT("ProjectileCount"), TEXT("+10% chance of an extra projectile"), TEXT("+30% chance of an extra projectile") },
+			FText2{ TEXT("Size"), TEXT("+8% size"), TEXT("+24% size") },
+			FText2{ TEXT("RaiseTheStakes"), TEXT("+10% guards each round"), TEXT("+30% guards each round") },
 			FText2{ TEXT("ExtraJump"), TEXT("+1 air jump"), TEXT("+3 air jumps") },
 			FText2{ TEXT("DashCharge"), TEXT("+1 dash charge"), TEXT("+3 dash charges") },
 			FText2{ TEXT("FloatingShield"), TEXT("+1 floating shield"), TEXT("+3 floating shields") },
@@ -8919,9 +9394,13 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			{
 				continue;
 			}
-			// Picks after the weapon's guns, so the Floating Gun line shows its full multiplier.
+			// Picks after the weapon's guns, so the Floating Gun line shows its full multiplier. An item's lowest grant: Common,
+			// or Legendary for a Legendary-only item (Second Wind).
 			const int32 Before = Upgrade->Category == EGSUpgradeCategory::Weapon ? Upgrade->WeaponGivingPicks : 0;
-			TestEqual(FString::Printf(TEXT("%s Common card line"), E.Name), Upgrade->FormatValueText(Pool->GetPickValue(Upgrade, EGSUpgradeRarity::Common, Before)).ToString(), FString(E.Common));
+			const float CommonValue = Upgrade->IsItem()
+				? Pool->GetItemValue(Upgrade, Upgrade->bLegendaryOnly ? EGSUpgradeRarity::Legendary : EGSUpgradeRarity::Common)
+				: Pool->GetPickValue(Upgrade, EGSUpgradeRarity::Common, Before);
+			TestEqual(FString::Printf(TEXT("%s Common card line"), E.Name), Upgrade->FormatValueText(CommonValue).ToString(), FString(E.Common));
 			TestEqual(FString::Printf(TEXT("%s Legendary card line"), E.Name), Upgrade->FormatValueText(Pool->GetPickValue(Upgrade, EGSUpgradeRarity::Legendary, Before)).ToString(), FString(E.Legendary));
 			TestFalse(FString::Printf(TEXT("%s description has no numbers"), E.Name),
 				Upgrade->GetFormattedDescription(Before).ToString().Contains(TEXT("%")) || Upgrade->GetFormattedDescription(Before).ToString().Contains(TEXT("+")));
@@ -8934,10 +9413,12 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("ParseRarity Mythic"), UGSUpgradeData::ParseRarity(TEXT("Mythic"), Parsed));
 	});
 
-	// One pick of every rarity for each stat boost and ability: the values add up on one effect.
+	// One pick of every rarity for each stat boost, and one grant of every rarity for each item (Prompt 78): the values add
+	// up on one effect.
 	Step([this]()
 	{
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
+		UGSItemComponent* Items = GetPlayerItems();
 		for (const GSTests::FPickExpect& E : GSTests::GetPickExpectations())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(E.Name);
@@ -8945,6 +9426,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			{
 				continue;
 			}
+			const bool bItem = E.Category == EGSUpgradeCategory::Item;
 			const float Base = GetAttr(E.Attribute);
 			const float Tolerance = FMath::Max(0.001f, Base * 0.0001f);
 			float Total = 0.f;
@@ -8953,6 +9435,16 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 			{
 				const int32 R = static_cast<int32>(Rarity);
 				const FString What = FString::Printf(TEXT("%s %s pick"), E.Name, *UGSUpgradeData::GetRarityName(Rarity));
+				if (bItem)
+				{
+					// An item's Rare grant of whole units gives +1, as a Common one (Prompt 78).
+					const float ItemValue = E.BaseValue * (E.bWhole ? PickWholeUnits[Rarity == EGSUpgradeRarity::Rare ? 0 : R] : PickMultipliers[R]);
+					TestEqual(What + TEXT(": granted"), Items->GrantItem(Upgrade, Rarity, TEXT("Test")), ItemValue, 0.0001f);
+					Total += ItemValue;
+					++Picks;
+					TestEqual(What + TEXT(": attribute"), GetAttr(E.Attribute), ExpectedAfter(E, Base, Total), Tolerance);
+					continue;
+				}
 				if (E.bWhole && Rarity == EGSUpgradeRarity::Rare)
 				{
 					AddExpectedMessage(TEXT("has no Rare version"), EAutomationExpectedErrorFlags::Contains, 1);
@@ -8962,7 +9454,7 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 				}
 				const float Value = E.BaseValue * (E.bWhole ? PickWholeUnits[R] : PickMultipliers[R]);
 				TestTrue(What + TEXT(": granted"), Upgrades->GrantUpgrade(Upgrade, Rarity, TEXT("Test")));
-				Total += Value;
+				Total = E.bMultiply ? 1.f - (1.f - Total) * (1.f - Value) : Total + Value;
 				++Picks;
 				TestEqual(What + TEXT(": attribute"), GetAttr(E.Attribute), ExpectedAfter(E, Base, Total), Tolerance);
 				if (Rarity == EGSUpgradeRarity::Common)
@@ -8972,17 +9464,17 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 						E.bPercent ? Base * (1.f + E.BaseValue) : Base + E.BaseValue, Tolerance);
 				}
 			}
-			TestEqual(FString::Printf(TEXT("%s: picks"), E.Name), Upgrades->GetStacks(Upgrade), Picks);
-			TestEqual(FString::Printf(TEXT("%s: total value"), E.Name), Upgrades->GetTotalValue(Upgrade), Total, 0.0001f);
+			TestEqual(FString::Printf(TEXT("%s: picks"), E.Name), bItem ? Items->GetItemGrants(Upgrade) : Upgrades->GetStacks(Upgrade), Picks);
+			TestEqual(FString::Printf(TEXT("%s: total value"), E.Name), bItem ? Items->GetItemTotal(Upgrade) : Upgrades->GetTotalValue(Upgrade), Total, 0.0001f);
 			TestEqual(FString::Printf(TEXT("%s: one active effect"), E.Name), GetActiveUpgradeEffectCount(Upgrade), 1);
-			const FGSUpgradeStack* Entry = Upgrades->FindEntry(Upgrade);
+			const FGSUpgradeStack* Entry = bItem ? Items->FindItem(Upgrade) : Upgrades->FindEntry(Upgrade);
 			TestEqual(FString::Printf(TEXT("%s: every pick recorded"), E.Name), Entry ? Entry->Picks.Num() : -1, Picks);
 		}
 
 		// What the totals mean in play.
 		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
-		TestEqual(TEXT("Floating shields follow (1 + 2 + 3)"), PS->GetShieldComponent()->GetNumShields(), 6);
-		TestEqual(TEXT("Air jumps follow"), GetPlayer()->JumpMaxCount, 7);
+		TestEqual(TEXT("Floating shields follow (1 + 1 + 2 + 3: an item's Rare gives +1)"), PS->GetShieldComponent()->GetNumShields(), 7);
+		TestEqual(TEXT("Air jumps follow (1 + 7)"), GetPlayer()->JumpMaxCount, 8);
 		TestEqual(TEXT("Powder Keg 7.5 stacks: 22.5% chance"), GetGameMode()->GetPowderKegChance(PS), 0.225f, 0.0001f);
 		TestEqual(TEXT("Loaded Dice: 5 + 7.5 + 10 + 15 = 37.5%"), GetAttr(UGSAttributeSet::GetCritChanceAttribute()), 0.375f, 0.0001f);
 
@@ -8994,8 +9486,8 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("Damage"), TEXT("Legendary") });
 		TestEqual(TEXT("gs.Upgrade.Grant Damage Legendary: +30% more"), GetAttr(UGSAttributeSet::GetDamageAttribute()), DamageBefore + 0.7f, 0.0001f);
 		TestEqual(TEXT("Damage picks"), Upgrades->GetStacks(Damage), 7);
-		AddExpectedMessage(TEXT("has no Rare version"), EAutomationExpectedErrorFlags::Contains, 1);
-		TestEqual(TEXT("gs.Upgrade.Grant ExtraJump 1 Rare: refused"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("ExtraJump"), 1, EGSUpgradeRarity::Rare), 0);
+		AddExpectedMessage(TEXT("is an item, not an upgrade"), EAutomationExpectedErrorFlags::Contains, 1);
+		TestEqual(TEXT("gs.Upgrade.Grant ExtraJump: refused (an item since Prompt 78)"), UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("ExtraJump"), 1), 0);
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeList"), {});
 	});
 
@@ -9024,28 +9516,36 @@ bool FGSUpgradePickValuesTest::RunTest(const FString& Parameters)
 		if (TestNotNull(TEXT("A gun"), Right))
 		{
 			TestEqual(TEXT("Power 5.5: x1.55 damage"), Right->GetDamageMultiplier(), 1.55f, 0.0001f);
-			TestEqual(TEXT("Power 5.5: 1.5 x 1.55 shots a second"), 1.0 / Right->GetShotInterval(), 1.5 * 1.55, 0.0001);
+			// Since Prompt 75 the player's Fire Rate (raised by the Fire Rate picks earlier in this test) speeds the guns too.
+			const double FireRate = GetAttr(UGSAttributeSet::GetFireRateAttribute());
+			TestEqual(TEXT("Power 5.5: 1.5 x 1.55 x Fire Rate shots a second"), 1.0 / Right->GetShotInterval(), 1.5 * 1.55 * FireRate, 0.0001);
 		}
 
-		// Second Wind: no rarities, one charge per pick, and a used one takes one pick back. Ready shields would block
-		// the killing blow first, so this runs in a fresh run.
+		// Second Wind: an item granted only as Legendary (Prompt 78), one charge per grant, and a used one takes one grant
+		// back. Ready shields would block the killing blow first, so this runs in a fresh run.
 		GetGameMode()->RestartRunWithSeed(41);
 		const UGSUpgradeData* SecondWind = UGSDebugLibrary::FindUpgradeData(TEXT("SecondWind"));
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
-		TestTrue(TEXT("Second Wind Common pick"), Upgrades->GrantUpgrade(SecondWind, EGSUpgradeRarity::Common, TEXT("Test")));
-		TestTrue(TEXT("Second Wind Legendary pick"), Upgrades->GrantUpgrade(SecondWind, EGSUpgradeRarity::Legendary, TEXT("Test")));
-		TestTrue(TEXT("Second Wind Rare pick (no rarities: allowed)"), Upgrades->GrantUpgrade(SecondWind, EGSUpgradeRarity::Rare, TEXT("Test")));
-		TestEqual(TEXT("Three picks = three charges, whatever the rarity"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 3.f, 0.0001f);
+		UGSItemComponent* Items = GetPlayerItems();
+		AddExpectedMessage(TEXT("comes only as Legendary"), EAutomationExpectedErrorFlags::Contains, 2);
+		TestEqual(TEXT("Second Wind Common: refused (Legendary only)"), Items->GrantItem(SecondWind, EGSUpgradeRarity::Common, TEXT("Test")), 0.f);
+		TestEqual(TEXT("Second Wind Rare: refused (Legendary only)"), Items->GrantItem(SecondWind, EGSUpgradeRarity::Rare, TEXT("Test")), 0.f);
+		for (int32 i = 0; i < 3; ++i)
+		{
+			TestEqual(TEXT("Second Wind Legendary: +1 charge"), Items->GrantItem(SecondWind, EGSUpgradeRarity::Legendary, TEXT("Test")), 1.f);
+		}
+		TestEqual(TEXT("Three grants = three charges"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 3.f, 0.0001f);
 		ApplyDamage(GetPlayerASC(), 99999.f);
 		TestFalse(TEXT("The killing blow used a Second Wind"), GetPlayer()->GetHealthComponent()->IsDead());
 		TestEqual(TEXT("One charge used: 2 left"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 2.f, 0.0001f);
-		TestEqual(TEXT("One pick taken back"), Upgrades->GetStacks(SecondWind), 2);
-		TestEqual(TEXT("Total value 2"), Upgrades->GetTotalValue(SecondWind), 2.f, 0.0001f);
+		TestEqual(TEXT("One grant taken back"), Items->GetItemGrants(SecondWind), 2);
+		TestEqual(TEXT("Total value 2"), Items->GetItemTotal(SecondWind), 2.f, 0.0001f);
 		TestEqual(TEXT("Still one active effect"), GetActiveUpgradeEffectCount(SecondWind), 1);
 
 		// A new run removes everything.
 		GetGameMode()->RestartRunWithSeed(42);
 		TestEqual(TEXT("New run: no picks"), Upgrades->GetTotalPicks(), 0);
+		TestEqual(TEXT("New run: no items"), Items->GetItems().Num(), 0);
 		TestEqual(TEXT("New run: no Second Winds"), GetAttr(UGSAttributeSet::GetSecondWindsAttribute()), 0.f, 0.0001f);
 		TestEqual(TEXT("New run: no effects left"), GetActiveUpgradeEffectCount(SecondWind), 0);
 		TestEqual(TEXT("New run: Floating Gun power 0"), GetAttr(UGSAttributeSet::GetFloatingGunPowerAttribute()), 0.f, 0.0001f);
@@ -9174,7 +9674,7 @@ bool FGSWeaponSlotsTest::RunTest(const FString& Parameters)
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
 		GameMode->RestartRunWithSeed(4301);
 		TestTrue(TEXT("A new run: the first offer is pending"), Upgrades->IsFirstOfferPending());
-		GameMode->AwardXP(PS, 100.f, false);
+		GameMode->AwardXP(PS, static_cast<float>(GameMode->GetXPCurve()->GetXPToReachLevel(2)), false);
 		TestTrue(TEXT("First offer has a weapon card (any of the three weapons)"), OfferHasWeapon(Upgrades->GetCurrentOffer()));
 		bool bRerollsKeepIt = true;
 		for (int32 i = 0; i < 3; ++i)
@@ -9187,14 +9687,14 @@ bool FGSWeaponSlotsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("After the first pick no more guaranteed weapon cards"), Upgrades->IsFirstOfferPending());
 		// Later offers: a weapon card only by chance, at the rate the pool gives three cards drawn without a weapon. The
 		// rate is worked out for each offer from the weapons that can be offered then: an all-weapon offer makes the
-		// player pick a weapon, and with MaxWeapons owned only those are offered. (Legendary ability cards are left out
-		// of the estimate: they only make a weapon-free offer a little likelier.)
+		// player pick a weapon, and with MaxWeapons owned only those are offered. (Since Prompt 78 there are no Legendary
+		// ability cards; items are never cards.)
 		const UGSUpgradePool* RealPool = GameMode->GetUpgradePool();
 		int32 NonWeapons = 0;
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const UGSUpgradeData* Upgrade : RealPool->Upgrades)
 		{
-			if (Upgrade->bLegendaryAbility)
+			if (Upgrade->IsItem())
 			{
 				continue;
 			}
@@ -9926,13 +10426,13 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		GameMode->SetRoundTimerPaused(true);
 		const float BaseMaxHealth = GetAttr(UGSAttributeSet::GetMaxHealthAttribute());
 
-		// Level 100 needs 99 level-ups: 99 x 100 + 30 x (0 + 1 + ... + 98) = 155,430 XP in total.
+		// Level 100 needs 99 level-ups: 99 x 10 + 5 x (0 + 1 + ... + 98) = 25,245 XP in total (Prompt 72).
 		const int64 Total100 = Curve->GetTotalXPToReachLevel(100);
-		TestEqual(TEXT("Total XP to level 100"), Total100, static_cast<int64>(155430));
+		TestEqual(TEXT("Total XP to level 100"), Total100, static_cast<int64>(25245));
 
 		// One level first, to measure the MaxHealth reward per level.
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { FString::FromInt(Curve->GetXPToReachLevel(2)) });
-		TestEqual(TEXT("gs.XP.Add 100: level 2"), Progression->GetLevel(), 2);
+		TestEqual(TEXT("gs.XP.Add 10: level 2"), Progression->GetLevel(), 2);
 		const float PerLevel = GetAttr(UGSAttributeSet::GetMaxHealthAttribute()) - BaseMaxHealth;
 		TestTrue(FString::Printf(TEXT("A level-up adds MaxHealth (%.0f)"), PerLevel), PerLevel > 0.f);
 
@@ -9941,18 +10441,18 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { FString::Printf(TEXT("%lld"), Total100 - Curve->GetXPToReachLevel(2)) });
 		TestEqual(TEXT("Level 100"), Progression->GetLevel(), 100);
 		TestEqual(TEXT("0 XP into level 100"), Progression->GetCurrentXP(), 0);
-		TestEqual(TEXT("Level 101 needs 100 + 30 x 99 = 3,070"), Progression->GetXPForNextLevel(), 3070);
+		TestEqual(TEXT("Level 101 needs 10 + 5 x 99 = 505"), Progression->GetXPForNextLevel(), 505);
 		TestEqual(TEXT("Total XP"), static_cast<int64>(Progression->GetTotalXP()), Total100);
 		TestEqual(TEXT("Run stats: level reached 100"), Stats->GetLevelReached(), 100);
 
-		// Rewards at every level: +MaxHealth per level gained, and a full heal.
+		// Rewards at every level: +MaxHealth per level gained, and a 10% heal each (98 of them after 50 damage: full again).
 		TestEqual(TEXT("MaxHealth = base + 99 rewards"), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), BaseMaxHealth + 99.f * PerLevel, 0.01f);
-		TestEqual(TEXT("Full heal at the new MaxHealth"), GetAttr(UGSAttributeSet::GetHealthAttribute()), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), 0.01f);
+		TestEqual(TEXT("98 heals of 10% bring Health back to the new MaxHealth"), GetAttr(UGSAttributeSet::GetHealthAttribute()), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), 0.01f);
 
 		// HUD with a 3-digit level.
 		TestEqual(TEXT("HUD level 100"), HUD->GetDisplayedLevel(), 100);
 		TestEqual(TEXT("HUD level label"), HUD->GetLevelLabelText(), FString(TEXT("LV 100")));
-		TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 3,070 XP")));
+		TestEqual(TEXT("HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 505 XP")));
 		TestEqual(TEXT("HUD XP bar empty"), HUD->GetDisplayedXPPercent(), 0.f, 0.0001f);
 		TestEqual(TEXT("HUD health follows MaxHealth"), HUD->GetDisplayedMaxHealth(), BaseMaxHealth + 99.f * PerLevel, 0.01f);
 
@@ -9983,17 +10483,17 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("No offer left"), Upgrades->HasOpenOffer());
 		TestFalse(TEXT("Unpaused after the last pick"), IsWorldPaused());
 
-		// Half way to 101: the bar is half full.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("1535") });
+		// About half way to 101: 250 of 505.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("250") });
 		TestEqual(TEXT("Still level 100"), Progression->GetLevel(), 100);
-		TestEqual(TEXT("HUD XP text half way"), HUD->GetXPLabelText(), FString(TEXT("1,535 / 3,070 XP")));
-		TestEqual(TEXT("HUD XP bar half"), HUD->GetDisplayedXPPercent(), 0.5f, 0.0001f);
+		TestEqual(TEXT("HUD XP text half way"), HUD->GetXPLabelText(), FString(TEXT("250 / 505 XP")));
+		TestEqual(TEXT("HUD XP bar about half"), HUD->GetDisplayedXPPercent(), 250.f / 505.f, 0.0001f);
 
 		// One more level: 101, one offer.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("1535") });
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPAdd"), { TEXT("255") });
 		TestEqual(TEXT("Level 101"), Progression->GetLevel(), 101);
 		TestEqual(TEXT("HUD level label 101"), HUD->GetLevelLabelText(), FString(TEXT("LV 101")));
-		TestEqual(TEXT("HUD XP text at 101"), HUD->GetXPLabelText(), FString(TEXT("0 / 3,100 XP")));
+		TestEqual(TEXT("HUD XP text at 101"), HUD->GetXPLabelText(), FString(TEXT("0 / 510 XP")));
 		TestTrue(TEXT("Level 101: an offer"), Upgrades->HasOpenOffer());
 		TestEqual(TEXT("Level 101: nothing queued"), Upgrades->GetQueuedOffers(), 0);
 		PickAllUpgradeOffers();
@@ -10002,7 +10502,7 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("XPSetLevel"), { TEXT("250") });
 		TestEqual(TEXT("SetLevel 250"), Progression->GetLevel(), 250);
 		TestEqual(TEXT("SetLevel: 0 XP into it"), Progression->GetCurrentXP(), 0);
-		TestEqual(TEXT("Level 251 needs 100 + 30 x 249"), Progression->GetXPForNextLevel(), 7570);
+		TestEqual(TEXT("Level 251 needs 10 + 5 x 249"), Progression->GetXPForNextLevel(), 1255);
 		TestEqual(TEXT("HUD label LV 250"), HUD->GetLevelLabelText(), FString(TEXT("LV 250")));
 		PickAllUpgradeOffers();
 
@@ -10010,7 +10510,7 @@ bool FGSEndlessLevelsTest::RunTest(const FString& Parameters)
 		GameMode->RestartRunWithSeed(4502);
 		TestEqual(TEXT("New run: level 1"), Progression->GetLevel(), 1);
 		TestEqual(TEXT("New run: HUD label"), HUD->GetLevelLabelText(), FString(TEXT("LV 1")));
-		TestEqual(TEXT("New run: HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 100 XP")));
+		TestEqual(TEXT("New run: HUD XP text"), HUD->GetXPLabelText(), FString(TEXT("0 / 10 XP")));
 		TestEqual(TEXT("New run: base MaxHealth"), GetAttr(UGSAttributeSet::GetMaxHealthAttribute()), BaseMaxHealth, 0.01f);
 	});
 	EndPIE();
@@ -10335,7 +10835,7 @@ bool FGSRazorCardsTest::RunTest(const FString& Parameters)
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
 		GetPlayer()->TeleportTo(S->PlayerSpot, (-S->Side).Rotation());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -10637,7 +11137,7 @@ bool FGSBarbedWireTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop inside, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -10788,7 +11288,7 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 		S->Base = SnapshotPlayerAttributes();
 		S->BaseRerolls = GetPlayerUpgrades()->GetRerollsLeft();
 		S->BaseDashCharges = GetDashMaxCharges();
-		TestEqual(TEXT("A new run starts with 1 dash charge"), S->BaseDashCharges, 1);
+		TestEqual(TEXT("A new run starts with 0 dash charges (the dash is earned, Prompt 61d)"), S->BaseDashCharges, 0);
 
 		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
 		int32 Granted = 0;
@@ -10804,6 +11304,20 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 			}
 		}
 		AddInfo(FString::Printf(TEXT("%d picks granted across %d upgrades"), Granted, GameMode->GetUpgradePool()->Upgrades.Num()));
+		// Prompt 78: the abilities are items now; every item at every rarity it has (Second Wind only as Legendary).
+		UGSItemComponent* Items = GetPlayerItems();
+		int32 ItemGrants = 0;
+		for (const UGSUpgradeData* Item : GameMode->GetItemPool()->Items)
+		{
+			for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
+			{
+				if (Items->CanGrantItem(Item, Rarity))
+				{
+					ItemGrants += Items->GrantItem(Item, Rarity, TEXT("Test")) > 0.f ? 1 : 0;
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d item grants across %d items"), ItemGrants, GameMode->GetItemPool()->Items.Num()));
 		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
 		GameMode->AwardXP(PS, static_cast<float>(GameMode->GetXPCurve()->GetTotalXPToReachLevel(4)), false);
 		TestTrue(TEXT("A reroll used"), GameMode->RerollUpgradeOffer(PS));
@@ -10845,7 +11359,7 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("New run: no weapons"), Upgrades->GetOwnedWeapons().Num(), 0);
 		TestTrue(TEXT("New run: the first offer's weapon card is pending again"), Upgrades->IsFirstOfferPending());
 		TestEqual(TEXT("New run: level 1"), PS->GetProgressionComponent()->GetLevel(), 1);
-		TestEqual(TEXT("New run: 1 dash charge"), GetDashMaxCharges(), S->BaseDashCharges);
+		TestEqual(TEXT("New run: 0 dash charges"), GetDashMaxCharges(), S->BaseDashCharges);
 		TestEqual(TEXT("New run: no shields"), PS->GetShieldComponent()->GetNumShields(), 0);
 		TestEqual(TEXT("New run: no floating guns"), GetPlayer()->GetFloatingGuns()->GetGuns().Num(), 0);
 		TestFalse(TEXT("New run: no ring"), GetBarbedWire()->IsRingShown());
@@ -10861,6 +11375,8 @@ bool FGSCheckpointPicksAndNewRunTest::RunTest(const FString& Parameters)
 		const UGSHUDWidget* HUD = GetHUD();
 		TestTrue(TEXT("New run: HUD weapon slots empty"), HUD && !HUD->GetWeaponInSlot(0) && !HUD->GetWeaponInSlot(1) && !HUD->GetWeaponInSlot(2));
 		TestEqual(TEXT("New run: no upgrade icons"), HUD ? HUD->GetUpgradeIconCount() : -1, 0);
+		TestEqual(TEXT("New run: no items"), GetPlayerItems()->GetItems().Num(), 0);
+		TestEqual(TEXT("New run: no item icons"), HUD ? HUD->GetItemIconCount() : -1, 0);
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
 	});
 	EndPIE();
@@ -10987,10 +11503,10 @@ bool FGSCheckpointWeaponLimitTest::RunTest(const FString& Parameters)
 		const TArray<FGSUpgradeChoice> WithWeapons = { Card(Damage, EGSUpgradeRarity::Epic), Card(Extra->Get(), EGSUpgradeRarity::Common), Card(Cards, EGSUpgradeRarity::Common) };
 		TestEqual(TEXT("Auto-pick, slots full: the owned weapon"), UGSDebugLibrary::ChooseUpgradeForAutoPick(WithWeapons, Upgrades, 3, true), 2);
 		TestEqual(TEXT("Auto-pick, a free slot: the new weapon"), UGSDebugLibrary::ChooseUpgradeForAutoPick(WithWeapons, Upgrades, 4, true), 1);
-		const TArray<FGSUpgradeChoice> Plain = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Leech")), EGSUpgradeRarity::Common) };
+		const TArray<FGSUpgradeChoice> Plain = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Magnet")), EGSUpgradeRarity::Common) };
 		TestEqual(TEXT("Auto-pick, all Common: reroll"), UGSDebugLibrary::ChooseUpgradeForAutoPick(Plain, Upgrades, 3, true), INDEX_NONE);
 		TestEqual(TEXT("Auto-pick, all Common, no rerolls: the first"), UGSDebugLibrary::ChooseUpgradeForAutoPick(Plain, Upgrades, 3, false), 0);
-		const TArray<FGSUpgradeChoice> Mixed = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Leech")), EGSUpgradeRarity::Legendary) };
+		const TArray<FGSUpgradeChoice> Mixed = { Card(Damage, EGSUpgradeRarity::Common), Card(UGSDebugLibrary::FindUpgradeData(TEXT("Magnet")), EGSUpgradeRarity::Legendary) };
 		TestEqual(TEXT("Auto-pick: the rarest"), UGSDebugLibrary::ChooseUpgradeForAutoPick(Mixed, Upgrades, 3, true), 1);
 
 		// One more slot: now the fourth weapon can be offered.
@@ -11010,7 +11526,8 @@ bool FGSCheckpointWeaponLimitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Powder Keg at 100%: a chain along a line of cops ends once nobody is left in reach; the player is never hurt.
+// Powder Keg at 100%: a chain along a line of cops stops after 3 links (Prompt 61g; before that it ran down the whole line);
+// the player is never hurt.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSPowderKegChainEndsTest, "BanditBaller.Upgrades.PowderKegChainEnds", GSTests::TestFlags)
 bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 {
@@ -11025,6 +11542,8 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
+		// Since Prompt 72 the kills' XP orbs level the player up (a pause, +2 MaxHealth); this test checks blasts only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		AGSGameMode* GameMode = GetGameMode();
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->SetHealthOrbDropChanceOverride(0.f);
@@ -11034,7 +11553,12 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 			return;
 		}
 		GetPlayer()->TeleportTo(Lane, Dir.Rotation());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 34); // 102%: every kill explodes
+		// Exactly 100% (one stack on a 100%-per-stack copy): every kill explodes and no blast is double size, so the chain's
+		// length is exact (34 stacks = 102% would give a 2% double-size blast that can reach two cops at once).
+		UGSCombatSettings* Sure = DuplicateObject<UGSCombatSettings>(GameMode->GetCombatSettings(), GetTransientPackage());
+		Sure->ChancePerStack = 1.f;
+		GameMode->SetCombatSettingsOverride(Sure);
+		GrantItemTimes(TEXT("PowderKeg"), 1);
 		const FVector Ground(Lane.X, Lane.Y, 0.f);
 		for (int32 Index = 0; Index < 8; ++Index)
 		{
@@ -11059,14 +11583,12 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 	});
 	WaitUntil(this, TEXT("the chain to run down the line and end"), [S]()
 	{
+		int32 Dead = 0;
 		for (const TWeakObjectPtr<AGSEnemyCharacter>& Cop : S->Cops)
 		{
-			if (Cop.IsValid() && !Cop->GetHealthComponent()->IsDead())
-			{
-				return false;
-			}
+			Dead += (!Cop.IsValid() || Cop->GetHealthComponent()->IsDead()) ? 1 : 0;
 		}
-		return GetGameMode()->GetPendingPowderKegs() == 0;
+		return Dead >= 4 && GetGameMode()->GetPendingPowderKegs() == 0;
 	}, 10.0);
 	WaitWorldSeconds(this, 1.0);
 	Step([this, S]()
@@ -11076,12 +11598,14 @@ bool FGSPowderKegChainEndsTest::RunTest(const FString& Parameters)
 		{
 			Dead += (!Cop.IsValid() || Cop->GetHealthComponent()->IsDead()) ? 1 : 0;
 		}
-		TestEqual(TEXT("The chain killed the whole line"), Dead, 8);
-		TestEqual(TEXT("Each death exploded once: 8 blasts"), GetGameMode()->GetPowderKegBlasts() - S->BlastsBefore, 8);
+		TestEqual(TEXT("The chain killed the first cop and the next three (3 links), not the rest of the line"), Dead, 4);
+		TestEqual(TEXT("3 blasts: the chain stops after 3 links"), GetGameMode()->GetPowderKegBlasts() - S->BlastsBefore, 3);
+		TestTrue(TEXT("The 5th cop is alive"), S->Cops.IsValidIndex(4) && S->Cops[4].IsValid() && !S->Cops[4]->GetHealthComponent()->IsDead());
 		TestEqual(TEXT("The chain ended: nothing pending"), GetGameMode()->GetPendingPowderKegs(), 0);
 		TestEqual(TEXT("The blasts never hurt the player (no god mode)"), GetHealth(GetPlayerASC()), S->PlayerHealth, 0.01f);
 		TestTrue(TEXT("Run stats: Powder Keg damage recorded"), GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::PowderKeg) > 0.f);
 		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		GetGameMode()->SetCombatSettingsOverride(nullptr);
 		RestoreWorldSpeed();
 	});
 	EndPIE();
@@ -11143,7 +11667,7 @@ bool FGSHealthOrbsAllSourcesTest::RunTest(const FString& Parameters)
 				case ESource::FloatingGun: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("FloatingGun"), 1); break;
 				case ESource::RazorCards: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("RazorCards"), 1); break;
 				case ESource::BarbedWire: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("BarbedWire"), 1); break;
-				case ESource::PowderKeg: UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("PowderKeg"), 34); break;
+				case ESource::PowderKeg: GrantItemTimes(TEXT("PowderKeg"), 34); break;
 				default: break;
 				}
 				S->Cops.Add(SpawnFrozenCop(Near));
@@ -11472,6 +11996,8 @@ bool FGSDynamiteTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
+		// Since Prompt 72 the kills' XP orbs level the player up (a pause stops game time); this test checks Dynamite only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		AGSGameMode* GameMode = GetGameMode();
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->SetHealthOrbDropChanceOverride(0.f);
@@ -11783,7 +12309,7 @@ bool FGSDynamiteTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -12010,6 +12536,8 @@ bool FGSLuckyCoinTest::RunTest(const FString& Parameters)
 	Step([this, S]()
 	{
 		SpeedUpWorld(4.f);
+		// Since Prompt 72 its kills' XP orbs level the player up and the offer pauses the game; this test checks the Lucky Coin only.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		AGSGameMode* GameMode = GetGameMode();
 		GameMode->SetRoundTimerPaused(true);
 		GameMode->SetHealthOrbDropChanceOverride(0.f);
@@ -12182,7 +12710,7 @@ bool FGSLuckyCoinTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -12699,7 +13227,7 @@ bool FGSMolotovTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -13034,7 +13562,7 @@ bool FGSTomahawkTest::RunTest(const FString& Parameters)
 
 		// Its kill is the player's: a weak cop, Leech, a sure health orb.
 		RemoveAllEnemies(GetPIEWorld());
-		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Leech"), 1);
+		GrantItemTimes(TEXT("Leech"), 1);
 		GetGameMode()->SetHealthOrbDropChanceOverride(1.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 10.f);
@@ -13155,23 +13683,24 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		{
 			const TCHAR* Name;
 			EGSUpgradeCategory Category;
-			bool bLegendaryAbility;
 		};
 		const FExpected Expected[] = {
-			{ TEXT("Damage"), EGSUpgradeCategory::StatBoost, false }, { TEXT("FireRate"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("ReloadSpeed"), EGSUpgradeCategory::StatBoost, false }, { TEXT("MoveSpeed"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("Magnet"), EGSUpgradeCategory::StatBoost, false }, { TEXT("BiggerMags"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("LoadedDice"), EGSUpgradeCategory::StatBoost, false },
-			{ TEXT("ExtraJump"), EGSUpgradeCategory::Ability, false }, { TEXT("DashCharge"), EGSUpgradeCategory::Ability, false },
-			{ TEXT("FloatingShield"), EGSUpgradeCategory::Ability, false }, { TEXT("PiercingRounds"), EGSUpgradeCategory::Ability, false },
-			{ TEXT("Leech"), EGSUpgradeCategory::Ability, false }, { TEXT("PowderKeg"), EGSUpgradeCategory::Ability, false },
-			{ TEXT("SecondWind"), EGSUpgradeCategory::Ability, true },
-			{ TEXT("FloatingGun"), EGSUpgradeCategory::Weapon, false }, { TEXT("RazorCards"), EGSUpgradeCategory::Weapon, false },
-			{ TEXT("BarbedWire"), EGSUpgradeCategory::Weapon, false }, { TEXT("Dynamite"), EGSUpgradeCategory::Weapon, false },
-			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon, false }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon, false },
-			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon, false },
+			{ TEXT("Damage"), EGSUpgradeCategory::StatBoost }, { TEXT("FireRate"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("MoveSpeed"), EGSUpgradeCategory::StatBoost }, { TEXT("Magnet"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("LoadedDice"), EGSUpgradeCategory::StatBoost },
+			// Prompt 74: the number cards in, Reload Speed and Bigger Mags out.
+			{ TEXT("XPGain"), EGSUpgradeCategory::StatBoost }, { TEXT("MaxHealth"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("Regen"), EGSUpgradeCategory::StatBoost }, { TEXT("Armor"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("Luck"), EGSUpgradeCategory::StatBoost }, { TEXT("StickyFingers"), EGSUpgradeCategory::StatBoost },
+			{ TEXT("ProjectileCount"), EGSUpgradeCategory::StatBoost }, { TEXT("Size"), EGSUpgradeCategory::StatBoost }, // Prompt 75
+			{ TEXT("RaiseTheStakes"), EGSUpgradeCategory::StatBoost }, // Prompt 76
+			// Prompt 78: Extra Jump, Dash, Floating Shield, Piercing Rounds, Leech, Powder Keg and Second Wind are items.
+			{ TEXT("FloatingGun"), EGSUpgradeCategory::Weapon }, { TEXT("RazorCards"), EGSUpgradeCategory::Weapon },
+			{ TEXT("BarbedWire"), EGSUpgradeCategory::Weapon }, { TEXT("Dynamite"), EGSUpgradeCategory::Weapon },
+			{ TEXT("LuckyCoin"), EGSUpgradeCategory::Weapon }, { TEXT("Molotov"), EGSUpgradeCategory::Weapon },
+			{ TEXT("Tomahawk"), EGSUpgradeCategory::Weapon },
 		};
-		TestEqual(TEXT("21 upgrades in DA_UpgradePool"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+		TestEqual(TEXT("21 upgrades in DA_UpgradePool (the seven abilities are items since Prompt 78)"), Pool->Upgrades.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
 		TArray<const UGSUpgradeData*> Weapons;
 		for (const FExpected& E : Expected)
 		{
@@ -13186,9 +13715,8 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 				Count += InPool == Upgrade ? 1 : 0;
 			}
 			TestEqual(FString::Printf(TEXT("%s is in the pool once"), E.Name), Count, 1);
-			const TCHAR* CategoryName = E.Category == EGSUpgradeCategory::StatBoost ? TEXT("Stat Boost") : E.Category == EGSUpgradeCategory::Ability ? TEXT("Ability") : TEXT("Weapon");
+			const TCHAR* CategoryName = E.Category == EGSUpgradeCategory::StatBoost ? TEXT("Stat Boost") : TEXT("Weapon");
 			TestTrue(FString::Printf(TEXT("%s is a %s"), E.Name, CategoryName), Upgrade->Category == E.Category);
-			TestTrue(FString::Printf(TEXT("%s: Legendary ability %s"), E.Name, E.bLegendaryAbility ? TEXT("yes") : TEXT("no")), Upgrade->bLegendaryAbility == E.bLegendaryAbility);
 			if (E.Category == EGSUpgradeCategory::Weapon)
 			{
 				Weapons.Add(Upgrade);
@@ -13197,7 +13725,10 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		for (const FString& Name : UGSDebugLibrary::GetUpgradeDataNames())
 		{
 			const UGSUpgradeData* Upgrade = UGSDebugLibrary::FindUpgradeData(Name);
-			TestTrue(FString::Printf(TEXT("Every upgrade asset is in the pool: %s"), *Name), Upgrade && Pool->Upgrades.Contains(Upgrade));
+			// Since Prompt 74 Reload Speed and Bigger Mags are kept as assets but not offered; since Prompt 78 the items
+			// (DA_Upgrade_* assets with Category Item) are in DA_ItemPool instead.
+			const bool bRetired = Name.Contains(TEXT("ReloadSpeed")) || Name.Contains(TEXT("BiggerMags")) || (Upgrade && Upgrade->IsItem());
+			TestTrue(FString::Printf(TEXT("Every upgrade asset is in the pool, but Reload Speed, Bigger Mags and the items: %s"), *Name), Upgrade && Pool->Upgrades.Contains(Upgrade) != bRetired);
 		}
 		TestEqual(TEXT("Seven weapons"), Weapons.Num(), 7);
 		TestEqual(TEXT("MaxWeapons 3"), Pool->MaxWeapons, 3);
@@ -13295,7 +13826,7 @@ bool FGSCheckpointSevenWeaponsTest::RunTest(const FString& Parameters)
 		{
 			GameMode->RestartRunWithSeed(5400 + Run);
 			GameMode->SetRoundTimerPaused(true);
-			GameMode->AwardXP(PS, 100.f, false);
+			GameMode->AwardXP(PS, static_cast<float>(GameMode->GetXPCurve()->GetXPToReachLevel(2)), false);
 			for (int32 Reroll = 0; Reroll <= 3; ++Reroll)
 			{
 				if (Reroll > 0 && !GameMode->RerollUpgradeOffer(PS))
@@ -13358,8 +13889,11 @@ namespace GSArtTests
 			Mesh->GetSkeleton() ? Mesh->GetSkeleton()->GetPathName() : FString(), FString(MannequinSkeletonPath));
 		Test->TestEqual(*FString::Printf(TEXT("%s: ragdoll physics asset PA_Mannequin"), Where),
 			Mesh->GetPhysicsAsset() ? Mesh->GetPhysicsAsset()->GetPathName() : FString(), FString(MannequinPhysicsPath));
-		Test->TestEqual(*FString::Printf(TEXT("%s: driven by the same animation blueprint (ABP_Unarmed)"), Where),
-			MeshComp->GetAnimClass() ? MeshComp->GetAnimClass()->GetPathName() : FString(), FString(UnarmedAnimPath));
+		// Since Prompt 66g the active pistol drives the mesh (UGSWeaponAnimInstance); ABP_Unarmed stays the default class
+		// (guns without an anim set, the rifle).
+		Test->TestEqual(*FString::Printf(TEXT("%s: the default animation blueprint is still ABP_Unarmed"), Where),
+			Player->GetDefaultAnimClass() ? Player->GetDefaultAnimClass()->GetPathName() : FString(), FString(UnarmedAnimPath));
+		Test->TestTrue(*FString::Printf(TEXT("%s: with the pistol active the pistol animations run"), Where), Player->IsUsingWeaponAnimation());
 		Test->TestNotNull(*FString::Printf(TEXT("%s: the animation instance runs"), Where), MeshComp->GetAnimInstance());
 		Test->TestEqual(*FString::Printf(TEXT("%s: six colour slots"), Where), MeshComp->GetNumMaterials(), 6);
 		for (const FName Bone : { FName("hand_r"), FName("head"), FName("spine_04"), FName("foot_l") })
@@ -13606,8 +14140,10 @@ bool FGSEnemiesCopLooksTest::RunTest(const FString& Parameters)
 	WaitUntil(this, TEXT("both cops"), [S]() { return S->BeatCop.IsValid() && S->PatrolOfficer.IsValid(); }, 5.0);
 	Step([this, S]()
 	{
-		FCopExpectation Beat{ TEXT("BeatCop"), TEXT("Beat Cop"), { { TEXT("SM_PoliceCap"), FName("head") }, { TEXT("SM_PoliceBaton"), FName("hand_r") } }, FString() };
-		FCopExpectation Patrol{ TEXT("PatrolOfficer"), TEXT("Patrol Officer"), { { TEXT("SM_PoliceCap"), FName("head") } }, TEXT("SM_PatrolCarbine") };
+		// Prompt 66e (the House): the Beat Cop is the Bouncer (shirt and tie, empty hands), the Patrol Officer the Armed Guard
+		// (security cap, red armband, the carbine).
+		FCopExpectation Beat{ TEXT("BeatCop"), TEXT("Bouncer"), { { TEXT("SM_BouncerShirtTie"), FName("spine_04") } }, FString() };
+		FCopExpectation Patrol{ TEXT("PatrolOfficer"), TEXT("Armed Guard"), { { TEXT("SM_SecurityCap"), FName("head") }, { TEXT("SM_GuardArmband"), FName("upperarm_l") } }, TEXT("SM_PatrolCarbine") };
 		CheckCop(this, S->BeatCop.Get(), Beat);
 		CheckCop(this, S->PatrolOfficer.Get(), Patrol);
 
@@ -13963,7 +14499,7 @@ bool FGSEnemiesDodgeableShotsTest::RunTest(const FString& Parameters)
 
 		// Dash invulnerability (State.Invulnerable, what the dash's i-frames grant) comes first: no shield is used.
 		SetPlayerHealth(GetMaxHealth(GetPlayerASC()));
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("FloatingShield"), TEXT("2") });
+		GrantItemTimes(TEXT("FloatingShield"), 2);
 		GetPlayerShields()->ResetShields();
 		GetPlayerASC()->AddLooseGameplayTag(GSGameplayTags::State_Invulnerable);
 		S->Shooter = SpawnStillEnemy(GSpreadless, ShotTestBase);
@@ -13993,7 +14529,7 @@ bool FGSEnemiesDodgeableShotsTest::RunTest(const FString& Parameters)
 		RemoveAllEnemies(GetPIEWorld());
 
 		// Second Wind: a shot that would kill uses it (30% Health, invulnerable), so the rest of the burst does nothing.
-		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("SecondWind") });
+		GrantItemTimes(TEXT("SecondWind"), 1, EGSUpgradeRarity::Legendary);
 		SetPlayerHealth(5.f);
 		S->Shooter = SpawnStillEnemy(GSpreadless, ShotTestBase);
 		Mark(S);
@@ -14071,6 +14607,41 @@ namespace GSRangedCapTests
 		}
 		return FString::Printf(TEXT("%d BeatCop, %d PatrolOfficer (%.0f%% ranged)"), Wave.Num() - Ranged, Ranged, UGSWaveDirector::GetRangedShare(Wave) * 100.f);
 	}
+
+	/** "8 specials: 4 Patrol Officer, 3 Shield, 1 Heavy (50% ranged)", in pool order. */
+	FString DescribeSpecials(const TArray<TObjectPtr<UGSEnemyData>>& Specials, const TArray<TObjectPtr<UGSEnemyData>>& Pool)
+	{
+		FString Text;
+		TArray<UGSEnemyData*> Plain;
+		for (const TObjectPtr<UGSEnemyData>& Data : Specials)
+		{
+			Plain.Add(Data);
+		}
+		for (const UGSEnemyData* Type : Pool)
+		{
+			int32 Count = 0;
+			for (const UGSEnemyData* Data : Plain)
+			{
+				Count += Data == Type ? 1 : 0;
+			}
+			if (Count > 0 && Type)
+			{
+				Text += FString::Printf(TEXT("%s%d %s"), Text.IsEmpty() ? TEXT("") : TEXT(", "), Count, *Type->DisplayName.ToString());
+			}
+		}
+		return FString::Printf(TEXT("%d specials: %s (%.0f%% ranged)"), Plain.Num(), Text.IsEmpty() ? TEXT("none") : *Text,
+			UGSWaveDirector::GetRangedShare(Plain) * 100.f);
+	}
+
+	float SpentOn(const TArray<TObjectPtr<UGSEnemyData>>& Specials)
+	{
+		float Spent = 0.f;
+		for (const UGSEnemyData* Data : Specials)
+		{
+			Spent += Data ? Data->SpawnCost : 0.f;
+		}
+		return Spent;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundRangedCapTest, "BanditBaller.Round.RangedCap", GSTests::TestFlags)
@@ -14084,12 +14655,22 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 		GameMode->SetRoundTimerPaused(true);
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		const UGSWaveSettings& Settings = Director->GetSettings();
-		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.4"), Settings.MaxRangedShare, 0.4f, 0.0001f);
-		const int32 FirstGenerated = Director->GetLastTableRound() + 1;
-		TestEqual(TEXT("Generated waves start at round 6"), FirstGenerated, 6);
+		const UGSCrowdSettings* Crowd = GameMode->GetCrowdSettings();
+		// Prompt 64b: half of a round's specials may be ranged (the specials only), one budget point per 25 light cops.
+		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.5"), Settings.MaxRangedShare, 0.5f, 0.0001f);
+		TestEqual(TEXT("DA_WaveSettings: one specials budget point per 25 light cops"), Settings.CrowdPerBudgetPoint, 25.f, 0.0001f);
+		const UGSEnemyData* Grenadier = UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_Grenadier"));
+		TestTrue(TEXT("DA_Enemy_Grenadier: at most 4 alive"), Grenadier && Grenadier->MaxAliveOfType == 4);
+		if (!TestNotNull(TEXT("DA_CrowdSettings"), Crowd))
+		{
+			return;
+		}
 
-		// Rounds 6-30 over 10 seeds: never above 40% ranged, and the budget is still spent (what is left can't buy a
-		// non-ranged type).
+		// The purchase rule itself (Prompt 58), on the old two-type pool and budgets (5 + 5 x round): rounds 6-30 over 10
+		// seeds, never above the share, and the budget is still spent.
+		TArray<TObjectPtr<UGSEnemyData>> OldPool;
+		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("BeatCop")));
+		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer")));
 		int32 Waves = 0;
 		int32 WithRanged = 0;
 		float HighestShare = 0.f;
@@ -14100,64 +14681,136 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 				GameMode->RestartRunWithSeed(5800 + Seed);
 				TArray<UGSEnemyData*> Wave;
 				float Left = 0.f;
-				const float Budget = Settings.GetBudget(Round);
-				UGSWaveDirector::PurchaseWave(GetPC(), Settings.EnemyPool, Budget, Round, Settings.MaxGeneratedEnemies, Wave, &Left, Settings.MaxRangedShare);
+				const float Budget = 5.f + 5.f * Round;
+				UGSWaveDirector::PurchaseWave(GetPC(), OldPool, Budget, Round, Settings.MaxGeneratedEnemies, Wave, &Left, Settings.MaxRangedShare);
 				const float Share = UGSWaveDirector::GetRangedShare(Wave);
 				HighestShare = FMath::Max(HighestShare, Share);
 				WithRanged += Share > 0.f ? 1 : 0;
 				++Waves;
-				if (Share > 0.4f + 0.0001f)
+				if (Share > Settings.MaxRangedShare + 0.0001f)
 				{
-					AddError(FString::Printf(TEXT("Seed %d round %d: %s is above 40%% ranged"), 5800 + Seed, Round, *DescribeWave(Wave)));
+					AddError(FString::Printf(TEXT("Seed %d round %d: %s is above the ranged share"), 5800 + Seed, Round, *DescribeWave(Wave)));
 				}
-				float Cheapest = TNumericLimits<float>::Max();
-				for (const UGSEnemyData* Data : Settings.EnemyPool)
-				{
-					if (Data && Data->MinRound <= Round && !Data->bRanged)
-					{
-						Cheapest = FMath::Min(Cheapest, Data->SpawnCost);
-					}
-				}
+				const float Cheapest = OldPool[0] ? OldPool[0]->GetMinArrivalCost() : 1.f; // the Beat Cop: not ranged
 				if (Wave.Num() < Settings.MaxGeneratedEnemies && Left >= Cheapest)
 				{
 					AddError(FString::Printf(TEXT("Seed %d round %d: %.1f of budget left that a non-ranged enemy could use"), 5800 + Seed, Round, Left));
 				}
 			}
 		}
-		TestEqual(TEXT("250 generated waves checked"), Waves, 250);
+		TestEqual(TEXT("250 purchases checked"), Waves, 250);
 		TestTrue(TEXT("Ranged enemies are still bought"), WithRanged > 200);
-		AddInfo(FString::Printf(TEXT("[wave] rounds 6-30, 10 seeds: highest ranged share %.0f%%"), HighestShare * 100.f));
+		AddInfo(FString::Printf(TEXT("[wave] the purchase rule, rounds 6-30, 10 seeds: highest ranged share %.0f%%"), HighestShare * 100.f));
 
-		// Before / after for rounds 6-15 (seed 5801): the same purchase with no cap (the old rule) and with the cap.
-		for (int32 Round = 6; Round <= 15; ++Round)
-		{
-			TArray<UGSEnemyData*> Before, After;
-			GameMode->RestartRunWithSeed(5801);
-			UGSWaveDirector::PurchaseWave(GetPC(), Settings.EnemyPool, Settings.GetBudget(Round), Round, Settings.MaxGeneratedEnemies, Before, nullptr, 1.f);
-			GameMode->RestartRunWithSeed(5801);
-			UGSWaveDirector::PurchaseWave(GetPC(), Settings.EnemyPool, Settings.GetBudget(Round), Round, Settings.MaxGeneratedEnemies, After, nullptr, Settings.MaxRangedShare);
-			AddInfo(FString::Printf(TEXT("[wave] round %d (budget %.1f): before %s | after %s"), Round, Settings.GetBudget(Round), *DescribeWave(Before), *DescribeWave(After)));
-		}
+		// Prompt 64b: the cap holds only while a non-ranged type can take the budget. A ranged-only pool spends it all.
+		TArray<TObjectPtr<UGSEnemyData>> RangedOnly;
+		RangedOnly.Add(OldPool[1]);
+		TArray<UGSEnemyData*> AllRanged;
+		UGSWaveDirector::PurchaseWave(GetPC(), RangedOnly, 100.f, 10, 200, AllRanged, nullptr, Settings.MaxRangedShare);
+		TestEqual(TEXT("A ranged-only pool spends its whole budget (nothing else could take it)"), AllRanged.Num(),
+			FMath::FloorToInt32(100.f / OldPool[1]->SpawnCost + KINDA_SMALL_NUMBER));
 
-		// DT_Waves rows are not capped: report their share.
-		for (int32 Round = 1; Round <= Director->GetLastTableRound(); ++Round)
+		// The real rounds 6-30, 10 seeds: the specials are bought with crowd / 25, spend it, are never more than half ranged
+		// and never hold more of a type than may be alive at once.
+		int32 RealWaves = 0;
+		int32 RealWithRanged = 0;
+		float HighestReal = 0.f;
+		TMap<const UGSEnemyData*, int32> MostOfType;
+		for (int32 Seed = 1; Seed <= 10; ++Seed)
 		{
-			if (const FGSWaveRow* Row = Director->FindWaveRow(Round))
+			GameMode->RestartRunWithSeed(5800 + Seed);
+			GameMode->SetRoundTimerPaused(true);
+			for (int32 Round = 6; Round <= 30; ++Round)
 			{
-				TArray<UGSEnemyData*> Wave;
-				for (const FGSWaveEntry& Entry : Row->Enemies)
+				TArray<TObjectPtr<UGSEnemyData>> Specials;
+				TArray<uint8> Cops;
+				Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
+				++RealWaves;
+				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
+				if (!FMath::IsNearlyEqual(Budget, Crowd->GetCopsForRound(Round) / 25.f, 0.001f))
 				{
-					for (int32 Index = 0; Index < Entry.Count; ++Index)
+					AddError(FString::Printf(TEXT("Seed %d round %d: budget %.2f, not light cops / 25"), 5800 + Seed, Round, Budget));
+				}
+				TArray<UGSEnemyData*> Plain;
+				TMap<const UGSEnemyData*, int32> ByType;
+				for (UGSEnemyData* Data : Specials)
+				{
+					Plain.Add(Data);
+					++ByType.FindOrAdd(Data);
+				}
+				const float Share = UGSWaveDirector::GetRangedShare(Plain);
+				HighestReal = FMath::Max(HighestReal, Share);
+				RealWithRanged += Share > 0.f ? 1 : 0;
+				if (Share > Settings.MaxRangedShare + 0.0001f)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %s, more than half ranged"), 5800 + Seed, Round, *DescribeSpecials(Specials, Settings.EnemyPool)));
+				}
+				for (const TPair<const UGSEnemyData*, int32>& Type : ByType)
+				{
+					MostOfType.FindOrAdd(Type.Key) = FMath::Max(MostOfType.FindRef(Type.Key), Type.Value);
+					if (Type.Key && Type.Key->MaxAliveOfType > 0 && Type.Value > Type.Key->MaxAliveOfType)
 					{
-						Wave.Add(Entry.EnemyData);
+						AddError(FString::Printf(TEXT("Seed %d round %d: %d %s, above its alive limit %d"), 5800 + Seed, Round, Type.Value,
+							*Type.Key->DisplayName.ToString(), Type.Key->MaxAliveOfType));
 					}
 				}
-				AddInfo(FString::Printf(TEXT("[wave] DT_Waves Round%d: %s"), Round, *DescribeWave(Wave)));
-				TestTrue(*FString::Printf(TEXT("DT_Waves Round%d is at most 40%% ranged as it is"), Round), UGSWaveDirector::GetRangedShare(Wave) <= 0.4f);
+				// The budget rule: within the budget, and what is left can't buy a type no cap holds back.
+				float CheapestFree = TNumericLimits<float>::Max();
+				for (const UGSEnemyData* Data : Settings.EnemyPool)
+				{
+					if (Data && Data->MinRound <= Round && !Data->bRanged && Data->MaxAliveOfType <= 0 && !Data->HasWaveShareLimit())
+					{
+						CheapestFree = FMath::Min(CheapestFree, Data->GetMinArrivalCost());
+					}
+				}
+				const float Spent = SpentOn(Specials);
+				if (Spent > Budget + 0.001f || (Specials.Num() < Settings.MaxGeneratedEnemies && Budget - Spent >= CheapestFree - 0.001f))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: spent %.1f of %.1f (%s)"), 5800 + Seed, Round, Spent, Budget, *DescribeSpecials(Specials, Settings.EnemyPool)));
+				}
 			}
 		}
+		TestEqual(TEXT("Real rounds 6-30: 250 rounds checked"), RealWaves, 250);
+		TestTrue(TEXT("...ranged specials are still bought"), RealWithRanged > 200);
+		for (const TPair<const UGSEnemyData*, int32>& Type : MostOfType)
+		{
+			AddInfo(FString::Printf(TEXT("[wave] real rounds 6-30, 10 seeds: at most %d %s in a round"), Type.Value, Type.Key ? *Type.Key->DisplayName.ToString() : TEXT("?")));
+		}
+		AddInfo(FString::Printf(TEXT("[wave] real rounds 6-30, 10 seeds: highest ranged share of the specials %.0f%% (cap %.0f%%)"), HighestReal * 100.f,
+			Settings.MaxRangedShare * 100.f));
 
-		// The director's own generated wave follows the cap too.
+		// The size cap never cuts a round short up to round 35, and the same seed gives the same rounds.
+		GameMode->RestartRunWithSeed(5801);
+		GameMode->SetRoundTimerPaused(true);
+		int32 MostSpecials = 0;
+		for (int32 Round = 1; Round <= 35; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Specials;
+			Director->BuildRoundWave(Round, Specials);
+			MostSpecials = FMath::Max(MostSpecials, Specials.Num());
+		}
+		TestTrue(*FString::Printf(TEXT("Rounds 1-35: at most %d specials, under MaxGeneratedEnemies %d"), MostSpecials, Settings.MaxGeneratedEnemies),
+			MostSpecials < Settings.MaxGeneratedEnemies);
+		TArray<TObjectPtr<UGSEnemyData>> SameA, SameB;
+		GameMode->RestartRunWithSeed(5801);
+		Director->BuildRoundWave(20, SameA);
+		GameMode->RestartRunWithSeed(5801);
+		Director->BuildRoundWave(20, SameB);
+		TestTrue(TEXT("The same seed gives the same round 20"), SameA == SameB && SameA.Num() > 0);
+
+		// The report: the specials of rounds 5, 10, 20 and 30 (seed 5801).
+		GameMode->RestartRunWithSeed(5801);
+		GameMode->SetRoundTimerPaused(true);
+		for (const int32 Round : { 5, 10, 20, 30 })
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Specials;
+			TArray<uint8> Cops;
+			Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
+			AddInfo(FString::Printf(TEXT("[wave] seed 5801 round %d (%d light cops, budget %.0f): %s"), Round, Cops.Num(), Settings.GetSpecialsBudget(Cops.Num()),
+				*DescribeSpecials(Specials, Settings.EnemyPool)));
+		}
+
+		// The director's own round 7 follows the cap too (its queued and telegraphing specials).
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		GameMode->RestartRunWithSeed(5899);
 		GameMode->SetRound(7);
@@ -14171,8 +14824,10 @@ bool FGSRoundRangedCapTest::RunTest(const FString& Parameters)
 		{
 			Queued.Add(Pending.EnemyData);
 		}
-		TestEqual(TEXT("Round 7's wave is all queued or telegraphing"), Queued.Num(), Director->GetTotal());
-		TestTrue(*FString::Printf(TEXT("Round 7's real wave %s is at most 40%% ranged"), *DescribeWave(Queued)), UGSWaveDirector::GetRangedShare(Queued) <= 0.4f + 0.0001f);
+		const FGSRoundWave* Round7 = Director->FindRoundWave(7);
+		TestEqual(TEXT("Round 7's specials are all queued or telegraphing"), Queued.Num(), Round7 ? Round7->Total : -1);
+		TestTrue(*FString::Printf(TEXT("Round 7's real specials (%d) are at most half ranged (%.0f%%)"), Queued.Num(), UGSWaveDirector::GetRangedShare(Queued) * 100.f),
+			Queued.Num() > 0 && UGSWaveDirector::GetRangedShare(Queued) <= Settings.MaxRangedShare + 0.0001f);
 		Director->StopAll(true);
 	});
 	EndPIE();
@@ -14253,22 +14908,73 @@ namespace GSTests
 	}
 }
 
+namespace GSTests
+{
+	/** Prompt 61h: what a round's light cops pay (flat per type, combo off). */
+	int32 SumCrowdCash(const TArray<uint8>& Cops)
+	{
+		const UGSCrowdSettings* Crowd = GetGameMode() ? GetGameMode()->GetCrowdSettings() : nullptr;
+		int32 Cash = 0;
+		for (const uint8 Type : Cops)
+		{
+			const FGSCrowdCopType* CopType = Crowd ? Crowd->GetType(Type) : nullptr;
+			Cash += CopType ? CopType->CashPerKill : 0;
+		}
+		return Cash;
+	}
+
+	/** Kill (as the player) up to Count living enemies of Round: light cops first, then its specials. */
+	int32 KillSomeOfRound(int32 Round, int32 Count)
+	{
+		int32 Killed = 0;
+		if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			TArray<int32> Ids;
+			for (int32 i = 0; i < Crowd->GetPositions().Num() && Ids.Num() < Count; ++i)
+			{
+				const int32 Id = Crowd->GetCopId(i);
+				if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round)
+				{
+					Ids.Add(Id);
+				}
+			}
+			for (const int32 Id : Ids)
+			{
+				Killed += Crowd->KillCop(Id, GetPlayer()) ? 1 : 0;
+			}
+		}
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It && Killed < Count; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (Health && !Health->IsDead() && It->GetWaveRound() == Round)
+			{
+				ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				++Killed;
+			}
+		}
+		return Killed;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundRollOverTest, "BanditBaller.Round.RollOver", GSTests::TestFlags)
 bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 {
 	struct FRollState
 	{
-		bool bEarly = false;          // the next round started while the newest had more than RollOverRemaining left
-		bool bLate = false;           // the newest round was down to RollOverRemaining (after a kill) with no next round
+		bool bEarly = false;          // the next round started while the newest had more than its roll-over share left
+		bool bLate = false;           // the newest round was down to its share with no next round
 		int32 RemainingAtRollOver = -1;
-		TArray<double> Gaps5;
-		float Gap5 = 0.f;
-		int32 Round5XP = 0;
-		int32 Round5Cash = 0;
-		int32 Round6XP = 0;
-		int32 Round6Cash = 0;
+		int32 Limit15 = 0;
+		TArray<double> Gaps15;
+		float Gap15 = 0.f;
+		float CrowdGap15 = 0.f;
+		int32 CrowdTotal15 = 0;
+		int32 CrowdStepTolerance = 0;
+		int32 CrowdWorstStep = 0;
+		double CrowdAllPlacedAt = -1.0;
+		int32 Round15Cash = 0;
+		int32 Round16Cash = 0;
 		int32 SavesBefore = 0;
-		bool bOverlapSeen = false;
 		bool bCapBroken = false;
 		int32 MaxOpen = 0;
 		int32 PaidBeforeDeath = 0;
@@ -14286,13 +14992,18 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 			return;
 		}
 		const UGSRoundSettings& Settings = GameMode->GetRoundSettings();
-		TestEqual(TEXT("DA_RoundSettings: RollOverRemaining 3"), Settings.RollOverRemaining, 3);
+		// Prompt 61h: the next round starts at 10% left or 45 s after the round started (was: at 3 left after one died).
+		TestEqual(TEXT("DA_RoundSettings: RollOverShare 10%"), Settings.RollOverShare, 0.1f, 0.0001f);
+		TestEqual(TEXT("DA_RoundSettings: RoundTimeLimit 45 s"), Settings.RoundTimeLimit, 45.f);
+		TestTrue(TEXT("10% of 500 left is ready, 51 isn't"), Settings.IsRollOverReady(500, 50, 1.0) && !Settings.IsRollOverReady(500, 51, 1.0));
+		TestTrue(TEXT("At 45 s it is ready whatever is left"), Settings.IsRollOverReady(500, 500, 45.0) && !Settings.IsRollOverReady(500, 500, 44.9));
 		TestEqual(TEXT("DA_RoundSettings: spawn window 20 s"), Settings.RoundSpawnWindow, 20.f);
 		TestEqual(TEXT("DA_RoundSettings: gap at least 0.25 s"), Settings.MinSpawnGap, 0.25f);
 		TestEqual(TEXT("DA_RoundSettings: gap at most 2 s"), Settings.MaxSpawnGap, 2.f);
-		TestEqual(TEXT("Gap for 4 enemies: 2 s (the most)"), Settings.GetSpawnGap(4), 2.f);
-		TestEqual(TEXT("Gap for 13 enemies: 20/13 s"), Settings.GetSpawnGap(13), 20.f / 13.f, 0.001f);
-		TestEqual(TEXT("Gap for 200 enemies: 0.25 s (the least)"), Settings.GetSpawnGap(200), 0.25f);
+		TestEqual(TEXT("Specials' gap for 4: 2 s (the most)"), Settings.GetSpawnGap(4), 2.f);
+		TestEqual(TEXT("Specials' gap for 13: 20/13 s"), Settings.GetSpawnGap(13), 20.f / 13.f, 0.001f);
+		TestEqual(TEXT("Specials' gap for 200: 0.25 s (the least)"), Settings.GetSpawnGap(200), 0.25f);
+		TestEqual(TEXT("The crowd arrives evenly over the window, no limits: 1,000 cops one every 0.02 s"), Settings.GetCrowdGap(1000), 0.02f, 0.00001f);
 
 		SpeedUpWorld(4.f);
 		Profile->ResetProfile();
@@ -14308,48 +15019,79 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 
 		// Test speed (Prompt 60): the same rules on shorter timers, set on this test's own settings copy. Every check below
 		// reads the copy (GetRoundSettings), so it checks the same thing: a round's enemies arrive over a 5 s window here.
-		UGSRoundSettings* Fast = OverrideRoundSettings(Settings.RollOverRemaining);
+		UGSRoundSettings* Fast = OverrideRoundSettings(Settings.RollOverShare, Settings.RoundTimeLimit);
 		Fast->RoundSpawnWindow = 5.f;
 		Fast->MaxSpawnGap = 0.5f;
 
-		// Round 5 (13 enemies, DT_Waves), killed as it arrives.
-		GameMode->SetRound(5);
-		GameMode->AdvancePhase(); // Combat
-		const FGSRoundWave* Wave5 = GameMode->GetWaveDirector()->FindRoundWave(5);
-		if (TestNotNull(TEXT("Round 5 open"), Wave5))
+		// Warm-up: the crowd's first drawing in a fresh PIE costs a long frame, which would show as one late spawn below.
+		if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
 		{
-			S->Gap5 = Wave5->Gap;
-			TestEqual(TEXT("Round 5's gap = clamp(window / size)"), Wave5->Gap, GameMode->GetRoundSettings().GetSpawnGap(Wave5->Total), 0.001f);
+			Crowd->SpawnCrowd(GetPC(), 40);
+		}
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		UGSCrowdSubsystem::Get(GetPIEWorld())->SpawnCrowd(GetPC(), 0);
+		// Round 15: 1,000 light cops and 10 Patrol Officers, killed as they arrive.
+		GameMode->SetRound(15);
+		GameMode->AdvancePhase(); // Combat
+		const FGSRoundWave* Wave15 = GameMode->GetWaveDirector()->FindRoundWave(15);
+		if (TestNotNull(TEXT("Round 15 open"), Wave15))
+		{
+			S->Gap15 = Wave15->Gap;
+			S->CrowdGap15 = Wave15->CrowdGap;
+			S->CrowdTotal15 = Wave15->CrowdTotal;
+			// Prompt 64c: 10% of its light cops (the specials no longer count).
+			S->Limit15 = FMath::FloorToInt32(GameMode->GetRoundSettings().RollOverShare * Wave15->GetRuleTotal() + KINDA_SMALL_NUMBER);
+			// A frame at 4x is up to ~0.1 s of game time: a few cops of slack around the even schedule.
+			S->CrowdStepTolerance = FMath::CeilToInt32(0.15f / FMath::Max(Wave15->CrowdGap, 0.001f)) + 1;
+			TestEqual(TEXT("Round 15's specials' gap = clamp(window / arrivals)"), Wave15->Gap, GameMode->GetRoundSettings().GetSpawnGap(Wave15->Arrivals), 0.001f);
+			TestEqual(TEXT("Round 15's crowd gap = window / its light cops"), Wave15->CrowdGap, GameMode->GetRoundSettings().GetCrowdGap(Wave15->CrowdTotal), 0.0001f);
+			TestTrue(TEXT("Round 15 has at least 9 specials (to check their spacing)"), Wave15->Total >= 9);
 			TArray<TObjectPtr<UGSEnemyData>> Queue;
-			GameMode->GetWaveDirector()->BuildRoundWave(5, Queue);
-			S->Round5XP = SumWaveXP(Queue);
-			S->Round5Cash = SumWaveCash(Queue);
-			Queue.Reset();
-			GameMode->GetWaveDirector()->BuildRoundWave(6, Queue);
-			S->Round6XP = SumWaveXP(Queue);
-			S->Round6Cash = SumWaveCash(Queue);
+			TArray<uint8> Cops;
+			GameMode->GetWaveDirector()->BuildRoundWave(15, Queue, nullptr, nullptr, &Cops);
+			S->Round15Cash = SumWaveCash(Queue) + SumCrowdCash(Cops);
+			GameMode->GetWaveDirector()->BuildRoundWave(16, Queue, nullptr, nullptr, &Cops);
+			S->Round16Cash = SumWaveCash(Queue) + SumCrowdCash(Cops);
 		}
 	});
 
-	// Kill everything as it arrives until round 6 starts; it must start exactly when round 5 is down to 3.
-	WaitUntil(this, TEXT("round 5 to roll over into round 6"), [S]()
+	// Kill them as they arrive until round 16 starts; it must start exactly when round 15 is down to 10%. Down to the
+	// threshold quickly, then one kill a frame, so no frame jumps past it.
+	WaitUntil(this, TEXT("round 15 to roll over into round 16"), [S]()
 	{
 		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
-		const int32 Limit = GetGameMode()->GetRoundSettings().RollOverRemaining;
-		if (const FGSRoundWave* Wave5 = Director->FindRoundWave(5))
+		const FGSRoundWave* Wave15 = Director->FindRoundWave(15);
+		if (Wave15)
 		{
-			S->Gaps5 = GetSpawnGaps(*Wave5);
+			S->Gaps15 = GetSpawnGaps(*Wave15);
+			// The crowd arrives evenly: placed so far = 1 + elapsed / gap (within a frame or two of slack).
+			const double Elapsed = GetPIEWorld()->GetTimeSeconds() - Wave15->StartTime;
+			const int32 Expected = FMath::Min(S->CrowdTotal15, 1 + FMath::FloorToInt32(Elapsed / FMath::Max(S->CrowdGap15, 0.0001f)));
+			if (S->CrowdAllPlacedAt < 0.0)
+			{
+				S->CrowdWorstStep = FMath::Max(S->CrowdWorstStep, FMath::Abs(Expected - Wave15->CrowdSpawned));
+			}
+			if (Wave15->CrowdSpawned >= S->CrowdTotal15 && S->CrowdAllPlacedAt < 0.0)
+			{
+				S->CrowdAllPlacedAt = Elapsed;
+			}
+			// At most 60 kills a frame: hundreds in one frame make long frames, which would show up as uneven spawn gaps.
+			const int32 Over = Wave15->GetRemaining() - S->Limit15;
+			KillSomeOfRound(15, Over > 2 ? FMath::Min(Over - 1, 60) : 1);
 		}
-		KillAllEnemiesAsPlayer();
-		const FGSRoundWave* Wave5 = Director->FindRoundWave(5);
-		const int32 Remaining = Wave5 ? Wave5->GetRemaining() : 0;
-		const bool bNext = GetGameState()->GetRoundNumber() >= 6;
+		const FGSRoundWave* After = Director->FindRoundWave(15);
+		const int32 Remaining = After ? After->GetRemaining() : 0;
+		const bool bNext = GetGameState()->GetRoundNumber() >= 16;
 		if (bNext && S->RemainingAtRollOver < 0)
 		{
 			S->RemainingAtRollOver = Remaining;
-			S->bEarly = Remaining > Limit;
+			S->bEarly = Remaining > S->Limit15;
 		}
-		if (!bNext && Wave5 && Wave5->Killed > 0 && Remaining <= Limit)
+		if (!bNext && After && Remaining <= S->Limit15)
 		{
 			S->bLate = true;
 		}
@@ -14357,37 +15099,75 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 	}, 60.0);
 	Step([this, S]()
 	{
-		TestFalse(TEXT("Round 6 didn't start before round 5 was down to RollOverRemaining"), S->bEarly);
-		TestFalse(TEXT("Round 6 started as soon as round 5 was down to RollOverRemaining"), S->bLate);
-		TestEqual(TEXT("Round 5 had RollOverRemaining left at the roll-over"), S->RemainingAtRollOver, 3);
+		TestFalse(TEXT("Round 16 didn't start before round 15 was down to 10%"), S->bEarly);
+		TestFalse(TEXT("Round 16 started as soon as round 15 was down to 10%"), S->bLate);
+		TestEqual(TEXT("Round 15 had 10% of its light cops left at the roll-over"), S->RemainingAtRollOver, S->Limit15);
 		TestTrue(TEXT("Still Combat: no countdown"), IsPhase(EGSRoundPhase::Combat));
-		TestTrue(TEXT("Round 5 still open"), GetGameMode()->GetWaveDirector()->FindRoundWave(5) != nullptr);
-		TestTrue(TEXT("Round 6 open"), GetGameMode()->GetWaveDirector()->FindRoundWave(6) != nullptr);
-		const FGSRoundStats* Round5 = GetGameState()->GetRunStats()->FindRound(5);
-		TestTrue(TEXT("Round 5 not cleared yet"), Round5 && Round5->bOpen && !Round5->bCleared);
+		TestTrue(TEXT("Round 15 still open"), GetGameMode()->GetWaveDirector()->FindRoundWave(15) != nullptr);
+		TestTrue(TEXT("Round 16 open"), GetGameMode()->GetWaveDirector()->FindRoundWave(16) != nullptr);
+		const FGSRoundStats* Round15 = GetGameState()->GetRunStats()->FindRound(15);
+		TestTrue(TEXT("Round 15 not cleared yet"), Round15 && Round15->bOpen && !Round15->bCleared);
 
-		// Steady spawns: one at a time, one gap apart (a frame of slack at 4x).
-		TestTrue(FString::Printf(TEXT("Round 5 spaced its spawns (%d gaps)"), S->Gaps5.Num()), S->Gaps5.Num() >= 8);
-		for (const double Gap : S->Gaps5)
+		// Steady spawns: the specials one at a time, one gap apart (a frame of slack at 4x)...
+		TestTrue(FString::Printf(TEXT("Round 15 spaced its specials (%d gaps)"), S->Gaps15.Num()), S->Gaps15.Num() >= 8);
+		for (const double Gap : S->Gaps15)
 		{
-			TestTrue(FString::Printf(TEXT("Spawn gap %.3f s = %.3f s"), Gap, S->Gap5), FMath::Abs(Gap - S->Gap5) <= 0.15);
+			TestTrue(FString::Printf(TEXT("Specials' gap %.3f s = %.3f s"), Gap, S->Gap15), FMath::Abs(Gap - S->Gap15) <= 0.15);
 		}
+		// ...and the light cops evenly over the window.
+		TestTrue(FString::Printf(TEXT("The light cops arrived on the even schedule (worst %d off, slack %d)"), S->CrowdWorstStep, S->CrowdStepTolerance),
+			S->CrowdWorstStep <= S->CrowdStepTolerance);
 
-		// A hit while rounds 5 and 6 are both open costs both their no-damage bonus.
+		// A hit while rounds 15 and 16 are both open costs both their no-damage bonus.
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 		ApplyDamage(GetPlayerASC(), 5.f);
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
-		TestEqual(TEXT("Round 5 took the hit"), Round5 ? Round5->DamageTaken : -1.f, 5.f, 0.01f);
-		const FGSRoundStats* Round6 = GetGameState()->GetRunStats()->FindRound(6);
-		TestEqual(TEXT("Round 6 took the same hit"), Round6 ? Round6->DamageTaken : -1.f, 5.f, 0.01f);
+		TestEqual(TEXT("Round 15 took the hit"), Round15 ? Round15->DamageTaken : -1.f, 5.f, 0.01f);
+		const FGSRoundStats* Round16 = GetGameState()->GetRunStats()->FindRound(16);
+		TestEqual(TEXT("Round 16 took the same hit"), Round16 ? Round16->DamageTaken : -1.f, 5.f, 0.01f);
 	});
 
-	// Round 5 clears first (its last enemies), then round 6.
-	WaitUntil(this, TEXT("rounds 5 and 6 cleared"), []()
+	// Round 15 clears first (its last enemies), then round 16 (only theirs: round 17's cops are left alone). Round 15's
+	// last light cops may still be arriving: their schedule is followed here too.
+	WaitUntil(this, TEXT("rounds 15 and 16 cleared"), [S]()
 	{
-		KillAllEnemiesAsPlayer();
+		if (const FGSRoundWave* Wave15 = GetGameMode()->GetWaveDirector()->FindRoundWave(15))
+		{
+			const double Elapsed = GetPIEWorld()->GetTimeSeconds() - Wave15->StartTime;
+			if (S->CrowdAllPlacedAt < 0.0)
+			{
+				const int32 Expected = FMath::Min(S->CrowdTotal15, 1 + FMath::FloorToInt32(Elapsed / FMath::Max(S->CrowdGap15, 0.0001f)));
+				S->CrowdWorstStep = FMath::Max(S->CrowdWorstStep, FMath::Abs(Expected - Wave15->CrowdSpawned));
+			}
+			if (Wave15->CrowdSpawned >= S->CrowdTotal15 && S->CrowdAllPlacedAt < 0.0)
+			{
+				S->CrowdAllPlacedAt = Elapsed;
+			}
+		}
+		// Prompt 64c: a round clears with its crowd, so each round's specials die first and its last light cop only once
+		// they are all gone: their drops are in its clear's vacuum and save, as before.
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		for (const int32 Round : { 15, 16 })
+		{
+			for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+			{
+				const UGSHealthComponent* Health = It->GetHealthComponent();
+				if (Health && !Health->IsDead() && It->GetWaveRound() == Round)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+			for (int32 Pass = 0; Pass < 2; ++Pass)
+			{
+				const FGSRoundWave* Wave = Director->FindRoundWave(Round);
+				const bool bSpecialsGone = Wave && Wave->Queue.IsEmpty() && Wave->Pending == 0 && Wave->GetAlive() == 0;
+				const int32 Keep = bSpecialsGone ? 0 : 1;
+				const int32 Left = Wave ? Wave->GetRemaining() : 0;
+				KillSomeOfRound(Round, FMath::Clamp(Left - Keep, 0, 60));
+			}
+		}
 		const UGSRunStats* Stats = GetGameState()->GetRunStats();
-		return Stats->FindRound(5) && Stats->FindRound(5)->bCleared && Stats->FindRound(6) && Stats->FindRound(6)->bCleared;
+		return Stats->FindRound(15) && Stats->FindRound(15)->bCleared && Stats->FindRound(16) && Stats->FindRound(16)->bCleared;
 	}, 60.0);
 	WaitUntil(this, TEXT("their vacuums and saves"), []()
 	{
@@ -14398,45 +15178,49 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 		AGSGameMode* GameMode = GetGameMode();
 		const UGSRunStats* Stats = GetGameState()->GetRunStats();
 		const UGSRoundClearSettings* Bonus = GameMode->GetRoundClearSettings();
-		const FGSRoundStats& Round5 = *Stats->FindRound(5);
-		const FGSRoundStats& Round6 = *Stats->FindRound(6);
+		const FGSRoundStats& Round15 = *Stats->FindRound(15);
+		const FGSRoundStats& Round16 = *Stats->FindRound(16);
+		TestTrue(FString::Printf(TEXT("All of round 15's light cops placed by the window's end (%.2f s of 5 s)"), S->CrowdAllPlacedAt),
+			S->CrowdAllPlacedAt > 4.5 && S->CrowdAllPlacedAt < 5.3);
+		TestTrue(FString::Printf(TEXT("...on the even schedule to the end (worst %d off, slack %d)"), S->CrowdWorstStep, S->CrowdStepTolerance),
+			S->CrowdWorstStep <= S->CrowdStepTolerance);
 		const TSharedPtr<FPayoutCounter> Payouts = *PayoutsRef;
 
 		// One bonus per round, at its clear.
-		TestEqual(TEXT("Round 5's bonus paid once"), Payouts->Count.FindRef(5), 1);
-		TestEqual(TEXT("Round 6's bonus paid once"), Payouts->Count.FindRef(6), 1);
-		TestTrue(TEXT("Round 5 cleared before round 6"), Round5.ClearedAt <= Round6.ClearedAt);
-		for (const FGSRoundStats* Round : { &Round5, &Round6 })
+		TestEqual(TEXT("Round 15's bonus paid once"), Payouts->Count.FindRef(15), 1);
+		TestEqual(TEXT("Round 16's bonus paid once"), Payouts->Count.FindRef(16), 1);
+		TestTrue(TEXT("Round 15 cleared before round 16"), Round15.ClearedAt <= Round16.ClearedAt);
+		for (const FGSRoundStats* Round : { &Round15, &Round16 })
 		{
 			const FGSRoundClearPayout& Payout = Round->Payout;
 			TestEqual(FString::Printf(TEXT("Round %d: base bonus"), Round->Round), Payout.BaseBonus, Bonus->BaseBonus);
 			TestTrue(FString::Printf(TEXT("Round %d: the overlap hit costs the no-damage bonus"), Round->Round), !Payout.bNoDamage && Payout.NoDamageBonus == 0);
 			TestEqual(FString::Printf(TEXT("Round %d: clear time from its own start"), Round->Round), Payout.ClearTime,
 				static_cast<float>(Round->ClearedAt - Round->CombatStartTime), 0.05f);
-			TestEqual(FString::Printf(TEXT("Round %d: fast-clear limit from its own wave"), Round->Round), Payout.FastClearTime, Bonus->GetFastClearTime(Round->WaveEnemies));
+			TestEqual(FString::Printf(TEXT("Round %d: fast-clear limit = the round's time limit"), Round->Round), Payout.FastClearTime, GameMode->GetRoundSettings().RoundTimeLimit);
 			TestEqual(FString::Printf(TEXT("Round %d: fast clear iff within the limit (%.1f s of %.1f s)"), Round->Round, Payout.ClearTime, Payout.FastClearTime),
 				Payout.bFastClear, Payout.ClearTime <= Payout.FastClearTime);
 		}
 
-		// Cash and XP per enemy are flat: each round got exactly its own enemies' values (combo off, XPGain 0).
-		TestEqual(TEXT("Round 5 kills = its wave"), Round5.Kills, Round5.WaveEnemies);
-		TestEqual(TEXT("Round 6 kills = its wave"), Round6.Kills, Round6.WaveEnemies);
-		TestEqual(TEXT("Round 5 cash = sum of its enemies' CashValue"), Round5.CashCollected, S->Round5Cash);
-		TestEqual(TEXT("Round 6 cash = sum of its enemies' CashValue"), Round6.CashCollected, S->Round6Cash);
-		TestEqual(TEXT("No XP at XPGain 0 (orbs still flat: see Economy.FlatDropsPerRound)"), Round5.XPEarned + Round6.XPEarned, 0);
-		AddInfo(FString::Printf(TEXT("Round 5 wave worth %d XP / $%d, round 6 %d XP / $%d"), S->Round5XP, S->Round5Cash, S->Round6XP, S->Round6Cash));
+		// Cash and XP per enemy are flat: each round got exactly its own enemies' values (combo off, XPGain 0), its light
+		// cops' included.
+		TestEqual(TEXT("Round 15 kills = its wave"), Round15.Kills, Round15.WaveEnemies);
+		TestEqual(TEXT("Round 16 kills = its wave"), Round16.Kills, Round16.WaveEnemies);
+		TestEqual(TEXT("Round 15 cash = its light cops' and specials' pay"), Round15.CashCollected, S->Round15Cash);
+		TestEqual(TEXT("Round 16 cash = its light cops' and specials' pay"), Round16.CashCollected, S->Round16Cash);
+		TestEqual(TEXT("No XP at XPGain 0 (orbs still flat: see Economy.FlatDropsPerRound)"), Round15.XPEarned + Round16.XPEarned, 0);
 
 		// The profile is saved at each clear (after its vacuum landed).
-		TestTrue(TEXT("Saved at each clear (at least rounds 5 and 6)"), GameMode->GetRoundClearSaves() >= S->SavesBefore + 2);
+		TestTrue(TEXT("Saved at each clear (at least rounds 15 and 16)"), GameMode->GetRoundClearSaves() >= S->SavesBefore + 2);
 		TestEqual(TEXT("The save holds the balance after the clears"), GetSavedCash(*GetProfile()), GetProfile()->GetCash());
 
-		// RollOverRemaining 0: the next round starts only at the full clear.
-		OverrideRoundSettings(0);
+		// RollOverShare 0 and no time limit: the next round starts only at the full clear.
+		OverrideRoundSettings(0.f);
 		GameMode->SetRound(3);
 		GameMode->AdvancePhase();
 	});
 	TSharedRef<bool> bZeroEarly = MakeShared<bool>(false);
-	WaitUntil(this, TEXT("RollOverRemaining 0: round 3 cleared"), [bZeroEarly]()
+	WaitUntil(this, TEXT("RollOverShare 0: round 3 cleared"), [bZeroEarly]()
 	{
 		KillAllEnemiesAsPlayer();
 		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
@@ -14449,16 +15233,16 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 	}, 60.0);
 	Step([this, S, bZeroEarly]()
 	{
-		TestFalse(TEXT("RollOverRemaining 0: rounds 3 and 4 never open together"), *bZeroEarly);
-		TestEqual(TEXT("RollOverRemaining 0: round 4 starts at round 3's full clear"), GetGameState()->GetRoundNumber(), 4);
+		TestFalse(TEXT("RollOverShare 0: rounds 3 and 4 never open together"), *bZeroEarly);
+		TestEqual(TEXT("RollOverShare 0: round 4 starts at round 3's full clear"), GetGameState()->GetRoundNumber(), 4);
 
-		// The alive cap counts every open round together. RollOverRemaining 100: one kill rolls a round over.
-		OverrideRoundSettings(100);
+		// The specials' alive cap counts every open round together. RollOverShare 99%: a few kills roll a round over.
+		OverrideRoundSettings(0.99f);
 		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(6);
 		GetGameMode()->SetRound(15);
 		GetGameMode()->AdvancePhase();
 	});
-	WaitUntil(this, TEXT("a round 15 enemy to kill"), []() { return GetGameMode()->GetWaveDirector()->GetAlive() > 0; }, 15.0);
+	WaitUntil(this, TEXT("a round 15 special to kill"), []() { return GetGameMode()->GetWaveDirector()->GetAlive() > 0; }, 15.0);
 	Step([]() { KillAllEnemiesAsPlayer(); });
 	WaitUntil(this, TEXT("two rounds at the shared cap"), [S]()
 	{
@@ -14473,7 +15257,7 @@ bool FGSRoundRollOverTest::RunTest(const FString& Parameters)
 		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
 		S->bCapBroken |= Director->GetAlive() + Director->GetPending() > Director->GetMaxAlive();
 		TestTrue(TEXT("Two rounds open at once"), S->MaxOpen >= 2);
-		TestFalse(TEXT("Alive + telegraphing never above the cap, every round together"), S->bCapBroken);
+		TestFalse(TEXT("Specials alive + telegraphing never above the cap, every round together"), S->bCapBroken);
 		TestEqual(TEXT("At the cap"), Director->GetAlive(), 6);
 		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(0);
 
@@ -14511,10 +15295,17 @@ bool FGSRoundBreatherTest::RunTest(const FString& Parameters)
 	struct FBreatherState
 	{
 		bool bRolledInto11 = false;
+		int32 Limit10 = 0;
+		int32 RemainingAtBreather = -1;
 		int32 RecordsAtBreather = 0;
 		int32 ClearedAtBreather = 0;
 		int32 PayoutRoundAtBreather = 0;
 		int32 CashAtBreather = -1;
+		int32 KillsAtBreather = 0;
+		int32 LeftoversAtBreather = 0;
+		int32 PlacedAtBreather = 0;
+		TArray<int32> LeftoverIds;
+		int32 SpecialsAtBreather = 0;
 		double BreatherStart = 0.0;
 		double BreatherEnd = 0.0;
 		bool bSpawnedInBreather = false;
@@ -14543,53 +15334,104 @@ bool FGSRoundBreatherTest::RunTest(const FString& Parameters)
 		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		// Test speed (Prompt 60): the asset's values are checked above; from here the same rules run on shorter timers set on
 		// this test's settings copy (a 5 s spawn window, a 2.5 s breather), and every check reads the copy.
-		UGSRoundSettings* Fast = OverrideRoundSettings(Settings.RollOverRemaining);
+		UGSRoundSettings* Fast = OverrideRoundSettings(Settings.RollOverShare, Settings.RoundTimeLimit);
 		Fast->RoundSpawnWindow = 5.f;
 		Fast->MaxSpawnGap = 0.5f;
 		Fast->BreatherDuration = 2.5f;
 		GameMode->SetRound(9);
 		GameMode->AdvancePhase(); // Combat: round 9
 	});
-	// Round 9 rolls over into round 10; round 10 doesn't roll over into 11: the full clear, then the breather.
-	WaitUntil(this, TEXT("rounds 9 and 10 cleared -> Breather"), [S]()
+	// Round 9 rolls over into round 10 (round 9 killed outright); round 10 doesn't roll over into 11: at its 10% the
+	// breather begins instead (Prompt 61h: no full clear; was "the full clear, then the breather"). Round 10 is killed
+	// down to its 10% one cop a frame at the end, so its leftovers stay.
+	WaitUntil(this, TEXT("round 10 down to 10% -> Breather"), [S]()
 	{
-		KillAllEnemiesAsPlayer();
-		S->bRolledInto11 |= GetGameState()->GetRoundNumber() >= 11 || GetGameMode()->GetWaveDirector()->FindRoundWave(11) != nullptr;
-		return IsPhase(EGSRoundPhase::Breather);
+		KillRoundAsPlayer(9);
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		if (const FGSRoundWave* Wave10 = Director->FindRoundWave(10))
+		{
+			S->Limit10 = FMath::FloorToInt32(GetGameMode()->GetRoundSettings().RollOverShare * Wave10->GetTotalAll() + KINDA_SMALL_NUMBER);
+			if (!IsPhase(EGSRoundPhase::Breather))
+			{
+				const int32 Over = Wave10->GetRemaining() - S->Limit10;
+				KillSomeOfRound(10, Over > 2 ? Over - 1 : 1);
+			}
+		}
+		S->bRolledInto11 |= GetGameState()->GetRoundNumber() >= 11 || Director->FindRoundWave(11) != nullptr;
+		if (IsPhase(EGSRoundPhase::Breather))
+		{
+			const FGSRoundWave* Wave10 = Director->FindRoundWave(10);
+			S->RemainingAtBreather = Wave10 ? Wave10->GetRemaining() : 0;
+			return true;
+		}
+		return false;
 	}, 90.0);
 	Step([this, S]()
 	{
 		AGSGameMode* GameMode = GetGameMode();
 		const UGSRunStats* Stats = GetGameState()->GetRunStats();
 		const UGSHUDWidget* HUD = GetHUD();
+		const UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		TestFalse(TEXT("No roll-over into round 11"), S->bRolledInto11);
 		TestEqual(TEXT("The Breather has no round number of its own (still 10)"), GetGameState()->GetRoundNumber(), 10);
-		TestTrue(TEXT("Rounds 9 and 10 cleared"), Stats->FindRound(9) && Stats->FindRound(9)->bCleared && Stats->FindRound(10) && Stats->FindRound(10)->bCleared);
-		TestFalse(TEXT("Nothing open"), GameMode->GetWaveDirector()->IsWaveActive());
+		TestEqual(TEXT("The breather began with round 10 down to 10% of its enemies"), S->RemainingAtBreather, S->Limit10);
+		TestTrue(TEXT("Round 9 cleared"), Stats->FindRound(9) && Stats->FindRound(9)->bCleared);
+		const FGSRoundWave* Wave10 = Director->FindRoundWave(10);
+		TestTrue(TEXT("Round 10 still open: its leftovers stay"), Wave10 != nullptr && Stats->FindRound(10) && !Stats->FindRound(10)->bCleared);
+		TestTrue(TEXT("Round 10 has light cops alive in the breather"), Wave10 && Wave10->GetCrowdAlive() > 0);
 		TestEqual(TEXT("Breather lasts BreatherDuration"), GetGameState()->GetPhaseTimeRemaining(), GameMode->GetRoundSettings().BreatherDuration, 0.2f);
 		TestEqual(TEXT("HUD phase text"), HUD->GetPhaseText().ToString(), FString(TEXT("BREATHER")));
 		TestTrue(TEXT("HUD countdown to round 11"), HUD->GetCountdownText().ToString().StartsWith(TEXT("Round 11 in ")));
-		TestFalse(TEXT("No enemy count in the Breather"), HUD->IsEnemiesShowing());
+		TestTrue(TEXT("The HUD shows the leftovers in the breather"), HUD->IsEnemiesShowing());
+		TestTrue(TEXT("Spawning paused"), Director->IsSpawningPaused());
 		S->RecordsAtBreather = Stats->GetRounds().Num();
 		S->ClearedAtBreather = Stats->GetRoundsCleared();
 		S->PayoutRoundAtBreather = Stats->GetLastRoundClearPayout().Round;
+		S->KillsAtBreather = Stats->GetTotalKills();
+		S->LeftoversAtBreather = Wave10 ? Wave10->GetCrowdAlive() : 0;
+		if (const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
+			{
+				const int32 Id = Crowd->GetCopId(i);
+				if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == 10)
+				{
+					S->LeftoverIds.Add(Id);
+				}
+			}
+		}
 		S->BreatherStart = GetPIEWorld()->GetTimeSeconds();
+		for (const FGSRoundWave& Wave : Director->GetActiveRounds())
+		{
+			S->PlacedAtBreather += Wave.CrowdSpawned;
+			S->SpecialsAtBreather += Wave.Spawned;
+		}
+		// Round 10's kills left pickups on the ground (it isn't cleared, so no vacuum): bring them in now, so the
+		// check below is only about the breather.
+		VacuumAllPickups();
 	});
-	// Through the breather: nothing spawns, nothing is recorded or paid.
+	// Through the breather: nothing spawns, nothing is killed, recorded or paid; the leftovers keep chasing.
 	WaitUntil(this, TEXT("the breather to end: round 11"), [S]()
 	{
 		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
 		if (IsPhase(EGSRoundPhase::Breather))
 		{
-			S->bSpawnedInBreather |= Director->GetPending() > 0 || CountLivingEnemies() > 0 || CountTelegraphs() > 0;
-			// Round 10's vacuum (at its clear) may still be landing as the breather starts; from then on no cash comes in.
+			int32 Placed = 0;
+			int32 Specials = 0;
+			for (const FGSRoundWave& Wave : Director->GetActiveRounds())
+			{
+				Placed += Wave.CrowdSpawned;
+				Specials += Wave.Spawned;
+			}
+			S->bSpawnedInBreather |= Director->GetPending() > 0 || CountTelegraphs() > 0 || Placed != S->PlacedAtBreather || Specials != S->SpecialsAtBreather;
+			// The vacuum may still be landing as the breather starts; from then on no cash comes in.
 			if (S->CashAtBreather < 0 && GetCashSubsystem()->GetNumActive() == 0)
 			{
 				S->CashAtBreather = GetPlayerCash();
 			}
 			const UGSRunStats* Stats = GetGameState()->GetRunStats();
 			S->bChangedInBreather |= Stats->GetRounds().Num() != S->RecordsAtBreather || Stats->GetRoundsCleared() != S->ClearedAtBreather
-				|| Stats->GetLastRoundClearPayout().Round != S->PayoutRoundAtBreather;
+				|| Stats->GetLastRoundClearPayout().Round != S->PayoutRoundAtBreather || Stats->GetTotalKills() != S->KillsAtBreather;
 			return false;
 		}
 		S->BreatherEnd = GetPIEWorld()->GetTimeSeconds();
@@ -14600,36 +15442,41 @@ bool FGSRoundBreatherTest::RunTest(const FString& Parameters)
 		AGSGameMode* GameMode = GetGameMode();
 		const UGSRunStats* Stats = GetGameState()->GetRunStats();
 		TestFalse(TEXT("Nothing spawned or telegraphed in the breather"), S->bSpawnedInBreather);
-		TestFalse(TEXT("No stats row, clear or bonus in the breather"), S->bChangedInBreather);
+		TestFalse(TEXT("No kill, stats row, clear or bonus in the breather"), S->bChangedInBreather);
 		TestEqual(TEXT("No cash in the breather"), GetPlayerCash(), S->CashAtBreather);
 		TestEqual(TEXT("The breather took BreatherDuration (game time)"), S->BreatherEnd - S->BreatherStart,
 			static_cast<double>(GameMode->GetRoundSettings().BreatherDuration), 0.2);
 		TestTrue(TEXT("Combat again"), IsPhase(EGSRoundPhase::Combat));
 		TestEqual(TEXT("Round 11 follows round 10"), GetGameState()->GetRoundNumber(), 11);
 		TestTrue(TEXT("Round 11's wave runs"), GameMode->GetWaveDirector()->FindRoundWave(11) != nullptr);
+		TestFalse(TEXT("Spawning resumed"), GameMode->GetWaveDirector()->IsSpawningPaused());
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		int32 StillAlive = 0;
+		for (const int32 Id : S->LeftoverIds)
+		{
+			StillAlive += (Crowd && Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == 10) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("Round 10's leftovers are all still alive after the breather (%d of %d)"), StillAlive, S->LeftoverIds.Num()),
+			StillAlive == S->LeftoverIds.Num() && S->LeftoverIds.Num() == S->LeftoversAtBreather && S->LeftoversAtBreather > 0);
 		TestEqual(TEXT("Exactly one new stats row (round 11)"), Stats->GetRounds().Num(), S->RecordsAtBreather + 1);
 		TestTrue(TEXT("It is round 11's"), Stats->FindRound(11) != nullptr);
 		TestEqual(TEXT("Rounds cleared counts rounds only"), Stats->GetRoundsCleared(), S->ClearedAtBreather);
 
-		// The safety guard before a breather: a stuck breather round is cleared after CombatFallbackDuration.
-		UGSRoundSettings* Short = OverrideRoundSettings(100); // one kill makes round 20 ready
-		Short->CombatFallbackDuration = 2.f;
+		// The breather by the time limit (Prompt 61h; replaces the safety guard): round 20 with nothing killed reaches its
+		// time limit (2 s on a copy) and the breather begins, its enemies still alive. No roll-over into round 21.
+		OverrideRoundSettings(GameMode->GetRoundSettings().RollOverShare, 2.f)->BreatherDuration = 2.5f;
 		GameMode->SetRound(20);
 		GameMode->AdvancePhase();
 	});
-	WaitUntil(this, TEXT("a round 20 enemy"), []() { return CountLivingEnemies() > 0; }, 15.0);
+	WaitUntil(this, TEXT("round 20's time limit -> Breather"), []() { return IsPhase(EGSRoundPhase::Breather); }, 15.0);
 	Step([this]()
 	{
-		KillAllEnemiesAsPlayer();
-		TestTrue(TEXT("The safety guard runs once round 20 is ready"), GetGameMode()->GetSafetyTimeRemaining() > 0.f);
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		const FGSRoundWave* Wave20 = Director->FindRoundWave(20);
 		TestEqual(TEXT("No roll-over into round 21"), GetGameState()->GetRoundNumber(), 20);
-	});
-	WaitUntil(this, TEXT("the safety guard to clear round 20 -> Breather"), []() { return IsPhase(EGSRoundPhase::Breather); }, 15.0);
-	Step([this]()
-	{
-		const FGSRoundStats* Round20 = GetGameState()->GetRunStats()->FindRound(20);
-		TestTrue(TEXT("Round 20 cleared by the guard"), Round20 && Round20->bCleared);
-		TestEqual(TEXT("Leftovers removed"), CountLivingEnemies(), 0);
+		TestTrue(TEXT("Round 20 not cleared: nothing was killed"), Wave20 && GetGameState()->GetRunStats()->FindRound(20) && !GetGameState()->GetRunStats()->FindRound(20)->bCleared);
+		TestTrue(TEXT("The breather began at round 20's time limit"), Wave20 && GetPIEWorld()->GetTimeSeconds() - Wave20->StartTime >= 2.f - 0.05f);
+		TestTrue(TEXT("Its enemies still alive"), Wave20 && Wave20->GetCrowdAlive() > 0);
 		RestoreWorldSpeed();
 	});
 	EndPIE();
@@ -14647,6 +15494,9 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		TMap<int32, double> FirstArrival; // round -> its first enemy on the field
 		TMap<int32, double> LastArrival;
 		double ReachedRound10 = 0.0;
+		double ReachedRound20 = 0.0;
+		double BreatherAt = -1.0;
+		int32 PeakCops = 0;
 		float Telegraph = 0.75f;
 	};
 	TSharedRef<FPaceState> S = MakeShared<FPaceState>();
@@ -14659,9 +15509,9 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
-		// A report on the real pacing, so the real timers stay; it runs at x10 instead of x4 (Prompt 60). What it measures
-		// is game time, and its one check (less empty time than the old 7.75 s) has seconds to spare.
-		SpeedUpWorld(10.f);
+		// A report on the real pacing, so the real timers stay; it runs at x20 (the engine's most; x4 before Prompt 60, x10
+		// before 61i). What it measures is game time, and its one check (less empty time than the old 7.75 s) has seconds to spare.
+		SpeedUpWorld(20.f);
 		GameMode->RestartRunWithSeed(5903);
 		RemoveAllEnemies(GetPIEWorld());
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
@@ -14670,8 +15520,8 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		GameMode->AdvancePhase(); // round 1 Combat (its countdown skipped)
 		S->CombatStart = GetPIEWorld()->GetTimeSeconds();
 	});
-	// gs.KillAll once a game second, until round 10 starts.
-	WaitUntil(this, TEXT("round 10 with gs.KillAll once a second"), [S]()
+	// gs.KillAll once a game second, until round 20 starts (Prompt 61h: the report covers rounds 10 and 20).
+	WaitUntil(this, TEXT("round 20 with gs.KillAll once a second"), [S]()
 	{
 		const double Now = GetPIEWorld()->GetTimeSeconds();
 		for (const FGSRoundWave& Wave : GetGameMode()->GetWaveDirector()->GetActiveRounds())
@@ -14684,9 +15534,11 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 			{
 				S->FirstArrival.Add(Wave.Round, Wave.SpawnTimes[0] + S->Telegraph);
 			}
-			if (Wave.SpawnTimes.Num() == Wave.Total && Wave.Total > 0)
+			// Its last arrival (one spawn time per arrival since Prompt 61: a pack counts once).
+			// Its last arrival: the last light cop placed (no telegraph) or the last special on the field, whichever is later.
+			if (Wave.Queue.IsEmpty() && Wave.CrowdQueue.IsEmpty() && Wave.GetTotalAll() > 0 && !S->LastArrival.Contains(Wave.Round))
 			{
-				S->LastArrival.Add(Wave.Round, Wave.SpawnTimes.Last() + S->Telegraph);
+				S->LastArrival.Add(Wave.Round, FMath::Max(Now, Wave.SpawnTimes.Num() > 0 ? Wave.SpawnTimes.Last() + S->Telegraph : 0.0));
 			}
 		}
 		if (Now - S->LastKill >= 1.0)
@@ -14694,13 +15546,22 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 			S->LastKill = Now;
 			UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("KillAll"), {});
 		}
-		if (GetGameState()->GetRoundNumber() >= 10)
+		S->PeakCops = FMath::Max(S->PeakCops, CountAllLivingCops());
+		if (GetGameState()->GetRoundNumber() >= 10 && S->ReachedRound10 <= 0.0)
 		{
 			S->ReachedRound10 = Now - S->CombatStart;
+		}
+		if (IsPhase(EGSRoundPhase::Breather) && S->BreatherAt < 0.0)
+		{
+			S->BreatherAt = Now - S->CombatStart;
+		}
+		if (GetGameState()->GetRoundNumber() >= 20)
+		{
+			S->ReachedRound20 = Now - S->CombatStart;
 			return true;
 		}
 		return false;
-	}, 120.0);
+	}, 300.0);
 	Step([this, S]()
 	{
 		AGSGameMode* GameMode = GetGameMode();
@@ -14709,7 +15570,10 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		const UGSRoundClearSettings* Bonus = GameMode->GetRoundClearSettings();
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		TestTrue(TEXT("Round 10 reached"), S->ReachedRound10 > 0.0);
-		AddInfo(FString::Printf(TEXT("[pace] gs.KillAll once a second: round 10 starts %.1f s (game time) after round 1's Combat"), S->ReachedRound10));
+		TestTrue(TEXT("Round 20 reached"), S->ReachedRound20 > S->ReachedRound10);
+		TestTrue(TEXT("The breather came after round 10"), S->BreatherAt > S->ReachedRound10 && S->BreatherAt < S->ReachedRound20);
+		AddInfo(FString::Printf(TEXT("[pace] gs.KillAll once a second: round 10 starts %.1f s, the breather %.1f s, round 20 %.1f s (game time) after round 1's Combat; at most %d light cops alive"),
+			S->ReachedRound10, S->BreatherAt, S->ReachedRound20, S->PeakCops));
 
 		// Empty time between rounds 1-6: from a round's clear to the next round's first enemy on the field (0 when they
 		// overlap). Before Prompt 59: RoundClear 4 s + PreRound 3 s + the 0.75 s telegraph = 7.75 s each.
@@ -14732,21 +15596,26 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 		}
 		AddInfo(TEXT("[pace] empty time between rounds:") + EmptyLines);
 
-		// Rounds 1-20: how long a round's enemies take to arrive next to its fast-clear limit.
+		// Rounds 1-20: how long a round's enemies take to arrive next to its fast-clear limit (Prompt 61h: the round's time
+		// limit; the light cops arrive evenly over the window, the specials one gap apart).
 		FString ArrivalLines;
 		for (int32 N = 1; N <= 20; ++N)
 		{
 			TArray<TObjectPtr<UGSEnemyData>> Queue;
-			Director->BuildRoundWave(N, Queue);
-			const int32 Size = Queue.Num();
-			const float Gap = Round.GetSpawnGap(Size);
-			const float Arrival = (Size > 0 ? (Size - 1) * Gap : 0.f) + S->Telegraph;
-			const float Limit = Bonus->GetFastClearTime(Size);
+			TArray<int32> ArrivalSizes;
+			TArray<uint8> Cops;
+			Director->BuildRoundWave(N, Queue, nullptr, &ArrivalSizes, &Cops);
+			const int32 Arrivals = ArrivalSizes.Num();
+			const float Gap = Round.GetSpawnGap(Arrivals);
+			const float CrowdArrival = Cops.Num() > 0 ? (Cops.Num() - 1) * Round.GetCrowdGap(Cops.Num()) : 0.f;
+			const float Arrival = FMath::Max(CrowdArrival, (Arrivals > 0 ? (Arrivals - 1) * Gap + S->Telegraph : 0.f));
+			const float Limit = Round.RoundTimeLimit;
 			const double* Measured = S->LastArrival.Find(N);
 			const double* Started = S->Start.Find(N);
-			ArrivalLines += FString::Printf(TEXT("\n  round %2d: %2d enemies, gap %.2f s, last arrives %5.1f s%s, fast-clear limit %5.1f s%s"), N, Size, Gap, Arrival,
-				Measured && Started ? *FString::Printf(TEXT(" (measured %.1f s)"), *Measured - *Started) : TEXT(""), Limit,
+			ArrivalLines += FString::Printf(TEXT("\n  round %2d: %4d light cops, %2d specials (gap %.2f s), last arrives %5.1f s%s, fast-clear limit %5.1f s%s"), N,
+				Cops.Num(), Queue.Num(), Gap, Arrival, Measured && Started ? *FString::Printf(TEXT(" (measured %.1f s)"), *Measured - *Started) : TEXT(""), Limit,
 				Limit < Arrival ? TEXT("  <-- LIMIT SHORTER THAN THE ARRIVAL") : TEXT(""));
+			TestTrue(FString::Printf(TEXT("Round %d's enemies arrive within its time limit"), N), Arrival < Limit);
 		}
 		AddInfo(TEXT("[pace] arrival vs fast-clear limit:") + ArrivalLines);
 		RestoreWorldSpeed();
@@ -14761,9 +15630,23 @@ bool FGSRoundRollOverPaceTest::RunTest(const FString& Parameters)
 
 namespace GSHundredTests
 {
-	/** Kill one living enemy of Round as the player; false if it has none alive. */
+	/**
+	 * Kill one living enemy of Round as the player; false if it has none alive. Prompt 64c: a light cop when it has one
+	 * (the roll-over counts the crowd only), else a special.
+	 */
 	bool KillOneOfRound(int32 Round)
 	{
+		if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
+			{
+				const int32 Id = Crowd->GetCopId(i);
+				if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round && Crowd->KillCop(Id, GetPlayer()))
+				{
+					return true;
+				}
+			}
+		}
 		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
 		{
 			const UGSHealthComponent* Health = It->GetHealthComponent();
@@ -14821,8 +15704,9 @@ bool FGSRoundAliveCap100Test::RunTest(const FString& Parameters)
 		}
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(0);
-		TestEqual(TEXT("DA_WaveSettings: MaxAliveEnemies 100"), Director->GetSettings().MaxAliveEnemies, 100);
-		TestEqual(TEXT("The cap in effect is 100"), Director->GetMaxAlive(), 100);
+		// Prompt 61h: the full enemies are the specials now; their cap is 60 (was 100). The light cops have their own cap.
+		TestEqual(TEXT("DA_WaveSettings: MaxAliveEnemies 60"), Director->GetSettings().MaxAliveEnemies, 60);
+		TestEqual(TEXT("The cap in effect is 60"), Director->GetMaxAlive(), 60);
 
 		SpeedUpWorld(4.f);
 		GameMode->RestartRunWithSeed(6001);
@@ -14830,15 +15714,16 @@ bool FGSRoundAliveCap100Test::RunTest(const FString& Parameters)
 		UGSDebugLibrary::SetGodMode(GetPC(), true);
 		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
 		// Any kill rolls the newest round over (so rounds overlap at once), and the enemies arrive fast (test timers).
-		UGSRoundSettings* Fast = OverrideRoundSettings(100000);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.9999f);
 		Fast->RoundSpawnWindow = 2.f;
 		Fast->MinSpawnGap = 0.05f;
 		Fast->MaxSpawnGap = 0.1f;
-		GameMode->SetRound(21); // not a breather round (20 is): 21 rolls into 22, 22 into 23
-		GameMode->AdvancePhase(); // Combat: round 21
+		// Rounds 31-33 have about 50 specials each (3,000 light cops / 25 = 120 budget), so three of them can fill the cap of 60.
+		GameMode->SetRound(31); // not a breather round (30 is): 31 rolls into 32, 32 into 33
+		GameMode->AdvancePhase(); // Combat: round 31
 	});
 	// One kill in each new round opens the next, up to three open rounds; then nothing dies and the cap holds them back.
-	WaitUntil(this, TEXT("three open rounds at the cap of 100"), [S]()
+	WaitUntil(this, TEXT("three open rounds at the cap of 60"), [S]()
 	{
 		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
 		const int32 Newest = Director->GetNewestRound();
@@ -14876,12 +15761,12 @@ bool FGSRoundAliveCap100Test::RunTest(const FString& Parameters)
 			Total += Wave.Total;
 		}
 		TestTrue(*FString::Printf(TEXT("Three rounds open at once (%d)"), S->MaxOpen), S->MaxOpen >= 3);
-		TestFalse(TEXT("Alive + telegraphing never above 100, every round together"), S->bCapBroken);
-		TestEqual(TEXT("100 alive"), Director->GetAlive(), 100);
-		TestEqual(TEXT("Never more than 100 alive"), S->MaxAliveSeen, 100);
+		TestFalse(TEXT("Alive + telegraphing never above 60, every round together"), S->bCapBroken);
+		TestEqual(TEXT("60 alive"), Director->GetAlive(), 60);
+		TestEqual(TEXT("Never more than 60 alive"), S->MaxAliveSeen, 60);
 		TestTrue(*FString::Printf(TEXT("The cap holds enemies back (%d of the open rounds' %d still waiting)"), Waiting, Total), Waiting > 0);
-		TestEqual(TEXT("The GameState shows 100 alive"), GetGameState()->GetWaveEnemiesAlive(), 100);
-		AddInfo(FString::Printf(TEXT("[wave] %d rounds open, %d enemies in them, 100 alive, %d waiting"), Director->GetActiveRounds().Num(), Total, Waiting));
+		TestEqual(TEXT("The GameState shows 60 alive"), GetGameState()->GetWaveEnemiesAlive(), 60);
+		AddInfo(FString::Printf(TEXT("[wave] %d rounds open, %d specials in them, 60 alive, %d waiting"), Director->GetActiveRounds().Num(), Total, Waiting));
 		Director->StopAll(true);
 		RestoreWorldSpeed();
 	});
@@ -14904,71 +15789,90 @@ bool FGSRoundBiggerWavesTest::RunTest(const FString& Parameters)
 		GameMode->SetRoundTimerPaused(true);
 		UGSWaveDirector* Director = GameMode->GetWaveDirector();
 		const UGSWaveSettings& Settings = Director->GetSettings();
-		TestEqual(TEXT("DA_WaveSettings: BudgetBase 5"), Settings.BudgetBase, 5.f);
-		TestEqual(TEXT("DA_WaveSettings: BudgetPerRound 5 (was 2.5)"), Settings.BudgetPerRound, 5.f);
-		TestEqual(TEXT("DA_WaveSettings: no budget curve"), Settings.BudgetCurve.GetRichCurveConst()->GetNumKeys(), 0);
-		TestEqual(TEXT("DA_WaveSettings: MaxAliveEnemies 100 (was 30)"), Settings.MaxAliveEnemies, 100);
-		const int32 RollOver = GameMode->GetRoundSettings().RollOverRemaining;
-
-		// DT_Waves rounds 1-5 are unchanged.
-		const int32 TableSizes[] = { 4, 6, 8, 10, 13 };
-		for (int32 Round = 1; Round <= 5; ++Round)
+		const UGSCrowdSettings* Crowd = GameMode->GetCrowdSettings();
+		if (!TestNotNull(TEXT("DA_CrowdSettings"), Crowd))
 		{
-			TArray<TObjectPtr<UGSEnemyData>> Wave;
-			Director->BuildRoundWave(Round, Wave);
-			TestEqual(*FString::Printf(TEXT("DT_Waves round %d: %d enemies, as before"), Round, TableSizes[Round - 1]), Wave.Num(), TableSizes[Round - 1]);
+			return;
+		}
+		// Prompt 61h: a round is its crowd of light cops plus specials bought with crowd / 50 (was a budget of 5 + 5 x round).
+		TestEqual(TEXT("DA_WaveSettings: one specials budget point per 25 light cops (Prompt 64b)"), Settings.CrowdPerBudgetPoint, 25.f);
+		TestEqual(TEXT("DA_WaveSettings: MaxAliveEnemies 60 (was 100)"), Settings.MaxAliveEnemies, 60);
+		const int32 Counts[][2] = { { 1, 50 }, { 5, 250 }, { 10, 500 }, { 15, 1000 }, { 20, 1500 }, { 25, 2250 }, { 30, 3000 }, { 35, 3000 }, { 60, 3000 } };
+		for (const auto& Count : Counts)
+		{
+			TestEqual(*FString::Printf(TEXT("CopsByRound(%d) = %d"), Count[0], Count[1]), Crowd->GetCopsForRound(Count[0]), Count[1]);
 		}
 
-		float CheapestMelee = TNumericLimits<float>::Max();
-		for (const UGSEnemyData* Data : Settings.EnemyPool)
-		{
-			if (Data && !Data->bRanged)
-			{
-				CheapestMelee = FMath::Min(CheapestMelee, Data->SpawnCost);
-			}
-		}
+		// The old waves (Prompt 60): the old pool (Beat Cop, Rusher, Patrol Officer) on the old budget, the same purchase.
+		TArray<TObjectPtr<UGSEnemyData>> OldPool;
+		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("BeatCop")));
+		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("Rusher")));
+		OldPool.Add(UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer")));
 
-		// Rounds 6-30, five seeds: the budget is 5 + 5 x round and is spent, at most 40% ranged, bigger than the old waves.
+		// Rounds 1-30, five seeds: the specials budget is spent, at most 40% of the whole wave is ranged, and every round
+		// is bigger than the old wave of the same round.
 		FString Table;
 		for (int32 Seed = 1; Seed <= 5; ++Seed)
 		{
 			GameMode->RestartRunWithSeed(6100 + Seed);
-			for (int32 Round = 6; Round <= 30; ++Round)
+			for (int32 Round = 1; Round <= 30; ++Round)
 			{
-				const float Budget = Settings.GetBudget(Round);
-				TestEqual(*FString::Printf(TEXT("Round %d: budget 5 + 5 x round"), Round), Budget, 5.f + 5.f * Round, 0.001f);
-				TArray<TObjectPtr<UGSEnemyData>> Wave;
-				Director->BuildRoundWave(Round, Wave);
-				const float Spent = SpentBudget(Wave);
-				if (Spent > Budget + 0.001f || (Wave.Num() < Settings.MaxGeneratedEnemies && Budget - Spent >= CheapestMelee))
+				TArray<TObjectPtr<UGSEnemyData>> Specials;
+				TArray<uint8> Cops;
+				Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
+				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
+				TestEqual(*FString::Printf(TEXT("Round %d: specials budget = light cops / 25"), Round), Budget, Crowd->GetCopsForRound(Round) / 25.f, 0.001f);
+				const float Spent = SpentBudget(Specials);
+				// Prompt 66: the cheapest a round could still buy is a non-ranged type below its per-round limit (the Drone,
+				// at 1.5 the cheapest special, is ranged: the 50% cap or its limit of 4 can leave budget it may not spend).
+				float Cheapest = TNumericLimits<float>::Max();
+				for (const UGSEnemyData* Data : Settings.EnemyPool)
+				{
+					const int32 Bought = Specials.FilterByPredicate([Data](const TObjectPtr<UGSEnemyData>& S) { return S == Data; }).Num();
+					if (Data && Data->MinRound <= Round && !Data->bRanged && (Data->MaxAliveOfType <= 0 || Bought < Data->MaxAliveOfType))
+					{
+						Cheapest = FMath::Min(Cheapest, Data->GetMinArrivalCost());
+					}
+				}
+				if (Spent > Budget + 0.001f || (Specials.Num() < Settings.MaxGeneratedEnemies && Budget - Spent >= Cheapest))
 				{
 					AddError(FString::Printf(TEXT("Seed %d round %d: spent %.1f of %.1f"), 6100 + Seed, Round, Spent, Budget));
 				}
-				const float Share = RangedShareOf(Wave);
+				int32 Ranged = 0;
+				for (const UGSEnemyData* Data : Specials)
+				{
+					Ranged += (Data && Data->bRanged) ? 1 : 0;
+				}
+				const int32 Whole = Specials.Num() + Cops.Num();
+				const float Share = Whole > 0 ? static_cast<float>(Ranged) / Whole : 0.f;
 				if (Share > Settings.MaxRangedShare + 0.0001f)
 				{
 					AddError(FString::Printf(TEXT("Seed %d round %d: %.0f%% ranged, above the 40%% cap"), 6100 + Seed, Round, Share * 100.f));
 				}
 
-				// The old budget (5 + 2.5 x round), bought the same way from the same round stream.
-				FRandomStream Stream = UGSRunRandom::MakeRoundStream(GetPC(), Round);
-				TArray<UGSEnemyData*> Old;
-				UGSWaveDirector::PurchaseWaveFromStream(Stream, Settings.EnemyPool, 5.f + 2.5f * Round, Round, Settings.MaxGeneratedEnemies, Old, nullptr, Settings.MaxRangedShare);
-				TestTrue(*FString::Printf(TEXT("Seed %d round %d: bigger than before (%d vs %d)"), 6100 + Seed, Round, Wave.Num(), Old.Num()), Wave.Num() > Old.Num());
-
-				// Highest alive at once if nothing dies while the round arrives: its wave plus the RollOverRemaining left from
-				// the round before, capped by the alive cap (30 before, 100 now).
+				// The old wave of this round (rounds 1-5 were DT_Waves rows of 4 / 6 / 8 / 12 / 16 enemies).
+				const int32 TableSizes[] = { 4, 6, 8, 12, 16 };
+				int32 OldSize = 0;
+				if (Round <= 5)
+				{
+					OldSize = TableSizes[Round - 1];
+				}
+				else
+				{
+					FRandomStream Stream = UGSRunRandom::MakeRoundStream(GetPC(), Round);
+					TArray<UGSEnemyData*> Old;
+					UGSWaveDirector::PurchaseWaveFromStream(Stream, OldPool, 5.f + 5.f * Round, Round, Settings.MaxGeneratedEnemies, Old, nullptr, Settings.MaxRangedShare);
+					OldSize = Old.Num();
+				}
+				TestTrue(*FString::Printf(TEXT("Seed %d round %d: bigger than before (%d vs %d)"), 6100 + Seed, Round, Whole, OldSize), Whole > OldSize);
 				if (Seed == 1)
 				{
-					const int32 PeakBefore = FMath::Min(30, Old.Num() + RollOver);
-					const int32 PeakAfter = FMath::Min(Settings.MaxAliveEnemies, Wave.Num() + RollOver);
-					Table += FString::Printf(TEXT("\n  round %2d: before %2d enemies (budget %5.1f), up to %2d alive%s | after %3d enemies (budget %5.1f, %2.0f%% ranged), up to %3d alive%s"),
-						Round, Old.Num(), 5.f + 2.5f * Round, PeakBefore, PeakBefore == 30 ? TEXT(" (cap)") : TEXT("      "),
-						Wave.Num(), Budget, Share * 100.f, PeakAfter, PeakAfter == Settings.MaxAliveEnemies ? TEXT(" (cap)") : TEXT(""));
+					Table += FString::Printf(TEXT("\n  round %2d: before %3d enemies | after %4d light cops + %2d specials (budget %4.1f, %.1f%% ranged)"),
+						Round, OldSize, Cops.Num(), Specials.Num(), Budget, Share * 100.f);
 				}
 			}
 		}
-		AddInfo(TEXT("[wave] generated waves, seed 6101 (\"up to N alive\": nothing dies while the round arrives, plus the 3 left before it):") + Table);
+		AddInfo(TEXT("[wave] rounds, seed 6101, before (Prompt 60) and after (Prompt 61h):") + Table);
 	});
 	EndPIE();
 	return true;
@@ -15092,4 +15996,9515 @@ bool FGSEnemiesCorpseLimitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// ---------------------------------------------------------------------------
+// The Rusher (Prompt 61)
+// ---------------------------------------------------------------------------
+
+namespace GSRusherTests
+{
+	UGSEnemyData* Rusher() { return UGSDebugLibrary::FindEnemyData(TEXT("Rusher")); }
+
+	/** Prompt 61h: the Rusher the waves send in this test (a copy in a test pool: the rounds' own Rushers are light cops). */
+	TWeakObjectPtr<UGSEnemyData> GPackRusher;
+	UGSEnemyData* WaveRusher() { return GPackRusher.IsValid() ? GPackRusher.Get() : Rusher(); }
+
+	/** "6 BeatCop, 4 Rusher (1 pack), 3 PatrolOfficer" */
+	FString DescribeByType(const TArray<TObjectPtr<UGSEnemyData>>& Queue, const TArray<int32>& Sizes)
+	{
+		TMap<FString, int32> Counts;
+		TMap<FString, int32> Packs;
+		int32 Next = 0;
+		for (const int32 Size : Sizes)
+		{
+			const UGSEnemyData* Data = Queue.IsValidIndex(Next) ? Queue[Next].Get() : nullptr;
+			FString Name = GetNameSafe(Data);
+			Name.RemoveFromStart(TEXT("DA_Enemy_"));
+			Counts.FindOrAdd(Name) += Size;
+			if (Size > 1)
+			{
+				++Packs.FindOrAdd(Name);
+			}
+			Next += Size;
+		}
+		FString Out;
+		for (const TCHAR* Type : { TEXT("BeatCop"), TEXT("Rusher"), TEXT("PatrolOfficer") })
+		{
+			const int32 Count = Counts.FindRef(Type);
+			if (Count > 0)
+			{
+				Out += FString::Printf(TEXT("%s%d %s%s"), Out.IsEmpty() ? TEXT("") : TEXT(", "), Count, Type,
+					Packs.Contains(Type) ? *FString::Printf(TEXT(" (%d pack%s)"), Packs[Type], Packs[Type] > 1 ? TEXT("s") : TEXT("")) : TEXT(""));
+			}
+		}
+		return Out;
+	}
+
+	/** A Rusher standing still at Location (no AI), facing the player. */
+	AGSEnemyCharacter* SpawnStillRusher(const FVector& Location)
+	{
+		const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Rusher(), Location - FVector(0.f, 0.f, HalfHeight + 2.f),
+			GetPlayer()->GetActorLocation());
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Rusher test"));
+			}
+			AIC->StopMovement();
+		}
+		return Enemy;
+	}
+
+	bool IsMeleeActive(const AGSEnemyCharacter* Enemy)
+	{
+		const UAbilitySystemComponent* ASC = Enemy ? Enemy->GetAbilitySystemComponent() : nullptr;
+		if (!ASC)
+		{
+			return false;
+		}
+		for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+		{
+			if (Spec.IsActive() && Spec.Ability && Spec.Ability->GetAssetTags().HasTag(GSGameplayTags::Ability_Attack_Melee))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool Swing(AGSEnemyCharacter* Enemy)
+	{
+		return Enemy && Enemy->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Melee));
+	}
+
+	int32 CountRushersAliveOrPending()
+	{
+		return GetGameMode()->GetWaveDirector()->GetAliveOfType(WaveRusher());
+	}
+
+	struct FState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		float Health = 0.f;
+		double SwingAt = 0.0;
+		double HitAt = -1.0;
+		bool bGlowed = false;
+		int32 BlockedBefore = 0;
+		// Pack spawn
+		bool bPackSeen = false;
+		int32 PackPending = 0;
+		float PackSpreadMax = 0.f;
+		bool bSameSpawnTime = true;
+		// Caps
+		bool bCapBroken = false;
+		bool bCutShort = false;
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> RushersSeen;
+		bool bTypeCapBroken = false;
+		int32 MostRushers = 0;
+		// Damage report
+		double ReportStart = 0.0;
+		float ReportHealth = 0.f;
+		int32 ProfileCash = 0;
+		int32 TotalXP = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesRusherTest, "BanditBaller.Enemies.Rusher", GSTests::TestFlags)
+bool FGSEnemiesRusherTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRusherTests;
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+	// --- Data, packs in the waves, rounds 4 and 5 ---
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const UGSEnemyData* Data = Rusher();
+		const UGSEnemyData* Beat = UGSDebugLibrary::FindEnemyData(TEXT("BeatCop"));
+		const UGSEnemyData* Patrol = UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"));
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_Enemy_Rusher"), Data) || !Beat || !Patrol)
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		TestEqual(TEXT("Display name (the Runner since Prompt 66e)"), Data->DisplayName.ToString(), FString(TEXT("Runner")));
+		TestEqual(TEXT("30 health"), Data->MaxHealth, 30.f);
+		TestEqual(TEXT("780 cm/s"), Data->MoveSpeed, 780.f);
+		TestEqual(TEXT("±10% speed"), Data->MoveSpeedVariance, 0.1f, 0.0001f);
+		TestEqual(TEXT("MinRound 4"), Data->MinRound, 4);
+		TestEqual(TEXT("$5"), Data->CashValue, 5);
+		TestEqual(TEXT("5 XP"), Data->XPValue, 5);
+		TestEqual(TEXT("0.5 budget each"), Data->SpawnCost, 0.5f);
+		TestEqual(TEXT("Packs of 4..."), Data->PackMin, 4);
+		TestEqual(TEXT("...to 6"), Data->PackMax, 6);
+		TestEqual(TEXT("Hit: 5 damage"), Data->AttackDamage, 5.f);
+		TestEqual(TEXT("Hit: 0.25 s wind-up"), Data->AttackWindUp, 0.25f, 0.0001f);
+		TestEqual(TEXT("Hit: 0.4 s recovery"), Data->AttackRecovery, 0.4f, 0.0001f);
+		TestFalse(TEXT("Not ranged"), Data->bRanged);
+		TestTrue(TEXT("The Beat Cop's melee AI and ability"), Data->StateTree == Beat->StateTree && Data->AbilitySet == Beat->AbilitySet);
+		TestTrue(TEXT("SK_LowPolyBody with the same animations"), Data->Mesh == Beat->Mesh && Data->AnimClass == Beat->AnimClass);
+		TestTrue(TEXT("Lean: the body is narrower, not taller"), Data->MeshScale.X < 1.f && Data->MeshScale.Y < 1.f && FMath::IsNearlyEqual(Data->MeshScale.Z, 1.f));
+		TestTrue(TEXT("Its own top (not the Beat Cop's or the Patrol Officer's)"),
+			Data->SlotMaterials.FindRef(FName("Top")) && Data->SlotMaterials.FindRef(FName("Top")) != Beat->SlotMaterials.FindRef(FName("Top"))
+			&& Data->SlotMaterials.FindRef(FName("Top")) != Patrol->SlotMaterials.FindRef(FName("Top")));
+		TSet<FString> Props;
+		for (const FGSMeshAttachment& Prop : Data->MeshAttachments)
+		{
+			Props.Add(GetNameSafe(Prop.Mesh));
+		}
+		TestTrue(TEXT("Props: the vest and the headband"), Props.Contains(TEXT("SM_RusherVest")) && Props.Contains(TEXT("SM_RusherHeadband")));
+		TestFalse(TEXT("No cap"), Props.Contains(TEXT("SM_PoliceCap")));
+		TestTrue(TEXT("Prompt 60 switches on"), Data->bMeshCollisionOnlyWhenDead && Data->bSkipPoseWhenOffScreen && Data->bAnimUpdateRateOptimizations && Data->bNoCapsuleOverlapEvents);
+		const UGSWaveSettings& Settings = GameMode->GetWaveDirector()->GetSettings();
+		// Prompt 61h: the rounds' Rushers are light cops; the full Rusher is kept (by its asset name) but in no pool.
+		TestFalse(TEXT("Not in the DA_WaveSettings pool (the rounds' Rushers are light cops)"), Settings.EnemyPool.Contains(Data));
+		AddInfo(FString::Printf(TEXT("[rusher] MaxAliveOfType %d (0 = no limit)"), Data->MaxAliveOfType));
+
+		// The pack purchase (any type can have packs), on the old pool and budgets (5 + 5 x round): no Rushers before round 4;
+		// from round 4, Rushers only in packs of 4-6 (10 seeds x rounds 4-30).
+		TArray<TObjectPtr<UGSEnemyData>> OldPool;
+		OldPool.Add(const_cast<UGSEnemyData*>(Beat));
+		OldPool.Add(const_cast<UGSEnemyData*>(Data));
+		OldPool.Add(const_cast<UGSEnemyData*>(Patrol));
+		for (int32 Round = 1; Round <= 3; ++Round)
+		{
+			FRandomStream Stream(Round);
+			TArray<UGSEnemyData*> Wave;
+			UGSWaveDirector::PurchaseWaveFromStream(Stream, OldPool, 100.f, Round, 200, Wave);
+			TestFalse(*FString::Printf(TEXT("Round %d: no Rushers in a purchase"), Round), Wave.Contains(Data));
+		}
+		TSet<int32> SizesSeen;
+		int32 Packs = 0;
+		int32 WavesWithPacks = 0;
+		for (int32 Seed = 1; Seed <= 10; ++Seed)
+		{
+			for (int32 Round = 4; Round <= 30; ++Round)
+			{
+				FRandomStream Stream(Seed * 1000 + Round);
+				TArray<UGSEnemyData*> Wave;
+				TArray<int32> Sizes;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, OldPool, 5.f + 5.f * Round, Round, Settings.MaxGeneratedEnemies, Wave, nullptr,
+					Settings.MaxRangedShare, &Sizes);
+				int32 Next = 0;
+				bool bAny = false;
+				for (const int32 Size : Sizes)
+				{
+					if (Wave[Next] == Data)
+					{
+						bAny = true;
+						++Packs;
+						SizesSeen.Add(Size);
+						if (Size < 4 || Size > 6)
+						{
+							AddError(FString::Printf(TEXT("Round %d: a Rusher pack of %d"), Round, Size));
+						}
+						for (int32 Index = Next; Index < Next + Size; ++Index)
+						{
+							if (Wave[Index] != Data)
+							{
+								AddError(TEXT("A pack mixes types"));
+							}
+						}
+					}
+					else if (Size != 1)
+					{
+						AddError(TEXT("A non-pack type bought more than one at a time"));
+					}
+					Next += Size;
+				}
+				TestEqual(TEXT("Arrivals add up to the wave"), Next, Wave.Num());
+				WavesWithPacks += bAny ? 1 : 0;
+			}
+		}
+		TestTrue(TEXT("Packs of 4, 5 and 6 all come up"), SizesSeen.Contains(4) && SizesSeen.Contains(5) && SizesSeen.Contains(6));
+		TestTrue(*FString::Printf(TEXT("Most purchases have a pack (%d of 270)"), WavesWithPacks), WavesWithPacks > 200);
+		AddInfo(FString::Printf(TEXT("[rusher] purchases, rounds 4-30, 10 seeds: %d packs in %d of 270 waves"), Packs, WavesWithPacks));
+
+		// The rounds (Prompt 61h; was "DT_Waves rounds 4 and 5 hold a pack"): no round has a full Rusher, and light Rushers
+		// come from round 4.
+		UGSWaveDirector* Director = GameMode->GetWaveDirector();
+		const UGSCrowdSettings* Crowd = GameMode->GetCrowdSettings();
+		const int32 LightRusher = Crowd ? Crowd->FindType(TEXT("Rusher")) : INDEX_NONE;
+		TestTrue(TEXT("The crowd has a Rusher type"), LightRusher != INDEX_NONE);
+		for (int32 Round = 1; Round <= 30; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Queue;
+			TArray<uint8> Cops;
+			Director->BuildRoundWave(Round, Queue, nullptr, nullptr, &Cops);
+			TestFalse(*FString::Printf(TEXT("Round %d: no full Rusher"), Round), Queue.Contains(Data));
+			const bool bLight = Cops.Contains(static_cast<uint8>(LightRusher));
+			TestEqual(*FString::Printf(TEXT("Round %d: light Rushers %s"), Round, Round >= 4 ? TEXT("from round 4") : TEXT("not before round 4")), bLight, Round >= 4);
+		}
+
+		// The report: enemies by type in rounds 1-10 for three seeds.
+		FString Table;
+		for (const int32 Seed : { 6101, 6102, 6103 })
+		{
+			GameMode->RestartRunWithSeed(Seed);
+			Table += FString::Printf(TEXT("\n  seed %d:"), Seed);
+			for (int32 Round = 1; Round <= 10; ++Round)
+			{
+				TArray<TObjectPtr<UGSEnemyData>> Queue;
+				TArray<int32> Sizes;
+				TArray<uint8> Cops;
+				Director->BuildRoundWave(Round, Queue, nullptr, &Sizes, &Cops);
+				int32 LightRushers = 0;
+				for (const uint8 Type : Cops)
+				{
+					LightRushers += Type == LightRusher ? 1 : 0;
+				}
+				Table += FString::Printf(TEXT("\n    round %2d: %4d light cops (%d Beat Cops, %d Rushers), specials: %s"), Round, Cops.Num(), Cops.Num() - LightRushers,
+					LightRushers, Queue.IsEmpty() ? TEXT("none") : *DescribeByType(Queue, Sizes));
+			}
+		}
+		AddInfo(TEXT("[rusher] enemies by type:") + Table);
+		GameMode->SetRoundTimerPaused(true);
+	});
+
+	// --- One full Rusher: gs.Spawn by its asset name, its stats in play, its capsule ---
+	Step([this]()
+	{
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// Prompt 61h: "gs.Spawn Runner" (its on-screen name since Prompt 66e) spawns light Rushers; the full one comes by its asset name.
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const int32 LightRusher = GetGameMode()->GetCrowdSettings() ? GetGameMode()->GetCrowdSettings()->FindType(TEXT("Rusher")) : INDEX_NONE;
+		const int32 LightBefore = Crowd ? Crowd->GetNumCopsOfType(LightRusher) : 0;
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("Runner"), TEXT("3") });
+		TestEqual(TEXT("gs.Spawn Runner 3: three light Rushers"), Crowd ? Crowd->GetNumCopsOfType(LightRusher) - LightBefore : -1, 3);
+		TestEqual(TEXT("gs.Spawn Runner 3: no full enemy"), CountLivingEnemies(), 0);
+		if (Crowd)
+		{
+			Crowd->RemoveCopsOfRound(0);
+		}
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("DA_Enemy_Rusher"), TEXT("3") });
+		int32 Found = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			if (It->GetEnemyData() != Rusher())
+			{
+				continue;
+			}
+			++Found;
+			const float Speed = It->GetCharacterMovement()->MaxWalkSpeed;
+			TestTrue(*FString::Printf(TEXT("Speed %.0f within 780 ±10%%"), Speed), Speed >= 702.f - 0.5f && Speed <= 858.f + 0.5f);
+			TestEqual(TEXT("30 health"), GetHealth(It->GetAbilitySystemComponent()), 30.f, 0.01f);
+			TestTrue(TEXT("The lean body"), It->GetMesh()->GetRelativeScale3D().Equals(Rusher()->MeshScale));
+			TestEqual(TEXT("Two props attached"), It->GetMeshAttachmentComponents().Num(), 2);
+			// The capsule takes the hits (Prompt 60): the same capsule as the Beat Cop's, around a narrower body.
+			TestEqual(TEXT("The Beat Cop's capsule"), It->GetCapsuleComponent()->GetScaledCapsuleRadius(),
+				GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleRadius(), 0.01f);
+			TestFalse(TEXT("No body-mesh collision while alive"), It->GetMesh()->IsCollisionEnabled());
+		}
+		TestEqual(TEXT("gs.Spawn DA_Enemy_Rusher 3 spawns three full Rushers"), Found, 3);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- Its hit: 5, after a 0.25 s wind-up that glows ---
+	Step([this, S]()
+	{
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		GSEnemyShotTests::SetPlayerHealth(GetMaxHealth(GetPlayerASC()));
+		const FVector Player = GetPlayer()->GetActorLocation();
+		S->Cop = SpawnStillRusher(Player + GetPlayer()->GetActorForwardVector() * 120.f);
+		S->Health = GetHealth(GetPlayerASC());
+		S->SwingAt = GetPIEWorld()->GetTimeSeconds();
+		TestTrue(TEXT("The Rusher swings"), Swing(S->Cop.Get()));
+		S->bGlowed = S->Cop.IsValid() && S->Cop->IsTelegraphing();
+	});
+	WaitUntil(this, TEXT("the Rusher's hit"), [S]()
+	{
+		if (S->HitAt < 0.0 && GetHealth(GetPlayerASC()) < S->Health - 0.01f)
+		{
+			S->HitAt = GetPIEWorld()->GetTimeSeconds();
+		}
+		return S->HitAt >= 0.0 && !IsMeleeActive(S->Cop.Get());
+	}, 5.0);
+	Step([this, S]()
+	{
+		TestTrue(TEXT("Its wind-up glows"), S->bGlowed);
+		TestEqual(TEXT("The hit does 5"), S->Health - GetHealth(GetPlayerASC()), 5.f, 0.01f);
+		const double WindUp = S->HitAt - S->SwingAt;
+		TestTrue(*FString::Printf(TEXT("It lands after the 0.25 s wind-up (%.3f s)"), WindUp), WindUp >= 0.24 && WindUp <= 0.4);
+
+		// Dash invulnerability first: no damage, nothing used.
+		S->Health = GetHealth(GetPlayerASC());
+		GetPlayerASC()->AddLooseGameplayTag(GSGameplayTags::State_Invulnerable);
+		TestTrue(TEXT("I-frames: it swings"), Swing(S->Cop.Get()));
+	});
+	WaitUntil(this, TEXT("the swing on i-frames"), [S]() { return !IsMeleeActive(S->Cop.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("I-frames: no damage"), GetHealth(GetPlayerASC()), S->Health, 0.01f);
+		GetPlayerASC()->RemoveLooseGameplayTag(GSGameplayTags::State_Invulnerable);
+
+		// A Floating Shield takes it.
+		GrantItemTimes(TEXT("FloatingShield"));
+		GetPlayerShields()->ResetShields();
+		S->BlockedBefore = GetPlayerShields()->GetHitsBlocked();
+		TestTrue(TEXT("Shield: it swings"), Swing(S->Cop.Get()));
+	});
+	WaitUntil(this, TEXT("the swing on a shield"), [S]() { return !IsMeleeActive(S->Cop.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Shield: blocked"), GetPlayerShields()->GetHitsBlocked() - S->BlockedBefore, 1);
+		TestEqual(TEXT("Shield: no damage"), GetHealth(GetPlayerASC()), S->Health, 0.01f);
+
+		// Second Wind saves a killing hit.
+		GrantItemTimes(TEXT("SecondWind"), 1, EGSUpgradeRarity::Legendary);
+		GSEnemyShotTests::SetPlayerHealth(3.f);
+		TestTrue(TEXT("Second Wind: it swings"), Swing(S->Cop.Get()));
+	});
+	WaitUntil(this, TEXT("the killing swing"), [S]() { return !IsMeleeActive(S->Cop.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Second Wind: the player survived"), GetPlayer()->GetHealthComponent()->IsDead());
+		TestEqual(TEXT("Second Wind: back at 30%"), GetHealth(GetPlayerASC()), FMath::RoundToFloat(GetMaxHealth(GetPlayerASC()) * 0.3f), 0.01f);
+
+		// Its kill pays like any enemy's: $5 and a 5 XP orb (combo x1, no health orb).
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		S->ProfileCash = GetPlayerCash();
+		S->TotalXP = GetPlayerTotalXP();
+		if (UGSComboComponent* Combo = GetPC()->GetPlayerState<AGSPlayerState>()->GetComboComponent())
+		{
+			Combo->EndCombo(EGSComboEndReason::Reset);
+		}
+		ApplyDamage(S->Cop->GetAbilitySystemComponent(), 1000.f, GetPlayerASC());
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("its drops collected"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 10.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("A kill pays $5"), GetPlayerCash() - S->ProfileCash, 5);
+		TestEqual(TEXT("A kill drops 5 XP"), GetPlayerTotalXP() - S->TotalXP, 5);
+		GetPlayerShields()->ResetShields();
+		RemoveAllEnemies(GetPIEWorld());
+
+		// A pack from the wave director (Prompt 61h: the rounds send no full Rushers, so this runs on a test pool: a copy of
+		// the full Rusher in packs of exactly 6, the only special; round 4's budget of 4 buys one pack, round 5's one too).
+		SpeedUpWorld(4.f);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		UGSEnemyData* PackRusher = DuplicateObject<UGSEnemyData>(Rusher(), GetTransientPackage());
+		PackRusher->PackMin = 6;
+		PackRusher->PackMax = 6;
+		// Prompt 64b: the per-type share counts the specials only, and this pack is the only special, so the copy has none
+		// (the share itself: Round.TypeShareCap).
+		PackRusher->MaxWaveShare = 0.f;
+		GPackRusher = PackRusher;
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { PackRusher };
+		Director->SetWaveSettingsOverride(Pool);
+		// No roll-over (each round alone) and a 3 s spawn window: test timers on this test's settings copy.
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(4);
+		GetGameMode()->AdvancePhase(); // Combat: round 4
+	});
+	WaitUntil(this, TEXT("round 4's Rusher pack"), [S]()
+	{
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		TArray<const FGSPendingSpawn*> Pack;
+		for (const FGSPendingSpawn& Pending : Director->GetPendingSpawns())
+		{
+			if (Pending.EnemyData == WaveRusher())
+			{
+				Pack.Add(&Pending);
+			}
+		}
+		if (Pack.Num() > 0 && !S->bPackSeen)
+		{
+			S->bPackSeen = true;
+			S->PackPending = Pack.Num();
+			for (const FGSPendingSpawn* A : Pack)
+			{
+				S->bSameSpawnTime &= FMath::IsNearlyEqual(A->SpawnAt, Pack[0]->SpawnAt);
+				for (const FGSPendingSpawn* B : Pack)
+				{
+					S->PackSpreadMax = FMath::Max(S->PackSpreadMax, static_cast<float>(FVector::Dist2D(A->Location, B->Location)));
+				}
+			}
+		}
+		return S->bPackSeen;
+	}, 20.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("The pack of 6 telegraphs together"), S->PackPending, 6);
+		TestTrue(TEXT("All at the same moment (one arrival)"), S->bSameSpawnTime);
+		TestTrue(*FString::Printf(TEXT("Within a few metres of each other (%.0f cm apart at most)"), S->PackSpreadMax), S->PackSpreadMax > 50.f && S->PackSpreadMax <= 400.f);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// Packs respect the alive cap: round 5 (a pack of 6) under a cap of 3; the rest follows when there is room.
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(3);
+		GetGameMode()->SetRound(5);
+		GetGameMode()->AdvancePhase();
+	});
+	WaitUntil(this, TEXT("round 5's six Rushers under a cap of 3"), [S]()
+	{
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		S->bCapBroken |= Director->GetAlive() + Director->GetPending() > Director->GetMaxAlive();
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			if (It->GetEnemyData() == WaveRusher() && It->GetWaveRound() == 5)
+			{
+				S->RushersSeen.Add(*It);
+			}
+		}
+		// A pack cut short: fewer Rushers telegraphing than the pack while its rest still waits.
+		int32 PendingRushers = 0;
+		for (const FGSPendingSpawn& Pending : Director->GetPendingSpawns())
+		{
+			PendingRushers += Pending.EnemyData == WaveRusher() ? 1 : 0;
+		}
+		if (const FGSRoundWave* Wave5 = Director->FindRoundWave(5))
+		{
+			S->bCutShort |= PendingRushers > 0 && PendingRushers < 6 && Wave5->Queue.Contains(WaveRusher());
+		}
+		// Make room once things have spawned.
+		if (Director->GetAlive() >= Director->GetMaxAlive())
+		{
+			KillAllEnemiesAsPlayer();
+		}
+		return S->RushersSeen.Num() >= 6;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Alive + telegraphing never above the cap of 3"), S->bCapBroken);
+		TestTrue(TEXT("The pack was cut short by the cap"), S->bCutShort);
+		TestEqual(TEXT("...and its rest followed: all 6 Rushers came"), S->RushersSeen.Num(), 6);
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Wave.MaxAlive"))->Set(0);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// The per-type limit (MaxAliveOfType): 3 on the test pool's Rusher, round 4's pack of 6.
+		WaveRusher()->MaxAliveOfType = 3;
+		S->RushersSeen.Reset();
+		GetGameMode()->SetRound(4);
+		GetGameMode()->AdvancePhase();
+		// Prompt 64b: a round buys no more of a type than its alive limit (and a pack of 4 doesn't fit under 3), so four
+		// Rushers go in round 4's line by hand for the limit to hold back.
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		for (int32 i = 0; i < 4; ++i)
+		{
+			TestTrue(TEXT("A Rusher is put in round 4's line"), Director->AddToQueueBackForTest(4, WaveRusher()));
+		}
+	});
+	WaitUntil(this, TEXT("round 4's Rushers under a limit of 3"), [S]()
+	{
+		const int32 Rushers = CountRushersAliveOrPending();
+		S->MostRushers = FMath::Max(S->MostRushers, Rushers);
+		S->bTypeCapBroken |= Rushers > 3;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == WaveRusher() && It->GetWaveRound() == 4 && Health && !Health->IsDead())
+			{
+				S->RushersSeen.Add(*It);
+				// Kill a Rusher only once three have come, so the fourth has to wait for room.
+				if (S->RushersSeen.Num() >= 3 && S->MostRushers >= 3)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+		}
+		return S->RushersSeen.Num() >= 4;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Never more than 3 Rushers alive or telegraphing"), S->bTypeCapBroken);
+		TestEqual(TEXT("The limit was reached"), S->MostRushers, 3);
+		TestEqual(TEXT("The fourth came once there was room"), S->RushersSeen.Num(), 4);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetGameMode()->GetWaveDirector()->SetWaveSettingsOverride(nullptr);
+		GPackRusher.Reset();
+		RemoveAllEnemies(GetPIEWorld());
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetRound(1); // round 1's countdown, held: the Rushers below get round 1's multipliers
+
+		// The report: a pack of 5 on a player who stands still, 10 s (round 1's multipliers, the real AI).
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 100000.f);
+		GSEnemyShotTests::SetPlayerHealth(100000.f);
+		const FVector Player = GetPlayer()->GetActorLocation();
+		const float HalfHeight = GetDefault<AGSEnemyCharacter>()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		for (int32 Index = 0; Index < 5; ++Index)
+		{
+			const float Angle = 2.f * PI * Index / 5.f;
+			AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Rusher(), Player + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * 600.f - FVector(0.f, 0.f, HalfHeight + 2.f), Player);
+		}
+		S->ReportStart = GetPIEWorld()->GetTimeSeconds();
+		S->ReportHealth = GetHealth(GetPlayerASC());
+	});
+	WaitWorldSeconds(this, 10.0);
+	Step([this, S]()
+	{
+		const float Taken = S->ReportHealth - GetHealth(GetPlayerASC());
+		AddInfo(FString::Printf(TEXT("[rusher] a pack of 5, starting 6 m away, on a player who stands still: %.0f damage in %.1f s (%.0f hits of 5)"),
+			Taken, GetPIEWorld()->GetTimeSeconds() - S->ReportStart, Taken / 5.f));
+		TestTrue(TEXT("The pack hurt the player"), Taken > 0.f);
+		RemoveAllEnemies(GetPIEWorld());
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Camera presets, the aim view, camera collision, shots from every preset and tilt-shift (Prompt 61b)
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	void SetCameraCVar(const TCHAR* Name, float Value)
+	{
+		if (IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(Name))
+		{
+			Var->Set(*FString::SanitizeFloat(Value), ECVF_SetByConsole);
+		}
+	}
+
+	void ResetCameraCVars()
+	{
+		SetCameraCVar(TEXT("gs.Camera.Preset"), -1.f);
+		SetCameraCVar(TEXT("gs.Camera.AimArm"), 0.f);
+		SetCameraCVar(TEXT("gs.Camera.AimFOV"), 0.f);
+		SetCameraCVar(TEXT("gs.Camera.TiltShift"), 0.f);
+	}
+
+	/** What each preset must give (the prompt's numbers). */
+	struct FCameraPresetExpect
+	{
+		float Arm;
+		float Pivot;
+		float AimArm;
+		float AimFOV;
+		float AimPivot;
+	};
+	const FCameraPresetExpect CameraPresetExpect[4] = {
+		{ 350.f, 0.f, 180.f, 65.f, 0.f },
+		{ 525.f, 50.f, 300.f, 80.f, 25.f },
+		{ 700.f, 100.f, 300.f, 80.f, 50.f },
+		{ 875.f, 150.f, 300.f, 80.f, 75.f },
+	};
+
+	/** Put the player on a clear lane of the ring road facing along it: the camera behind is clear, targets go ahead. */
+	bool PlaceCameraTestPlayer(FVector& OutLocation, FVector& OutDir)
+	{
+		FVector Start, Dir;
+		if (!FindClearLane(4800.f, Start, Dir))
+		{
+			return false;
+		}
+		OutLocation = Start + Dir * 1300.f;
+		OutDir = Dir;
+		GetPlayer()->TeleportTo(OutLocation, Dir.Rotation());
+		GetPC()->SetControlRotation(Dir.Rotation());
+		return true;
+	}
+
+	/** Where the camera should be with no collision: pivot - forward x arm + rotated shoulder offset. */
+	FVector GetUnblockedCameraLocation(float Arm)
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const FRotator Rotation = GetPC()->GetControlRotation();
+		return Player->GetCameraPivotLocation() - Rotation.Vector() * Arm + FRotationMatrix(Rotation).TransformVector(Player->GetCameraBoom()->SocketOffset);
+	}
+
+	FVector GetViewLocation()
+	{
+		return GetPC()->PlayerCameraManager->GetCameraLocation();
+	}
+
+	/** A wall facing Dir (its front face Distance behind the player, wide and tall). */
+	AStaticMeshActor* SpawnWallBehindPlayer(const FVector& PlayerLocation, const FVector& Dir, float Distance)
+	{
+		const bool bAlongY = FMath::Abs(Dir.Y) > FMath::Abs(Dir.X);
+		const FVector Scale = bAlongY ? FVector(10.f, 0.4f, 10.f) : FVector(0.4f, 10.f, 10.f);
+		const FVector Center = FVector(PlayerLocation.X, PlayerLocation.Y, 400.f) - Dir * (Distance + 20.f);
+		return SpawnTestWall(Center, Scale);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCameraPresetsTest, "BanditBaller.Camera.Presets", GSTests::TestFlags)
+bool FGSCameraPresetsTest::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		bool bPlaced = false;
+		// Aim blend watch
+		double StartTime = 0.0;
+		double LastTime = 0.0;
+		float LastArm = 0.f;
+		float LastFOV = 0.f;
+		int32 Frames = 0;
+		bool bMonotonic = true;
+		bool bWithinBlend = true;
+		// Collision watch
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		float FullDistance = 0.f;
+		float LastDistance = 0.f;
+		float MaxOutStepOverAllowed = 0.f;
+		float FirstFrameDistance = -1.f;
+		float MaxDrop = 0.f;
+		float WorstWallGap = 1e9f;
+		float WallFace = 0.f;
+		// Narrow spots
+		TArray<FVector> Spots;
+		int32 SpotIndex = -1;
+		bool bInsideGeometry = false;
+		float MaxSpotOutStepOverAllowed = 0.f;
+		float MaxSpotPullIn = 0.f;
+		int32 SpotFramesPushedIn = 0;
+		int32 SpotFrames = 0;
+		int32 SpotBigPullIns = 0;
+		// Hub walk (Prompt 61e)
+		TArray<FVector> Waypoints;
+		int32 WaypointIndex = 0;
+		float BestDistance = 1e9f;
+		double LastProgressTime = 0.0;
+		int32 WalkSkipped = 0;
+		float Walked = 0.f;
+		FVector LastWalkLocation = FVector::ZeroVector;
+		float WorstWalkStepOver = 0.f;
+		FString WorstWalkStepWhere;
+		bool bLastBoomFixed = false;
+		float TownLoop = 0.f;
+		FString WorstPullInWhere;
+		double LastPollTime = 0.0;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// Walk (movement input, so walls and stalls really block) through S->Waypoints in preset 3, the camera turning at
+	// most 180 deg/s to face the way the player walks; every frame checked against the boom's own camera-lagged origin
+	// (worked back from its unfixed camera position: while walking the lag moves the camera relative to the pivot, and
+	// that isn't collision). Never inside geometry; logs the frames pushed in, the one-frame pull-ins and steps out.
+	auto AddWalk = [this, S](const TCHAR* Where)
+	{
+		const FString Label = Where;
+		Step([S]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), 3.f);
+			GetPlayer()->TeleportTo(S->Waypoints[0], FRotator::ZeroRotator);
+			GetPC()->SetControlRotation(FRotator(-15.f, (S->Waypoints[1] - S->Waypoints[0]).Rotation().Yaw, 0.f));
+			S->WaypointIndex = 1;
+			S->BestDistance = 1e9f;
+			S->WalkSkipped = 0;
+			S->Walked = 0.f;
+			S->LastWalkLocation = S->Waypoints[0];
+			S->bInsideGeometry = false;
+			S->MaxSpotOutStepOverAllowed = 0.f;
+			S->MaxSpotPullIn = 0.f;
+			S->SpotFramesPushedIn = 0;
+			S->SpotFrames = 0;
+			S->SpotBigPullIns = 0;
+			S->LastDistance = -1.f;
+			S->WorstWalkStepOver = 0.f;
+			S->WorstWalkStepWhere = TEXT("nowhere");
+			S->WorstPullInWhere = TEXT("nowhere");
+			S->bLastBoomFixed = false;
+		});
+		WaitWorldSeconds(this, 1.0); // the camera lag settles after the teleport
+		Step([S]() { S->StartTime = S->LastProgressTime = GetPIEWorld()->GetTimeSeconds(); });
+		WaitUntil(this, TEXT("the walk"), [S]()
+		{
+			UWorld* World = GetPIEWorld();
+			AGSCharacter* Player = GetPlayer();
+			const double Now = World->GetTimeSeconds();
+			if (S->WaypointIndex >= S->Waypoints.Num())
+			{
+				return true;
+			}
+			FVector To = S->Waypoints[S->WaypointIndex] - Player->GetActorLocation();
+			To.Z = 0.f;
+			const float Dist = To.Size();
+			if (Dist < 80.f || Now - S->LastProgressTime > 2.0)
+			{
+				S->WalkSkipped += Dist < 80.f ? 0 : 1; // blocked: go on to the next point
+				++S->WaypointIndex;
+				S->BestDistance = 1e9f;
+				S->LastProgressTime = Now;
+				return false;
+			}
+			if (Dist < S->BestDistance - 50.f)
+			{
+				S->BestDistance = Dist;
+				S->LastProgressTime = Now;
+			}
+
+			// Measured before this frame's turn, with the camera where the boom put it this tick (the camera manager's view can lag a frame while the camera turns).
+			const USpringArmComponent* Boom = Player->GetCameraBoom();
+			const FRotator BoomRotation = Boom->GetTargetRotation();
+			const FVector LaggedOrigin = Boom->GetUnfixedCameraPosition() + BoomRotation.Vector() * Boom->TargetArmLength
+				- FRotationMatrix(BoomRotation).TransformVector(Boom->SocketOffset);
+			const FVector View = Player->GetFollowCamera()->GetComponentLocation(); // placed by the boom in the same tick
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraInside), false, Player);
+			S->bInsideGeometry |= World->OverlapAnyTestByChannel(View, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(4.f), Params);
+			const float Distance = FVector::Dist(View, LaggedOrigin);
+			const float Full = (FRotationMatrix(BoomRotation).TransformVector(Boom->SocketOffset) - BoomRotation.Vector() * 875.f).Size();
+			if (S->LastDistance >= 0.f)
+			{
+				const float Allowed = (Full - S->LastDistance) * FMath::Min(static_cast<float>(Now - S->LastPollTime) * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f); // game time since the last poll (it can span two ticks)
+				const float Over = (Distance - S->LastDistance) - Allowed;
+				if (Over > S->WorstWalkStepOver)
+				{
+					S->WorstWalkStepOver = Over;
+					S->WorstWalkStepWhere = FString::Printf(TEXT("at %s, %.0f -> %.0f cm, the boom's own probe %s"), *Player->GetActorLocation().ToCompactString(),
+						S->LastDistance, Distance, S->bLastBoomFixed ? TEXT("had snapped the frame before and let go") : TEXT("hadn't snapped"));
+				}
+				S->MaxSpotOutStepOverAllowed = FMath::Max(S->MaxSpotOutStepOverAllowed, Over);
+				if (S->LastDistance - Distance > S->MaxSpotPullIn)
+				{
+					S->MaxSpotPullIn = S->LastDistance - Distance;
+					S->WorstPullInWhere = Player->GetActorLocation().ToCompactString();
+				}
+				S->SpotBigPullIns += S->LastDistance - Distance > 50.f ? 1 : 0;
+			}
+			S->bLastBoomFixed = Boom->IsCollisionFixApplied();
+			S->SpotFramesPushedIn += Player->GetCameraCollisionFraction() < 0.99f ? 1 : 0;
+			++S->SpotFrames;
+			S->LastDistance = Distance;
+			S->LastPollTime = Now;
+
+			Player->AddMovementInput(To / Dist, 1.f);
+			const float Yaw = FMath::FixedTurn(GetPC()->GetControlRotation().Yaw, To.Rotation().Yaw, 180.f * World->GetDeltaSeconds());
+			GetPC()->SetControlRotation(FRotator(-15.f, Yaw, 0.f));
+			S->Walked += FVector::Dist2D(Player->GetActorLocation(), S->LastWalkLocation);
+			S->LastWalkLocation = Player->GetActorLocation();
+			return false;
+		}, 90.0);
+		Step([this, S, Label]()
+		{
+			AddInfo(FString::Printf(TEXT("[camera] %s (preset 3, %.0f m in %.1f s, %d point(s) blocked): pushed in on %d of %d frames, %d frame(s) pulled in over 50 cm (largest %.0f cm, at %s), largest step out beyond the ease %.1f cm"),
+				*Label, S->Walked / 100.f, GetPIEWorld()->GetTimeSeconds() - S->StartTime, S->WalkSkipped, S->SpotFramesPushedIn, S->SpotFrames, S->SpotBigPullIns,
+				S->MaxSpotPullIn, *S->WorstPullInWhere, S->MaxSpotOutStepOverAllowed));
+			TestFalse(FString::Printf(TEXT("%s: the camera never ends up inside geometry"), *Label), S->bInsideGeometry);
+			TestTrue(FString::Printf(TEXT("%s: the camera always eases back out (no pop)"), *Label), S->MaxSpotOutStepOverAllowed < 3.f);
+		});
+	};
+
+	// A full camera turn in 3 s (pitch -15) at each of S->Spots, every frame checked: never inside geometry, always
+	// eases back out; logs the frames pushed in and the one-frame pull-ins.
+	auto AddTurnSweep = [this, S](int32 SweepPreset, const TCHAR* Where)
+	{
+		const float SweepArm = CameraPresetExpect[SweepPreset].Arm;
+		const FString Label = Where;
+		Step([S, SweepPreset]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(SweepPreset));
+			S->SpotIndex = -1;
+			S->bInsideGeometry = false;
+			S->MaxSpotOutStepOverAllowed = 0.f;
+			S->MaxSpotPullIn = 0.f;
+			S->SpotFramesPushedIn = 0;
+			S->SpotFrames = 0;
+			S->SpotBigPullIns = 0;
+		});
+		WaitUntil(this, TEXT("the camera turns at the spots"), [S, SweepArm]()
+		{
+			UWorld* World = GetPIEWorld();
+			AGSCharacter* Player = GetPlayer();
+			const double Now = World->GetTimeSeconds();
+			if (S->SpotIndex < 0 || Now - S->StartTime >= 4.0)
+			{
+				if (++S->SpotIndex >= S->Spots.Num())
+				{
+					return true;
+				}
+				Player->TeleportTo(S->Spots[S->SpotIndex], FRotator::ZeroRotator);
+				S->StartTime = Now;
+				S->LastDistance = -1.f;
+				return false;
+			}
+			const float T = static_cast<float>(Now - S->StartTime);
+			if (T < 1.f)
+			{
+				GetPC()->SetControlRotation(FRotator(-15.f, 0.f, 0.f)); // the camera lag settles after the teleport
+				return false;
+			}
+			GetPC()->SetControlRotation(FRotator(-15.f, (T - 1.f) * 120.f, 0.f));
+			const FVector View = GetViewLocation();
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraInside), false, Player);
+			S->bInsideGeometry |= World->OverlapAnyTestByChannel(View, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(4.f), Params);
+			const float Distance = FVector::Dist(View, Player->GetCameraPivotLocation());
+			const float Full = FVector::Dist(GetUnblockedCameraLocation(SweepArm), Player->GetCameraPivotLocation());
+			if (S->LastDistance >= 0.f)
+			{
+				const float Allowed = (Full - S->LastDistance) * FMath::Min(static_cast<float>(Now - S->LastPollTime) * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f); // game time since the last poll (it can span two ticks)
+				S->MaxSpotOutStepOverAllowed = FMath::Max(S->MaxSpotOutStepOverAllowed, (Distance - S->LastDistance) - Allowed);
+				S->MaxSpotPullIn = FMath::Max(S->MaxSpotPullIn, S->LastDistance - Distance);
+				S->SpotBigPullIns += S->LastDistance - Distance > 50.f ? 1 : 0;
+			}
+			S->SpotFramesPushedIn += Player->GetCameraCollisionFraction() < 0.99f ? 1 : 0;
+			++S->SpotFrames;
+			S->LastDistance = Distance;
+			S->LastPollTime = Now;
+			return false;
+		}, 60.0);
+		Step([this, S, SweepPreset, Label]()
+		{
+			AddInfo(FString::Printf(TEXT("[camera] %s (%d spots, preset %d, a full turn each at 120 deg/s): pushed in on %d of %d frames, %d frame(s) pulled in over 50 cm (largest %.0f cm), largest step out beyond the ease %.1f cm"),
+				*Label, S->Spots.Num(), SweepPreset, S->SpotFramesPushedIn, S->SpotFrames, S->SpotBigPullIns, S->MaxSpotPullIn, S->MaxSpotOutStepOverAllowed));
+			if (SweepPreset == 3)
+			{
+				TestTrue(FString::Printf(TEXT("%s: the walls pushed the camera in on some frames"), *Label), S->SpotFramesPushedIn > 0);
+			}
+			TestFalse(FString::Printf(TEXT("%s, preset %d: the camera never ends up inside geometry"), *Label, SweepPreset), S->bInsideGeometry);
+			TestTrue(FString::Printf(TEXT("%s, preset %d: the camera always eases back out (no pop)"), *Label, SweepPreset), S->MaxSpotOutStepOverAllowed < 3.f);
+		});
+	};
+
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		ResetCameraCVars();
+		// Blends are checked frame by frame against the blend's own step (dt-aware), so game time x2 checks the same.
+		SpeedUpWorld(2.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// Prompt 79's full suite: since Prompt 72 an XP orb picked up on the way levels the player up and the pause stalls the
+		// game-time waits. This test doesn't check XP.
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+
+		const UGSMovementSettings* Settings = GetPlayer()->GetMovementSettings();
+		if (!TestNotNull(TEXT("Movement settings"), Settings))
+		{
+			return;
+		}
+		TestTrue(TEXT("Four camera presets in data"), Settings->GetNumCameraPresets() >= 4);
+		TestEqual(TEXT("The default preset is 3 (since Prompt 61e)"), Settings->DefaultCameraPreset, 3);
+		TestEqual(TEXT("gs.Camera.Preset defaults to -1 (the data's default)"), AGSCharacter::GetCameraPresetSetting(), -1);
+		TestEqual(TEXT("The preset in use is the data's default"), GetPlayer()->GetCameraPresetIndex(), 3);
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const FGSCameraPreset& Preset = Settings->GetCameraPreset(Index);
+			const FCameraPresetExpect& E = CameraPresetExpect[Index];
+			TestEqual(FString::Printf(TEXT("Preset %d: arm"), Index), Preset.ArmLength, E.Arm);
+			TestEqual(FString::Printf(TEXT("Preset %d: pivot height"), Index), Preset.PivotHeight, E.Pivot);
+			TestEqual(FString::Printf(TEXT("Preset %d: shoulder offset (0, 60, 60), as before"), Index), Preset.ShoulderOffset, FVector(0.f, 60.f, 60.f));
+			TestEqual(FString::Printf(TEXT("Preset %d: FOV 90"), Index), Preset.DefaultFOV, 90.f);
+			TestEqual(FString::Printf(TEXT("Preset %d: aim arm"), Index), Preset.AimArmLength, E.AimArm);
+			TestEqual(FString::Printf(TEXT("Preset %d: aim FOV"), Index), Preset.AimFOV, E.AimFOV);
+			TestEqual(FString::Printf(TEXT("Preset %d: aim pivot height"), Index), Preset.AimPivotHeight, E.AimPivot);
+			if (Index > 0)
+			{
+				TestTrue(FString::Printf(TEXT("Preset %d: the aim view is closer than preset 0's normal view"), Index), Preset.AimArmLength < CameraPresetExpect[0].Arm);
+				TestTrue(FString::Printf(TEXT("Preset %d: the aim view is wider than preset 0's aim view"), Index), Preset.AimFOV > CameraPresetExpect[0].AimFOV);
+				TestTrue(FString::Printf(TEXT("Preset %d: aim height between the preset's and preset 0's"), Index), Preset.AimPivotHeight > 0.f && Preset.AimPivotHeight < Preset.PivotHeight);
+			}
+		}
+		TestEqual(TEXT("Aim blend speed unchanged (12)"), Settings->AimInterpSpeed, 12.f);
+		S->bPlaced = PlaceCameraTestPlayer(S->PlayerLocation, S->Dir);
+		TestTrue(TEXT("A clear lane on the ring road"), S->bPlaced);
+	});
+	WaitWorldSeconds(this, 1.5); // the boom's camera lag catches up with the teleport
+	// The camera may have been pushed in by cover at the PlayerStart: wait until it has eased all the way out.
+	WaitUntil(this, TEXT("the camera to ease out to the full arm on the lane"), []() { return GetPlayer()->GetCameraCollisionFraction() >= 0.99999f; }, 15.0);
+
+	// Every preset: the boom it gives, the aim view, a smooth blend in and out.
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const FCameraPresetExpect E = CameraPresetExpect[Index];
+		Step([S, Index]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+			GetPC()->SetControlRotation(S->Dir.Rotation());
+		});
+		WaitWorldSeconds(this, 0.5);
+		Step([this, S, Index, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const USpringArmComponent* Boom = Player->GetCameraBoom();
+			TestEqual(FString::Printf(TEXT("Preset %d is in use"), Index), Player->GetCameraPresetIndex(), Index);
+			TestEqual(FString::Printf(TEXT("Preset %d: nothing pushes the camera in on the lane"), Index), Player->GetCameraCollisionFraction(), 1.f, 0.001f);
+			TestEqual(FString::Printf(TEXT("Preset %d: boom arm"), Index), Boom->TargetArmLength, E.Arm, 0.01f);
+			TestEqual(FString::Printf(TEXT("Preset %d: boom pivot height"), Index), static_cast<float>(Boom->TargetOffset.Z), E.Pivot, 0.01f);
+			TestEqual(FString::Printf(TEXT("Preset %d: shoulder offset"), Index), Boom->SocketOffset, FVector(0.f, 60.f, 60.f), 0.01f);
+			TestEqual(FString::Printf(TEXT("Preset %d: FOV"), Index), Player->GetFollowCamera()->FieldOfView, 90.f, 0.01f);
+			const float Gap = FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(E.Arm));
+			TestTrue(FString::Printf(TEXT("Preset %d: the camera sits arm %.0f behind, %.0f above the old pivot (%.1f cm off)"), Index, E.Arm, E.Pivot, Gap), Gap < 2.f);
+			const FVector ToPlayer = Player->GetActorLocation() - GetViewLocation();
+			const float Behind = FVector::DotProduct(ToPlayer, S->Dir);
+			AddInfo(FString::Printf(TEXT("[camera] preset %d: camera %.0f cm behind and %.0f cm above the player's center, looking %.1f deg down to it"),
+				Index, Behind, -ToPlayer.Z, FMath::RadiansToDegrees(FMath::Atan2(-ToPlayer.Z, Behind + KINDA_SMALL_NUMBER))));
+
+			S->StartTime = S->LastTime = GetPIEWorld()->GetTimeSeconds();
+			S->LastArm = Player->GetCameraArmLength();
+			S->LastFOV = Player->GetCameraFOV();
+			S->Frames = 0;
+			S->bMonotonic = true;
+			S->bWithinBlend = true;
+			GetPlayer()->SetAimingForDebug(true);
+		});
+		// Aim in: every frame the arm and FOV move toward the aim view, never further than the blend allows (no pop).
+		WaitUntil(this, TEXT("aim blend in"), [S, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const double Now = GetPIEWorld()->GetTimeSeconds();
+			if (Now > S->LastTime)
+			{
+				const float Alpha = FMath::Min(static_cast<float>(Now - S->LastTime) * 12.f, 1.f);
+				const float Arm = Player->GetCameraArmLength();
+				const float FOV = Player->GetCameraFOV();
+				S->bWithinBlend &= FMath::Abs(Arm - S->LastArm) <= FMath::Abs(E.AimArm - S->LastArm) * Alpha * 1.02f + 0.1f; // FInterpTo's last snap: under 1 mm
+				S->bWithinBlend &= FMath::Abs(FOV - S->LastFOV) <= FMath::Abs(E.AimFOV - S->LastFOV) * Alpha * 1.02f + 0.01f;
+				S->bMonotonic &= (Arm - S->LastArm) * (E.AimArm - E.Arm) >= -0.001f;
+				S->bMonotonic &= (FOV - S->LastFOV) * (E.AimFOV - 90.f) >= -0.001f;
+				S->LastArm = Arm;
+				S->LastFOV = FOV;
+				S->LastTime = Now;
+				++S->Frames;
+			}
+			return Now - S->StartTime >= 1.0;
+		});
+		Step([this, S, Index, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const USpringArmComponent* Boom = Player->GetCameraBoom();
+			TestTrue(FString::Printf(TEXT("Preset %d aim: blended over several frames (%d)"), Index, S->Frames), S->Frames >= 5);
+			TestTrue(FString::Printf(TEXT("Preset %d aim: the arm and FOV only move toward the aim view"), Index), S->bMonotonic);
+			TestTrue(FString::Printf(TEXT("Preset %d aim: no frame jumps further than the blend"), Index), S->bWithinBlend);
+			TestEqual(FString::Printf(TEXT("Preset %d aim: arm"), Index), Boom->TargetArmLength, E.AimArm, 0.1f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim: FOV"), Index), Player->GetFollowCamera()->FieldOfView, E.AimFOV, 0.05f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim: pivot height"), Index), static_cast<float>(Boom->TargetOffset.Z), E.AimPivot, 0.05f);
+			TestTrue(FString::Printf(TEXT("Preset %d aim: the camera is at the aim view"), Index), FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(E.AimArm)) < 2.f);
+			S->StartTime = S->LastTime = GetPIEWorld()->GetTimeSeconds();
+			S->LastArm = Player->GetCameraArmLength();
+			S->LastFOV = Player->GetCameraFOV();
+			S->Frames = 0;
+			S->bMonotonic = true;
+			S->bWithinBlend = true;
+			GetPlayer()->SetAimingForDebug(false);
+		});
+		WaitUntil(this, TEXT("aim blend out"), [S, E]()
+		{
+			const AGSCharacter* Player = GetPlayer();
+			const double Now = GetPIEWorld()->GetTimeSeconds();
+			if (Now > S->LastTime)
+			{
+				const float Alpha = FMath::Min(static_cast<float>(Now - S->LastTime) * 12.f, 1.f);
+				const float Arm = Player->GetCameraArmLength();
+				S->bWithinBlend &= FMath::Abs(Arm - S->LastArm) <= FMath::Abs(E.Arm - S->LastArm) * Alpha * 1.02f + 0.1f; // FInterpTo's last snap: under 1 mm
+				S->bMonotonic &= (Arm - S->LastArm) * (E.Arm - E.AimArm) >= -0.001f;
+				S->LastArm = Arm;
+				S->LastTime = Now;
+				++S->Frames;
+			}
+			return Now - S->StartTime >= 1.0;
+		});
+		Step([this, S, Index, E]()
+		{
+			const USpringArmComponent* Boom = GetPlayer()->GetCameraBoom();
+			TestTrue(FString::Printf(TEXT("Preset %d aim out: smooth and only toward the normal view"), Index), S->bMonotonic && S->bWithinBlend && S->Frames >= 5);
+			TestEqual(FString::Printf(TEXT("Preset %d aim out: arm back"), Index), Boom->TargetArmLength, E.Arm, 0.1f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim out: pivot back"), Index), static_cast<float>(Boom->TargetOffset.Z), E.Pivot, 0.05f);
+			TestEqual(FString::Printf(TEXT("Preset %d aim out: FOV back"), Index), GetPlayer()->GetFollowCamera()->FieldOfView, 90.f, 0.05f);
+		});
+	}
+
+	// gs.Camera.AimArm / AimFOV override the aim view (any preset); 0 = the preset's.
+	Step([S]()
+	{
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 2.f);
+		SetCameraCVar(TEXT("gs.Camera.AimArm"), 400.f);
+		SetCameraCVar(TEXT("gs.Camera.AimFOV"), 70.f);
+		GetPlayer()->SetAimingForDebug(true);
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("gs.Camera.AimArm 400"), GetPlayer()->GetCameraBoom()->TargetArmLength, 400.f, 0.1f);
+		TestEqual(TEXT("gs.Camera.AimFOV 70"), GetPlayer()->GetFollowCamera()->FieldOfView, 70.f, 0.05f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
+	});
+	WaitWorldSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("The override applies in preset 0 too"), GetPlayer()->GetCameraBoom()->TargetArmLength, 400.f, 0.1f);
+		SetCameraCVar(TEXT("gs.Camera.AimArm"), 0.f);
+		SetCameraCVar(TEXT("gs.Camera.AimFOV"), 0.f);
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Overrides at 0: preset 0's aim arm again"), GetPlayer()->GetCameraBoom()->TargetArmLength, 180.f, 0.1f);
+		TestEqual(TEXT("Overrides at 0: preset 0's aim FOV again"), GetPlayer()->GetFollowCamera()->FieldOfView, 65.f, 0.05f);
+		GetPlayer()->SetAimingForDebug(false);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 1.f);
+	});
+	WaitWorldSeconds(this, 1.0);
+
+	// A preset change applies at once (no blend).
+	Step([S]() { SetCameraCVar(TEXT("gs.Camera.Preset"), 3.f); });
+	WaitFrames(this, 1);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Preset 1 -> 3: the arm is 875 on the next frame"), GetPlayer()->GetCameraBoom()->TargetArmLength, 875.f, 0.01f);
+		TestEqual(TEXT("Preset 1 -> 3: the pivot is 150 on the next frame"), static_cast<float>(GetPlayer()->GetCameraBoom()->TargetOffset.Z), 150.f, 0.01f);
+
+		// Cops and their corpses don't push the camera in. Preset 0: a cop 2 m behind stands on the boom's line.
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
+		S->Cop = SpawnFrozenCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) - S->Dir * 200.f);
+		GetPC()->SetControlRotation(S->Dir.Rotation());
+	});
+	WaitWorldSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		if (!TestTrue(TEXT("A cop behind the player"), S->Cop.IsValid()))
+		{
+			return;
+		}
+		TestEqual(TEXT("A cop's capsule ignores the camera channel"), static_cast<int32>(S->Cop->GetCapsuleComponent()->GetCollisionResponseToChannel(ECC_Camera)), static_cast<int32>(ECR_Ignore));
+		TestEqual(TEXT("A cop's body mesh ignores the camera channel"), static_cast<int32>(S->Cop->GetMesh()->GetCollisionResponseToChannel(ECC_Camera)), static_cast<int32>(ECR_Ignore));
+		TestEqual(TEXT("A cop behind the player: the camera isn't pushed in"), GetPlayer()->GetCameraCollisionFraction(), 1.f, 0.001f);
+		TestTrue(TEXT("A cop behind the player: the camera stays at the full arm"), FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(350.f)) < 2.f);
+		ApplyDamage(S->Cop->GetAbilitySystemComponent(), 100000.f, GetPlayerASC());
+	});
+	WaitWorldSeconds(this, 0.75);
+	Step([this, S]()
+	{
+		if (S->Cop.IsValid())
+		{
+			TestEqual(TEXT("A corpse ignores the camera channel"), static_cast<int32>(S->Cop->GetMesh()->GetCollisionResponseToChannel(ECC_Camera)), static_cast<int32>(ECR_Ignore));
+		}
+		TestTrue(TEXT("A corpse behind the player: the camera stays at the full arm"), FVector::Dist(GetViewLocation(), GetUnblockedCameraLocation(350.f)) < 2.f);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// A wall 4 m behind the player in preset 2 (arm 7 m): the camera comes in to stay in front of it.
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 2.f);
+		S->Wall = SpawnWallBehindPlayer(S->PlayerLocation, S->Dir, 400.f);
+		TestTrue(TEXT("Spawned a wall behind the player"), S->Wall.IsValid());
+	});
+	WaitWorldSeconds(this, 1.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Behind = -FVector::DotProduct(GetViewLocation() - Player->GetActorLocation(), S->Dir);
+		AddInfo(FString::Printf(TEXT("[camera] wall 4 m behind: the camera is %.0f cm behind the player, arm fraction %.2f (soft probe %.2f)"),
+			Behind, Player->GetCameraCollisionFraction(), Player->GetCameraSoftProbeFraction()));
+		TestTrue(TEXT("Wall: the soft probe hits it"), Player->GetCameraSoftProbeFraction() < 1.f);
+		TestTrue(TEXT("Wall: the arm eased in"), Player->GetCameraCollisionFraction() < 0.7f);
+		TestTrue(TEXT("Wall: the camera is in front of the wall"), Behind < 400.f - 10.f);
+
+		// The wall goes: the camera eases back out, never a jump.
+		S->FullDistance = FVector::Dist(GetUnblockedCameraLocation(700.f), Player->GetCameraPivotLocation());
+		S->LastDistance = FVector::Dist(GetViewLocation(), Player->GetCameraPivotLocation());
+		S->LastTime = S->StartTime = GetPIEWorld()->GetTimeSeconds();
+		S->MaxOutStepOverAllowed = 0.f;
+		S->FirstFrameDistance = -1.f;
+		S->Wall->Destroy();
+	});
+	WaitUntil(this, TEXT("the camera to ease back out"), [S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const float Distance = FVector::Dist(GetViewLocation(), Player->GetCameraPivotLocation());
+		if (Now > S->LastTime)
+		{
+			const float Allowed = (S->FullDistance - S->LastDistance) * FMath::Min(static_cast<float>(Now - S->LastTime) * Player->GetMovementSettings()->CollisionPullOutSpeed, 1.f);
+			S->MaxOutStepOverAllowed = FMath::Max(S->MaxOutStepOverAllowed, (Distance - S->LastDistance) - Allowed);
+			if (S->FirstFrameDistance < 0.f)
+			{
+				S->FirstFrameDistance = Distance;
+			}
+			S->LastDistance = Distance;
+			S->LastPollTime = Now;
+			S->LastTime = Now;
+		}
+		return FMath::Abs(Distance - S->FullDistance) < 2.f || Now - S->StartTime > 4.0;
+	});
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("[camera] the wall gone: first frame %.0f of %.0f cm, back to full in %.2f s"),
+			S->FirstFrameDistance, S->FullDistance, GetPIEWorld()->GetTimeSeconds() - S->StartTime));
+		TestTrue(TEXT("Wall gone: the first frame is no jump back out"), S->FirstFrameDistance < S->FullDistance * 0.75f);
+		TestTrue(TEXT("Wall gone: every frame eases out (no step beyond the blend)"), S->MaxOutStepOverAllowed < 3.f);
+		TestTrue(TEXT("Wall gone: the camera is back at the full arm"), FMath::Abs(S->LastDistance - S->FullDistance) < 2.f);
+
+		// Backing up into a wall at a run (6 m/s) from 12 m: the camera comes in frame by frame, never through the wall.
+		S->Wall = SpawnWallBehindPlayer(S->PlayerLocation, S->Dir, 1200.f);
+		S->WallFace = 1200.f;
+		S->MaxDrop = 0.f;
+		S->WorstWallGap = 1e9f;
+		S->LastDistance = FVector::Dist(GetViewLocation(), GetPlayer()->GetCameraPivotLocation());
+		S->LastTime = S->StartTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("backing into the wall"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const float Moved = FMath::Min(static_cast<float>(Now - S->StartTime) * 600.f, 1200.f - 150.f);
+		Player->SetActorLocation(S->PlayerLocation - S->Dir * Moved);
+		const FVector WallPoint = S->PlayerLocation - S->Dir * S->WallFace;
+		S->WorstWallGap = FMath::Min(S->WorstWallGap, static_cast<float>(FVector::DotProduct(GetViewLocation() - WallPoint, S->Dir)));
+		const float Distance = FVector::Dist(GetViewLocation(), Player->GetCameraPivotLocation());
+		S->MaxDrop = FMath::Max(S->MaxDrop, S->LastDistance - Distance);
+		S->LastDistance = Distance;
+		return Moved >= 1200.f - 150.f && Now - S->StartTime > 2.5;
+	}, 20.0);
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("[camera] backing into a wall at 6 m/s: largest one-frame pull-in %.0f cm, closest camera to the wall %.0f cm"), S->MaxDrop, S->WorstWallGap));
+		TestTrue(TEXT("Backing into a wall: no big one-frame pull-in (< 60 cm)"), S->MaxDrop < 60.f);
+		TestTrue(TEXT("Backing into a wall: the camera never goes through it"), S->WorstWallGap > 0.f);
+		if (S->Wall.IsValid())
+		{
+			S->Wall->Destroy();
+		}
+
+		// The town's narrow spots: up to four pieces of cover near the centre, the player 80 cm from one side.
+		S->Spots.Reset();
+		for (TActorIterator<AStaticMeshActor> It(GetPIEWorld()); It && S->Spots.Num() < 4; ++It)
+		{
+			if (!It->GetActorLabel().StartsWith(TEXT("Cover_")) || It->GetActorLocation().Size2D() > 6000.f)
+			{
+				continue;
+			}
+			FVector Origin, Extent;
+			It->GetActorBounds(true, Origin, Extent);
+			const FVector Spot(Origin.X - Extent.X - 80.f, Origin.Y, GetPlayer()->GetActorLocation().Z);
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraSpot), false, GetPlayer());
+			if (!GetPIEWorld()->OverlapAnyTestByChannel(Spot, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(50.f, 90.f), Params))
+			{
+				S->Spots.Add(Spot);
+			}
+		}
+		TestTrue(FString::Printf(TEXT("Narrow spots found next to the town's cover (%d)"), S->Spots.Num()), S->Spots.Num() >= 3);
+		SpeedUpWorld(3.f); // the turns and walks below: game time x3 (the ease-out check is dt-aware)
+	});
+	// Each spot: a full turn of the camera in 3 s (pitch -15), every frame checked. Preset 3 (the default), then
+	// preset 0 (the camera before 61b) at the same spots for comparison.
+	AddTurnSweep(3, TEXT("town narrow spots"));
+	AddTurnSweep(0, TEXT("town narrow spots"));
+	// For comparison with the hub's walls (Prompt 61e): the same walk round the biggest piece of cover near the town's
+	// centre, 1.5 m out from it.
+	Step([this, S]()
+	{
+		const AStaticMeshActor* Biggest = nullptr;
+		FVector BigOrigin(0.f), BigExtent(0.f);
+		for (TActorIterator<AStaticMeshActor> It(GetPIEWorld()); It; ++It)
+		{
+			FVector Origin, Extent;
+			It->GetActorBounds(true, Origin, Extent);
+			if (It->GetActorLabel().StartsWith(TEXT("Cover_")) && Origin.Size2D() < 6000.f && Extent.X * Extent.Y > BigExtent.X * BigExtent.Y)
+			{
+				Biggest = *It;
+				BigOrigin = Origin;
+				BigExtent = Extent;
+			}
+		}
+		if (!TestNotNull(TEXT("Town: a big piece of cover near the centre"), Biggest))
+		{
+			return;
+		}
+		const float Z = GetPlayer()->GetActorLocation().Z;
+		const float Out = 150.f;
+		const FVector C0(BigOrigin.X - BigExtent.X - Out, BigOrigin.Y - BigExtent.Y - Out, Z), C1(BigOrigin.X + BigExtent.X + Out, BigOrigin.Y - BigExtent.Y - Out, Z);
+		const FVector C2(BigOrigin.X + BigExtent.X + Out, BigOrigin.Y + BigExtent.Y + Out, Z), C3(BigOrigin.X - BigExtent.X - Out, BigOrigin.Y + BigExtent.Y + Out, Z);
+		S->Waypoints = { C0, C1, C2, C3, C0 };
+		S->TownLoop = 4.f * (BigExtent.X + BigExtent.Y + 2.f * Out); // the loop's perimeter
+		AddInfo(FString::Printf(TEXT("[camera] town walk: round %s (%.0f x %.0f m)"), *Biggest->GetActorLabel(), BigExtent.X / 50.f, BigExtent.Y / 50.f));
+	});
+	AddWalk(TEXT("town walk (1.5 m out round the biggest cover near the centre)"));
+	Step([this, S]()
+	{
+		TestTrue(FString::Printf(TEXT("Town walk: most of the loop was walked (%.0f of %.0f m)"), S->Walked / 100.f, S->TownLoop / 100.f), S->Walked > S->TownLoop * 0.6f);
+	});
+	Step([]()
+	{
+		ResetCameraCVars();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	WaitUntil(this, TEXT("PIE to end"), []() { return GetPIEWorld() == nullptr; }, 30.0);
+
+	// The hub: the default preset (3) is in use there, and the preset switches there too.
+	BeginPIE(this, HubMap);
+	Step([this]()
+	{
+		TestEqual(TEXT("Hub: the default preset (3) -> arm 875"), GetPlayer()->GetCameraArmLength(), 875.f, 0.01f);
+		TestEqual(TEXT("Hub: the default preset (3) -> pivot 150"), GetPlayer()->GetCameraPivotHeight(), 150.f, 0.01f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 2.f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestEqual(TEXT("Hub: gs.Camera.Preset 2 -> arm 700"), GetPlayer()->GetCameraArmLength(), 700.f, 0.01f);
+		TestEqual(TEXT("Hub: gs.Camera.Preset 2 -> pivot 100"), GetPlayer()->GetCameraPivotHeight(), 100.f, 0.01f);
+		SetCameraCVar(TEXT("gs.Camera.Preset"), 0.f);
+	});
+	WaitFrames(this, 2);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Hub: gs.Camera.Preset 0 -> arm 350"), GetPlayer()->GetCameraArmLength(), 350.f, 0.01f);
+		TestEqual(TEXT("Hub: gs.Camera.Preset 0 -> pivot 0"), GetPlayer()->GetCameraPivotHeight(), 0.f, 0.01f);
+		ResetCameraCVars(); // back to the default, preset 3, for the hub's walls and the portal
+
+		// Prompt 61e: the hub in preset 3. Three turn spots (a corner, the middle of a wall, beside the portal) and a walk
+		// 1.5 m inside every wall, then round the portal at 2.5 m.
+		SpeedUpWorld(3.f);
+		const AGSMapBoundary* Boundary = AGSMapBoundary::Find(GetPIEWorld());
+		const AGSStartRunPortal* Portal = nullptr;
+		for (TActorIterator<AGSStartRunPortal> It(GetPIEWorld()); It; ++It)
+		{
+			Portal = *It;
+		}
+		if (!TestNotNull(TEXT("Hub: the map boundary"), Boundary) || !TestNotNull(TEXT("Hub: the Start Run portal"), Portal))
+		{
+			return;
+		}
+		const FBox Box = Boundary->GetPlayBounds();
+		const float Z = GetPlayer()->GetActorLocation().Z;
+		const FVector P = Portal->GetActorLocation();
+		S->Spots.Reset();
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraHubSpot), false, GetPlayer());
+		for (const FVector& Spot : { FVector(Box.Max.X - 100.f, Box.Max.Y - 100.f, Z), FVector(Box.Max.X - 100.f, Box.GetCenter().Y, Z), FVector(P.X + 300.f, P.Y, Z) })
+		{
+			if (!GetPIEWorld()->OverlapAnyTestByChannel(Spot, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeCapsule(50.f, 90.f), Params))
+			{
+				S->Spots.Add(Spot);
+			}
+		}
+		TestEqual(TEXT("Hub: three free turn spots"), S->Spots.Num(), 3);
+
+		const float Inset = 150.f;
+		const FVector C0(Box.Min.X + Inset, Box.Min.Y + Inset, Z), C1(Box.Max.X - Inset, Box.Min.Y + Inset, Z);
+		const FVector C2(Box.Max.X - Inset, Box.Max.Y - Inset, Z), C3(Box.Min.X + Inset, Box.Max.Y - Inset, Z);
+		S->Waypoints = { C0, C1, C2, C3, C0 };
+		for (int32 Point = 0; Point <= 12; ++Point)
+		{
+			const float Angle = PI + 2.f * PI * Point / 12.f;
+			S->Waypoints.Add(FVector(P.X + 250.f * FMath::Cos(Angle), P.Y + 250.f * FMath::Sin(Angle), Z));
+		}
+	});
+	AddTurnSweep(3, TEXT("hub (corner, wall, portal)"));
+	AddWalk(TEXT("hub walk (1.5 m inside every wall, then round the portal at 2.5 m)"));
+	Step([this, S]()
+	{
+		TestTrue(TEXT("Hub walk: the loop and the portal circle were walked (over 150 m)"), S->Walked > 15000.f);
+		TestEqual(TEXT("Hub walk: still in the hub (the portal wasn't entered)"), GetHubGameMode() != nullptr, true);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCameraShotsTest, "BanditBaller.Camera.ShotsHitCrosshair", GSTests::TestFlags)
+bool FGSCameraShotsTest::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		double StartTime = 0.0;
+		float HealthBefore = 0.f;
+		int32 Cases = 0;
+		int32 Hits = 0;
+		int32 AlongBefore = 0;
+		float WorstBodyClearance = 1e9f;
+		FString WorstBodyCase;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		ResetCameraCVars();
+		// Game time x4 (Prompt 61e; was x2): every wait here is game time for blends and the soft collision to settle,
+		// and the shot itself is instant.
+		SpeedUpWorld(4.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// A zero-spread rifle, so "where the crosshair is" is one exact line.
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Rifle")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		TestTrue(TEXT("A clear lane on the ring road"), PlaceCameraTestPlayer(S->PlayerLocation, S->Dir));
+	});
+
+	auto AimAtCopFor = [this, S](double Seconds)
+	{
+		Step([S]() { S->StartTime = GetPIEWorld()->GetTimeSeconds(); });
+		WaitUntil(this, TEXT("the view to settle on the cop"), [S, Seconds]()
+		{
+			if (S->Cop.IsValid())
+			{
+				GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(S->Cop->GetActorLocation() + FVector(0.f, 0.f, 30.f)));
+			}
+			return GetPIEWorld()->GetTimeSeconds() - S->StartTime >= Seconds;
+		});
+	};
+
+	// Every preset, hip and aiming, at 10 m and at 30 m: the crosshair is on the cop and the shot hits it.
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		for (const bool bAim : { false, true })
+		{
+			for (const float Distance : { 1000.f, 3000.f })
+			{
+				Step([S, Index, bAim, Distance]()
+				{
+					SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+					GetPlayer()->SetAimingForDebug(bAim);
+					GetPlayer()->TeleportTo(S->PlayerLocation, S->Dir.Rotation());
+					S->Cop = SpawnToughCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) + S->Dir * Distance);
+				});
+				AimAtCopFor(1.0);
+				Step([this, S, Index, bAim, Distance]()
+				{
+					const FString Case = FString::Printf(TEXT("preset %d, %s, %.0f m"), Index, bAim ? TEXT("aiming") : TEXT("hip"), Distance / 100.f);
+					if (!TestTrue(FString::Printf(TEXT("%s: a cop ahead"), *Case), S->Cop.IsValid()))
+					{
+						return;
+					}
+					FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraShotTest), false);
+					Params.AddIgnoredActor(GetPlayer());
+					Params.AddIgnoredActor(GetPlayer()->GetWeaponComponent()->GetCurrentWeapon());
+					FHitResult Hit;
+					const FVector View = GetViewLocation();
+					GetPIEWorld()->LineTraceSingleByChannel(Hit, View, View + GetPC()->PlayerCameraManager->GetCameraRotation().Vector() * 10000.f, ECC_Visibility, Params);
+					TestTrue(FString::Printf(TEXT("%s: the crosshair is on the cop (it is on %s, %.0f cm away; arm %.0f, camera %.0f cm from the cop, %.0f cm above the player)"), *Case, *GetNameSafe(Hit.GetActor()), Hit.Distance,
+						GetPlayer()->GetCameraBoom()->TargetArmLength, FVector::Dist(View, S->Cop->GetActorLocation()), View.Z - GetPlayer()->GetActorLocation().Z), Hit.GetActor() == S->Cop.Get());
+					S->HealthBefore = GetActorHealth(S->Cop.Get());
+					TapInput(GSGameplayTags::Ability_Fire);
+					const float Dealt = S->HealthBefore - GetActorHealth(S->Cop.Get());
+					TestEqual(FString::Printf(TEXT("%s: the shot hits the cop (20)"), *Case), Dealt, 20.f, 0.01f);
+					++S->Cases;
+					S->Hits += Dealt > 0.f ? 1 : 0;
+					S->Cop->Destroy();
+				});
+				WaitWorldSeconds(this, 0.2); // the burst ends before the next shot
+			}
+		}
+	}
+
+	// The crosshair never rests on the player: every preset, hip and aiming, both shoulders, looking down to up.
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		for (const bool bAim : { false, true })
+		{
+			for (const bool bLeft : { false, true })
+			{
+				Step([S, Index, bAim, bLeft]()
+				{
+					SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+					GetPlayer()->SetAimingForDebug(bAim);
+					if ((GetPlayer()->GetShoulderSide() < 0.f) != bLeft)
+					{
+						GetPlayer()->SwapShoulderForDebug();
+					}
+				});
+				WaitWorldSeconds(this, 1.0); // aim and shoulder blends settle
+				for (const float Pitch : { -60.f, -30.f, 0.f, 30.f })
+				{
+					Step([S, Pitch]() { GetPC()->SetControlRotation(FRotator(Pitch, S->Dir.Rotation().Yaw, 0.f)); });
+					WaitWorldSeconds(this, 0.3); // the soft collision settles when the ground pushes the camera in
+					Step([this, S, Index, bAim, bLeft, Pitch]()
+					{
+						const AGSCharacter* Player = GetPlayer();
+						const UCapsuleComponent* Capsule = Player->GetCapsuleComponent();
+						const FVector Up = FVector::UpVector * (Capsule->GetScaledCapsuleHalfHeight() - Capsule->GetScaledCapsuleRadius());
+						const FVector View = GetViewLocation();
+						const FVector RayEnd = View + GetPC()->PlayerCameraManager->GetCameraRotation().Vector() * 10000.f;
+						FVector OnRay, OnAxis;
+						FMath::SegmentDistToSegmentSafe(View, RayEnd, Player->GetActorLocation() - Up, Player->GetActorLocation() + Up, OnRay, OnAxis);
+						const float Clearance = FVector::Dist(OnRay, OnAxis) - Capsule->GetScaledCapsuleRadius();
+						const FString Case = FString::Printf(TEXT("preset %d, %s, %s shoulder, pitch %+.0f"), Index, bAim ? TEXT("aiming") : TEXT("hip"), bLeft ? TEXT("left") : TEXT("right"), Pitch);
+						TestTrue(FString::Printf(TEXT("%s: the crosshair isn't on the player (%.0f cm clear)"), *Case, Clearance), Clearance > 0.f);
+						if (Clearance < S->WorstBodyClearance)
+						{
+							S->WorstBodyClearance = Clearance;
+							S->WorstBodyCase = Case;
+						}
+					});
+				}
+			}
+		}
+	}
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("[camera] crosshair vs the player's capsule: closest %.0f cm clear (%s)"), S->WorstBodyClearance, *S->WorstBodyCase));
+		GetPlayer()->SetAimingForDebug(false);
+		if (GetPlayer()->GetShoulderSide() < 0.f)
+		{
+			GetPlayer()->SwapShoulderForDebug();
+		}
+	});
+
+	// Cover the crosshair clears but the gun's line doesn't (presets 2 and 3, the cop 10 m ahead): the shot goes along
+	// the crosshair's ray and hits the cop. Cover that also blocks the crosshair: the shot hits the cover.
+	for (const int32 Index : { 2, 3 })
+	{
+		Step([S, Index]()
+		{
+			SetCameraCVar(TEXT("gs.Camera.Preset"), static_cast<float>(Index));
+			GetPlayer()->TeleportTo(S->PlayerLocation, S->Dir.Rotation());
+			S->Cop = SpawnToughCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) + S->Dir * 1000.f);
+		});
+		AimAtCopFor(1.0);
+		Step([this, S, Index]()
+		{
+			if (!TestTrue(TEXT("A cop ahead"), S->Cop.IsValid()))
+			{
+				return;
+			}
+			// Where the crosshair's ray and the gun's line pass 2.5 m ahead of the player.
+			const FVector View = GetViewLocation();
+			const FVector Forward = GetPC()->PlayerCameraManager->GetCameraRotation().Vector();
+			FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCameraCoverTest), false);
+			Params.AddIgnoredActor(GetPlayer());
+			Params.AddIgnoredActor(GetPlayer()->GetWeaponComponent()->GetCurrentWeapon());
+			FHitResult AimHit;
+			GetPIEWorld()->LineTraceSingleByChannel(AimHit, View, View + Forward * 10000.f, ECC_Visibility, Params);
+			const FVector AimPoint = AimHit.ImpactPoint;
+			const FVector Muzzle = GetPlayer()->GetWeaponComponent()->GetCurrentWeapon()->GetMuzzleLocation();
+			const float Ahead = FVector::DotProduct(GetPlayer()->GetActorLocation() - View, S->Dir) + 250.f; // depth from the camera
+			const FVector OnRay = View + Forward * (Ahead / FVector::DotProduct(Forward, S->Dir));
+			const FVector GunDir = (AimPoint - Muzzle).GetSafeNormal();
+			const float GunAhead = FVector::DotProduct(OnRay - Muzzle, S->Dir);
+			const FVector OnGunLine = Muzzle + GunDir * (GunAhead / FVector::DotProduct(GunDir, S->Dir));
+			AddInfo(FString::Printf(TEXT("[camera] preset %d: 2.5 m ahead the crosshair's ray is %.0f cm above the ground, the gun's line %.0f cm"), Index, OnRay.Z, OnGunLine.Z));
+			// Low cover in front of the gun: its top halfway between the two lines.
+			const float Top = (OnRay.Z + OnGunLine.Z) * 0.5f;
+			const bool bAlongY = FMath::Abs(S->Dir.Y) > FMath::Abs(S->Dir.X);
+			const FVector Center(OnGunLine.X, OnGunLine.Y, Top * 0.5f);
+			S->Wall = SpawnTestWall(Center, bAlongY ? FVector(2.f, 0.2f, Top / 100.f) : FVector(0.2f, 2.f, Top / 100.f));
+			FHitResult Check;
+			TestTrue(TEXT("Setup: the cover blocks the gun's line"), GetPIEWorld()->LineTraceSingleByChannel(Check, Muzzle, AimPoint, ECC_Visibility, Params) && Check.GetActor() == S->Wall.Get());
+			TestTrue(TEXT("Setup: the crosshair still sees the cop over it"), GetPIEWorld()->LineTraceSingleByChannel(Check, View, View + Forward * 10000.f, ECC_Visibility, Params) && Check.GetActor() == S->Cop.Get());
+			S->HealthBefore = GetActorHealth(S->Cop.Get());
+			S->AlongBefore = UGSGameplayAbility_Fire::GetShotsAlongCrosshair();
+			TapInput(GSGameplayTags::Ability_Fire);
+			TestEqual(FString::Printf(TEXT("Preset %d: cover the crosshair clears: the shot hits the cop"), Index), S->HealthBefore - GetActorHealth(S->Cop.Get()), 20.f, 0.01f);
+			TestTrue(FString::Printf(TEXT("Preset %d: ... along the crosshair's ray"), Index), UGSGameplayAbility_Fire::WasLastShotAlongCrosshair() && UGSGameplayAbility_Fire::GetShotsAlongCrosshair() == S->AlongBefore + 1);
+		});
+		WaitWorldSeconds(this, 0.2);
+		Step([this, S, Index]()
+		{
+			if (!S->Wall.IsValid() || !S->Cop.IsValid())
+			{
+				return;
+			}
+			// Make the cover tall enough to block the crosshair too: the crosshair is on the cover, the shot hits it.
+			const FVector Scale = S->Wall->GetActorScale3D();
+			S->Wall->SetActorScale3D(FVector(Scale.X, Scale.Y, 6.f));
+			S->Wall->SetActorLocation(FVector(S->Wall->GetActorLocation().X, S->Wall->GetActorLocation().Y, 300.f));
+			S->HealthBefore = GetActorHealth(S->Cop.Get());
+			TapInput(GSGameplayTags::Ability_Fire);
+			TestEqual(FString::Printf(TEXT("Preset %d: cover over the crosshair: the cop is untouched"), Index), S->HealthBefore - GetActorHealth(S->Cop.Get()), 0.f, 0.01f);
+			TestFalse(FString::Printf(TEXT("Preset %d: ... and the shot wasn't moved onto the crosshair's ray"), Index), UGSGameplayAbility_Fire::WasLastShotAlongCrosshair());
+			S->Wall->Destroy();
+			S->Cop->Destroy();
+		});
+		WaitWorldSeconds(this, 0.2);
+	}
+	Step([this, S]()
+	{
+		TestEqual(TEXT("Every shot from every preset hit what the crosshair was on"), S->Hits, S->Cases);
+		TestEqual(TEXT("16 cases (4 presets x hip / aiming x 10 m / 30 m)"), S->Cases, 16);
+		ResetCameraCVars();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCameraTiltShiftTest, "BanditBaller.Camera.TiltShift", GSTests::TestFlags)
+bool FGSCameraTiltShiftTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		ResetCameraCVars();
+		SpeedUpWorld(2.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		const UGSMovementSettings* Settings = GetPlayer()->GetMovementSettings();
+		const UMaterial* Material = Settings ? Cast<UMaterial>(Settings->TiltShiftMaterial.LoadSynchronous()) : nullptr;
+		if (!TestNotNull(TEXT("M_TiltShift on the movement settings"), Material))
+		{
+			return;
+		}
+		TestEqual(TEXT("A post-process material (drawn before the HUD, crosshair and health bars)"), static_cast<int32>(Material->MaterialDomain), static_cast<int32>(MD_PostProcess));
+		TestTrue(TEXT("The top band ends well above the crosshair"), Settings->TiltShiftTopBandEnd < 0.45f);
+		TestTrue(TEXT("The bottom band starts well below the crosshair"), Settings->TiltShiftBottomBandStart > 0.55f);
+
+		TestEqual(TEXT("gs.Camera.TiltShift defaults to 0"), AGSCharacter::GetTiltShiftSetting(), 0.f);
+		TestEqual(TEXT("Off: strength 0"), GetPlayer()->GetTiltShiftStrength(), 0.f);
+		TestFalse(TEXT("Off: no post-process pass"), GetPlayer()->IsTiltShiftPassActive());
+		TestEqual(TEXT("Off: no blendables on the camera"), GetPlayer()->GetFollowCamera()->PostProcessSettings.WeightedBlendables.Array.Num(), 0);
+		SetCameraCVar(TEXT("gs.Camera.TiltShift"), 0.15f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		TestEqual(TEXT("0.15: strength 0.15"), Player->GetTiltShiftStrength(), 0.15f, 0.0001f);
+		TestTrue(TEXT("0.15: the pass is on"), Player->IsTiltShiftPassActive());
+		// The bottom band starts below the player's feet on screen.
+		int32 SizeX = 0, SizeY = 0;
+		GetPC()->GetViewportSize(SizeX, SizeY);
+		const FBox Box = Player->GetMesh()->Bounds.GetBox();
+		float Lowest = 0.f;
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			FVector2D Screen;
+			if (GetPC()->ProjectWorldLocationToScreen(FVector((Corner & 1) ? Box.Max.X : Box.Min.X, (Corner & 2) ? Box.Max.Y : Box.Min.Y, Box.Min.Z), Screen, true) && SizeY > 0)
+			{
+				Lowest = FMath::Max(Lowest, static_cast<float>(Screen.Y / SizeY));
+			}
+		}
+		AddInfo(FString::Printf(TEXT("[tiltshift] the player's feet at %.2f of the screen height, the bottom band starts at %.2f"), Lowest, Player->GetTiltShiftBottomBandStart()));
+		TestTrue(TEXT("0.15: the bottom band starts below the player"), Player->GetTiltShiftBottomBandStart() > Lowest);
+		GetPlayer()->SetAimingForDebug(true);
+	});
+	WaitWorldSeconds(this, 0.1);
+	Step([this]()
+	{
+		const float Strength = GetPlayer()->GetTiltShiftStrength();
+		TestTrue(FString::Printf(TEXT("Aiming: it fades (%.3f)"), Strength), Strength > 0.f && Strength < 0.15f);
+	});
+	WaitWorldSeconds(this, 1.5);
+	Step([this]()
+	{
+		TestEqual(TEXT("Aimed: faded out"), GetPlayer()->GetTiltShiftStrength(), 0.f);
+		TestFalse(TEXT("Aimed: no pass"), GetPlayer()->IsTiltShiftPassActive());
+		GetPlayer()->SetAimingForDebug(false);
+	});
+	WaitWorldSeconds(this, 1.5);
+	Step([this]()
+	{
+		TestEqual(TEXT("Aim released: back to 0.15"), GetPlayer()->GetTiltShiftStrength(), 0.15f, 0.001f);
+		TestTrue(TEXT("Aim released: the pass is back"), GetPlayer()->IsTiltShiftPassActive());
+		SetCameraCVar(TEXT("gs.Camera.TiltShift"), 0.f);
+	});
+	WaitFrames(this, 2);
+	Step([this]()
+	{
+		TestEqual(TEXT("Back to 0: strength 0"), GetPlayer()->GetTiltShiftStrength(), 0.f);
+		TestFalse(TEXT("Back to 0: the pass is removed"), GetPlayer()->IsTiltShiftPassActive());
+		TestEqual(TEXT("Back to 0: no blendables left"), GetPlayer()->GetFollowCamera()->PostProcessSettings.WeightedBlendables.Array.Num(), 0);
+		ResetCameraCVars();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 61c: a type's share of a generated wave (UGSEnemyData::MaxWaveShare; the Rusher 30%).
+// ---------------------------------------------------------------------------
+
+namespace GSTypeShareTests
+{
+	/** "10 BC, 21 R (4), 7 PO = 38": count per type, Rusher packs in brackets. Rushers = the real Rusher or its copy. */
+	FString DescribeWaveByType(const TArray<UGSEnemyData*>& Wave, const TArray<int32>& Sizes, const UGSEnemyData* RusherA, const UGSEnemyData* RusherB)
+	{
+		int32 Beat = 0, Rush = 0, Patrol = 0, Packs = 0, Next = 0;
+		for (const int32 Size : Sizes)
+		{
+			const UGSEnemyData* Data = Wave.IsValidIndex(Next) ? Wave[Next] : nullptr;
+			if (Data && (Data == RusherA || Data == RusherB))
+			{
+				Rush += Size;
+				++Packs;
+			}
+			else if (Data && Data->bRanged)
+			{
+				Patrol += Size;
+			}
+			else
+			{
+				Beat += Size;
+			}
+			Next += Size;
+		}
+		return FString::Printf(TEXT("%2d BC, %2d R (%2d), %2d PO = %2d"), Beat, Rush, Packs, Patrol, Wave.Num());
+	}
+
+	int32 CountOf(const TArray<UGSEnemyData*>& Wave, const UGSEnemyData* Type)
+	{
+		int32 Count = 0;
+		for (const UGSEnemyData* Data : Wave)
+		{
+			Count += Data == Type ? 1 : 0;
+		}
+		return Count;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundTypeShareCapTest, "BanditBaller.Round.TypeShareCap", GSTests::TestFlags)
+bool FGSRoundTypeShareCapTest::RunTest(const FString& Parameters)
+{
+	using namespace GSTypeShareTests;
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		UGSEnemyData* Rusher = UGSDebugLibrary::FindEnemyData(TEXT("Rusher"));
+		UGSEnemyData* Beat = UGSDebugLibrary::FindEnemyData(TEXT("BeatCop"));
+		UGSEnemyData* Patrol = UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"));
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_Enemy_Rusher"), Rusher) || !TestNotNull(TEXT("DA_Enemy_BeatCop"), Beat)
+			|| !TestNotNull(TEXT("DA_Enemy_PatrolOfficer"), Patrol))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		UGSWaveDirector* Director = GameMode->GetWaveDirector();
+		const UGSWaveSettings& Settings = Director->GetSettings();
+		TestEqual(TEXT("DA_Enemy_Rusher: MaxWaveShare 0.3"), Rusher->MaxWaveShare, 0.3f, 0.0001f);
+		TestEqual(TEXT("DA_Enemy_BeatCop: MaxWaveShare 0 (no limit)"), Beat->MaxWaveShare, 0.f);
+		TestEqual(TEXT("DA_Enemy_PatrolOfficer: MaxWaveShare 0 (no limit)"), Patrol->MaxWaveShare, 0.f);
+		TestEqual(TEXT("DA_WaveSettings: MaxRangedShare 0.5 (Prompt 64b)"), Settings.MaxRangedShare, 0.5f, 0.0001f);
+		// Prompt 61h: the rounds' Rushers are light cops (their share: Crowd.Rounds). The per-type share is a rule of the
+		// purchase, checked here on the old pool and budgets (Beat Cop, Rusher, Patrol Officer; 5 + 5 x round).
+		TestFalse(TEXT("The full Rusher is in no pool"), Settings.EnemyPool.Contains(Rusher));
+		TArray<TObjectPtr<UGSEnemyData>> OldPool = { Beat, Rusher, Patrol };
+
+		// The same pool with the Rusher at MaxWaveShare 0: the purchase from before Prompt 61c.
+		UGSEnemyData* Uncapped = DuplicateObject<UGSEnemyData>(Rusher, GetTransientPackage(),
+			MakeUniqueObjectName(GetTransientPackage(), UGSEnemyData::StaticClass(), TEXT("DA_Enemy_Rusher_NoShare")));
+		Uncapped->MaxWaveShare = 0.f;
+		TArray<TObjectPtr<UGSEnemyData>> UncappedPool;
+		for (UGSEnemyData* Data : OldPool)
+		{
+			UncappedPool.Add(Data == Rusher ? Uncapped : Data);
+		}
+
+		// The budget a wave leaves must not buy a type no cap holds back (the Beat Cop: not ranged, no share).
+		float CheapestFree = TNumericLimits<float>::Max();
+		for (const UGSEnemyData* Data : OldPool)
+		{
+			if (Data && !Data->bRanged && !Data->HasWaveShareLimit())
+			{
+				CheapestFree = FMath::Min(CheapestFree, Data->GetMinArrivalCost());
+			}
+		}
+
+		// Rounds 6-30, 10 seeds: never above 30% Rushers or 40% ranged, packs of 4-6, the budget spent.
+		int32 Waves = 0, WithRushers = 0, OverWithoutShare = 0;
+		float Highest = 0.f, HighestWithoutShare = 0.f;
+		for (int32 Seed = 1; Seed <= 10; ++Seed)
+		{
+			for (int32 Round = 6; Round <= 30; ++Round)
+			{
+				const float Budget = (5.f + 5.f * Round);
+				FRandomStream Stream(Seed * 1000 + Round);
+				TArray<UGSEnemyData*> Wave;
+				TArray<int32> Sizes;
+				float Left = 0.f;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, OldPool, Budget, Round, Settings.MaxGeneratedEnemies, Wave, &Left,
+					Settings.MaxRangedShare, &Sizes);
+				++Waves;
+				const float Share = UGSWaveDirector::GetTypeShare(Wave, Rusher);
+				Highest = FMath::Max(Highest, Share);
+				WithRushers += Share > 0.f ? 1 : 0;
+				if (Share > 0.3f + 0.0001f)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %.1f%% Rushers, above 30%%"), Seed, Round, Share * 100.f));
+				}
+				if (UGSWaveDirector::GetRangedShare(Wave) > Settings.MaxRangedShare + 0.0001f)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %.1f%% ranged, above 40%%"), Seed, Round, UGSWaveDirector::GetRangedShare(Wave) * 100.f));
+				}
+				float Spent = 0.f;
+				for (const UGSEnemyData* Data : Wave)
+				{
+					Spent += Data->SpawnCost;
+				}
+				if (Spent > Budget + 0.001f || (Wave.Num() < Settings.MaxGeneratedEnemies && Left >= CheapestFree))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: spent %.1f of %.1f, %.1f left"), Seed, Round, Spent, Budget, Left));
+				}
+				int32 Next = 0;
+				for (const int32 Size : Sizes)
+				{
+					if (Wave[Next] == Rusher && (Size < Rusher->GetPackMin() || Size > Rusher->GetPackMax()))
+					{
+						AddError(FString::Printf(TEXT("Seed %d round %d: a Rusher pack of %d"), Seed, Round, Size));
+					}
+					Next += Size;
+				}
+
+				// The Rusher at MaxWaveShare 0, the same stream: not limited.
+				FRandomStream Same(Seed * 1000 + Round);
+				TArray<UGSEnemyData*> Free;
+				UGSWaveDirector::PurchaseWaveFromStream(Same, UncappedPool, Budget, Round, Settings.MaxGeneratedEnemies, Free, nullptr, Settings.MaxRangedShare);
+				const float FreeShare = UGSWaveDirector::GetTypeShare(Free, Uncapped);
+				HighestWithoutShare = FMath::Max(HighestWithoutShare, FreeShare);
+				OverWithoutShare += FreeShare > 0.3f + 0.0001f ? 1 : 0;
+			}
+		}
+		TestEqual(TEXT("250 generated waves checked"), Waves, 250);
+		TestTrue(*FString::Printf(TEXT("Rushers are still bought (%d of 250 waves)"), WithRushers), WithRushers > 225);
+		TestTrue(*FString::Printf(TEXT("The share is used: the highest is close to 30%% (%.1f%%)"), Highest * 100.f), Highest > 0.25f);
+		TestTrue(*FString::Printf(TEXT("MaxWaveShare 0 is no limit: the same waves go above 30%% (%d of 250, highest %.0f%%)"), OverWithoutShare,
+			HighestWithoutShare * 100.f), OverWithoutShare > 200 && HighestWithoutShare > 0.5f);
+		AddInfo(FString::Printf(TEXT("[wave] rounds 6-30, 10 seeds: highest Rusher share %.1f%% (cap 30%%); without the share %.1f%%, %d of 250 waves above 30%%"),
+			Highest * 100.f, HighestWithoutShare * 100.f, OverWithoutShare));
+
+		// A pool of only Beat Cops (no share): every enemy is one, the budget is spent.
+		{
+			FRandomStream Stream(61);
+			TArray<TObjectPtr<UGSEnemyData>> BeatOnly = { Beat };
+			TArray<UGSEnemyData*> Wave;
+			UGSWaveDirector::PurchaseWaveFromStream(Stream, BeatOnly, 40.f, 10, Settings.MaxGeneratedEnemies, Wave, nullptr, Settings.MaxRangedShare);
+			TestEqual(TEXT("No share: a Beat-Cop-only pool buys 40 Beat Cops with 40"), CountOf(Wave, Beat), 40);
+		}
+		// A pool of only capped Rushers: a pack of 4 is never 30% or less of the wave on its own, so nothing is bought.
+		{
+			FRandomStream Stream(62);
+			TArray<TObjectPtr<UGSEnemyData>> RusherOnly = { Rusher };
+			TArray<UGSEnemyData*> Wave;
+			UGSWaveDirector::PurchaseWaveFromStream(Stream, RusherOnly, 100.f, 10, Settings.MaxGeneratedEnemies, Wave, nullptr, Settings.MaxRangedShare);
+			TestEqual(TEXT("Room for fewer than PackMin: no pack is bought"), Wave.Num(), 0);
+		}
+		// Beat Cops and capped Rushers, budget 15: the share allows a pack only once 10 others are bought, and cuts it to fit.
+		{
+			int32 Cut = 0;
+			for (int32 Seed = 1; Seed <= 200; ++Seed)
+			{
+				FRandomStream Stream(Seed);
+				TArray<TObjectPtr<UGSEnemyData>> Mixed = { Beat, Rusher };
+				TArray<UGSEnemyData*> Wave;
+				TArray<int32> Sizes;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, Mixed, 15.f, 10, Settings.MaxGeneratedEnemies, Wave, nullptr, Settings.MaxRangedShare, &Sizes);
+				// Every arrival keeps the wave so far at or under 30% Rushers (the rule holds at every step, not only at the end).
+				int32 Next = 0, Rushers = 0;
+				for (const int32 Size : Sizes)
+				{
+					if (Wave[Next] == Rusher)
+					{
+						if (Rushers == 0 && Next < 10)
+						{
+							AddError(FString::Printf(TEXT("Seed %d: the first pack came after only %d others"), Seed, Next));
+						}
+						Rushers += Size;
+						if (static_cast<float>(Rushers) > 0.3f * (Next + Size) + 0.0001f)
+						{
+							AddError(FString::Printf(TEXT("Seed %d: %d Rushers in the first %d enemies"), Seed, Rushers, Next + Size));
+						}
+						// A pack the share cut short: one more Rusher would not have fitted.
+						Cut += (Size < Rusher->GetPackMax() && static_cast<float>(Rushers + 1) > 0.3f * (Next + Size + 1) + 0.0001f) ? 1 : 0;
+					}
+					Next += Size;
+				}
+			}
+			AddInfo(FString::Printf(TEXT("[wave] Beat Cops + Rushers, budget 15, 200 seeds: %d pack(s) at the share's edge"), Cut));
+		}
+
+		// Prompt 61h (was "DT_Waves rows are not limited"): every round is built by the same rules; its specials (the
+		// Patrol Officer) never include a full Rusher, and it has its crowd.
+		for (int32 Round = 1; Round <= 5; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Queue;
+			TArray<uint8> Cops;
+			Director->BuildRoundWave(Round, Queue, nullptr, nullptr, &Cops);
+			TestFalse(*FString::Printf(TEXT("Round %d: no full Rusher"), Round), Queue.Contains(Rusher));
+			TestEqual(*FString::Printf(TEXT("Round %d: its crowd is CopsByRound"), Round), Cops.Num(), GameMode->GetCrowdSettings()->GetCopsForRound(Round));
+		}
+
+		// Same seed, same waves; and the report: the purchase rule on the old pool, rounds 6-20 by type, before (no share)
+		// and after, seeds 6101-6103, each from its round's own stream.
+		FString Table;
+		for (const int32 Seed : { 6101, 6102, 6103 })
+		{
+			GameMode->RestartRunWithSeed(Seed);
+			Table += FString::Printf(TEXT("\n  seed %d:"), Seed);
+			int32 TotalBefore = 0, TotalAfter = 0;
+			for (int32 Round = 6; Round <= 20; ++Round)
+			{
+				TArray<TObjectPtr<UGSEnemyData>> Queue, Again;
+				TArray<uint8> Cops, CopsAgain;
+				Director->BuildRoundWave(Round, Queue, nullptr, nullptr, &Cops);
+				Director->BuildRoundWave(Round, Again, nullptr, nullptr, &CopsAgain);
+				TestTrue(*FString::Printf(TEXT("Seed %d round %d: the same seed gives the same round"), Seed, Round), Queue == Again && Cops == CopsAgain);
+
+				FRandomStream AfterStream = UGSRunRandom::MakeRoundStream(GetPC(), Round);
+				TArray<UGSEnemyData*> After;
+				TArray<int32> Sizes;
+				UGSWaveDirector::PurchaseWaveFromStream(AfterStream, OldPool, (5.f + 5.f * Round), Round, Settings.MaxGeneratedEnemies, After, nullptr,
+					Settings.MaxRangedShare, &Sizes);
+				TestTrue(*FString::Printf(TEXT("Seed %d round %d: the purchase is at most 30%% Rushers"), Seed, Round),
+					UGSWaveDirector::GetTypeShare(After, Rusher) <= 0.3f + 0.0001f);
+
+				FRandomStream Stream = UGSRunRandom::MakeRoundStream(GetPC(), Round);
+				TArray<UGSEnemyData*> Before;
+				TArray<int32> BeforeSizes;
+				UGSWaveDirector::PurchaseWaveFromStream(Stream, UncappedPool, (5.f + 5.f * Round), Round, Settings.MaxGeneratedEnemies, Before, nullptr,
+					Settings.MaxRangedShare, &BeforeSizes);
+				TotalBefore += Before.Num();
+				TotalAfter += After.Num();
+				Table += FString::Printf(TEXT("\n    round %2d: before %s | after %s"), Round, *DescribeWaveByType(Before, BeforeSizes, Rusher, Uncapped),
+					*DescribeWaveByType(After, Sizes, Rusher, Uncapped));
+			}
+			Table += FString::Printf(TEXT("\n    rounds 6-20 in total: before %d, after %d"), TotalBefore, TotalAfter);
+		}
+		AddInfo(TEXT("[wave] the purchase rule on the old pool, enemies by type (BC Beat Cop, R Rusher (packs), PO Patrol Officer):") + Table);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 61f: crowd test (light cops in UGSCrowdSubsystem)
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	UGSCrowdSubsystem* GetCrowd()
+	{
+		return GetPIEWorld() ? GetPIEWorld()->GetSubsystem<UGSCrowdSubsystem>() : nullptr;
+	}
+
+	void CrowdConsole(const FString& Command)
+	{
+		GEngine->Exec(GetPIEWorld(), *Command);
+	}
+
+	/** Cops whose body (a capsule a little thinner than the agent radius) overlaps world geometry right now. */
+	int32 CountCopsInsideGeometry(const UGSCrowdSubsystem* Crowd, FVector* OutFirst = nullptr)
+	{
+		const UGSCrowdSettings* Settings = Crowd->GetSettings();
+		const float Radius = FMath::Max(Settings->AgentRadius - 5.f, 5.f);
+		const FCollisionShape Capsule = FCollisionShape::MakeCapsule(Radius, 60.f);
+		FCollisionObjectQueryParams Solid;
+		Solid.AddObjectTypesToQuery(ECC_WorldStatic);
+		Solid.AddObjectTypesToQuery(ECC_WorldDynamic);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdTest), false);
+		if (GetPlayer())
+		{
+			Params.AddIgnoredActor(GetPlayer());
+		}
+		int32 Inside = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			// Centre 100 cm up: the capsule spans 40-160 cm above the feet, inside the grid's obstacle band (30-170 cm).
+			if (GetPIEWorld()->OverlapAnyTestByObjectType(P + FVector(0.f, 0.f, 100.f), FQuat::Identity, Solid, Capsule, Params))
+			{
+				if (Inside == 0 && OutFirst)
+				{
+					*OutFirst = P;
+				}
+				++Inside;
+			}
+		}
+		return Inside;
+	}
+
+	float NearestCopDistance(const UGSCrowdSubsystem* Crowd, const FVector& To)
+	{
+		float Best = TNumericLimits<float>::Max();
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			Best = FMath::Min(Best, FVector::Dist2D(P, To));
+		}
+		return Best;
+	}
+
+	float ClosestCopPair(const UGSCrowdSubsystem* Crowd)
+	{
+		const TConstArrayView<FVector> P = Crowd->GetPositions();
+		float Best = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			for (int32 j = i + 1; j < P.Num(); ++j)
+			{
+				Best = FMath::Min(Best, FVector::Dist2D(P[i], P[j]));
+			}
+		}
+		return Best;
+	}
+
+	struct FCrowdTestState
+	{
+		int32 EnemiesBefore = 0;
+		int32 InsideFrames = 0;
+		int32 InsideCops = 0;
+		FVector FirstInside = FVector::ZeroVector;
+		double WindowStart = 0.0;
+		float LastHealth = 0.f;
+		TArray<double> HitTimes;
+		TArray<float> HitAmounts;
+		FVector BuildingCenter = FVector::ZeroVector;
+		FVector BuildingExtent = FVector::ZeroVector;
+		FString BuildingName;
+		FVector PlayerSpot = FVector::ZeroVector;
+		int32 BehindPlaced = 0;
+	};
+
+	/** Poll every frame: count cops inside geometry (the crowd is never allowed in). */
+	void TrackCrowdInsideGeometry(const TSharedRef<FCrowdTestState>& S)
+	{
+		if (const UGSCrowdSubsystem* Crowd = GetCrowd())
+		{
+			FVector First;
+			const int32 Inside = CountCopsInsideGeometry(Crowd, &First);
+			if (Inside > 0)
+			{
+				if (S->InsideFrames == 0)
+				{
+					S->FirstInside = First;
+				}
+				++S->InsideFrames;
+				S->InsideCops = FMath::Max(S->InsideCops, Inside);
+			}
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdTest, "BanditBaller.Crowd.Test", GSTests::TestFlags)
+bool FGSCrowdTest::RunTest(const FString& Parameters)
+{
+	TSharedRef<FCrowdTestState> S = MakeShared<FCrowdTestState>();
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true); // stay in PreRound: no real cops
+		SpeedUpWorld(4.f);
+		CrowdConsole(TEXT("gs.God 1")); // the crowd would kill the player while closing in; god mode is off only for the touch window
+		TestNotNull(TEXT("DA_CrowdSettings is set on BP_GSGameMode"), GetGameMode()->GetCrowdSettings());
+		const UGSCrowdSettings* Settings = GetGameMode()->GetCrowdSettings();
+		if (Settings)
+		{
+			TestNotNull(TEXT("Crowd mesh set (the Beat Cop type)"), Settings->Types.Num() > 0 ? Settings->Types[0].Mesh.Get() : nullptr);
+			TestNotNull(TEXT("Crowd touch damage effect set"), Settings->DamageEffect.Get());
+			TestEqual(TEXT("Touch damage 12 (the Beat Cop type)"), Settings->Types.Num() > 0 ? Settings->Types[0].TouchDamage : -1.f, 12.f);
+			TestEqual(TEXT("Touch interval 0.5 s"), Settings->TouchInterval, 0.5f);
+			TestEqual(TEXT("Spawn ring 20-60 m"), FVector2D(Settings->SpawnRingMin, Settings->SpawnRingMax), FVector2D(2000.f, 6000.f));
+		}
+		int32 Enemies = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++Enemies;
+		}
+		S->EnemiesBefore = Enemies;
+		CrowdConsole(TEXT("gs.Crowd.Test 200"));
+
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!TestNotNull(TEXT("Crowd subsystem"), Crowd))
+		{
+			return;
+		}
+		TestEqual(TEXT("gs.Crowd.Test 200 places 200 light cops"), Crowd->GetNumCops(), 200);
+		TestEqual(TEXT("one instance per cop"), Crowd->GetNumInstances(), 200);
+		int32 EnemiesAfter = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++EnemiesAfter;
+		}
+		TestEqual(TEXT("no AGSEnemyCharacter spawned"), EnemiesAfter, S->EnemiesBefore);
+		const FVector PlayerLocation = GetPlayer()->GetActorLocation();
+		int32 OffGround = 0, OutOfRing = 0, Unreachable = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			OffGround += Crowd->IsWalkable(P) ? 0 : 1;
+			Unreachable += Crowd->GetFlowCost(P) >= 0 ? 0 : 1;
+			const float D = FVector::Dist2D(P, PlayerLocation);
+			OutOfRing += (D < Settings->SpawnRingMin - Settings->CellSize || D > Settings->SpawnRingMax + Settings->CellSize) ? 1 : 0;
+		}
+		TestEqual(TEXT("every cop starts on a walkable cell"), OffGround, 0);
+		TestEqual(TEXT("every cop starts where the flow field reaches the player"), Unreachable, 0);
+		TestEqual(TEXT("every cop starts 20-60 m from the player"), OutOfRing, 0);
+		TestEqual(TEXT("no cop starts inside geometry"), CountCopsInsideGeometry(Crowd), 0);
+		AddInfo(FString::Printf(TEXT("[crowd] nearest cop at the start: %.1f m"), NearestCopDistance(Crowd, PlayerLocation) / 100.f));
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	// They move toward the player: the nearest gets within 3 m within 20 s of game time, never inside geometry on the way.
+	WaitUntil(this, TEXT("the nearest light cop within 3 m of the player"), [S]()
+	{
+		TrackCrowdInsideGeometry(S);
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		return Crowd && GetPlayer() && NearestCopDistance(Crowd, GetPlayer()->GetActorLocation()) <= 300.f;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const double Took = GetPIEWorld()->GetTimeSeconds() - S->WindowStart;
+		TestTrue(FString::Printf(TEXT("the nearest gets within 3 m in under 20 s of game time (%.1f s)"), Took), Took <= 20.0);
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	// Let the crowd surround the player (game time), still checking geometry every frame.
+	WaitUntil(this, TEXT("8 s of game time with the crowd closing in"), [S]()
+	{
+		TrackCrowdInsideGeometry(S);
+		return GetPIEWorld()->GetTimeSeconds() - S->WindowStart >= 8.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		TestEqual(FString::Printf(TEXT("no light cop inside geometry while the crowd closes in (first at %s)"), *S->FirstInside.ToCompactString()), S->InsideFrames, 0);
+		const float Sep = Crowd->GetSettings()->SeparationDistance;
+		const float Closest = ClosestCopPair(Crowd);
+		TestTrue(FString::Printf(TEXT("no two cops closer than %.0f cm - 10 cm (closest pair %.1f cm)"), Sep, Closest), Closest >= Sep - 10.f);
+		int32 Near = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			Near += FVector::Dist2D(P, GetPlayer()->GetActorLocation()) <= 500.f ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("[crowd] after 8 s round the player: %d within 5 m, closest pair %.1f cm, %d flow rebuilds"), Near, Closest, Crowd->GetFlowRebuilds()));
+		TestTrue(TEXT("the crowd gathers round the player (at least 15 within 5 m)"), Near >= 15);
+
+		// Touch damage: god off, record every Health loss for 2 s of game time.
+		TestTrue(TEXT("the player is alive and at full health before the touch window"), GetHealth(GetPlayerASC()) >= GetMaxHealth(GetPlayerASC()) - 0.01f);
+		CrowdConsole(TEXT("gs.God 0"));
+		S->LastHealth = GetHealth(GetPlayerASC());
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("2 s of game time touching the crowd, god mode off"), [S]()
+	{
+		const float Health = GetHealth(GetPlayerASC());
+		if (Health < S->LastHealth - 0.01f)
+		{
+			S->HitTimes.Add(GetPIEWorld()->GetTimeSeconds());
+			S->HitAmounts.Add(S->LastHealth - Health);
+		}
+		S->LastHealth = Health;
+		return GetPIEWorld()->GetTimeSeconds() - S->WindowStart >= 2.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestTrue(FString::Printf(TEXT("touch damage hurts the player (%d hits in 2 s)"), S->HitTimes.Num()), S->HitTimes.Num() >= 1);
+		TestTrue(FString::Printf(TEXT("at most one hit every 0.5 s: %d hits in 2 s"), S->HitTimes.Num()), S->HitTimes.Num() <= 5);
+		for (int32 i = 0; i < S->HitAmounts.Num(); ++i)
+		{
+			TestEqual(TEXT("each touch hit is 12"), S->HitAmounts[i], 12.f, 0.01f);
+			if (i > 0)
+			{
+				TestTrue(FString::Printf(TEXT("hits %d and %d at least 0.5 s apart (%.3f s)"), i, i + 1, S->HitTimes[i] - S->HitTimes[i - 1]),
+					S->HitTimes[i] - S->HitTimes[i - 1] >= 0.5 - 0.001);
+			}
+		}
+		// God mode on: no Health lost while they keep touching.
+		CrowdConsole(TEXT("gs.God 1"));
+		S->LastHealth = GetHealth(GetPlayerASC());
+		S->HitTimes.Reset();
+		S->WindowStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("2 s of game time touching the crowd, god mode on"), [S]()
+	{
+		if (GetHealth(GetPlayerASC()) < S->LastHealth - 0.01f)
+		{
+			S->HitTimes.Add(GetPIEWorld()->GetTimeSeconds());
+		}
+		return GetPIEWorld()->GetTimeSeconds() - S->WindowStart >= 2.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("gs.God 1: no Health lost to touches"), S->HitTimes.Num(), 0);
+		TestTrue(TEXT("still touching (the crowd is at the player)"), NearestCopDistance(GetCrowd(), GetPlayer()->GetActorLocation()) <= GetCrowd()->GetSettings()->TouchRange);
+
+		// A building between them: the player on one side of the plaza building, cops on the far side.
+		UWorld* World = GetPIEWorld();
+		AActor* Building = nullptr;
+		for (TActorIterator<AStaticMeshActor> It(World); It; ++It)
+		{
+			if (It->GetActorLabel().Contains(TEXT("PlazaBuilding")))
+			{
+				Building = *It;
+				break;
+			}
+		}
+		if (!TestNotNull(TEXT("the town's plaza building"), Building))
+		{
+			return;
+		}
+		Building->GetActorBounds(false, S->BuildingCenter, S->BuildingExtent);
+		S->BuildingName = Building->GetActorLabel();
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		CrowdConsole(TEXT("gs.Crowd.Test 0"));
+		// Player on the -X side, cops on the +X side (first walkable spots 2-8 m out from the faces).
+		auto FindSpot = [&](float Sign, float Y) -> FVector
+		{
+			for (float Out = 200.f; Out <= 800.f; Out += 50.f)
+			{
+				const FVector P(S->BuildingCenter.X + Sign * (S->BuildingExtent.X + Out), S->BuildingCenter.Y + Y, S->BuildingCenter.Z);
+				if (Crowd->IsWalkable(P))
+				{
+					return P;
+				}
+			}
+			return FVector::ZeroVector;
+		};
+		const FVector PlayerSpot = FindSpot(-1.f, 0.f);
+		if (!TestFalse(TEXT("a walkable spot beside the building for the player"), PlayerSpot.IsZero()))
+		{
+			return;
+		}
+		S->PlayerSpot = FVector(PlayerSpot.X, PlayerSpot.Y, GetPlayer()->GetActorLocation().Z + 50.f);
+		GetPlayer()->TeleportTo(S->PlayerSpot, GetPlayer()->GetActorRotation());
+		TArray<FVector> Behind;
+		for (float Y = -300.f; Y <= 300.f; Y += 100.f)
+		{
+			const FVector Spot = FindSpot(1.f, Y);
+			if (!Spot.IsZero())
+			{
+				Behind.Add(Spot);
+			}
+		}
+		S->BehindPlaced = Crowd->SpawnCrowdAt(GetPC(), Behind);
+		TestTrue(FString::Printf(TEXT("cops placed behind %s (%d)"), *S->BuildingName, S->BehindPlaced), S->BehindPlaced >= 5);
+		// The straight line from each cop to the player crosses the building.
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdTestLine), false, GetPlayer());
+		int32 Blocked = 0;
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			Blocked += World->LineTraceSingleByObjectType(Hit, P + FVector(0.f, 0.f, 100.f), FVector(S->PlayerSpot.X, S->PlayerSpot.Y, P.Z + 100.f),
+				FCollisionObjectQueryParams(ECC_WorldStatic), Params) ? 1 : 0;
+		}
+		TestEqual(TEXT("the building is between every cop and the player"), Blocked, S->BehindPlaced);
+		S->InsideFrames = 0;
+		S->InsideCops = 0;
+		S->WindowStart = World->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("every cop round the building to within 3 m of the player"), [S]()
+	{
+		TrackCrowdInsideGeometry(S);
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!Crowd || Crowd->GetNumCops() == 0 || !GetPlayer())
+		{
+			return false;
+		}
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			if (FVector::Dist2D(P, GetPlayer()->GetActorLocation()) > 300.f)
+			{
+				return false;
+			}
+		}
+		return true;
+	}, 40.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		AddInfo(FString::Printf(TEXT("[crowd] %d cops went round %s (%.0f x %.0f m) in %.1f s of game time"), S->BehindPlaced, *S->BuildingName,
+			S->BuildingExtent.X / 50.f, S->BuildingExtent.Y / 50.f, GetPIEWorld()->GetTimeSeconds() - S->WindowStart));
+		for (const FVector& P : Crowd->GetPositions())
+		{
+			const float D = FVector::Dist2D(P, GetPlayer()->GetActorLocation());
+			if (D > 300.f)
+			{
+				AddInfo(FString::Printf(TEXT("[crowd] a cop not round yet: at %s, %.1f m from the player, flow cost %d (building centre %s)"),
+					*P.ToCompactString(), D / 100.f, Crowd->GetFlowCost(P), *S->BuildingCenter.ToCompactString()));
+			}
+		}
+		TestEqual(FString::Printf(TEXT("no cop inside geometry going round the building (first at %s)"), *S->FirstInside.ToCompactString()), S->InsideFrames, 0);
+		const float Closest = ClosestCopPair(Crowd);
+		TestTrue(FString::Printf(TEXT("no two cops closer than the separation distance - 10 cm round the player (%.1f cm)"), Closest),
+			Closest >= Crowd->GetSettings()->SeparationDistance - 10.f);
+
+		// gs.Crowd.Test 0 removes them all.
+		CrowdConsole(TEXT("gs.Crowd.Test 0"));
+		TestEqual(TEXT("gs.Crowd.Test 0 removes every light cop"), GetCrowd()->GetNumCops(), 0);
+		TestEqual(TEXT("and every instance"), GetCrowd()->GetNumInstances(), 0);
+		CrowdConsole(TEXT("gs.God 0"));
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// Prompt 61g: crowd combat (light cops can be hurt, killed and paid for)
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	const UGSCrowdSettings* CrowdSettingsAsset()
+	{
+		return LoadObject<UGSCrowdSettings>(nullptr, TEXT("/Game/BanditBaller/Data/DA_CrowdSettings.DA_CrowdSettings"));
+	}
+
+	/** A copy of DA_CrowdSettings, edited, set as the GameMode's crowd settings (cleared at the end of the test). */
+	UGSCrowdSettings* UseCrowdSettingsCopy(TFunction<void(UGSCrowdSettings&)> Edit)
+	{
+		UGSCrowdSettings* Copy = DuplicateObject<UGSCrowdSettings>(CrowdSettingsAsset(), GetTransientPackage());
+		if (Edit)
+		{
+			Edit(*Copy);
+		}
+		GetGameMode()->SetCrowdSettingsOverride(Copy);
+		return Copy;
+	}
+
+	/** Replace the crowd with frozen light cops at these points (each must be on a walkable cell); returns their ids. */
+	TArray<int32> PlaceFrozenCrowd(FAutomationTestBase* Test, const TArray<FVector>& At)
+	{
+		TArray<int32> Ids;
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		const int32 Placed = Crowd ? Crowd->SpawnCrowdAt(GetPC(), At) : 0;
+		Test->TestEqual(TEXT("every light cop placed on walkable ground"), Placed, At.Num());
+		if (Crowd)
+		{
+			Crowd->SetFrozenForTest(true);
+			for (int32 i = 0; i < Crowd->GetNumCops(); ++i)
+			{
+				Ids.Add(Crowd->GetCopId(i));
+			}
+		}
+		return Ids;
+	}
+
+	FVector CopCenterOf(int32 Id)
+	{
+		FVector Center = FVector::ZeroVector;
+		if (const UGSCrowdSubsystem* Crowd = GetCrowd())
+		{
+			Crowd->GetCopCenter(Id, Center);
+		}
+		return Center;
+	}
+
+	float CopHealthOf(int32 Id)
+	{
+		const UGSCrowdSubsystem* Crowd = GetCrowd();
+		return Crowd ? Crowd->GetCopHealth(Id) : -1.f;
+	}
+
+	int32 CountLivingCops(const TArray<int32>& Ids)
+	{
+		int32 Alive = 0;
+		for (int32 Id : Ids)
+		{
+			Alive += GetCrowd() && GetCrowd()->IsCopAlive(Id) ? 1 : 0;
+		}
+		return Alive;
+	}
+
+	float DamageBySource(EGSDamageSource Source)
+	{
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		return Stats ? Stats->GetDamageDealtBy(Source) : 0.f;
+	}
+
+	void ResetPlayerUpgrades()
+	{
+		if (AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>())
+		{
+			PS->GetUpgradeComponent()->ResetUpgrades();
+			PS->GetItemComponent()->ResetItems(); // Prompt 78: the abilities are items
+		}
+	}
+
+	struct FCrowdCombatState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TArray<int32> Cops;
+		TWeakObjectPtr<AGSEnemyCharacter> Enemy;
+		float EnemyBefore = 0.f;
+		TArray<float> CopsBefore;
+		float SourceBefore = 0.f;
+		int32 Counter = 0;
+		int32 Counter2 = 0;
+		double Time = 0.0;
+		int64 Xp = 0;
+		int32 Cash = 0;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+	};
+
+	/** A point on the ground at the player's feet + (X, Y) cm. */
+	FVector CrowdSpot(const FCrowdCombatState& S, float X, float Y)
+	{
+		return FVector(S.P.X + X, S.P.Y + Y, S.P.Z);
+	}
+
+	struct FCrowdWeaponCase
+	{
+		const TCHAR* Upgrade;
+		EGSDamageSource Source;
+		TArray<FVector2D> Cops; // cm from the player
+		bool bWithEnemy;        // an area weapon: a full enemy in the same attack
+		FVector2D EnemyAt;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdCombatTest, "BanditBaller.Crowd.Combat", GSTests::TestFlags)
+bool FGSCrowdCombatTest::RunTest(const FString& Parameters)
+{
+	TSharedRef<FCrowdCombatState> S = MakeShared<FCrowdCombatState>();
+	BeginPIE(this);
+
+	// Setup: PreRound (no real cops), god mode, the open ring road south of the town centre.
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		SpeedUpWorld(2.f);
+		CrowdConsole(TEXT("gs.God 1"));
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f); // no orb from a full enemy heals the player (Leech is checked exactly)
+		GetPlayer()->TeleportTo(FVector(0.f, -8300.f, 150.f), FRotator::ZeroRotator);
+
+		const UGSCrowdSettings* Asset = CrowdSettingsAsset();
+		if (TestNotNull(TEXT("DA_CrowdSettings"), Asset) && TestTrue(TEXT("DA_CrowdSettings has the Beat Cop type"), Asset->Types.Num() > 0))
+		{
+			TestEqual(TEXT("Health 30"), Asset->Types[0].Health, 30.f);
+			TestEqual(TEXT("$1 per kill"), Asset->Types[0].CashPerKill, 1);
+			TestEqual(TEXT("1 XP per kill"), Asset->Types[0].XPPerKill, 1);
+			TestEqual(TEXT("health orb chance 2%"), Asset->HealthOrbDropChance, 0.02f, 0.0001f);
+			TestEqual(TEXT("Leech every 10 crowd kills"), Asset->KillsPerLeechHeal, 10);
+			TestEqual(TEXT("drawn at 85%"), Asset->Types[0].DrawScale, 0.85f, 0.0001f);
+			TestEqual(TEXT("piles merge within 2 m"), Asset->PileMergeRadius, 200.f);
+			TestEqual(TEXT("at most 300 cash piles"), Asset->MaxCashPiles, 300);
+			TestEqual(TEXT("at most 300 XP piles"), Asset->MaxXPPiles, 300);
+			TestEqual(TEXT("at most 60 crowd damage numbers"), Asset->MaxDamageNumbers, 60);
+			TestTrue(TEXT("dying (masked) materials for the fade"), Asset->Types[0].DyingMaterials.Num() > 0);
+		}
+		const UGSCombatSettings* Combat = GetGameMode()->GetCombatSettings();
+		if (TestNotNull(TEXT("DA_CombatSettings"), Combat))
+		{
+			TestEqual(TEXT("a Powder Keg chain stops after 3 links"), Combat->MaxChainLinks, 3);
+		}
+	});
+	WaitUntil(this, TEXT("the player on the ground"), []()
+	{
+		return GetPlayer() && GetPlayer()->GetCharacterMovement()->IsMovingOnGround();
+	});
+
+	// --- The hit shape and the gun's line ---
+	Step([this, S]()
+	{
+		S->P = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		UseCrowdSettingsCopy(nullptr);
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 400.f, 0.f), CrowdSpot(*S, 650.f, 0.f) });
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!TestEqual(TEXT("two cops"), S->Cops.Num(), 2))
+		{
+			return;
+		}
+		const UGSCrowdSettings* Settings = Crowd->GetSettings();
+		const FBoxSphereBounds Bounds = Settings->Types[0].Mesh->GetBounds();
+		const float DrawnHeight = (Bounds.Origin.Z + Bounds.BoxExtent.Z) * Settings->Types[0].DrawScale;
+		TestEqual(TEXT("the hit capsule is the drawn body's height (85%)"), Crowd->GetHitHalfHeight() * 2.f, DrawnHeight, 1.f);
+		TestTrue(FString::Printf(TEXT("the drawn cop is about 154 cm tall (%.0f)"), DrawnHeight), DrawnHeight > 140.f && DrawnHeight < 165.f);
+		FTransform First;
+		if (Crowd->GetInstances() && Crowd->GetInstances()->GetInstanceTransform(0, First, true))
+		{
+			TestEqual(TEXT("instances are drawn at 85%"), static_cast<float>(First.GetScale3D().Z), 0.85f, 0.001f);
+		}
+
+		const float Z = CopCenterOf(S->Cops[0]).Z;
+		const FVector Start(S->P.X, S->P.Y, Z);
+		const FVector End = Start + FVector(2000.f, 0.f, 0.f);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdShot), false, GetPlayer());
+		const FGSShotTrace One = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start, End, 0, Params);
+		TestTrue(TEXT("the shot hits the nearest cop on its line and stops there"), One.TargetHits.Num() == 1 && One.TargetCrowdIds.Num() == 1 && One.TargetCrowdIds[0] == S->Cops[0]);
+		const FGSShotTrace Two = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start, End, 1, Params);
+		TestTrue(TEXT("with one Pierce it hits both, nearest first"), Two.TargetCrowdIds.Num() == 2 && Two.TargetCrowdIds[0] == S->Cops[0] && Two.TargetCrowdIds[1] == S->Cops[1]);
+		const FGSShotTrace Above = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start + FVector(0.f, 0.f, 150.f), End + FVector(0.f, 0.f, 150.f), 0, Params);
+		TestEqual(TEXT("a shot over their heads hits nobody"), Above.TargetHits.Num(), 0);
+		S->Wall = SpawnTestWall(FVector(S->P.X + 250.f, S->P.Y, Z), FVector(0.2f, 3.f, 3.f));
+	});
+	Step([this, S]()
+	{
+		const float Z = CopCenterOf(S->Cops[0]).Z;
+		const FVector Start(S->P.X, S->P.Y, Z);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(GSCrowdShot), false, GetPlayer());
+		const FGSShotTrace Walled = UGSGameplayAbility_Fire::TraceShot(GetPIEWorld(), Start, Start + FVector(2000.f, 0.f, 0.f), 5, Params);
+		TestTrue(TEXT("a wall in between blocks the shot"), Walled.TargetHits.Num() == 0 && Walled.BlockingHit.bBlockingHit);
+		if (S->Wall.IsValid())
+		{
+			S->Wall->Destroy();
+		}
+		// A zero-spread pistol, aimed at the near cop.
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Pistol")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetPickupRadiusAttribute(), 10.f); // drops stay on the ground for now
+		S->Counter = 0;
+	});
+	WaitUntil(this, TEXT("aim at the near cop"), [S]()
+	{
+		GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(CopCenterOf(S->Cops[0])));
+		return ++S->Counter >= 8;
+	});
+	Step([this, S]()
+	{
+		S->Xp = GetPlayerTotalXP();
+		S->Cash = GetPlayerCash();
+		S->Counter = GetPlayerAmmo();
+		S->Counter2 = GetGameState()->GetRunStats()->GetCurrentRound().Kills;
+		S->SourceBefore = DamageBySource(EGSDamageSource::Gun);
+		GetCashSubsystem()->ReleaseAll();
+		GetPlayerCombo()->EndCombo(EGSComboEndReason::Reset);
+		TapInput(GSGameplayTags::Ability_Fire);
+	});
+	WaitUntil(this, TEXT("the pistol shot to kill the near cop"), [S]() { return !GetCrowd()->IsCopAlive(S->Cops[0]); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("one pistol shot"), S->Counter - GetPlayerAmmo(), 1);
+		TestEqual(TEXT("the cop behind it is untouched"), CopHealthOf(S->Cops[1]), 30.f);
+		TestEqual(TEXT("the kill counts for the combo"), GetPlayerCombo()->GetComboCount(), 1);
+		TestEqual(TEXT("and for the round's kills"), GetGameState()->GetRunStats()->GetCurrentRound().Kills, S->Counter2 + 1);
+		TestEqual(TEXT("its 30 health counts as gun damage"), DamageBySource(EGSDamageSource::Gun) - S->SourceBefore, 30.f, 0.01f);
+		TestEqual(TEXT("$1 on the ground"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), 1);
+		TestEqual(TEXT("1 XP on the ground"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 1);
+		TestEqual(TEXT("no XP before the pickup"), GetPlayerTotalXP(), static_cast<int32>(S->Xp));
+		TestEqual(TEXT("no cash before the pickup"), GetPlayerCash(), S->Cash);
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("the piles to fly in"), []()
+	{
+		return GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash) + GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP) == 0;
+	});
+	Step([this, S]()
+	{
+		TestEqual(TEXT("1 XP gained at the pickup"), static_cast<int32>(GetPlayerTotalXP() - S->Xp), 1);
+		TestEqual(TEXT("$1 gained at the pickup (combo x1)"), GetPlayerCash() - S->Cash, 1);
+	});
+
+	// --- The Damage attribute and crits: the same hit gives the same number on a full enemy and on a light cop ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 0.f, 150.f) });
+		S->Enemy = SpawnToughCop(CrowdSpot(*S, 150.f, 0.f) + FVector(0.f, 0.f, 90.f));
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetDamageAttribute(), 1.5f);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { TEXT("BarbedWire") });
+	});
+	for (const float CritChance : { 0.f, 1.f, 2.f })
+	{
+		Step([this, S, CritChance]()
+		{
+			GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetCritChanceAttribute(), CritChance);
+			S->EnemyBefore = GetActorHealth(S->Enemy.Get());
+			S->CopsBefore = { CopHealthOf(S->Cops[0]) };
+			S->SourceBefore = DamageBySource(EGSDamageSource::BarbedWire);
+			S->Counter = GetPlayer()->GetBarbedWire()->GetTicks();
+		});
+		WaitUntil(this, TEXT("two Barbed Wire ticks"), [S]() { return GetPlayer()->GetBarbedWire()->GetTicks() >= S->Counter + 2; });
+		Step([this, S, CritChance]()
+		{
+			const int32 Ticks = GetPlayer()->GetBarbedWire()->GetTicks() - S->Counter;
+			const float Multiplier = CritChance >= 2.f ? 3.f : (CritChance >= 1.f ? 2.f : 1.f);
+			const float Expected = 5.f * 1.5f * Multiplier * Ticks;
+			const float OnEnemy = S->EnemyBefore - GetActorHealth(S->Enemy.Get());
+			const float OnCop = S->CopsBefore[0] - CopHealthOf(S->Cops[0]);
+			TestEqual(FString::Printf(TEXT("crit chance %.0f%%: the full enemy loses Barbed Wire x Damage 1.5 x crit, %d ticks"), CritChance * 100.f, Ticks), OnEnemy, Expected, 0.1f);
+			TestEqual(FString::Printf(TEXT("crit chance %.0f%%: the light cop loses exactly as much"), CritChance * 100.f), OnCop, OnEnemy, 0.1f);
+			TestEqual(TEXT("both count as Barbed Wire damage"), DamageBySource(EGSDamageSource::BarbedWire) - S->SourceBefore, OnEnemy + OnCop, 0.2f);
+		});
+	}
+	Step([this, S]()
+	{
+		ResetPlayerUpgrades();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetDamageAttribute(), 1.f);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetCritChanceAttribute(), 0.f);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- Each weapon against light cops (tough copies so nothing dies; one weapon at a time) ---
+	const TArray<FCrowdWeaponCase> Cases = {
+		{ TEXT("FloatingGun"), EGSDamageSource::FloatingGun, { FVector2D(800.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("RazorCards"), EGSDamageSource::RazorCards, { FVector2D(800.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("LuckyCoin"), EGSDamageSource::LuckyCoin, { FVector2D(800.f, 0.f), FVector2D(1100.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("Tomahawk"), EGSDamageSource::Tomahawk, { FVector2D(400.f, 0.f), FVector2D(700.f, 0.f), FVector2D(1000.f, 0.f) }, false, FVector2D::ZeroVector },
+		{ TEXT("Dynamite"), EGSDamageSource::Dynamite, { FVector2D(800.f, 120.f), FVector2D(800.f, -120.f) }, true, FVector2D(800.f, 0.f) },
+		{ TEXT("Molotov"), EGSDamageSource::Molotov, { FVector2D(600.f, 100.f), FVector2D(600.f, -100.f) }, true, FVector2D(600.f, 0.f) },
+	};
+	for (const FCrowdWeaponCase& Case : Cases)
+	{
+		Step([this, S, Case]()
+		{
+			UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; });
+			TArray<FVector> At;
+			for (const FVector2D& C : Case.Cops)
+			{
+				At.Add(CrowdSpot(*S, C.X, C.Y));
+			}
+			S->Cops = PlaceFrozenCrowd(this, At);
+			S->CopsBefore.Reset();
+			for (int32 Id : S->Cops)
+			{
+				S->CopsBefore.Add(CopHealthOf(Id));
+			}
+			S->Enemy = Case.bWithEnemy ? SpawnToughCop(CrowdSpot(*S, Case.EnemyAt.X, Case.EnemyAt.Y) + FVector(0.f, 0.f, 90.f)) : nullptr;
+			S->EnemyBefore = S->Enemy.IsValid() ? GetActorHealth(S->Enemy.Get()) : 0.f;
+			S->SourceBefore = DamageBySource(Case.Source);
+			UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("UpgradeGrant"), { Case.Upgrade });
+		});
+		WaitUntil(this, FString::Printf(TEXT("%s to hurt every light cop placed"), Case.Upgrade), [S, Case]()
+		{
+			for (int32 i = 0; i < S->Cops.Num(); ++i)
+			{
+				if (CopHealthOf(S->Cops[i]) >= S->CopsBefore[i])
+				{
+					return false;
+				}
+			}
+			return !Case.bWithEnemy || (S->Enemy.IsValid() && GetActorHealth(S->Enemy.Get()) < S->EnemyBefore);
+		}, 20.0);
+		Step([this, S, Case]()
+		{
+			TestTrue(FString::Printf(TEXT("%s's damage on light cops counts as its own source"), Case.Upgrade), DamageBySource(Case.Source) > S->SourceBefore);
+			if (Case.Source == EGSDamageSource::Dynamite)
+			{
+				TestTrue(TEXT("one Dynamite blast hit the full enemy and both light cops"), GetPlayer()->GetDynamite()->GetLastBlastHits() >= 3);
+			}
+			if (Case.Source == EGSDamageSource::LuckyCoin)
+			{
+				TestTrue(TEXT("the coin bounced from a light cop to a light cop"), GetPlayer()->GetLuckyCoin()->GetLastFlipCrowdHits().Num() >= 2);
+			}
+			ResetPlayerUpgrades();
+			RemoveAllEnemies(GetPIEWorld());
+			S->Time = GetPIEWorld()->GetTimeSeconds();
+		});
+		WaitUntil(this, TEXT("anything still in the air to land"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->Time > 2.0; });
+	}
+
+	// --- Powder Keg: one blast hits a full enemy and light cops ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 800.f, 120.f), CrowdSpot(*S, 800.f, -120.f) });
+		S->Enemy = SpawnToughCop(CrowdSpot(*S, 800.f, 0.f) + FVector(0.f, 0.f, 90.f));
+		GrantItemTimes(TEXT("PowderKeg"));
+		S->EnemyBefore = GetActorHealth(S->Enemy.Get());
+		S->CopsBefore = { CopHealthOf(S->Cops[0]), CopHealthOf(S->Cops[1]) };
+		S->SourceBefore = DamageBySource(EGSDamageSource::PowderKeg);
+		const int32 Hit = GetGameMode()->ExplodePowderKeg(CrowdSpot(*S, 800.f, 0.f) + FVector(0.f, 0.f, 80.f), GetPC()->GetPlayerState<AGSPlayerState>());
+		TestEqual(TEXT("the Powder Keg blast hits the full enemy and both light cops"), Hit, 3);
+		TestEqual(TEXT("the full enemy loses 30"), S->EnemyBefore - GetActorHealth(S->Enemy.Get()), 30.f, 0.1f);
+		TestEqual(TEXT("each light cop loses 30"), (S->CopsBefore[0] - CopHealthOf(S->Cops[0])) + (S->CopsBefore[1] - CopHealthOf(S->Cops[1])), 60.f, 0.1f);
+		TestEqual(TEXT("all of it counts as Powder Keg damage"), DamageBySource(EGSDamageSource::PowderKeg) - S->SourceBefore, 90.f, 0.2f);
+		ResetPlayerUpgrades();
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- A kill pays $1 x the combo's multiplier ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1000.f + (i % 5) * 40.f, (i / 5) * 40.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		GetCashSubsystem()->ReleaseAll();
+		GetPlayerCombo()->EndCombo(EGSComboEndReason::Reset);
+		S->Counter2 = GetGameState()->GetRunStats()->GetCurrentRound().Kills;
+		int32 Expected = 0;
+		for (int32 Id : S->Cops)
+		{
+			GetCrowd()->KillCop(Id, GetPlayer());
+			Expected += FMath::RoundToInt(1.f * GetPlayerCombo()->GetCashMultiplier());
+		}
+		TestEqual(TEXT("10 kills: combo 10"), GetPlayerCombo()->GetComboCount(), 10);
+		TestTrue(FString::Printf(TEXT("the combo raised the pay ($%d for 10 kills)"), Expected), Expected > 10);
+		TestEqual(TEXT("cash on the ground = $1 x the combo's multiplier at each kill"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), Expected);
+		TestEqual(TEXT("10 XP on the ground (the combo doesn't multiply XP)"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 10);
+		TestEqual(TEXT("10 kills in the round's stats"), GetGameState()->GetRunStats()->GetCurrentRound().Kills, S->Counter2 + 10);
+		TestTrue(TEXT("counted as BeatCop kills (Prompt 61h: light cops count by type)"), GetGameState()->GetRunStats()->GetKillsOf(TEXT("BeatCop")) >= 10);
+		GetCashSubsystem()->ReleaseAll();
+	});
+
+	// --- Drops in bulk: 50 kills inside 2 m leave a few piles; a lowered limit holds and nothing is lost ---
+	Step([this, S]()
+	{
+		UGSComboSettings* NoCombo = DuplicateObject<UGSComboSettings>(GetGameMode()->GetComboSettings(), GetTransientPackage());
+		NoCombo->CashMultiplierSteps = { FGSComboStep(1, 1.f) };
+		GetGameMode()->SetComboSettingsOverride(NoCombo);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 50; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1200.f + (i % 7) * 25.f, -80.f + (i / 7) * 25.f)); // all within 2 m of each other
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		for (int32 Id : S->Cops)
+		{
+			GetCrowd()->KillCop(Id, GetPlayer());
+		}
+		const int32 CashPiles = GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash);
+		const int32 XPPiles = GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP);
+		AddInfo(FString::Printf(TEXT("[crowd] 50 kills inside 2 m: %d cash pile(s), %d XP pile(s)"), CashPiles, XPPiles));
+		TestTrue(TEXT("50 kills inside 2 m leave a few cash piles"), CashPiles >= 1 && CashPiles <= 5);
+		TestTrue(TEXT("and a few XP piles"), XPPiles >= 1 && XPPiles <= 5);
+		TestEqual(TEXT("cash piles add up to $50"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), 50);
+		TestEqual(TEXT("XP piles add up to 50"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 50);
+		float MaxScale = 0.f;
+		for (const AGSCashPickup* Pickup : GetCashSubsystem()->GetActivePickups())
+		{
+			MaxScale = (Pickup && Pickup->IsPile()) ? FMath::Max(MaxScale, Pickup->GetPileScale()) : MaxScale;
+		}
+		TestTrue(FString::Printf(TEXT("a big pile is drawn bigger (x%.2f)"), MaxScale), MaxScale > 1.5f);
+		GetCashSubsystem()->ReleaseAll();
+
+		// The cap: two piles of each kind, and drops that would each start a pile (a 1 cm merge radius).
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.MaxCashPiles = 2; C.MaxXPPiles = 2; C.PileMergeRadius = 1.f; C.HealthOrbDropChance = 0.f; });
+		At.Reset();
+		for (int32 i = 0; i < 50; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1200.f + (i % 10) * 60.f, -150.f + (i / 10) * 60.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		for (int32 Id : S->Cops)
+		{
+			GetCrowd()->KillCop(Id, GetPlayer());
+		}
+		TestEqual(TEXT("with the limit lowered to 2: 2 cash piles"), GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash), 2);
+		TestEqual(TEXT("and 2 XP piles"), GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP), 2);
+		TestEqual(TEXT("still $50 in them"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::Cash)), 50);
+		TestEqual(TEXT("still 50 XP in them"), static_cast<int32>(GetCashSubsystem()->GetPileValue(EGSPickupKind::XP)), 50);
+		GetCashSubsystem()->ReleaseAll();
+		GetGameMode()->SetComboSettingsOverride(nullptr);
+	});
+
+	// --- Health orbs: the crowd's own chance ---
+	Step([this, S]()
+	{
+		for (const float Chance : { 0.f, 1.f })
+		{
+			UseCrowdSettingsCopy([Chance](UGSCrowdSettings& C) { C.HealthOrbDropChance = Chance; });
+			TArray<FVector> At;
+			for (int32 i = 0; i < 10; ++i)
+			{
+				At.Add(CrowdSpot(*S, 1000.f + i * 50.f, 300.f));
+			}
+			S->Cops = PlaceFrozenCrowd(this, At);
+			const int32 Before = GetCashSubsystem()->GetNumHealthOrbsDropped();
+			for (int32 Id : S->Cops)
+			{
+				GetCrowd()->KillCop(Id, GetPlayer());
+			}
+			TestEqual(FString::Printf(TEXT("health orb chance %.0f: %d orbs for 10 kills"), Chance, FMath::RoundToInt(Chance * 10.f)),
+				GetCashSubsystem()->GetNumHealthOrbsDropped() - Before, FMath::RoundToInt(Chance * 10.f));
+			GetCashSubsystem()->ReleaseAll();
+		}
+	});
+
+	// --- Leech: 1 health per 10 crowd kills per point; a full enemy still heals on every kill ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		GrantItemTimes(TEXT("Leech"));
+		GetPC()->GetPlayerState<AGSPlayerState>()->ResetCrowdLeech();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 50.f);
+		TArray<FVector> At;
+		for (int32 i = 0; i < 20; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1000.f + (i % 10) * 50.f, -300.f - (i / 10) * 50.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		for (int32 i = 0; i < 9; ++i)
+		{
+			GetCrowd()->KillCop(S->Cops[i], GetPlayer());
+		}
+		TestEqual(TEXT("Leech 1: 9 crowd kills heal nothing yet"), GetHealth(GetPlayerASC()), 50.f);
+		GetCrowd()->KillCop(S->Cops[9], GetPlayer());
+		TestEqual(TEXT("the 10th heals 1"), GetHealth(GetPlayerASC()), 51.f);
+		for (int32 i = 10; i < 20; ++i)
+		{
+			GetCrowd()->KillCop(S->Cops[i], GetPlayer());
+		}
+		TestEqual(TEXT("20 crowd kills heal 2"), GetHealth(GetPlayerASC()), 52.f);
+		KillTestEnemyAsPlayer(this);
+		TestEqual(TEXT("a full enemy still heals 1"), GetHealth(GetPlayerASC()), 53.f);
+		ResetPlayerUpgrades();
+		RemoveAllEnemies(GetPIEWorld());
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 100.f);
+		GetCashSubsystem()->ReleaseAll();
+	});
+
+	// --- Powder Keg at 100% in a dense line: the chain stops after 3 links ---
+	Step([this, S]()
+	{
+		UGSCombatSettings* Sure = DuplicateObject<UGSCombatSettings>(GetGameMode()->GetCombatSettings(), GetTransientPackage());
+		Sure->ChancePerStack = 1.f; // one stack = exactly 100%: no dice, no double-size roll
+		GetGameMode()->SetCombatSettingsOverride(Sure);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		GrantItemTimes(TEXT("PowderKeg"));
+		TArray<FVector> At;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			At.Add(CrowdSpot(*S, 1000.f + i * 250.f, 0.f)); // 2.5 m apart: each blast (3 m) reaches the next cop only
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		S->Counter = GetGameMode()->GetPowderKegBlasts();
+		GetCrowd()->KillCop(S->Cops[0], GetPlayer());
+		S->Time = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the chain to end"), [S]()
+	{
+		return GetGameMode()->GetPendingPowderKegs() == 0 && GetPIEWorld()->GetTimeSeconds() - S->Time > 1.0;
+	});
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3 blasts: the kill that starts it, then at most 3 links"), GetGameMode()->GetPowderKegBlasts() - S->Counter, 3);
+		TestEqual(TEXT("the first 4 cops died (the kill + 3 links); the other 6 are untouched"), CountLivingCops(S->Cops), 6);
+		TestTrue(TEXT("the 5th cop is alive"), GetCrowd()->IsCopAlive(S->Cops[4]));
+		GetGameMode()->SetCombatSettingsOverride(nullptr);
+		ResetPlayerUpgrades();
+		GetCashSubsystem()->ReleaseAll();
+	});
+
+	// --- A dead cop stops hurting at once and is gone within 1.5 s ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 60.f, 0.f), CrowdSpot(*S, 1500.f, 0.f) });
+		CrowdConsole(TEXT("gs.God 0"));
+		S->Counter = GetCrowd()->GetTouchHits();
+	});
+	WaitUntil(this, TEXT("the near cop to touch the player"), [S]() { return GetCrowd()->GetTouchHits() > S->Counter; });
+	Step([this, S]()
+	{
+		GetCrowd()->KillCop(S->Cops[0], GetPlayer());
+		TestEqual(TEXT("one cop left at once"), GetCrowd()->GetNumCops(), 1);
+		S->Counter = GetCrowd()->GetTouchHits();
+		S->Time = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the dead cop to fade and go"), [S]()
+	{
+		return GetCrowd()->GetNumDying() == 0 && GetCrowd()->GetNumInstances() == 1 && GetPIEWorld()->GetTimeSeconds() - S->Time > 0.05;
+	});
+	Step([this, S]()
+	{
+		const double Gone = GetPIEWorld()->GetTimeSeconds() - S->Time;
+		TestTrue(FString::Printf(TEXT("gone within 1.5 s (%.2f s)"), Gone), Gone <= 1.5);
+		S->Time = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("a second"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->Time > 1.0; });
+	Step([this, S]()
+	{
+		TestEqual(TEXT("the dead cop never touched the player again"), GetCrowd()->GetTouchHits(), S->Counter);
+		TestEqual(TEXT("one living cop"), GetCrowd()->GetNumCops(), 1);
+		TestEqual(TEXT("one instance"), GetCrowd()->GetNumInstances(), 1);
+		CrowdConsole(TEXT("gs.God 1"));
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 100.f);
+	});
+
+	// --- At most 60 crowd damage numbers; an area attack shows one ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; });
+		TArray<FVector> At;
+		for (int32 i = 0; i < 100; ++i)
+		{
+			At.Add(CrowdSpot(*S, 600.f + (i % 10) * 50.f, -250.f + (i / 10) * 50.f));
+		}
+		S->Cops = PlaceFrozenCrowd(this, At);
+		UGSHUDWidget* HUD = GetHUD();
+		if (!TestNotNull(TEXT("HUD"), HUD))
+		{
+			return;
+		}
+		const int32 Added = HUD->GetCrowdDamageNumbersAdded();
+		FGSTargetHit Hit;
+		Hit.SourceASC = GetPlayerASC();
+		Hit.Amount = 5.f;
+		Hit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+		for (int32 Id : S->Cops)
+		{
+			GSTargets::DamageTarget(GetPIEWorld(), FGSTarget::FromCrowd(Id), Hit);
+		}
+		TestEqual(TEXT("100 single hits: 100 numbers asked for"), HUD->GetCrowdDamageNumbersAdded() - Added, 100);
+		TestEqual(TEXT("at most 60 on screen"), HUD->GetActiveCrowdDamageNumbers(), 60);
+		{
+			GSTargets::FAreaHitScope Area(GetPIEWorld(), CrowdSpot(*S, 800.f, 0.f));
+			for (int32 i = 0; i < 30; ++i)
+			{
+				GSTargets::DamageTarget(GetPIEWorld(), FGSTarget::FromCrowd(S->Cops[i]), Hit);
+			}
+		}
+		TestEqual(TEXT("an area attack on 30 light cops shows one total"), HUD->GetCrowdDamageNumbersAdded() - Added, 101);
+		TestEqual(TEXT("still at most 60"), HUD->GetActiveCrowdDamageNumbers(), 60);
+	});
+
+	// --- gs.KillAll kills the crowd as the player's; gs.Crowd.Test spawns no full enemy ---
+	Step([this, S]()
+	{
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		S->Cops = PlaceFrozenCrowd(this, { CrowdSpot(*S, 1000.f, 0.f), CrowdSpot(*S, 1100.f, 0.f), CrowdSpot(*S, 1200.f, 0.f) });
+		const int32 KillsBefore = GetGameState()->GetRunStats()->GetTotalKills();
+		CrowdConsole(TEXT("gs.KillAll"));
+		TestEqual(TEXT("gs.KillAll kills every light cop"), CountLivingCops(S->Cops), 0);
+		TestEqual(TEXT("as the player's kills"), GetGameState()->GetRunStats()->GetTotalKills() - KillsBefore, 3);
+		GetCashSubsystem()->ReleaseAll();
+
+		GetGameMode()->SetCrowdSettingsOverride(nullptr);
+		int32 Before = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++Before;
+		}
+		CrowdConsole(TEXT("gs.Crowd.Test 50"));
+		int32 After = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			++After;
+		}
+		TestEqual(TEXT("gs.Crowd.Test 50 places 50 light cops"), GetCrowd()->GetNumCops(), 50);
+		TestEqual(TEXT("and spawns no AGSEnemyCharacter"), After, Before);
+		CrowdConsole(TEXT("gs.Crowd.Test 0"));
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		CrowdConsole(TEXT("gs.God 0"));
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// Prompt 61h: the crowd in rounds
+// ---------------------------------------------------------------------------
+
+namespace GSCrowdRoundsTests
+{
+	using namespace GSTests;
+
+	struct FState
+	{
+		// Cap while rounds overlap.
+		bool bCapBroken = false;
+		bool bHeldAtCap = false;
+		int32 MaxOpen = 0;
+		// A kill counted for its own round.
+		int32 Round5KillsBefore = 0;
+		int32 Round6KillsBefore = 0;
+		int32 Crowd5KilledBefore = 0;
+		// Left behind.
+		int32 FarId = INDEX_NONE;
+		float FarHealth = 0.f;
+		int32 FarRound = 0;
+		int32 RelocationsBefore = 0;
+		// Fast clear.
+		int32 FastRound = 0;
+		int32 SlowRound = 0;
+		int32 TouchHitsBefore = 0;
+		// Breather.
+		int32 PlacedAtBreather = 0;
+		int32 LeftoversAtBreather = 0;
+		bool bSpawnedInBreather = false;
+		TArray<int32> LeftoverIds;
+		bool bRolledInto11 = false;
+	};
+
+	/** Living light cops of a type that belong to Round. */
+	TArray<int32> CopsOf(int32 Round, int32 Type = INDEX_NONE)
+	{
+		TArray<int32> Ids;
+		if (const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld()))
+		{
+			for (int32 i = 0; i < Crowd->GetPositions().Num(); ++i)
+			{
+				const int32 Id = Crowd->GetCopId(i);
+				if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round && (Type == INDEX_NONE || Crowd->GetCopType(Id) == Type))
+				{
+					Ids.Add(Id);
+				}
+			}
+		}
+		return Ids;
+	}
+
+	FVector PlayerFeet()
+	{
+		return GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdRoundsTest, "BanditBaller.Crowd.Rounds", GSTests::TestFlags)
+bool FGSCrowdRoundsTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdRoundsTests;
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+
+	// --- The data: two types, the count curve, the specials, every round built by the same rules ---
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_CrowdSettings"), Crowd) || !TestEqual(TEXT("Two light cop types"), Crowd->Types.Num(), 2))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		const FGSCrowdCopType& Beat = Crowd->Types[0];
+		const FGSCrowdCopType& Rusher = Crowd->Types[1];
+		TestEqual(TEXT("Type 0 is the Beat Cop"), Beat.Name, FName(TEXT("BeatCop")));
+		TestEqual(TEXT("Beat Cop: 30 health"), Beat.Health, 30.f);
+		TestEqual(TEXT("Beat Cop: 520 cm/s"), Beat.Speed, 520.f);
+		TestEqual(TEXT("Beat Cop: touch 12"), Beat.TouchDamage, 12.f);
+		TestTrue(TEXT("Beat Cop: $1 and 1 XP"), Beat.CashPerKill == 1 && Beat.XPPerKill == 1);
+		TestEqual(TEXT("Beat Cop: drawn at 85%"), Beat.DrawScale, 0.85f, 0.0001f);
+		TestEqual(TEXT("Type 1 is the Rusher"), Rusher.Name, FName(TEXT("Rusher")));
+		TestEqual(TEXT("Rusher: 15 health"), Rusher.Health, 15.f);
+		TestEqual(TEXT("Rusher: 780 cm/s"), Rusher.Speed, 780.f);
+		TestEqual(TEXT("Rusher: +-10% speed"), Rusher.SpeedVariance, 0.1f, 0.0001f);
+		TestEqual(TEXT("Rusher: touch 5"), Rusher.TouchDamage, 5.f);
+		TestTrue(TEXT("Rusher: $1 and 1 XP"), Rusher.CashPerKill == 1 && Rusher.XPPerKill == 1);
+		TestEqual(TEXT("Rusher: drawn at 80%"), Rusher.DrawScale, 0.8f, 0.0001f);
+		TestTrue(TEXT("Rusher: lean (narrower than its height)"), Rusher.WidthScale < 1.f);
+		TestEqual(TEXT("Rusher: from round 4"), Rusher.MinRound, 4);
+		TestTrue(TEXT("Rusher: 20-30% of a round's crowd"), FMath::IsNearlyEqual(Rusher.RoundShareMin, 0.2f) && FMath::IsNearlyEqual(Rusher.RoundShareMax, 0.3f));
+		TestTrue(TEXT("Rusher: its own mesh and colours"), Rusher.Mesh && Rusher.Mesh != Beat.Mesh && Rusher.Materials.Num() > 0 && Rusher.DyingMaterials.Num() == Rusher.Materials.Num());
+		TestTrue(TEXT("Both: a run loop and an attack loop baked"), Beat.AttackStartFrame > Beat.RunEndFrame && Rusher.AttackStartFrame > Rusher.RunEndFrame);
+		TestTrue(TEXT("Spawn ring 35-60 m"), FMath::IsNearlyEqual(Crowd->RoundSpawnRingMin, 3500.f) && FMath::IsNearlyEqual(Crowd->RoundSpawnRingMax, 6000.f));
+		TestEqual(TEXT("Left behind past 90 m"), Crowd->LeftBehindDistance, 9000.f);
+
+		// Counts: 50 / 500 / 1,500 / 3,000 / 3,000 for rounds 1 / 10 / 20 / 30 / 35, straight lines between.
+		const int32 Counts[][2] = { { 1, 50 }, { 10, 500 }, { 20, 1500 }, { 30, 3000 }, { 35, 3000 }, { 5, 250 }, { 15, 1000 }, { 25, 2250 } };
+		for (const auto& Count : Counts)
+		{
+			TestEqual(*FString::Printf(TEXT("Round %d sends %d light cops"), Count[0], Count[1]), Crowd->GetCopsForRound(Count[0]), Count[1]);
+		}
+
+		// The full Beat Cop and Rusher are kept, but in no round.
+		const UGSEnemyData* FullBeat = UGSDebugLibrary::FindEnemyData(TEXT("BeatCop"));
+		const UGSEnemyData* FullRusher = UGSDebugLibrary::FindEnemyData(TEXT("Rusher"));
+		TestNotNull(TEXT("DA_Enemy_BeatCop still exists"), FullBeat);
+		TestNotNull(TEXT("DA_Enemy_Rusher still exists"), FullRusher);
+		UGSWaveDirector* Director = GameMode->GetWaveDirector();
+		const UGSWaveSettings& Settings = Director->GetSettings();
+		TestFalse(TEXT("Neither is in the pool"), Settings.EnemyPool.Contains(FullBeat) || Settings.EnemyPool.Contains(FullRusher));
+		TestEqual(TEXT("The specials' cap: 60 alive"), Director->GetMaxAlive(), 60);
+
+		// Rounds 1-30 over 10 seeds: the counts, no Rusher before round 4 and 20-30% from it, the specials spend crowd / 25.
+		float LowestShare = 1.f, HighestShare = 0.f;
+		for (int32 Seed = 1; Seed <= 10; ++Seed)
+		{
+			GameMode->RestartRunWithSeed(6200 + Seed);
+			GameMode->SetRoundTimerPaused(true);
+			for (int32 Round = 1; Round <= 30; ++Round)
+			{
+				TArray<TObjectPtr<UGSEnemyData>> Specials;
+				TArray<uint8> Cops;
+				Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
+				if (Cops.Num() != Crowd->GetCopsForRound(Round))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %d light cops, not %d"), Seed, Round, Cops.Num(), Crowd->GetCopsForRound(Round)));
+				}
+				if (Specials.Contains(FullBeat) || Specials.Contains(FullRusher))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: a full Beat Cop or Rusher"), Seed, Round));
+				}
+				int32 Rushers = 0;
+				for (const uint8 Type : Cops)
+				{
+					Rushers += Type == 1 ? 1 : 0;
+				}
+				const float Share = Cops.Num() > 0 ? static_cast<float>(Rushers) / Cops.Num() : 0.f;
+				if (Round < 4 && Rushers > 0)
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %d Rushers before round 4"), Seed, Round, Rushers));
+				}
+				if (Round >= 4)
+				{
+					LowestShare = FMath::Min(LowestShare, Share);
+					HighestShare = FMath::Max(HighestShare, Share);
+					const float Slack = 1.f / Cops.Num(); // rounding to whole cops
+					if (Share < 0.2f - Slack || Share > 0.3f + Slack)
+					{
+						AddError(FString::Printf(TEXT("Seed %d round %d: %.1f%% Rushers"), Seed, Round, Share * 100.f));
+					}
+				}
+				// Prompt 64b: the specials cost 2 to 6 (the Heavy), so the budget (crowd / 25) is checked as spent: within it,
+				// and less left than the cheapest unlocked arrival with no alive limit (a Patrol Officer, a Shield; none in round 1).
+				const float Budget = Settings.GetSpecialsBudget(Cops.Num());
+				float Spent = 0.f;
+				for (const UGSEnemyData* Data : Specials)
+				{
+					Spent += Data ? Data->SpawnCost : 0.f;
+				}
+				float Cheapest = TNumericLimits<float>::Max();
+				for (const UGSEnemyData* Data : Settings.EnemyPool)
+				{
+					if (Data && Data->MinRound <= Round && Data->MaxAliveOfType <= 0)
+					{
+						Cheapest = FMath::Min(Cheapest, Data->GetMinArrivalCost());
+					}
+				}
+				if (!FMath::IsNearlyEqual(Budget, Cops.Num() / 25.f, 0.001f) || Spent > Budget + 0.001f
+					|| (Specials.Num() < Settings.MaxGeneratedEnemies && Budget - Spent >= Cheapest - 0.001f))
+				{
+					AddError(FString::Printf(TEXT("Seed %d round %d: %d specials spent %.1f of crowd / 25 = %.1f"), Seed, Round, Specials.Num(), Spent, Budget));
+				}
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("The Rusher share spreads over 20-30%% (%.1f%%-%.1f%%)"), LowestShare * 100.f, HighestShare * 100.f),
+			LowestShare < 0.23f && HighestShare > 0.27f);
+
+		// The same seed gives the same counts, Rusher shares and specials; another seed another mix.
+		GameMode->RestartRunWithSeed(6301);
+		TArray<TObjectPtr<UGSEnemyData>> SpecialsA, SpecialsB, SpecialsC;
+		TArray<uint8> CopsA, CopsB, CopsC;
+		Director->BuildRoundWave(12, SpecialsA, nullptr, nullptr, &CopsA);
+		GameMode->RestartRunWithSeed(6301);
+		Director->BuildRoundWave(12, SpecialsB, nullptr, nullptr, &CopsB);
+		GameMode->RestartRunWithSeed(6302);
+		Director->BuildRoundWave(12, SpecialsC, nullptr, nullptr, &CopsC);
+		TestTrue(TEXT("Same seed: the same light cops in the same order, the same specials"), CopsA == CopsB && SpecialsA == SpecialsB);
+		TestFalse(TEXT("Another seed: another mix"), CopsA == CopsC);
+
+		// The report: rounds 1-30 (seed 6301).
+		GameMode->RestartRunWithSeed(6301);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSWeaponData* Pistol = UGSDebugLibrary::FindWeaponData(TEXT("Pistol"));
+		const float PistolDamage = Pistol ? Pistol->Damage : 45.f;
+		FString Table;
+		for (int32 Round = 1; Round <= 30; ++Round)
+		{
+			TArray<TObjectPtr<UGSEnemyData>> Specials;
+			TArray<uint8> Cops;
+			Director->BuildRoundWave(Round, Specials, nullptr, nullptr, &Cops);
+			int32 Rushers = 0;
+			for (const uint8 Type : Cops)
+			{
+				Rushers += Type == 1 ? 1 : 0;
+			}
+			const float Health = Beat.Health * GameMode->GetEnemyHealthMultiplier(Round);
+			const float Touch = Beat.TouchDamage * GameMode->GetEnemyDamageMultiplier(Round);
+			Table += FString::Printf(TEXT("\n  round %2d: %4d Beat Cops, %3d Rushers, %2d specials | Beat Cop health %5.1f, touch %4.1f, pistol shots %d"),
+				Round, Cops.Num() - Rushers, Rushers, Specials.Num(), Health, Touch, FMath::CeilToInt32(Health / PistolDamage - KINDA_SMALL_NUMBER));
+		}
+		AddInfo(TEXT("[crowd] rounds 1-30 (seed 6301):") + Table);
+	});
+
+	// --- Round 1: 50 light cops, no full Beat Cop or Rusher, spawned 35-60 m out on reachable cells ---
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		GameMode->RestartRunWithSeed(6311);
+		GameMode->SetRoundTimerPaused(false);
+		RemoveAllEnemies(GetPIEWorld());
+		GetPlayer()->TeleportTo(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator);
+		UGSRoundSettings* Copy = OverrideRoundSettings(0.f); // round 1 alone
+		Copy->RoundSpawnWindow = 4.f;
+		GameMode->AdvancePhase(); // round 1 Combat
+	});
+	WaitUntil(this, TEXT("round 1's 50 light cops placed"), []()
+	{
+		const FGSRoundWave* Wave = GetGameMode()->GetWaveDirector()->FindRoundWave(1);
+		return Wave && Wave->CrowdQueue.IsEmpty();
+	}, 20.0);
+	Step([this]()
+	{
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		const FGSRoundWave* Wave = Director->FindRoundWave(1);
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		TestEqual(TEXT("Round 1 sends 50 light cops"), Wave ? Wave->CrowdTotal : -1, 50);
+		TestEqual(TEXT("All 50 alive in round 1"), Crowd ? Crowd->GetAliveInRound(1) : -1, 50);
+		TestEqual(TEXT("No full enemy in round 1"), CountLivingEnemies() + Director->GetPending(), 0);
+		TestEqual(TEXT("No Rusher in round 1"), CopsOf(1, 1).Num(), 0);
+		TestEqual(TEXT("The HUD round line: guards and specials"), GetHUD()->GetEnemiesText().ToString(), FString(TEXT("50 guards · 0 specials")));
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+
+		// Placement: 200 cops of round 1 placed at once and frozen, checked where they appear.
+		Crowd->SetFrozenForTest(true);
+		FRandomStream Stream(77);
+		TArray<uint8> Types;
+		Types.Init(0, 200);
+		const FVector Feet = PlayerFeet();
+		TestEqual(TEXT("200 placed"), Crowd->SpawnRoundCops(GetPC(), 1, Types, Stream), 200);
+		int32 Outside = 0, Unreachable = 0;
+		for (const int32 Id : CopsOf(1))
+		{
+			FVector Center;
+			Crowd->GetCopCenter(Id, Center);
+			const float Dist = FVector::Dist2D(Center, Feet);
+			Outside += (Dist < 3500.f - 60.f || Dist > 6000.f + 60.f) ? 1 : 0;
+			Unreachable += Crowd->GetFlowCost(Center) < 0 ? 1 : 0;
+		}
+		TestEqual(TEXT("Every one 35-60 m from the player"), Outside, 0);
+		TestEqual(TEXT("Every one on a cell the flow field reaches"), Unreachable, 0);
+		Crowd->RemoveCopsOfRound(1);
+		Crowd->SetFrozenForTest(false);
+	});
+
+	// --- Health and touch follow the round's multipliers; the Rusher is faster, 15 health, touch 5 ---
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GameMode->GetCrowdSettings();
+		Crowd->SetFrozenForTest(true);
+		for (const int32 Round : { 1, 10, 25 })
+		{
+			FRandomStream Stream(Round);
+			TArray<uint8> Types = { 0, 0, 1, 1 };
+			Crowd->SpawnRoundCops(GetPC(), Round, Types, Stream);
+			for (const int32 Type : { 0, 1 })
+			{
+				const FGSCrowdCopType& CopType = Settings->Types[Type];
+				for (const int32 Id : CopsOf(Round, Type))
+				{
+					TestEqual(*FString::Printf(TEXT("Round %d %s: health = %.0f x %.2f"), Round, *CopType.Name.ToString(), CopType.Health, GameMode->GetEnemyHealthMultiplier(Round)),
+						Crowd->GetCopHealth(Id), CopType.Health * GameMode->GetEnemyHealthMultiplier(Round), 0.01f);
+					TestEqual(*FString::Printf(TEXT("Round %d %s: touch = %.0f x %.2f"), Round, *CopType.Name.ToString(), CopType.TouchDamage, GameMode->GetEnemyDamageMultiplier(Round)),
+						Crowd->GetCopTouchDamage(Id), CopType.TouchDamage * GameMode->GetEnemyDamageMultiplier(Round), 0.01f);
+					const float Speed = Crowd->GetCopSpeed(Id);
+					TestTrue(*FString::Printf(TEXT("%s speed %.0f within its +-%.0f%%"), *CopType.Name.ToString(), Speed, CopType.SpeedVariance * 100.f),
+						Speed >= CopType.Speed * (1.f - CopType.SpeedVariance) - 0.5f && Speed <= CopType.Speed * (1.f + CopType.SpeedVariance) + 0.5f);
+				}
+			}
+			Crowd->RemoveCopsOfRound(Round);
+		}
+		TestTrue(TEXT("Round 25's cops are tougher than round 1's"), GameMode->GetEnemyHealthMultiplier(25) > GameMode->GetEnemyHealthMultiplier(1));
+		TestTrue(TEXT("The Rusher is faster than the Beat Cop"), Settings->Types[1].Speed * 0.9f > Settings->Types[0].Speed * 1.15f);
+
+		// Touch: one hit for the crowd, the nearest touching cop's damage (a Rusher at 50 cm, a Beat Cop at 90 cm).
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GSEnemyShotTests::SetPlayerHealth(GetMaxHealth(GetPlayerASC()));
+		const FVector Feet = PlayerFeet();
+		S->TouchHitsBefore = Crowd->GetTouchHits();
+		Crowd->SpawnCrowdAt(GetPC(), { Feet + FVector(90.f, 0.f, 0.f) }, 0);
+		FRandomStream Stream(5);
+		TArray<uint8> One = { 1 };
+		Crowd->SpawnRoundCops(GetPC(), 1, One, Stream);
+		const TArray<int32> Rushers = CopsOf(1, 1);
+		if (Rushers.Num() == 1)
+		{
+			Crowd->SetCopLocationForTest(Rushers[0], Feet + FVector(-50.f, 0.f, 0.f));
+		}
+	});
+	WaitUntil(this, TEXT("a touch hit"), [S]() { return UGSCrowdSubsystem::Get(GetPIEWorld())->GetTouchHits() > S->TouchHitsBefore; }, 5.0);
+	Step([this]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GetGameMode()->GetCrowdSettings();
+		TestEqual(TEXT("The touch is the nearest cop's (the Rusher's 5 x round 1)"), Crowd->GetLastTouchDamage(),
+			Settings->Types[1].TouchDamage * GetGameMode()->GetEnemyDamageMultiplier(1), 0.01f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		Crowd->RemoveCopsOfRound(0);
+		Crowd->RemoveCopsOfRound(1);
+		Crowd->SetFrozenForTest(false);
+
+		// gs.Spawn Bouncer 5 (the on-screen name since Prompt 66e): five light cops, no AGSEnemyCharacter.
+		RemoveAllEnemies(GetPIEWorld());
+		const int32 Before = Crowd->GetNumCopsOfType(0);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("Bouncer"), TEXT("5") });
+		TestEqual(TEXT("gs.Spawn Bouncer 5: five light Beat Cops"), Crowd->GetNumCopsOfType(0) - Before, 5);
+		TestEqual(TEXT("gs.Spawn Bouncer 5: no AGSEnemyCharacter"), CountLivingEnemies(), 0);
+		Crowd->RemoveCopsOfRound(0);
+
+		// The Patrol Officer, the one special today, is drawn at 110% with its capsule to match.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("Spawn"), { TEXT("ArmedGuard"), TEXT("1") });
+		int32 Found = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSEnemyData* Data = It->GetEnemyData();
+			if (!Data || !Data->bRanged)
+			{
+				continue;
+			}
+			++Found;
+			const AGSEnemyCharacter* Defaults = It->GetClass()->GetDefaultObject<AGSEnemyCharacter>();
+			TestTrue(TEXT("Patrol Officer: drawn at 110%"), It->GetMesh()->GetRelativeScale3D().Equals(FVector(1.1f), 0.001f));
+			TestEqual(TEXT("Patrol Officer: capsule radius x 1.1"), It->GetCapsuleComponent()->GetUnscaledCapsuleRadius(),
+				Defaults->GetCapsuleComponent()->GetUnscaledCapsuleRadius() * 1.1f, 0.01f);
+			TestEqual(TEXT("Patrol Officer: capsule half height x 1.1"), It->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(),
+				Defaults->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() * 1.1f, 0.01f);
+			TestEqual(TEXT("Patrol Officer: the body still stands on the capsule's bottom"), static_cast<float>(It->GetMesh()->GetRelativeLocation().Z),
+				static_cast<float>(Defaults->GetMesh()->GetRelativeLocation().Z) * 1.1f, 0.01f);
+		}
+		TestEqual(TEXT("gs.Spawn ArmedGuard 1"), Found, 1);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+
+	// --- The crowd cap while rounds overlap: rounds every 0.5 s, nothing killed ---
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		UGSRoundSettings* Copy = OverrideRoundSettings(0.f, 0.5f);
+		Copy->RoundSpawnWindow = 0.5f;
+		Copy->BreatherDuration = 100.f;
+		GameMode->SetRound(1);
+		GameMode->AdvancePhase();
+	});
+	WaitUntil(this, TEXT("rounds overlapping at the crowd cap"), [S]()
+	{
+		const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		S->bCapBroken |= Crowd->GetNumRoundCops() > Director->GetCrowdCap();
+		S->MaxOpen = FMath::Max(S->MaxOpen, Director->GetActiveRounds().Num());
+		int32 Queued = 0;
+		for (const FGSRoundWave& Wave : Director->GetActiveRounds())
+		{
+			Queued += Wave.CrowdQueue.Num();
+		}
+		S->bHeldAtCap |= Crowd->GetNumRoundCops() == Director->GetCrowdCap() && Queued > 0 && Director->GetActiveRounds().Num() >= 3;
+		return S->bHeldAtCap && S->MaxOpen >= 3;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Light cops alive never above the newest round's count (every round together)"), S->bCapBroken);
+		TestTrue(TEXT("At the cap with cops still to come: the stream waits"), S->bHeldAtCap);
+		TestTrue(*FString::Printf(TEXT("Rounds overlapped (%d open)"), S->MaxOpen), S->MaxOpen >= 3);
+		AddInfo(FString::Printf(TEXT("[crowd] at the cap: %d light cops alive (cap %d) in %d open rounds"), UGSCrowdSubsystem::Get(GetPIEWorld())->GetNumRoundCops(),
+			GetGameMode()->GetWaveDirector()->GetCrowdCap(), GetGameMode()->GetWaveDirector()->GetActiveRounds().Num()));
+
+		// A kill counts for the cop's own round while a later round runs: round 5 open, round 6 newer.
+		AGSGameMode* GameMode = GetGameMode();
+		OverrideRoundSettings(0.f, 1.f)->RoundSpawnWindow = 0.5f;
+		GameMode->SetRound(5);
+		GameMode->AdvancePhase();
+	});
+	WaitUntil(this, TEXT("round 6 starts at round 5's time limit"), []() { return GetGameMode()->GetWaveDirector()->FindRoundWave(6) != nullptr; }, 15.0);
+	Step([this, S]()
+	{
+		const UGSRunStats* Stats = GetGameState()->GetRunStats();
+		const FGSRoundWave* Wave5 = GetGameMode()->GetWaveDirector()->FindRoundWave(5);
+		S->Round5KillsBefore = Stats->FindRound(5) ? Stats->FindRound(5)->Kills : -1;
+		S->Round6KillsBefore = Stats->FindRound(6) ? Stats->FindRound(6)->Kills : -1;
+		S->Crowd5KilledBefore = Wave5 ? Wave5->CrowdKilled : -1;
+		const TArray<int32> Round5 = CopsOf(5);
+		if (TestTrue(TEXT("Round 5 has light cops"), Round5.Num() > 0))
+		{
+			UGSCrowdSubsystem::Get(GetPIEWorld())->KillCop(Round5[0], GetPlayer());
+		}
+		TestEqual(TEXT("The kill counts for round 5"), Stats->FindRound(5) ? Stats->FindRound(5)->Kills : -1, S->Round5KillsBefore + 1);
+		TestEqual(TEXT("...not round 6"), Stats->FindRound(6) ? Stats->FindRound(6)->Kills : -1, S->Round6KillsBefore);
+		TestEqual(TEXT("...and for round 5's enemies left"), Wave5 ? Wave5->CrowdKilled : -1, S->Crowd5KilledBefore + 1);
+
+		// Left behind: a round 5 cop taken more than 90 m away comes back 35-60 m out, with its health and round.
+		const TArray<int32> More = CopsOf(5);
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		if (More.Num() > 0)
+		{
+			S->FarId = More[0];
+			S->FarHealth = Crowd->GetCopHealth(S->FarId) - 1.f;
+			Crowd->DamageCop(S->FarId, FGSCrowdHit{ GetPlayerASC(), 1.f });
+			S->FarRound = Crowd->GetCopRound(S->FarId);
+			S->RelocationsBefore = Crowd->GetRelocations();
+			Crowd->SetCopLocationForTest(S->FarId, PlayerFeet() + FVector(9500.f, 0.f, 0.f));
+		}
+	});
+	WaitUntil(this, TEXT("the cop left behind brought back"), [S]()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		FVector Center;
+		return Crowd->GetCopCenter(S->FarId, Center) && FVector::Dist2D(Center, PlayerFeet()) < 9000.f;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		FVector Center;
+		Crowd->GetCopCenter(S->FarId, Center);
+		const float Dist = FVector::Dist2D(Center, PlayerFeet());
+		TestTrue(TEXT("Relocated (not removed)"), Crowd->IsCopAlive(S->FarId) && Crowd->GetRelocations() > S->RelocationsBefore);
+		TestTrue(*FString::Printf(TEXT("At a fresh spot by the spawn rule (%.1f m)"), Dist / 100.f), Dist >= 3500.f - 60.f - 800.f && Dist <= 6000.f + 60.f);
+		TestEqual(TEXT("Its health kept"), Crowd->GetCopHealth(S->FarId), S->FarHealth, 0.01f);
+		TestEqual(TEXT("Its round kept"), Crowd->GetCopRound(S->FarId), S->FarRound);
+		TestTrue(TEXT("On a reachable cell"), Crowd->GetFlowCost(Center) >= 0);
+
+		// Fast clear: a round cleared inside its time limit pays it, one cleared after it doesn't (a 3 s limit on a copy,
+		// a 0.5 s spawn window so a round can be killed off fast).
+		AGSGameMode* GameMode = GetGameMode();
+		OverrideRoundSettings(0.f, 3.f)->RoundSpawnWindow = 0.5f;
+		GameMode->SetRound(2);
+		GameMode->AdvancePhase();
+		S->FastRound = 2;
+	});
+	WaitUntil(this, TEXT("round 2 killed off fast"), [S]()
+	{
+		KillRoundAsPlayer(S->FastRound);
+		const FGSRoundStats* Round = GetGameState()->GetRunStats()->FindRound(S->FastRound);
+		return Round && Round->bCleared;
+	}, 15.0);
+	Step([this, S]()
+	{
+		const FGSRoundStats* Round = GetGameState()->GetRunStats()->FindRound(S->FastRound);
+		TestTrue(FString::Printf(TEXT("Cleared inside the limit (%.2f s of %.1f s): fast clear paid"), Round->Payout.ClearTime, Round->Payout.FastClearTime),
+			Round->Payout.ClearTime <= Round->Payout.FastClearTime && Round->Payout.bFastClear && Round->Payout.FastClearBonus > 0);
+		S->SlowRound = GetGameState()->GetRoundNumber(); // the round that started at round 2's clear
+	});
+	// Nothing of it killed until its 3 s are up.
+	WaitUntil(this, TEXT("the next round past its time limit"), [S]()
+	{
+		const FGSRoundWave* Wave = GetGameMode()->GetWaveDirector()->FindRoundWave(S->SlowRound);
+		return Wave && GetPIEWorld()->GetTimeSeconds() - Wave->StartTime > 3.2;
+	}, 15.0);
+	WaitUntil(this, TEXT("then killed off"), [S]()
+	{
+		KillRoundAsPlayer(S->SlowRound);
+		const FGSRoundStats* Round = GetGameState()->GetRunStats()->FindRound(S->SlowRound);
+		return Round && Round->bCleared;
+	}, 15.0);
+	Step([this, S]()
+	{
+		const FGSRoundStats* Round = GetGameState()->GetRunStats()->FindRound(S->SlowRound);
+		TestTrue(FString::Printf(TEXT("Round %d cleared after the limit (%.2f s of %.1f s): no fast clear"), S->SlowRound, Round->Payout.ClearTime, Round->Payout.FastClearTime),
+			Round->Payout.ClearTime > Round->Payout.FastClearTime && !Round->Payout.bFastClear && Round->Payout.FastClearBonus == 0);
+
+		// Round 10: no roll-over; the breather by the same rule (here its 2 s limit, nothing killed); nothing spawns in it;
+		// its leftovers alive after it; round 11 follows.
+		AGSGameMode* GameMode = GetGameMode();
+		UGSRoundSettings* Copy = OverrideRoundSettings(GameMode->GetRoundSettings().RollOverShare, 2.f);
+		Copy->RoundSpawnWindow = 1.f;
+		Copy->BreatherDuration = 2.f;
+		GameMode->SetRound(10);
+		GameMode->AdvancePhase();
+	});
+	WaitUntil(this, TEXT("round 10's time limit -> Breather"), [S]()
+	{
+		S->bRolledInto11 |= GetGameMode()->GetWaveDirector()->FindRoundWave(11) != nullptr;
+		return IsPhase(EGSRoundPhase::Breather);
+	}, 15.0);
+	Step([this, S]()
+	{
+		const FGSRoundWave* Wave10 = GetGameMode()->GetWaveDirector()->FindRoundWave(10);
+		TestFalse(TEXT("No roll-over from round 10"), S->bRolledInto11);
+		TestTrue(TEXT("Round 10 still open in the breather"), Wave10 != nullptr);
+		S->PlacedAtBreather = Wave10 ? Wave10->CrowdSpawned : 0;
+		S->LeftoversAtBreather = UGSCrowdSubsystem::Get(GetPIEWorld())->GetAliveInRound(10);
+		S->LeftoverIds = CopsOf(10);
+		TestTrue(TEXT("Leftovers alive as the breather starts"), S->LeftoversAtBreather > 0);
+	});
+	WaitUntil(this, TEXT("the breather to end"), [S]()
+	{
+		if (IsPhase(EGSRoundPhase::Breather))
+		{
+			const UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+			const FGSRoundWave* Wave10 = Director->FindRoundWave(10);
+			S->bSpawnedInBreather |= Director->GetPending() > 0 || (Wave10 && Wave10->CrowdSpawned != S->PlacedAtBreather);
+			return false;
+		}
+		return true;
+	}, 15.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("Nothing spawned in the breather"), S->bSpawnedInBreather);
+		TestEqual(TEXT("Round 11 follows"), GetGameState()->GetRoundNumber(), 11);
+		int32 StillAlive = 0;
+		for (const int32 Id : S->LeftoverIds)
+		{
+			StillAlive += UGSCrowdSubsystem::Get(GetPIEWorld())->IsCopAlive(Id) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("Round 10's leftovers all still alive after the breather (%d of %d)"), StillAlive, S->LeftoverIds.Num()),
+			StillAlive == S->LeftoverIds.Num() && S->LeftoverIds.Num() == S->LeftoversAtBreather);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------
+// gs.Crowd.Hold (Prompt 61i): keep a count of light cops alive for measuring
+// ---------------------------------------------------------------------------
+
+namespace GSCrowdHoldTests
+{
+	using namespace GSTests;
+
+	struct FState
+	{
+		int32 KilledBefore = 0;
+		int32 PlacedBefore = 0;
+		int32 MaxIdBefore = INDEX_NONE;
+		double KilledAt = 0.0;
+		double RefilledAt = -1.0;
+		float ClosestNew = TNumericLimits<float>::Max();
+		float FarthestNew = 0.f;
+		int32 NewChecked = 0;
+		double OffAt = 0.0;
+		bool bCameBack = false;
+	};
+
+	/** Every held (round-0) cop has its type's health and touch at Round's multipliers. */
+	void CheckHeldStats(FAutomationTestBase* Test, int32 Round, const TCHAR* What)
+	{
+		const AGSGameMode* GameMode = GetGameMode();
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GameMode->GetCrowdSettings();
+		const float HealthX = GameMode->GetEnemyHealthMultiplier(Round);
+		const float DamageX = GameMode->GetEnemyDamageMultiplier(Round);
+		int32 Wrong = 0;
+		const TArray<int32> Held = GSCrowdRoundsTests::CopsOf(0);
+		for (const int32 Id : Held)
+		{
+			const FGSCrowdCopType* Type = Settings->GetType(Crowd->GetCopType(Id));
+			if (!Type || !FMath::IsNearlyEqual(Crowd->GetCopHealth(Id), Type->Health * HealthX, 0.01f)
+				|| !FMath::IsNearlyEqual(Crowd->GetCopTouchDamage(Id), Type->TouchDamage * DamageX, 0.01f))
+			{
+				++Wrong;
+			}
+		}
+		Test->TestEqual(FString::Printf(TEXT("%s: every held cop has round %d's health (x%.2f) and touch (x%.2f)"), What, Round, HealthX, DamageX), Wrong, 0);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdHoldTest, "BanditBaller.Crowd.Hold", GSTests::TestFlags)
+bool FGSCrowdHoldTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdHoldTests;
+	using GSCrowdRoundsTests::CopsOf;
+	using GSCrowdRoundsTests::PlayerFeet;
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	BeginPIE(this);
+
+	// gs.Crowd.Hold 300: 300 light cops, 30% Rushers, in no round, at round 1's health, 35-60 m out.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const UGSCrowdSettings* Settings = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		if (!TestNotNull(TEXT("AGSGameMode"), GameMode) || !TestNotNull(TEXT("DA_CrowdSettings"), Settings) || !TestNotNull(TEXT("Crowd"), Crowd))
+		{
+			return;
+		}
+		TestEqual(TEXT("DA_CrowdSettings: held cops are 30% Rushers"), Settings->HoldRusherShare, 0.3f, 0.0001f);
+		SpeedUpWorld(4.f);
+		GameMode->RestartRunWithSeed(6191);
+		GameMode->SetRoundTimerPaused(true); // PreRound: no round sends cops
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("300") });
+		TestTrue(TEXT("gs.Crowd.Hold 300: holding"), Crowd->IsHolding());
+		TestEqual(TEXT("Holding 300"), Crowd->GetHoldCount(), 300);
+		TestEqual(TEXT("At round 1 by default"), Crowd->GetHoldRound(), 1);
+		TestEqual(TEXT("300 light cops alive at once"), Crowd->GetNumCops(), 300);
+		TestEqual(TEXT("All in no round (round 0)"), Crowd->GetAliveInRound(0), 300);
+		TestEqual(TEXT("None counts for a round"), Crowd->GetNumRoundCops(), 0);
+		const int32 Rushers = CopsOf(0, 1).Num();
+		TestTrue(FString::Printf(TEXT("About 30%% Rushers (%d of 300)"), Rushers), Rushers >= 89 && Rushers <= 91);
+		TestEqual(TEXT("The rest Beat Cops"), CopsOf(0, 0).Num(), 300 - Rushers);
+		CheckHeldStats(this, 1, TEXT("Hold 300"));
+
+		// Placed by the round rule: 35-60 m out, on cells the flow field reaches.
+		const FVector Feet = PlayerFeet();
+		float Closest = TNumericLimits<float>::Max(), Farthest = 0.f;
+		int32 Unreachable = 0;
+		for (const int32 Id : CopsOf(0))
+		{
+			FVector Center;
+			Crowd->GetCopCenter(Id, Center);
+			const float Dist = FVector::Dist2D(Center, Feet);
+			Closest = FMath::Min(Closest, Dist);
+			Farthest = FMath::Max(Farthest, Dist);
+			Unreachable += Crowd->GetFlowCost(Center) < 0 ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("Placed 35-60 m out (%.0f-%.0f cm)"), Closest, Farthest),
+			Closest >= Settings->RoundSpawnRingMin - 100.f && Farthest <= Settings->RoundSpawnRingMax + 100.f);
+		TestEqual(TEXT("All on cells the flow field reaches"), Unreachable, 0);
+	});
+
+	// Kill 100: the hold places new ones by the same rule, back at 300 within 2 s of game time.
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		S->KilledBefore = Crowd->GetCopsKilled();
+		S->PlacedBefore = Crowd->GetHoldPlaced();
+		for (const int32 Id : CopsOf(0))
+		{
+			S->MaxIdBefore = FMath::Max(S->MaxIdBefore, Id);
+		}
+		const TArray<int32> Held = CopsOf(0);
+		for (int32 i = 0; i < 100 && i < Held.Num(); ++i)
+		{
+			Crowd->KillCop(Held[i], GetPlayer());
+		}
+		S->KilledAt = GetPIEWorld()->GetTimeSeconds();
+		TestEqual(TEXT("100 held cops killed (as the player)"), Crowd->GetCopsKilled() - S->KilledBefore, 100);
+		TestEqual(TEXT("200 left right after the kills"), Crowd->GetAliveInRound(0), 200);
+	});
+	WaitUntil(this, TEXT("the hold back at 300"), [S]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		if (Crowd->GetAliveInRound(0) < 300)
+		{
+			return false;
+		}
+		S->RefilledAt = GetPIEWorld()->GetTimeSeconds();
+		// The new ones, the frame they were placed.
+		const FVector Feet = GSCrowdRoundsTests::PlayerFeet();
+		for (const int32 Id : GSCrowdRoundsTests::CopsOf(0))
+		{
+			if (Id > S->MaxIdBefore)
+			{
+				FVector Center;
+				Crowd->GetCopCenter(Id, Center);
+				const float Dist = FVector::Dist2D(Center, Feet);
+				S->ClosestNew = FMath::Min(S->ClosestNew, Dist);
+				S->FarthestNew = FMath::Max(S->FarthestNew, Dist);
+				++S->NewChecked;
+			}
+		}
+		return true;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const UGSCrowdSettings* Settings = GetGameMode()->GetCrowdSettings();
+		TestTrue(FString::Printf(TEXT("Back at 300 within 2 s of game time (%.2f s)"), S->RefilledAt - S->KilledAt), S->RefilledAt - S->KilledAt <= 2.0);
+		TestEqual(TEXT("100 new ones placed"), Crowd->GetHoldPlaced() - S->PlacedBefore, 100);
+		TestEqual(TEXT("100 new ones seen"), S->NewChecked, 100);
+		TestTrue(FString::Printf(TEXT("The new ones placed 35-60 m out (%.0f-%.0f cm)"), S->ClosestNew, S->FarthestNew),
+			S->ClosestNew >= Settings->RoundSpawnRingMin - 100.f && S->FarthestNew <= Settings->RoundSpawnRingMax + 100.f);
+		const int32 Rushers = CopsOf(0, 1).Num();
+		TestTrue(FString::Printf(TEXT("Still about 30%% Rushers (%d of 300)"), Rushers), Rushers >= 88 && Rushers <= 92);
+		TestEqual(TEXT("Still none in a round"), Crowd->GetNumRoundCops(), 0);
+	});
+
+	// A lower count removes the extra ones; another round replaces them all at that round's health.
+	Step([this]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const int32 KilledBefore = Crowd->GetCopsKilled();
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("100") });
+		TestEqual(TEXT("gs.Crowd.Hold 100: 100 alive"), Crowd->GetAliveInRound(0), 100);
+		TestEqual(TEXT("The extra ones removed, not killed"), Crowd->GetCopsKilled(), KilledBefore);
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("300"), TEXT("30") });
+		TestEqual(TEXT("gs.Crowd.Hold 300 30: at round 30"), Crowd->GetHoldRound(), 30);
+		TestEqual(TEXT("gs.Crowd.Hold 300 30: 300 alive"), Crowd->GetAliveInRound(0), 300);
+		CheckHeldStats(this, 30, TEXT("Hold 300 30"));
+		const int32 Rushers = CopsOf(0, 1).Num();
+		TestTrue(FString::Printf(TEXT("About 30%% Rushers at round 30 (%d of 300)"), Rushers), Rushers >= 89 && Rushers <= 91);
+
+		// Round 1 starts: its enemies left are its own, the held cops count for no round.
+		GetGameMode()->AdvancePhase(); // PreRound -> Combat
+	});
+	WaitUntil(this, TEXT("round 1's first light cops"), []()
+	{
+		const FGSRoundWave* Wave = GetGameMode()->GetWaveDirector()->FindRoundWave(1);
+		return Wave && Wave->CrowdSpawned >= 5;
+	}, 10.0);
+	Step([this]()
+	{
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		const FGSRoundWave* Wave = GetGameMode()->GetWaveDirector()->FindRoundWave(1);
+		if (!TestNotNull(TEXT("Round 1 open"), Wave))
+		{
+			return;
+		}
+		TestEqual(TEXT("Round 1's enemies left = its own wave (nothing killed): the held cops aren't in it"), Wave->GetRemaining(), Wave->GetTotalAll());
+		TestEqual(TEXT("Round 1's living cops are its own"), Crowd->GetAliveInRound(1), Wave->CrowdSpawned - Wave->CrowdKilled - Wave->CrowdLost);
+		TestEqual(TEXT("The hold still 300, beside round 1's"), Crowd->GetAliveInRound(0), 300);
+		TestEqual(TEXT("The GameState's enemies left is round 1's"), GetGameState()->GetWaveEnemiesRemaining(), Wave->GetRemaining());
+	});
+
+	// gs.Crowd.Hold 0: off and the held cops gone; none come back.
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("0") });
+		TestFalse(TEXT("gs.Crowd.Hold 0: not holding"), Crowd->IsHolding());
+		TestEqual(TEXT("gs.Crowd.Hold 0: the held cops removed"), Crowd->GetAliveInRound(0), 0);
+		TestTrue(TEXT("Round 1's cops stay"), Crowd->GetAliveInRound(1) > 0);
+		S->OffAt = GetPIEWorld()->GetTimeSeconds();
+		S->bCameBack = false;
+	});
+	WaitUntil(this, TEXT("1 s with the hold off"), [S]()
+	{
+		S->bCameBack |= UGSCrowdSubsystem::Get(GetPIEWorld())->GetAliveInRound(0) > 0;
+		return GetPIEWorld()->GetTimeSeconds() - S->OffAt >= 1.0;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("None placed after gs.Crowd.Hold 0"), S->bCameBack);
+
+		// A new run turns it off.
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("CrowdHold"), { TEXT("300") });
+		TestEqual(TEXT("Holding 300 again"), Crowd->GetAliveInRound(0), 300);
+		GetGameMode()->RestartRunWithSeed(6192);
+		GetGameMode()->SetRoundTimerPaused(true);
+		TestFalse(TEXT("A new run: not holding"), Crowd->IsHolding());
+		TestEqual(TEXT("A new run: no light cops"), Crowd->GetNumCops(), 0);
+		S->OffAt = GetPIEWorld()->GetTimeSeconds();
+		S->bCameBack = false;
+	});
+	WaitUntil(this, TEXT("1 s into the new run"), [S]()
+	{
+		S->bCameBack |= UGSCrowdSubsystem::Get(GetPIEWorld())->GetAliveInRound(0) > 0;
+		return GetPIEWorld()->GetTimeSeconds() - S->OffAt >= 1.0;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("None placed in the new run"), S->bCameBack);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 62: the Shield. Four checks: a pistol shot from the front hits the shield, not the body; the same shot into its
+// back hits the body; a Dynamite blast in front of it hits the body; the shield breaks at 0 and the enemy then moves at
+// the full Beat Cop's speed.
+namespace GSShieldTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* ShieldData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Shield.DA_Enemy_Shield"));
+	}
+
+	/** A Shield standing still at Location, facing FaceTowards: no brain, no movement, no turning. */
+	AGSEnemyCharacter* SpawnStillShield(const FVector& Location, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), ShieldData(), Location, FaceTowards);
+		if (!Enemy)
+		{
+			return nullptr;
+		}
+		if (AAIController* AIC = Cast<AAIController>(Enemy->GetController()))
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Shield test"));
+			}
+			AIC->StopMovement();
+		}
+		Enemy->GetCharacterMovement()->DisableMovement();
+		Enemy->GetShieldComponent()->SetComponentTickEnabled(false); // it would turn toward the player
+		return Enemy;
+	}
+
+	float BodyHealth(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy ? Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+	}
+
+	float BodyMaxHealth(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy ? Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()) : -1.f;
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TWeakObjectPtr<AGSEnemyCharacter> Front, Back, Blast, Break;
+		float PistolDamage = 0.f;
+		int32 Frames = 0;
+		double AimStart = 0.0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesShieldTest, "BanditBaller.Enemies.Shield", GSTests::TestFlags)
+bool FGSEnemiesShieldTest::RunTest(const FString& Parameters)
+{
+	using namespace GSShieldTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = ShieldData();
+		if (!TestNotNull(TEXT("DA_Enemy_Shield exists"), Data) || !TestTrue(TEXT("...with a riot shield"), Data->HasShield()))
+		{
+			return;
+		}
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetGameMode()->SetRoundTimerPaused(true); // round 1's PreRound: health x1, no cops
+		// The player on the ring road, a zero-spread pistol.
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(FVector(0.f, -8300.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Pistol")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		S->PistolDamage = Exact->Damage;
+		// Four still Shields 7 m out, apart from each other: one facing the player, one facing away, two facing it.
+		S->Front = SpawnStillShield(S->P + FVector(700.f, 0.f, 0.f), S->P);
+		S->Back = SpawnStillShield(S->P + FVector(-700.f, 0.f, 0.f), S->P + FVector(-1400.f, 0.f, 0.f));
+		S->Blast = SpawnStillShield(S->P + FVector(0.f, 700.f, 0.f), S->P);
+		S->Break = SpawnStillShield(S->P + FVector(0.f, -700.f, 0.f), S->P);
+	});
+
+	auto ShootAt = [this, S](TFunction<AGSEnemyCharacter*()> Target, const TCHAR* What)
+	{
+		Step([S]() { S->Frames = 0; S->AimStart = GetPIEWorld()->GetTimeSeconds(); });
+		WaitUntil(this, *FString::Printf(TEXT("aim at %s"), What), [S, Target]()
+		{
+			if (AGSEnemyCharacter* Enemy = Target())
+			{
+				GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(Enemy->GetActorLocation() + FVector(0.f, 0.f, 30.f)));
+			}
+			// The camera settles on the boom, and the pistol just equipped is ready to fire.
+			return ++S->Frames >= 10 && GetPIEWorld()->GetTimeSeconds() - S->AimStart >= 0.6;
+		});
+		Step([]() { TapInput(GSGameplayTags::Ability_Fire); });
+		WaitUntil(this, *FString::Printf(TEXT("the shot at %s lands"), What), [Target]()
+		{
+			const AGSEnemyCharacter* Enemy = Target();
+			const UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+			return !Enemy || BodyHealth(Enemy) < BodyMaxHealth(Enemy) || (Shield && Shield->GetShieldHealth() < Shield->GetMaxShieldHealth());
+		}, 3.0);
+	};
+
+	// 1) A pistol shot from the front: the shield takes it, the body doesn't.
+	ShootAt([S]() { return S->Front.Get(); }, TEXT("the Shield facing the player"));
+	Step([this, S]()
+	{
+		const AGSEnemyCharacter* Enemy = S->Front.Get();
+		const UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+		if (TestNotNull(TEXT("the front Shield"), Shield))
+		{
+			TestEqual(TEXT("1) a pistol shot from the front takes the pistol's damage off the shield"), Shield->GetShieldHealth(), Shield->GetMaxShieldHealth() - S->PistolDamage, 0.01f);
+			TestEqual(TEXT("1) ...and none off the body"), BodyHealth(Enemy), BodyMaxHealth(Enemy), 0.01f);
+		}
+	});
+
+	// 2) The same shot into its back: the body takes it, the shield doesn't.
+	ShootAt([S]() { return S->Back.Get(); }, TEXT("the Shield facing away"));
+	Step([this, S]()
+	{
+		const AGSEnemyCharacter* Enemy = S->Back.Get();
+		const UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+		if (TestNotNull(TEXT("the back Shield"), Shield))
+		{
+			TestEqual(TEXT("2) a pistol shot into its back takes the pistol's damage off the body"), BodyHealth(Enemy), BodyMaxHealth(Enemy) - S->PistolDamage, 0.01f);
+			TestEqual(TEXT("2) ...and none off the shield"), Shield->GetShieldHealth(), Shield->GetMaxShieldHealth(), 0.01f);
+		}
+	});
+
+	// 3) A Dynamite blast in front of it (area damage): the body takes it.
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Enemy = S->Blast.Get();
+		UGSDynamiteComponent* Dynamite = GetPlayer()->GetDynamite();
+		if (!TestNotNull(TEXT("the blast Shield"), Enemy) || !TestNotNull(TEXT("the player's Dynamite"), Dynamite))
+		{
+			return;
+		}
+		const FVector TowardPlayer = (S->P - Enemy->GetActorLocation()).GetSafeNormal2D();
+		const float BlastDamage = 40.f;
+		Dynamite->Explode(Enemy->GetActorLocation() + TowardPlayer * 100.f, 250.f, BlastDamage);
+		const UGSEnemyShieldComponent* Shield = Enemy->GetShieldComponent();
+		TestEqual(TEXT("3) a Dynamite blast in front of it takes its damage off the body"), BodyHealth(Enemy), BodyMaxHealth(Enemy) - BlastDamage, 0.01f);
+		TestEqual(TEXT("3) ...and none off the shield"), Shield->GetShieldHealth(), Shield->GetMaxShieldHealth(), 0.01f);
+	});
+
+	// 4) Gun damage from the front down to 0: the shield breaks, and the enemy moves at the full Beat Cop's speed.
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Enemy = S->Break.Get();
+		UGSEnemyShieldComponent* Shield = Enemy ? Enemy->GetShieldComponent() : nullptr;
+		const UGSDynamiteSettings* Settings = GetGameMode()->GetDynamiteSettings();
+		if (!TestNotNull(TEXT("the break Shield"), Shield) || !TestNotNull(TEXT("a damage effect"), Settings))
+		{
+			return;
+		}
+		FHitResult Hit(Enemy, nullptr, Enemy->GetActorLocation(), FVector::UpVector);
+		Hit.ImpactPoint = Enemy->GetActorLocation();
+		Hit.TraceStart = GetPlayer()->GetActorLocation();
+		Hit.TraceEnd = Enemy->GetActorLocation();
+		FGSTargetHit TargetHit;
+		TargetHit.SourceASC = GetPlayerASC();
+		TargetHit.DamageEffect = Settings->DamageEffect;
+		TargetHit.Amount = Shield->GetMaxShieldHealth();
+		TargetHit.SourceTag = GSGameplayTags::Damage_Source_Gun;
+		TargetHit.HitResult = &Hit;
+		GSTargets::DamageTarget(GetPIEWorld(), FGSTarget::FromEnemy(Enemy), TargetHit);
+
+		const UGSEnemyData* BeatCop = LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_BeatCop.DA_Enemy_BeatCop"));
+		TestTrue(TEXT("4) the shield breaks at 0"), Shield->IsBroken() && !Shield->IsShieldUp() && Shield->GetShieldHealth() <= 0.f);
+		TestEqual(TEXT("4) ...the body took none of it"), BodyHealth(Enemy), BodyMaxHealth(Enemy), 0.01f);
+		if (TestNotNull(TEXT("DA_Enemy_BeatCop"), BeatCop))
+		{
+			TestEqual(TEXT("4) ...and it moves at the full Beat Cop's speed (its own rolled factor)"), Enemy->GetCharacterMovement()->MaxWalkSpeed,
+				BeatCop->MoveSpeed * Enemy->GetSpeedFactor(), 0.5f);
+		}
+	});
+
+	Step([S]()
+	{
+		for (const TWeakObjectPtr<AGSEnemyCharacter>& Enemy : { S->Front, S->Back, S->Blast, S->Break })
+		{
+			if (AGSEnemyCharacter* E = Enemy.Get())
+			{
+				E->Destroy();
+			}
+		}
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 63: the Heavy. Three checks: never more than 3 alive (from a wave); the ground slam takes 30 from a player inside
+// its circle and nothing from one who left it; a Heavy always drops a health orb.
+namespace GSHeavyTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* HeavyData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Heavy.DA_Enemy_Heavy"));
+	}
+
+	/** A Heavy standing still on the ground at Feet, facing FaceTowards (no brain, no movement). */
+	AGSEnemyCharacter* SpawnStillHeavy(const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), HeavyData(), Feet, FaceTowards);
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Heavy test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	bool IsAttacking(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy && Enemy->GetAbilitySystemComponent()->HasMatchingGameplayTag(GSGameplayTags::State_Attacking);
+	}
+
+	float PlayerHealth()
+	{
+		return GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
+		int32 Most = 0;
+		bool bCapBroken = false;
+		TWeakObjectPtr<AGSEnemyCharacter> Slammer;
+		float HealthBefore = 0.f;
+		int32 OrbsBefore = 0;
+		// Prompt 63b: a Patrol Officer behind the queued Heavies.
+		int32 HeaviesQueuedBehind = 0;
+		int32 HeaviesWhenOfficerCame = 0;
+		bool bHeavyKilledBefore = false;
+	};
+
+	UGSEnemyData* PatrolOfficerData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_PatrolOfficer.DA_Enemy_PatrolOfficer"));
+	}
+
+	int32 CountQueued(const UGSEnemyData* Data)
+	{
+		int32 Count = 0;
+		for (const TObjectPtr<UGSEnemyData>& Queued : GetGameMode()->GetWaveDirector()->GetSpawnQueue())
+		{
+			Count += Queued == Data ? 1 : 0;
+		}
+		return Count;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesHeavyTest, "BanditBaller.Enemies.Heavy", GSTests::TestFlags)
+bool FGSEnemiesHeavyTest::RunTest(const FString& Parameters)
+{
+	using namespace GSHeavyTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) Never more than 3 alive: a wave of only Heavies (a test pool and a bigger specials budget on a settings copy).
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = HeavyData();
+		if (!TestNotNull(TEXT("DA_Enemy_Heavy exists"), Data))
+		{
+			return;
+		}
+		TestEqual(TEXT("DA_Enemy_Heavy: at most 3 alive"), Data->MaxAliveOfType, 3);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		SpeedUpWorld(4.f);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { Data };
+		Pool->CrowdPerBudgetPoint = 10.f; // round 10: 500 light cops -> a budget of 50, eight Heavies
+		Director->SetWaveSettingsOverride(Pool);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(10);
+		GetGameMode()->AdvancePhase(); // Combat
+		// Prompt 64b: a round buys at most 3 Heavies (its alive limit), so two more go in the line by hand for the limit to hold back.
+		TestTrue(TEXT("Round 10 bought 3 Heavies, and two more are put in its line"), Director->FindRoundWave(10) && Director->FindRoundWave(10)->Total == 3
+			&& Director->AddToQueueBackForTest(10, Data) && Director->AddToQueueBackForTest(10, Data));
+	});
+	// Prompt 63b: with 3 Heavies alive and Heavies next in line, a Patrol Officer at the back of the same round's line
+	// still arrives.
+	WaitUntil(this, TEXT("3 Heavies alive or arriving"), []()
+	{
+		return GetGameMode()->GetWaveDirector()->GetAliveOfType(HeavyData()) >= 3;
+	}, 15.0);
+	Step([this, S]()
+	{
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		S->HeaviesQueuedBehind = CountQueued(HeavyData());
+		TestTrue(TEXT("1b) Heavies are still queued at the limit"), S->HeaviesQueuedBehind > 0);
+		TestTrue(TEXT("1b) a Patrol Officer is put at the back of round 10's line"), Director->AddToQueueBackForTest(10, PatrolOfficerData()));
+	});
+	WaitUntil(this, TEXT("the Patrol Officer arrives past the waiting Heavies"), [S]()
+	{
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		S->bHeavyKilledBefore |= Director->GetAliveOfType(HeavyData()) < 3;
+		S->HeaviesWhenOfficerCame = Director->GetAliveOfType(HeavyData());
+		return Director->GetAliveOfType(PatrolOfficerData()) >= 1;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestTrue(TEXT("1b) the Patrol Officer arrived while 3 Heavies were alive and none had died"),
+			!S->bHeavyKilledBefore && S->HeaviesWhenOfficerCame == 3 && CountQueued(HeavyData()) == S->HeaviesQueuedBehind);
+	});
+	WaitUntil(this, TEXT("round 10's Heavies under the limit of 3"), [S]()
+	{
+		UGSEnemyData* Data = HeavyData();
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		const int32 Heavies = Director->GetAliveOfType(Data);
+		S->Most = FMath::Max(S->Most, Heavies);
+		S->bCapBroken |= Heavies > 3;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Data && Health && !Health->IsDead())
+			{
+				S->Seen.Add(*It);
+				// Kill one only once three have come, so the fourth has to wait for room.
+				if (S->Seen.Num() >= 3 && S->Most >= 3)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+		}
+		return S->Seen.Num() >= 4;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("1) never more than 3 Heavies alive or arriving"), S->bCapBroken);
+		TestEqual(TEXT("1) ...the limit was reached"), S->Most, 3);
+		TestEqual(TEXT("1) ...and a fourth came once there was room"), S->Seen.Num(), 4);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		Director->StopAll(true);
+		Director->SetWaveSettingsOverride(nullptr);
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetRound(1); // round 1's countdown, held: round 1's multipliers
+
+		// 2) The slam: the player 3 m in front of a still Heavy, god mode off, lots of health, no shields.
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		GSEnemyShotTests::SetPlayerHealth(1000.f);
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(FVector(0.f, -8300.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		S->Slammer = SpawnStillHeavy(S->P + FVector(300.f, 0.f, 0.f), S->P);
+	});
+	Step([this, S]()
+	{
+		S->HealthBefore = PlayerHealth();
+		AGSEnemyCharacter* Heavy = S->Slammer.Get();
+		TestTrue(TEXT("the slam starts"), Heavy && Heavy->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Melee)));
+	});
+	WaitUntil(this, TEXT("the first slam lands"), [S]() { return PlayerHealth() < S->HealthBefore || !IsAttacking(S->Slammer.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("2) a player inside the circle when the slam lands takes 30"), S->HealthBefore - PlayerHealth(), 30.f, 0.01f);
+	});
+	WaitUntil(this, TEXT("the slam's recovery ends"), [S]() { return !IsAttacking(S->Slammer.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		S->HealthBefore = PlayerHealth();
+		AGSEnemyCharacter* Heavy = S->Slammer.Get();
+		TestTrue(TEXT("the second slam starts"), Heavy && Heavy->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Melee)));
+		// The player steps out of the circle during the wind-up (5 m further back; the circle stays where it was put).
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(S->P + FVector(-500.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	});
+	WaitUntil(this, TEXT("the second slam ends"), [S]() { return !IsAttacking(S->Slammer.Get()); }, 5.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("2) a player who left the circle takes nothing"), PlayerHealth(), S->HealthBefore, 0.01f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		// 3) The health orb: with the drop chance at 0, a dead Heavy still drops exactly one.
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		S->OrbsBefore = GetCashSubsystem()->GetNumHealthOrbsDropped();
+		if (AGSEnemyCharacter* Heavy = S->Slammer.Get())
+		{
+			ApplyDamage(Heavy->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+		}
+	});
+	WaitUntil(this, TEXT("the Heavy dies"), [S]()
+	{
+		const AGSEnemyCharacter* Heavy = S->Slammer.Get();
+		return !Heavy || (Heavy->GetHealthComponent() && Heavy->GetHealthComponent()->IsDead());
+	}, 3.0);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3) a dead Heavy always drops one health orb"), GetCashSubsystem()->GetNumHealthOrbsDropped() - S->OrbsBefore, 1);
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+		RemoveAllEnemies(GetPIEWorld());
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 64: the Grenadier. Four checks: the circle shows for the 1.5 s before the blast; a player inside takes 25 and a
+// player who left takes none; cover between the grenade and the player blocks it; no light cop and no full enemy inside
+// the circle is hurt.
+namespace GSGrenadierTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* GrenadierData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Grenadier.DA_Enemy_Grenadier"));
+	}
+
+	/** An enemy standing still at Feet, facing FaceTowards (no brain, no movement). */
+	AGSEnemyCharacter* SpawnStill(UGSEnemyData* Data, const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Data, Feet, FaceTowards);
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Grenadier test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	float PlayerHealth()
+	{
+		return GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+	}
+
+	void PutPlayerAt(const FVector& Feet)
+	{
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(Feet + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet
+		TWeakObjectPtr<AGSEnemyCharacter> Thrower;
+		TWeakObjectPtr<AGSGroundMarker> Marker;
+		TSubclassOf<UGameplayEffect> Effect;
+		double ThrownAt = 0.0;
+		double BlastAt = 0.0;
+		int32 BlastsBefore = 0;
+		bool bMarkerMissing = false;
+		float HealthBefore = 0.f;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		TWeakObjectPtr<AGSEnemyCharacter> Enemy;
+		TArray<int32> Cops;
+		float EnemyBefore = 0.f;
+		float CopBefore = 0.f;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesGrenadierTest, "BanditBaller.Enemies.Grenadier", GSTests::TestFlags)
+bool FGSEnemiesGrenadierTest::RunTest(const FString& Parameters)
+{
+	using namespace GSGrenadierTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// The player on the ring road, round 1 (Damage x1), god mode off with lots of health and no shields; a still Grenadier
+	// 15 m away throws by hand (the ability's own throw, without its interval).
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = GrenadierData();
+		if (!TestNotNull(TEXT("DA_Enemy_Grenadier exists"), Data) || !TestTrue(TEXT("...with a grenade"), Data->HasGrenade()))
+		{
+			return;
+		}
+		SpeedUpWorld(1.f); // no editor throttling: real frames for the timing
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		GSEnemyShotTests::SetPlayerHealth(1000.f);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		PutPlayerAt(S->P);
+		S->Thrower = SpawnStill(Data, S->P + FVector(-1500.f, 0.f, 0.f), S->P);
+		S->Effect = GetGameMode()->GetDynamiteSettings()->DamageEffect; // GE_Damage
+	});
+
+	// Throw at Where, then watch the circle every frame until the blast.
+	auto ThrowAndWait = [this, S](TFunction<FVector()> Where, TFunction<void()> AfterThrow, const TCHAR* What)
+	{
+		Step([this, S, Where, AfterThrow]()
+		{
+			S->BlastsBefore = UGSGameplayAbility_GrenadeThrow::GetGrenadeBlasts();
+			S->HealthBefore = PlayerHealth();
+			S->bMarkerMissing = false;
+			S->ThrownAt = GetPIEWorld()->GetTimeSeconds();
+			AGSEnemyCharacter* Thrower = S->Thrower.Get();
+			S->Marker = Thrower ? UGSGameplayAbility_GrenadeThrow::ThrowGrenade(*Thrower, Where(), S->Effect) : nullptr;
+			TestTrue(TEXT("the grenade is thrown and its circle appears"), S->Marker.IsValid());
+			if (AfterThrow)
+			{
+				AfterThrow();
+			}
+		});
+		WaitUntil(this, *FString::Printf(TEXT("the blast (%s)"), What), [S]()
+		{
+			if (UGSGameplayAbility_GrenadeThrow::GetGrenadeBlasts() > S->BlastsBefore)
+			{
+				S->BlastAt = GetPIEWorld()->GetTimeSeconds();
+				return true;
+			}
+			S->bMarkerMissing |= !S->Marker.IsValid() || S->Marker->IsHidden();
+			return false;
+		}, 5.0);
+	};
+
+	// 1) The circle shows for the 1.5 s before the blast; 2) a player inside takes 25.
+	ThrowAndWait([S]() { return GetPlayer()->GetActorLocation(); }, nullptr, TEXT("at the player"));
+	Step([this, S]()
+	{
+		const UGSEnemyData* Data = GrenadierData();
+		TestEqual(TEXT("1) the circle is the blast's 3 m radius"), Data->GrenadeRadius, 300.f);
+		TestTrue(TEXT("1) the circle shows every frame from the throw to the blast"), !S->bMarkerMissing);
+		TestEqual(TEXT("1) ...and the blast comes 1.5 s after the throw"), S->BlastAt - S->ThrownAt, 1.5, 0.1);
+		TestFalse(TEXT("1) ...and the circle goes with the blast"), S->Marker.IsValid());
+		TestEqual(TEXT("2) a player inside the circle takes 25"), S->HealthBefore - PlayerHealth(), 25.f, 0.01f);
+	});
+
+	// 2) A player who left the circle during the fuse takes none.
+	ThrowAndWait([S]() { return GetPlayer()->GetActorLocation(); }, [S]() { PutPlayerAt(S->P + FVector(600.f, 0.f, 0.f)); },
+		TEXT("the player left"));
+	Step([this, S]()
+	{
+		TestEqual(TEXT("2) a player who left the circle takes none"), PlayerHealth(), S->HealthBefore, 0.01f);
+		// 3) Cover: the grenade lands 2.2 m from the player (inside the circle) with a wall between them.
+		PutPlayerAt(S->P);
+		S->Wall = SpawnTestWall(S->P + FVector(110.f, 0.f, 150.f), FVector(0.2f, 3.f, 3.f));
+	});
+	ThrowAndWait([S]() { return S->P + FVector(220.f, 0.f, 100.f); }, nullptr, TEXT("behind cover"));
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3) a wall between the grenade and the player blocks the blast"), PlayerHealth(), S->HealthBefore, 0.01f);
+		TestEqual(TEXT("3) ...the player was inside the circle, shielded"), UGSGameplayAbility_GrenadeThrow::GetLastBlastBlocked(), 1);
+		if (AStaticMeshActor* Wall = S->Wall.Get())
+		{
+			Wall->Destroy();
+		}
+		// 4) A light cop and a full enemy inside the circle, the player 6 m away.
+		const FVector Q = S->P + FVector(600.f, 0.f, 0.f);
+		S->Cops = PlaceFrozenCrowd(this, { Q + FVector(100.f, 0.f, 0.f) });
+		S->Enemy = SpawnStill(LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_BeatCop.DA_Enemy_BeatCop")), Q + FVector(-80.f, 60.f, 0.f), S->P);
+		S->CopBefore = S->Cops.Num() > 0 ? GetCrowd()->GetCopHealth(S->Cops[0]) : -1.f;
+		S->EnemyBefore = S->Enemy.IsValid() ? S->Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+	});
+	ThrowAndWait([S]() { return S->P + FVector(600.f, 0.f, 100.f); }, nullptr, TEXT("on the enemies"));
+	Step([this, S]()
+	{
+		TestTrue(TEXT("4) a light cop was inside the circle"), S->Cops.Num() == 1 && S->CopBefore > 0.f);
+		TestTrue(TEXT("4) a full enemy was inside the circle"), S->Enemy.IsValid() && S->EnemyBefore > 0.f);
+		const float CopAfter = S->Cops.Num() > 0 ? GetCrowd()->GetCopHealth(S->Cops[0]) : -2.f;
+		const float EnemyAfter = S->Enemy.IsValid() ? S->Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -2.f;
+		TestTrue(TEXT("4) no light cop and no full enemy inside the circle is hurt"), CopAfter == S->CopBefore && EnemyAfter == S->EnemyBefore);
+		TestEqual(TEXT("4) ...and the player, 6 m away, isn't either"), PlayerHealth(), S->HealthBefore, 0.01f);
+
+		GetCrowd()->SetFrozenForTest(false);
+		GetCrowd()->ClearCrowd();
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 64c: a round clears with its crowd. Four checks: a round whose crowd is dead clears and pays its bonus while one of
+// its Patrol Officers is alive; that Patrol Officer, killed afterwards, pays and counts for its own round; the next round
+// starts at 10% of the crowd left with all the round's specials alive; the breather after round 10 starts with a special
+// alive and nothing arrives during it.
+namespace GSCrowdClearTests
+{
+	using namespace GSTests;
+
+	/** Kill (as the player) up to Max living light cops of Round; returns how many died. */
+	int32 KillCrowdOfRound(int32 Round, int32 Max)
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!Crowd)
+		{
+			return 0;
+		}
+		TArray<int32> Ids;
+		for (int32 i = 0; i < Crowd->GetPositions().Num() && Ids.Num() < Max; ++i)
+		{
+			const int32 Id = Crowd->GetCopId(i);
+			if (Crowd->IsCopAlive(Id) && Crowd->GetCopRound(Id) == Round)
+			{
+				Ids.Add(Id);
+			}
+		}
+		int32 Killed = 0;
+		for (const int32 Id : Ids)
+		{
+			Killed += Crowd->KillCop(Id, GetPlayer()) ? 1 : 0;
+		}
+		return Killed;
+	}
+
+	const FGSRoundWave* Wave(int32 Round)
+	{
+		return GetGameMode()->GetWaveDirector()->FindRoundWave(Round);
+	}
+
+	/** All of Round's light cops placed and all of its specials alive (none still to come). */
+	bool AllArrived(int32 Round)
+	{
+		const FGSRoundWave* W = Wave(Round);
+		return W && W->CrowdQueue.IsEmpty() && W->Queue.IsEmpty() && W->Pending == 0 && W->GetAlive() == W->Total && W->Total > 0;
+	}
+
+	const FGSRoundStats* Record(int32 Round)
+	{
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		return Stats ? Stats->FindRound(Round) : nullptr;
+	}
+
+	/** Start Round in Combat on this test's fast settings copy (its enemies over 2 s, RollOverShare 10%, no time limit). */
+	void StartFastRound(int32 Round)
+	{
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.1f);
+		Fast->RoundSpawnWindow = 2.f;
+		Fast->MaxSpawnGap = 0.2f;
+		Fast->BreatherDuration = 3.f;
+		GetGameMode()->SetRound(Round);
+		GetGameMode()->AdvancePhase(); // Combat
+	}
+
+	struct FState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Officer;
+		int32 KillsBefore = 0;
+		int32 CashBefore = 0;
+		int32 RemainingAtRollOver = -1;
+		int32 SpecialsAliveAtRollOver = -1;
+		int32 SpecialsTotal = 0;
+		bool bRolledOver = false;
+		int32 SpawnedAtBreather = 0;
+		int32 CrowdSpawnedAtBreather = 0;
+		bool bArrivedInBreather = false;
+		bool bSpecialAliveAtBreather = false;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundCrowdClearTest, "BanditBaller.Round.CrowdClear", GSTests::TestFlags)
+bool FGSRoundCrowdClearTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdClearTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) Round 2 (100 light cops, two Patrol Officers): kill its crowd only, once everything has arrived.
+	Step([]()
+	{
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause
+		GetGameMode()->RestartRunWithSeed(6440);
+		StartFastRound(2);
+	});
+	WaitUntil(this, TEXT("round 2's crowd and specials all arrived"), []() { return AllArrived(2); }, 15.0);
+	Step([this]()
+	{
+		KillCrowdOfRound(2, 100000);
+	});
+	WaitUntil(this, TEXT("round 2 clears"), []() { return Record(2) && Record(2)->bCleared; }, 5.0);
+	WaitUntil(this, TEXT("the clear's pickups landed"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 10.0);
+	Step([this, S]()
+	{
+		const FGSRoundStats* R2 = Record(2);
+		const FGSRoundWave* W2 = Wave(2);
+		TestTrue(TEXT("1) round 2 clears with its crowd dead and pays its bonus"), R2 && R2->bCleared && R2->Payout.Round == 2 && R2->Payout.GetTotal() > 0);
+		TestTrue(TEXT("1) ...while its Patrol Officers are still alive (it stays open for them)"), W2 && W2->bCleared && W2->GetAlive() > 0);
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			if (It->GetWaveRound() == 2 && It->GetHealthComponent() && !It->GetHealthComponent()->IsDead())
+			{
+				S->Officer = *It;
+				break;
+			}
+		}
+		// 2) Kill it now (no combo, so it pays its flat cash) and collect its drop.
+		if (UGSComboComponent* Combo = GetPC()->GetPlayerState<AGSPlayerState>()->GetComboComponent())
+		{
+			Combo->EndCombo(EGSComboEndReason::Reset);
+		}
+		S->KillsBefore = R2 ? R2->Kills : 0;
+		S->CashBefore = R2 ? R2->CashCollected : 0;
+		if (AGSEnemyCharacter* Officer = S->Officer.Get())
+		{
+			ApplyDamage(Officer->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+		}
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("its drop collected"), []() { return GetCashSubsystem()->GetNumActive() == 0; }, 10.0);
+	Step([this, S]()
+	{
+		const FGSRoundStats* R2 = Record(2);
+		const UGSEnemyData* Officer = UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"));
+		TestTrue(TEXT("2) the Patrol Officer killed after its round cleared counts for round 2 and pays its cash there"),
+			R2 && Officer && R2->Kills == S->KillsBefore + 1 && R2->CashCollected == S->CashBefore + Officer->CashValue);
+
+		// 3) Round 4 (200 light cops, four Patrol Officers): its crowd down to 10% with every special alive.
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		StartFastRound(4);
+	});
+	WaitUntil(this, TEXT("round 4's crowd and specials all arrived"), []() { return AllArrived(4); }, 15.0);
+	WaitUntil(this, TEXT("round 5 starts as round 4's crowd goes"), [S]()
+	{
+		const FGSRoundWave* W4 = Wave(4);
+		if (GetGameMode()->GetWaveDirector()->GetNewestRound() >= 5)
+		{
+			S->bRolledOver = true;
+			return true;
+		}
+		if (!W4)
+		{
+			return false;
+		}
+		S->RemainingAtRollOver = W4->GetRemaining() - 1;
+		S->SpecialsAliveAtRollOver = W4->GetAlive();
+		S->SpecialsTotal = W4->Total;
+		KillCrowdOfRound(4, W4->GetRemaining() > 35 ? 10 : 1); // one at a time near the 10% point
+		return false;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const FGSRoundWave* W4 = Wave(4);
+		const int32 Crowd = W4 ? W4->CrowdTotal : 200;
+		TestTrue(*FString::Printf(TEXT("3) round 5 starts at 10%% of round 4's crowd left (%d of %d) with all its %d specials alive (%d)"), S->RemainingAtRollOver, Crowd,
+			S->SpecialsTotal, S->SpecialsAliveAtRollOver),
+			S->bRolledOver && S->RemainingAtRollOver == FMath::FloorToInt32(Crowd * 0.1f) && S->SpecialsAliveAtRollOver == S->SpecialsTotal && S->SpecialsTotal > 0);
+
+		// 4) Round 10 (a breather round): its crowd down to 10% with a special alive and one more still in line.
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		StartFastRound(10);
+	});
+	WaitUntil(this, TEXT("round 10's crowd and specials all arrived"), []() { return AllArrived(10); }, 15.0);
+	Step([this]()
+	{
+		TestTrue(TEXT("a Patrol Officer is put in round 10's line"),
+			GetGameMode()->GetWaveDirector()->AddToQueueBackForTest(10, UGSDebugLibrary::FindEnemyData(TEXT("PatrolOfficer"))));
+	});
+	WaitUntil(this, TEXT("the breather starts as round 10's crowd goes"), [S]()
+	{
+		if (GetGameState()->GetRoundPhase() == EGSRoundPhase::Breather)
+		{
+			const FGSRoundWave* W10 = Wave(10);
+			S->bSpecialAliveAtBreather = W10 && W10->GetAlive() > 0;
+			S->SpawnedAtBreather = W10 ? W10->Spawned + W10->Pending : -1;
+			S->CrowdSpawnedAtBreather = W10 ? W10->CrowdSpawned : -1;
+			return true;
+		}
+		const FGSRoundWave* W10 = Wave(10);
+		KillCrowdOfRound(10, W10 && W10->GetRemaining() > 60 ? 20 : 1);
+		return false;
+	}, 10.0);
+	WaitUntil(this, TEXT("the breather ends"), [S]()
+	{
+		const bool bBreather = GetGameState()->GetRoundPhase() == EGSRoundPhase::Breather;
+		if (bBreather)
+		{
+			const FGSRoundWave* W10 = Wave(10);
+			S->bArrivedInBreather |= !W10 || W10->Spawned + W10->Pending != S->SpawnedAtBreather || W10->CrowdSpawned != S->CrowdSpawnedAtBreather
+				|| Wave(11) != nullptr;
+		}
+		return !bBreather;
+	}, 10.0);
+	Step([this, S]()
+	{
+		TestTrue(TEXT("4) the breather after round 10 starts with one of its specials alive"), S->bSpecialAliveAtBreather);
+		TestFalse(TEXT("4) ...and nothing arrives during it (one more Patrol Officer was still in line)"), S->bArrivedInBreather);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 65: the Sniper. Four checks: it stays 30-45 m from a player who stands still; the laser follows the player and
+// then holds still for 0.4 s before the shot; a player who stays put takes 40 and one who moves sideways during the lock
+// takes none; never more than 2 alive.
+namespace GSSniperTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* SniperData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Sniper.DA_Enemy_Sniper"));
+	}
+
+	/** A Sniper standing still at Feet, facing FaceTowards (no brain, no movement; its controller still knows the target). */
+	AGSEnemyCharacter* SpawnStillSniper(const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), SniperData(), Feet, FaceTowards);
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Sniper test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	float PlayerHealth()
+	{
+		return GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+	}
+
+	void PutPlayerAt(const FVector& Feet)
+	{
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(Feet + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet, on the ring road
+		TWeakObjectPtr<AGSEnemyCharacter> Sniper;
+		double Start = 0.0;
+		float Closest = 1.0e9f;
+		float Farthest = 0.f;
+		int32 ShotsBefore = 0;
+		// The aim
+		float FollowError = 0.f;
+		int32 FollowFrames = 0;
+		FVector FirstFollowEnd = FVector::ZeroVector;
+		float FollowMoved = 0.f;
+		bool bLocked = false;
+		double LockedAt = 0.0;
+		FVector LockedEnd = FVector::ZeroVector;
+		float LockedDrift = 0.f;
+		int32 LockedFrames = 0;
+		double ShotAt = 0.0;
+		float HealthBefore = 0.f;
+		// The limit
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
+		int32 Most = 0;
+		bool bCapBroken = false;
+	};
+
+	/** The Sniper's chest-high aim point on the player. */
+	FVector PlayerChest(const AGSEnemyCharacter& Sniper)
+	{
+		return Sniper.GetAimPoint(*GetPlayer());
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesSniperTest, "BanditBaller.Enemies.Sniper", GSTests::TestFlags)
+bool FGSEnemiesSniperTest::RunTest(const FString& Parameters)
+{
+	using namespace GSSniperTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) It stays 30-45 m away: a Sniper from gs.Spawn (its own ring) with its AI, the player standing still on the ring road.
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = SniperData();
+		if (!TestNotNull(TEXT("DA_Enemy_Sniper exists"), Data) || !TestTrue(TEXT("...with a sniper aim"), Data->HasSniperAim()))
+		{
+			return;
+		}
+		TestTrue(TEXT("DA_Enemy_Sniper: its own spawn ring 30-45 m, kept 30-45 m, backs off inside 15 m"),
+			Data->SpawnRingMin == 3000.f && Data->SpawnRingMax == 4500.f && Data->PreferredRangeMin == 3000.f && Data->PreferredRangeMax == 4500.f
+			&& Data->RetreatRange == 1500.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpeedUpWorld(2.f);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		PutPlayerAt(S->P);
+		const TArray<AGSEnemyCharacter*> Spawned = UGSDebugLibrary::SpawnEnemiesAround(GetPC(), Data, 1);
+		S->Sniper = Spawned.Num() > 0 ? Spawned[0] : nullptr;
+		TestTrue(TEXT("a Sniper spawned"), S->Sniper.IsValid());
+		S->Start = GetPIEWorld()->GetTimeSeconds();
+		S->ShotsBefore = UGSGameplayAbility_SniperShot::GetShotsFired();
+	});
+	WaitUntil(this, TEXT("12 s of game time with the Sniper's AI running"), [S]()
+	{
+		const AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		if (!Sniper)
+		{
+			return true;
+		}
+		const float Dist = FVector::Dist2D(Sniper->GetActorLocation(), GetPlayer()->GetActorLocation());
+		S->Closest = FMath::Min(S->Closest, Dist);
+		S->Farthest = FMath::Max(S->Farthest, Dist);
+		return GetPIEWorld()->GetTimeSeconds() - S->Start >= 12.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Sniper distance over 12 s: %.1f-%.1f m, %d shot(s)"), S->Closest / 100.f, S->Farthest / 100.f,
+			UGSGameplayAbility_SniperShot::GetShotsFired() - S->ShotsBefore));
+		TestTrue(FString::Printf(TEXT("1) the Sniper stays 30-45 m from the player (%.1f-%.1f m)"), S->Closest / 100.f, S->Farthest / 100.f),
+			S->Sniper.IsValid() && S->Closest >= 3000.f && S->Farthest <= 4500.f);
+		RemoveAllEnemies(GetPIEWorld());
+		RestoreWorldSpeed();
+		SpeedUpWorld(1.f); // no editor throttling: real frames for the timing
+
+		// 2) The aim: a still Sniper 36 m along the ring road, god mode off, lots of health, no shields.
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 1000.f);
+		GSEnemyShotTests::SetPlayerHealth(1000.f);
+		PutPlayerAt(S->P);
+		S->Sniper = SpawnStillSniper(FVector(3500.f, -7520.f, 0.f), S->P);
+	});
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		TestTrue(TEXT("the still Sniper has a clear line to the player"), Sniper && Sniper->HasClearShotAt(*GetPlayer()));
+		S->HealthBefore = PlayerHealth();
+		S->ShotsBefore = UGSGameplayAbility_SniperShot::GetShotsFired();
+		S->Start = GetPIEWorld()->GetTimeSeconds();
+		TestTrue(TEXT("the aim starts"), Sniper && Sniper->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Ranged)));
+	});
+	// The player sways sideways while the laser follows, then steps 3 m sideways once it locks.
+	WaitUntil(this, TEXT("the Sniper's shot"), [S]()
+	{
+		const AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		if (!Sniper || UGSGameplayAbility_SniperShot::GetShotsFired() > S->ShotsBefore)
+		{
+			S->ShotAt = GetPIEWorld()->GetTimeSeconds();
+			return true;
+		}
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const EGSAimLaserMode Mode = Sniper->GetAimLaserMode();
+		if (Mode == EGSAimLaserMode::Follow)
+		{
+			// Measured before this frame's move: the laser was drawn after the last one.
+			if (S->FollowFrames++ == 0)
+			{
+				S->FirstFollowEnd = Sniper->GetAimLaserEnd();
+			}
+			S->FollowError = FMath::Max(S->FollowError, static_cast<float>(FVector::Dist(Sniper->GetAimLaserEnd(), PlayerChest(*Sniper))));
+			S->FollowMoved = FMath::Max(S->FollowMoved, static_cast<float>(FVector::Dist(Sniper->GetAimLaserEnd(), S->FirstFollowEnd)));
+			PutPlayerAt(S->P + FVector(0.f, -150.f * FMath::Sin(2.f * PI * 0.6f * static_cast<float>(Now - S->Start)), 0.f));
+		}
+		else if (Mode == EGSAimLaserMode::Locked)
+		{
+			if (!S->bLocked)
+			{
+				S->bLocked = true;
+				S->LockedAt = UGSGameplayAbility_SniperShot::GetLastLockTime();
+				S->LockedEnd = Sniper->GetAimLaserEnd();
+				PutPlayerAt(S->P + FVector(0.f, 300.f, 0.f)); // out of the locked line
+			}
+			++S->LockedFrames;
+			S->LockedDrift = FMath::Max(S->LockedDrift, static_cast<float>(FVector::Dist(Sniper->GetAimLaserEnd(), S->LockedEnd)));
+		}
+		return false;
+	}, 10.0);
+	WaitWorldSeconds(this, 0.6); // the shot flies past (36 m at 200 m/s) and ends
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Follow: %d frames, error %.1f cm, laser end moved %.0f cm; lock: %d frames, %.3f s, drift %.2f cm"),
+			S->FollowFrames, S->FollowError, S->FollowMoved, S->LockedFrames, S->ShotAt - S->LockedAt, S->LockedDrift));
+		TestTrue(TEXT("2) the laser follows the player's chest while aiming (within 5 cm, and it moved with the player)"),
+			S->FollowFrames > 10 && S->FollowError <= 5.f && S->FollowMoved >= 100.f);
+		TestTrue(TEXT("2) ...then locks and holds still until the shot"), S->bLocked && S->LockedFrames > 3 && S->LockedDrift <= 1.f);
+		TestEqual(TEXT("2) ...for 0.4 s"), S->ShotAt - S->LockedAt, 0.4, 0.05);
+		TestEqual(TEXT("3) a player who moved sideways during the lock takes none"), PlayerHealth(), S->HealthBefore, 0.01f);
+
+		// 3) A player who stays put takes 40: a fresh Sniper (its 3 s wait after a shot doesn't apply).
+		RemoveAllEnemies(GetPIEWorld());
+		PutPlayerAt(S->P);
+		S->Sniper = SpawnStillSniper(FVector(3500.f, -7520.f, 0.f), S->P);
+	});
+	Step([this, S]()
+	{
+		AGSEnemyCharacter* Sniper = S->Sniper.Get();
+		S->HealthBefore = PlayerHealth();
+		S->ShotsBefore = UGSGameplayAbility_SniperShot::GetShotsFired();
+		TestTrue(TEXT("the second aim starts"), Sniper && Sniper->GetAbilitySystemComponent()->TryActivateAbilitiesByTag(FGameplayTagContainer(GSGameplayTags::Ability_Attack_Ranged)));
+	});
+	WaitUntil(this, TEXT("the second shot"), [S]() { return UGSGameplayAbility_SniperShot::GetShotsFired() > S->ShotsBefore; }, 10.0);
+	WaitWorldSeconds(this, 0.6);
+	Step([this, S]()
+	{
+		TestEqual(TEXT("3) a player who stays put takes 40"), S->HealthBefore - PlayerHealth(), 40.f, 0.01f);
+		RemoveAllEnemies(GetPIEWorld());
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		// 4) Never more than 2 alive: round 12 with a pool of only Snipers, two more put in its line by hand.
+		UGSEnemyData* Data = SniperData();
+		TestEqual(TEXT("DA_Enemy_Sniper: at most 2 alive"), Data->MaxAliveOfType, 2);
+		SpeedUpWorld(4.f);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { Data };
+		Director->SetWaveSettingsOverride(Pool);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(12);
+		GetGameMode()->AdvancePhase(); // Combat
+		TestTrue(TEXT("Round 12 bought 2 Snipers, and two more are put in its line"), Director->FindRoundWave(12) && Director->FindRoundWave(12)->Total == 2
+			&& Director->AddToQueueBackForTest(12, Data) && Director->AddToQueueBackForTest(12, Data));
+	});
+	WaitUntil(this, TEXT("a third Sniper once one has died"), [S]()
+	{
+		UGSEnemyData* Data = SniperData();
+		const int32 Snipers = GetGameMode()->GetWaveDirector()->GetAliveOfType(Data);
+		S->Most = FMath::Max(S->Most, Snipers);
+		S->bCapBroken |= Snipers > 2;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Data && Health && !Health->IsDead())
+			{
+				S->Seen.Add(*It);
+				// Kill one only once two have come, so the third has to wait for room.
+				if (S->Seen.Num() >= 2 && S->Most >= 2)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+				}
+			}
+		}
+		return S->Seen.Num() >= 3;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("4) never more than 2 Snipers alive or arriving"), S->bCapBroken);
+		TestEqual(TEXT("4) ...the limit was reached"), S->Most, 2);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		Director->StopAll(true);
+		Director->SetWaveSettingsOverride(nullptr);
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 66: the Drone. Five checks: it beeps (its light flashing) for 0.7 s before each burst and never fires without it;
+// shot down, it damages a full enemy and light cops within 2.5 m and not the player; never more than 4 alive; a new run
+// removes it; (Prompt 66f) the Molotov and the Tomahawk throw at an enemy on the ground, not a nearer Drone, and with only
+// a Drone in range don't throw.
+namespace GSDroneTests
+{
+	using namespace GSTests;
+
+	UGSEnemyData* DroneData()
+	{
+		return LoadObject<UGSEnemyData>(nullptr, TEXT("/Game/BanditBaller/Enemies/DA_Enemy_Drone.DA_Enemy_Drone"));
+	}
+
+	/** An enemy of Data held still (no brain, no movement) on the ground point Feet (a Drone: at its hover height over it). */
+	AGSEnemyCharacter* SpawnStill(UGSEnemyData* Data, const FVector& Feet, const FVector& FaceTowards)
+	{
+		AGSEnemyCharacter* Enemy = Data ? AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), Data, Feet, FaceTowards) : nullptr;
+		if (AAIController* AIC = Enemy ? Cast<AAIController>(Enemy->GetController()) : nullptr)
+		{
+			if (UBrainComponent* Brain = AIC->GetBrainComponent())
+			{
+				Brain->StopLogic(TEXT("Drone test"));
+			}
+			AIC->StopMovement();
+		}
+		if (Enemy)
+		{
+			Enemy->GetCharacterMovement()->DisableMovement();
+		}
+		return Enemy;
+	}
+
+	float HealthOf(const AGSEnemyCharacter* Enemy)
+	{
+		return Enemy ? Enemy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+	}
+
+	int32 LivingDrones()
+	{
+		int32 Count = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			Count += (It->GetEnemyData() == DroneData() && Health && !Health->IsDead()) ? 1 : 0;
+		}
+		return Count;
+	}
+
+	struct FState
+	{
+		FVector P = FVector::ZeroVector; // the player's feet on the ring road
+		TWeakObjectPtr<AGSEnemyCharacter> Drone;
+		double Start = 0.0;
+		// 1) the beep before each burst
+		bool bWasTelegraphing = false;
+		double TelegraphOnAt = -1.0;
+		int32 Telegraphs = 0;
+		int32 BeepsBefore = 0;
+		int32 ShotsBefore = 0;
+		int32 LastShots = 0;
+		int32 ShotsSinceTelegraph = 0;
+		int32 Bursts = 0;
+		int32 ShotsWithoutBeep = 0;
+		float WorstBeepLength = 0.f; // how far a beep's length was from 0.7 s
+		float WorstFirstShot = 0.f;  // how far a burst's first shot was from 0.7 s after its beep began
+		float LowestHeight = 1.0e9f;
+		float HighestHeight = 0.f;
+		// 2) the blast
+		TWeakObjectPtr<AGSEnemyCharacter> Near;
+		TWeakObjectPtr<AGSEnemyCharacter> Far;
+		TArray<int32> NearCops;
+		int32 FarCop = INDEX_NONE;
+		float PlayerHealthBefore = 0.f;
+		int32 BlastsBefore = 0;
+		// 3) the limit
+		TSet<TWeakObjectPtr<AGSEnemyCharacter>> Seen;
+		int32 Most = 0;
+		bool bCapBroken = false;
+		// 5) the Molotov and the Tomahawk
+		int32 MolotovThrows = 0;
+		int32 TomahawkThrows = 0;
+	};
+
+	void PutPlayerAt(const FVector& Feet)
+	{
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(Feet + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEnemiesDroneTest, "BanditBaller.Enemies.Drone", GSTests::TestFlags)
+bool FGSEnemiesDroneTest::RunTest(const FString& Parameters)
+{
+	using namespace GSDroneTests;
+	BeginPIE(this);
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) The beep: a Drone from gs.Spawn with its AI flying round a player standing still on the ring road (god mode).
+	Step([this, S]()
+	{
+		UGSEnemyData* Data = DroneData();
+		if (!TestNotNull(TEXT("DA_Enemy_Drone exists"), Data) || !TestTrue(TEXT("...and flies"), Data->IsFlying()))
+		{
+			return;
+		}
+		TestTrue(TEXT("DA_Enemy_Drone: beeps 0.7 s, bursts of 3, then waits 2.5 s, with a beep sound and a flashing light"),
+			FMath::IsNearlyEqual(Data->AimTelegraphTime, 0.7f) && Data->BurstCount == 3 && FMath::IsNearlyEqual(Data->BurstRecovery, 2.5f)
+			&& Data->AimTelegraphSound != nullptr && Data->TelegraphFlashRate > 0.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpeedUpWorld(2.f);
+		S->P = FVector(0.f, -8300.f, 0.f);
+		PutPlayerAt(S->P);
+		const TArray<AGSEnemyCharacter*> Spawned = UGSDebugLibrary::SpawnEnemiesAround(GetPC(), Data, 1);
+		S->Drone = Spawned.Num() > 0 ? Spawned[0] : nullptr;
+		TestTrue(TEXT("a Drone spawned"), S->Drone.IsValid());
+		S->Start = GetPIEWorld()->GetTimeSeconds();
+		S->BeepsBefore = UGSGameplayAbility_EnemyFire::GetBeepsPlayed();
+		S->ShotsBefore = GetProjectiles()->GetNumFired();
+		S->LastShots = S->ShotsBefore;
+	});
+	WaitUntil(this, TEXT("14 s of game time with the Drone's AI running"), [S]()
+	{
+		const AGSEnemyCharacter* Drone = S->Drone.Get();
+		if (!Drone)
+		{
+			return true;
+		}
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const UGSEnemyData* Data = Drone->GetEnemyData();
+		const bool bTelegraphing = Drone->IsTelegraphing();
+		if (bTelegraphing && !S->bWasTelegraphing)
+		{
+			S->TelegraphOnAt = Now;
+			++S->Telegraphs;
+			S->ShotsSinceTelegraph = 0;
+		}
+		else if (!bTelegraphing && S->bWasTelegraphing && S->TelegraphOnAt >= 0.0)
+		{
+			S->WorstBeepLength = FMath::Max(S->WorstBeepLength, static_cast<float>(FMath::Abs(Now - S->TelegraphOnAt - Data->AimTelegraphTime)));
+		}
+		S->bWasTelegraphing = bTelegraphing;
+		const int32 Shots = GetProjectiles()->GetNumFired();
+		for (int32 Shot = S->LastShots; Shot < Shots; ++Shot)
+		{
+			// A shot belongs to the burst after the last beep; a 4th shot, or one with no beep before it, came without one.
+			if (S->Telegraphs == 0 || S->ShotsSinceTelegraph >= Data->BurstCount)
+			{
+				++S->ShotsWithoutBeep;
+			}
+			else if (S->ShotsSinceTelegraph++ == 0)
+			{
+				++S->Bursts;
+				S->WorstFirstShot = FMath::Max(S->WorstFirstShot, static_cast<float>(FMath::Abs(Now - S->TelegraphOnAt - Data->AimTelegraphTime)));
+			}
+		}
+		S->LastShots = Shots;
+		float GroundZ = 0.f;
+		if (AGSEnemyCharacter::FindGroundBelow(GetPIEWorld(), Drone->GetActorLocation(), 0.f, GroundZ, Drone) && Now - S->Start > 3.0)
+		{
+			const float Height = static_cast<float>(Drone->GetActorLocation().Z) - GroundZ;
+			S->LowestHeight = FMath::Min(S->LowestHeight, Height);
+			S->HighestHeight = FMath::Max(S->HighestHeight, Height);
+		}
+		return Now - S->Start >= 14.0;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const int32 Beeps = UGSGameplayAbility_EnemyFire::GetBeepsPlayed() - S->BeepsBefore;
+		AddInfo(FString::Printf(TEXT("Drone: %d beeps, %d bursts, %d shots; beep length off by at most %.3f s, first shot off by at most %.3f s; height %.0f-%.0f cm"),
+			Beeps, S->Bursts, S->LastShots - S->ShotsBefore, S->WorstBeepLength, S->WorstFirstShot, S->LowestHeight, S->HighestHeight));
+		TestTrue(FString::Printf(TEXT("1) it beeped before each of its bursts (%d beeps, %d bursts, at least 2) and never fired without a beep (%d)"), Beeps, S->Bursts, S->ShotsWithoutBeep),
+			S->Bursts >= 2 && Beeps == S->Telegraphs && S->Bursts <= S->Telegraphs && S->ShotsWithoutBeep == 0);
+		TestTrue(FString::Printf(TEXT("1) ...each beep (the light flashing) lasted 0.7 s and the burst began 0.7 s after it started (off by %.3f / %.3f s)"),
+			S->WorstBeepLength, S->WorstFirstShot), S->WorstBeepLength <= 0.08f && S->WorstFirstShot <= 0.08f);
+		RemoveAllEnemies(GetPIEWorld());
+
+		// 2) Shot down: a still Drone over the road; a Beat Cop and two light cops within 2.5 m, one of each farther out,
+		// and the player within 2.5 m with god mode off.
+		const FVector Under = S->P + FVector(600.f, 0.f, 0.f);
+		S->Drone = SpawnStill(DroneData(), Under, S->P);
+		S->Near = SpawnStill(UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop")), Under + FVector(150.f, 0.f, 0.f), S->P);
+		S->Far = SpawnStill(UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop")), Under + FVector(380.f, 0.f, 0.f), S->P);
+		const TArray<int32> Ids = PlaceFrozenCrowd(this, { Under + FVector(60.f, -180.f, 0.f), Under + FVector(-120.f, 150.f, 0.f), Under + FVector(0.f, 420.f, 0.f) });
+		S->NearCops = { Ids.IsValidIndex(0) ? Ids[0] : INDEX_NONE, Ids.IsValidIndex(1) ? Ids[1] : INDEX_NONE };
+		S->FarCop = Ids.IsValidIndex(2) ? Ids[2] : INDEX_NONE;
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		GetPlayerShields()->ResetShields();
+		PutPlayerAt(Under + FVector(-180.f, 0.f, 0.f));
+	});
+	Step([this, S]()
+	{
+		S->PlayerHealthBefore = GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		S->BlastsBefore = AGSEnemyCharacter::GetDeathBlasts();
+		TestTrue(TEXT("the Drone hovers 3 m over the road"), S->Drone.IsValid() && FMath::IsNearlyEqual(static_cast<float>(S->Drone->GetActorLocation().Z), 300.f, 5.f));
+		ApplyDamage(S->Drone.IsValid() ? S->Drone->GetAbilitySystemComponent() : nullptr, 1000000.f, GetPlayerASC()); // shot down by the player
+	});
+	Step([this, S]()
+	{
+		const float Damage = DroneData()->DeathBlastDamage;
+		const float BeatCopMax = UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop"))->MaxHealth;
+		const float CopMax = CrowdSettingsAsset()->Types[0].Health;
+		AddInfo(FString::Printf(TEXT("Blast: %d hit; Beat Cop %.0f / %.0f (near / far), light cops %.0f, %.0f / %.0f, player %.0f -> %.0f"),
+			AGSEnemyCharacter::GetLastDeathBlastHits(), HealthOf(S->Near.Get()), HealthOf(S->Far.Get()), CopHealthOf(S->NearCops[0]), CopHealthOf(S->NearCops[1]),
+			CopHealthOf(S->FarCop), S->PlayerHealthBefore, GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute())));
+		TestTrue(FString::Printf(TEXT("2) shot down, it exploded at once: the Beat Cop within 2.5 m took %.0f, the one at 3.8 m none"), Damage),
+			AGSEnemyCharacter::GetDeathBlasts() == S->BlastsBefore + 1 && FMath::IsNearlyEqual(HealthOf(S->Near.Get()), BeatCopMax - Damage, 0.01f)
+			&& FMath::IsNearlyEqual(HealthOf(S->Far.Get()), BeatCopMax, 0.01f));
+		TestTrue(TEXT("2) ...both light cops within 2.5 m took it too, the one at 4.2 m none, and the player within 2.5 m none"),
+			FMath::IsNearlyEqual(CopHealthOf(S->NearCops[0]), CopMax - Damage, 0.01f) && FMath::IsNearlyEqual(CopHealthOf(S->NearCops[1]), CopMax - Damage, 0.01f)
+			&& FMath::IsNearlyEqual(CopHealthOf(S->FarCop), CopMax, 0.01f)
+			&& FMath::IsNearlyEqual(GetPlayerASC()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()), S->PlayerHealthBefore, 0.01f));
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+		GetCrowd()->SetFrozenForTest(false);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		PutPlayerAt(S->P);
+
+		// 3) Never more than 4 alive: round 14 with a pool of only Drones, two more put in its line by hand.
+		UGSEnemyData* Data = DroneData();
+		TestEqual(TEXT("DA_Enemy_Drone: at most 4 alive"), Data->MaxAliveOfType, 4);
+		SpeedUpWorld(4.f);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		UGSWaveSettings* Pool = DuplicateObject<UGSWaveSettings>(&Director->GetSettings(), GetTransientPackage());
+		Pool->EnemyPool = { Data };
+		Director->SetWaveSettingsOverride(Pool);
+		UGSRoundSettings* Fast = OverrideRoundSettings(0.f);
+		Fast->RoundSpawnWindow = 3.f;
+		Fast->MaxSpawnGap = 0.3f;
+		GetGameMode()->SetRoundTimerPaused(false);
+		GetGameMode()->SetRound(14);
+		GetGameMode()->AdvancePhase(); // Combat
+		TestTrue(TEXT("Round 14 bought 4 Drones, and two more are put in its line"), Director->FindRoundWave(14) && Director->FindRoundWave(14)->Total == 4
+			&& Director->AddToQueueBackForTest(14, Data) && Director->AddToQueueBackForTest(14, Data));
+	});
+	WaitUntil(this, TEXT("a fifth Drone once one has died"), [S]()
+	{
+		UGSEnemyData* Data = DroneData();
+		const int32 Drones = GetGameMode()->GetWaveDirector()->GetAliveOfType(Data);
+		S->Most = FMath::Max(S->Most, Drones);
+		S->bCapBroken |= Drones > 4 || LivingDrones() > 4;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			const UGSHealthComponent* Health = It->GetHealthComponent();
+			if (It->GetEnemyData() == Data && Health && !Health->IsDead())
+			{
+				S->Seen.Add(*It);
+				// Kill one only once four have come, so the fifth has to wait for room.
+				if (S->Seen.Num() >= 4 && S->Most >= 4 && S->Seen.Num() < 5)
+				{
+					ApplyDamage(It->GetAbilitySystemComponent(), 1000000.f, GetPlayerASC());
+					break;
+				}
+			}
+		}
+		return S->Seen.Num() >= 5;
+	}, 30.0);
+	Step([this, S]()
+	{
+		TestFalse(TEXT("3) never more than 4 Drones alive or arriving"), S->bCapBroken);
+		TestEqual(TEXT("3) ...the limit was reached"), S->Most, 4);
+		TestTrue(TEXT("Drones of the round are alive before the new run"), LivingDrones() > 0);
+
+		// 4) A new run removes it: no Drone left, none explodes on the way out.
+		S->BlastsBefore = AGSEnemyCharacter::GetDeathBlasts();
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		Director->SetWaveSettingsOverride(nullptr);
+		GetGameMode()->RestartRunWithSeed(6601);
+	});
+	WaitWorldSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		int32 Left = 0;
+		for (TActorIterator<AGSEnemyCharacter> It(GetPIEWorld()); It; ++It)
+		{
+			Left += (It->GetEnemyData() == DroneData() && !It->IsActorBeingDestroyed()) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("4) a new run removes every Drone (%d left) and none explodes on the way out"), Left),
+			Left == 0 && AGSEnemyCharacter::GetDeathBlasts() == S->BlastsBefore);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		RemoveAllEnemies(GetPIEWorld());
+		GetCrowd()->ClearCrowd();
+
+		// 5) Prompt 66f: the Molotov and the Tomahawk don't aim at a Drone. A still Drone 5 m away (3 m up) and a still Beat
+		// Cop on the ground 9 m away; both weapons granted.
+		GetGameMode()->SetRoundTimerPaused(true);
+		PutPlayerAt(S->P);
+		TestFalse(TEXT("DA_MolotovSettings may not target flying enemies"), GetGameMode()->GetMolotovSettings()->bCanTargetFlyingEnemies);
+		TestFalse(TEXT("DA_TomahawkSettings may not target flying enemies"), GetGameMode()->GetTomahawkSettings()->bCanTargetFlyingEnemies);
+		S->Drone = SpawnStill(DroneData(), S->P + FVector(500.f, 0.f, 0.f), S->P);
+		S->Near = SpawnStill(UGSDebugLibrary::FindEnemyData(TEXT("DA_Enemy_BeatCop")), S->P + FVector(900.f, 0.f, 0.f), S->P);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Molotov"), 1, EGSUpgradeRarity::Common);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Tomahawk"), 1, EGSUpgradeRarity::Common);
+	});
+	WaitUntil(this, TEXT("the Molotov and the Tomahawk throw"), []()
+	{
+		return GetMolotov()->GetThrows() > 0 && GetTomahawk()->GetThrows() > 0;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const TArray<FGSTarget>& Tomahawks = GetTomahawk()->GetLastAnyTargets();
+		TestTrue(TEXT("5) with a Drone nearer, the Molotov threw at the Beat Cop on the ground"),
+			S->Near.IsValid() && GetMolotov()->GetLastTarget() == S->Near.Get());
+		TestTrue(TEXT("5) ...and so did the Tomahawk (and at nothing else)"),
+			S->Near.IsValid() && Tomahawks.Num() > 0 && Tomahawks.Num() == Tomahawks.FilterByPredicate([S](const FGSTarget& T) { return T.GetEnemy() == S->Near.Get(); }).Num());
+		// Only the Drone left in range: neither throws.
+		if (AGSEnemyCharacter* Ground = S->Near.Get())
+		{
+			Ground->Destroy();
+		}
+		S->MolotovThrows = GetMolotov()->GetThrows();
+		S->TomahawkThrows = GetTomahawk()->GetThrows();
+	});
+	WaitWorldSeconds(this, 6.0); // longer than both weapons' intervals (5 s and 3 s)
+	Step([this, S]()
+	{
+		TestTrue(FString::Printf(TEXT("5) with only the Drone in range neither throws (Molotov %d -> %d, Tomahawk %d -> %d)"), S->MolotovThrows,
+			GetMolotov()->GetThrows(), S->TomahawkThrows, GetTomahawk()->GetThrows()),
+			S->Drone.IsValid() && GetMolotov()->GetThrows() == S->MolotovThrows && GetTomahawk()->GetThrows() == S->TomahawkThrows
+			&& !GetMolotov()->FindAnyTarget().IsSet() && GetTomahawk()->FindAnyTargets(1).Num() == 0);
+		RemoveAllEnemies(GetPIEWorld());
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 66b: a run starts with the pistol only. Four checks: a new run has the pistol in slot 1 and nothing in slot 2; the
+// swap input does nothing; giving the rifle fills slot 2 and swapping then works; the next new run (hub -> Start Run) starts
+// with the pistol only again.
+namespace GSPistolStartTests
+{
+	using namespace GSTests;
+
+	const UGSWeaponData* Pistol() { return UGSDebugLibrary::FindWeaponData(TEXT("DA_Pistol")); }
+	const UGSWeaponData* Rifle() { return UGSDebugLibrary::FindWeaponData(TEXT("DA_Rifle")); }
+
+	UGSWeaponComponent* Weapons()
+	{
+		AGSCharacter* Player = GetPlayer();
+		return Player ? Player->GetWeaponComponent() : nullptr;
+	}
+
+	/** The pistol in slot 1, equipped, and nothing in slot 2. */
+	bool HasPistolOnly()
+	{
+		const UGSWeaponComponent* W = Weapons();
+		return W && W->GetNumWeapons() == 1 && W->GetWeaponDataAt(0) == Pistol() && W->GetWeaponDataAt(1) == nullptr
+			&& W->GetCurrentWeaponData() == Pistol();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSWeaponsPistolStartTest, "BanditBaller.Weapons.PistolStart", GSTests::TestFlags)
+bool FGSWeaponsPistolStartTest::RunTest(const FString& Parameters)
+{
+	using namespace GSPistolStartTests;
+	BeginPIE(this);
+	TSharedRef<TWeakObjectPtr<UWorld>> PreviousWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+
+	Step([this, PreviousWorld]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		if (!TestNotNull(TEXT("DA_Pistol and DA_Rifle exist"), Pistol()) || !TestNotNull(TEXT("DA_Rifle exists"), Rifle()))
+		{
+			return;
+		}
+		// 1) A new run: the pistol in slot 1 and nothing in slot 2.
+		TestTrue(TEXT("1) a new run has the pistol in slot 1 (equipped) and nothing in slot 2"), HasPistolOnly());
+		TestEqual(TEXT("HUD: the pistol"), GetHUD() ? GetHUD()->GetAmmoText() : FString(), FString::Printf(TEXT("%d / %d"), Pistol()->MagazineSize, Pistol()->MagazineSize));
+
+		// 2) The swap input does nothing.
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		TestTrue(TEXT("2) the swap input does nothing with one gun"), HasPistolOnly() && Weapons()->GetCurrentIndex() == 0);
+
+		// 3) gs.GiveWeapon Rifle fills slot 2; swapping then works both ways.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("GiveWeapon"), { TEXT("Rifle") });
+		UGSWeaponComponent* W = Weapons();
+		const bool bFilled = W->GetNumWeapons() == 2 && W->GetWeaponDataAt(0) == Pistol() && W->GetWeaponDataAt(1) == Rifle();
+		const UGSWeaponData* AfterGive = W->GetCurrentWeaponData();
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		const UGSWeaponData* AfterSwap = W->GetCurrentWeaponData();
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		const UGSWeaponData* AfterSecondSwap = W->GetCurrentWeaponData();
+		TestTrue(TEXT("3) gs.GiveWeapon Rifle fills slot 2 (and equips it), and the swap input then changes guns both ways"),
+			bFilled && AfterGive == Rifle() && AfterSwap == Pistol() && AfterSecondSwap == Rifle());
+
+		// 4) The next new run: to the hub and through Start Run.
+		*PreviousWorld = GetPIEWorld();
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("MarketTeleport"), {});
+	});
+	WaitForMapTravel(this, PreviousWorld, HubMap);
+	WaitUntil(this, TEXT("the player in the hub"), []() { return Weapons() && Weapons()->GetNumWeapons() > 0; });
+	Step([this, PreviousWorld]()
+	{
+		AddInfo(FString::Printf(TEXT("Hub: %d gun(s), %s"), Weapons()->GetNumWeapons(), *GetNameSafe(Weapons()->GetCurrentWeaponData())));
+		TestTrue(TEXT("The hub: the pistol only"), HasPistolOnly());
+		*PreviousWorld = GetPIEWorld();
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("MarketReturn"), {});
+	});
+	WaitForMapTravel(this, PreviousWorld, TownMap);
+	WaitUntil(this, TEXT("the player in the new run"), []() { return Weapons() && Weapons()->GetNumWeapons() > 0; });
+	Step([this]()
+	{
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		TestTrue(TEXT("4) the next new run starts with the pistol only again"), HasPistolOnly());
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 66g: the player holds, aims, fires and reloads the pistol with the mannequin pistol animations
+// (UGSWeaponAnimInstance driven by DA_Pistol's AnimSet, DA_PistolAnims).
+// ---------------------------------------------------------------------------
+
+namespace GSPistolAnimTests
+{
+	UGSWeaponAnimInstance* GetWeaponAnim()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		return Player && Player->GetMesh() ? Cast<UGSWeaponAnimInstance>(Player->GetMesh()->GetAnimInstance()) : nullptr;
+	}
+
+	const UGSWeaponAnimSet* PistolAnimSet()
+	{
+		const UGSWeaponData* Pistol = UGSDebugLibrary::FindWeaponData(TEXT("Pistol"));
+		return Pistol ? Pistol->AnimSet.Get() : nullptr;
+	}
+
+	/** The mesh runs the weapon anim class with the pistol's set. */
+	bool RunsPistolAnims()
+	{
+		const UGSWeaponAnimInstance* Anim = GetWeaponAnim();
+		return Anim && PistolAnimSet() && Anim->GetAnimSet() == PistolAnimSet() && GetPlayer()->IsUsingWeaponAnimation();
+	}
+
+	/** The barrel's direction (the gun's +X on the animated hand). */
+	FVector GetMuzzleDirection()
+	{
+		const AGSWeapon* Weapon = GetPlayer()->GetWeaponComponent()->GetCurrentWeapon();
+		return Weapon ? Weapon->GetActorForwardVector() : FVector::ZeroVector;
+	}
+
+	FVector GetMuzzleLocation()
+	{
+		const AGSWeapon* Weapon = GetPlayer()->GetWeaponComponent()->GetCurrentWeapon();
+		return Weapon ? Weapon->GetMuzzleLocation() : FVector::ZeroVector;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSArtPlayerPistolAnimsTest, "BanditBaller.Art.PlayerPistolAnims", GSTests::TestFlags)
+bool FGSArtPlayerPistolAnimsTest::RunTest(const FString& Parameters)
+{
+	using namespace GSPistolAnimTests;
+	struct FState
+	{
+		FVector PlayerLocation = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		double StartTime = 0.0;
+		float HealthBefore = 0.f;
+		int32 KicksBefore = 0;
+		TMap<int32, float> MuzzlePitch;
+		TMap<int32, float> MuzzleZ;
+		int32 ReloadsBefore = 0;
+		bool bReloadAnimSeen = false;
+		float ReloadAnimDuration = 0.f;
+		float ReloadProgressAtEnd = 0.f;
+		double ReloadStart = 0.0;
+		double ReloadTook = 0.0;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+
+	// 1) The hub: the pistol animation setup.
+	BeginPIE(this, HubMap);
+	Step([this]()
+	{
+		TestTrue(TEXT("DA_Pistol has an anim set (DA_PistolAnims)"), PistolAnimSet() != nullptr);
+		TestTrue(TEXT("1) hub: with the pistol active the player runs the pistol animation setup"), RunsPistolAnims());
+	});
+	EndPIE();
+	WaitUntil(this, TEXT("PIE to end"), []() { return GetPIEWorld() == nullptr; }, 15.0);
+
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		ResetCameraCVars();
+		SpeedUpWorld(2.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		TestTrue(TEXT("1) run: with the pistol active the player runs the pistol animation setup"), RunsPistolAnims());
+		// The rifle (no anim set) keeps today's animations; back on the pistol they come back.
+		UGSDebugLibrary::ExecuteDebugCommand(GetPC(), TEXT("GiveWeapon"), { TEXT("Rifle") });
+		USkeletalMeshComponent* Mesh = GetPlayer()->GetMesh();
+		TestTrue(TEXT("1) the rifle keeps the default animations (ABP_Unarmed)"),
+			!RunsPistolAnims() && Mesh->GetAnimClass() == GetPlayer()->GetDefaultAnimClass() && Mesh->GetAnimClass() != nullptr);
+		TapInput(GSGameplayTags::Ability_SwapWeapon);
+		TestTrue(TEXT("1) swapping back to the pistol runs the pistol setup again"), RunsPistolAnims());
+		TestTrue(TEXT("A clear lane on the ring road"), PlaceCameraTestPlayer(S->PlayerLocation, S->Dir));
+	});
+
+	// 2) The camera's pitch moves the muzzle (from the hip: the aim offset).
+	for (const int32 Pitch : { -35, 0, 35 })
+	{
+		Step([S, Pitch]() { GetPC()->SetControlRotation(FRotator(Pitch, S->Dir.Rotation().Yaw, 0.f)); });
+		WaitWorldSeconds(this, 0.5);
+		Step([this, S, Pitch]()
+		{
+			const FVector Dir = GetMuzzleDirection();
+			S->MuzzlePitch.Add(Pitch, FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(Dir.Z, -1.f, 1.f))));
+			S->MuzzleZ.Add(Pitch, GetMuzzleLocation().Z - GetPlayer()->GetActorLocation().Z);
+			AddInfo(FString::Printf(TEXT("[pistol] camera pitch %+d: aim offset input %+.2f, muzzle points %+.1f deg, %.0f cm above the capsule centre"),
+				Pitch, GetWeaponAnim() ? GetWeaponAnim()->GetAimInput() : 0.f, S->MuzzlePitch[Pitch], S->MuzzleZ[Pitch]));
+		});
+	}
+	Step([this, S]()
+	{
+		const float Down = S->MuzzlePitch.FindRef(-35), Level = S->MuzzlePitch.FindRef(0), Up = S->MuzzlePitch.FindRef(35);
+		TestTrue(FString::Printf(TEXT("2) pitching the camera up and down moves the muzzle with it (%.0f / %.0f / %.0f deg, %.0f / %.0f cm up)"),
+			Down, Level, Up, S->MuzzleZ.FindRef(-35), S->MuzzleZ.FindRef(35)),
+			Up > Level + 15.f && Level > Down + 15.f && S->MuzzleZ.FindRef(35) > S->MuzzleZ.FindRef(-35));
+
+		// A zero-spread copy of the pistol (same anim set), so "where the crosshair is" is one exact line.
+		UGSWeaponData* Exact = DuplicateObject<UGSWeaponData>(UGSDebugLibrary::FindWeaponData(TEXT("Pistol")), GetTransientPackage());
+		Exact->HipSpread = 0.f;
+		Exact->ADSSpread = 0.f;
+		UGSDebugLibrary::GiveWeaponTo(GetPC(), Exact);
+		TestTrue(TEXT("The zero-spread pistol copy runs the pistol setup"), RunsPistolAnims());
+	});
+
+	// 3) A shot plays the fire kick and lands on what the crosshair is on, at 10 m and 30 m.
+	for (const float Distance : { 1000.f, 3000.f })
+	{
+		Step([S, Distance]()
+		{
+			GetPlayer()->TeleportTo(S->PlayerLocation, S->Dir.Rotation());
+			S->Cop = SpawnToughCop(FVector(S->PlayerLocation.X, S->PlayerLocation.Y, 0.f) + S->Dir * Distance);
+			S->StartTime = GetPIEWorld()->GetTimeSeconds();
+		});
+		WaitUntil(this, TEXT("the view to settle on the cop"), [S]()
+		{
+			if (S->Cop.IsValid())
+			{
+				GetPC()->SetControlRotation(GetPlayer()->GetControlRotationToAim(S->Cop->GetActorLocation() + FVector(0.f, 0.f, 30.f)));
+			}
+			return GetPIEWorld()->GetTimeSeconds() - S->StartTime >= 1.0;
+		});
+		Step([this, S]()
+		{
+			if (!TestTrue(TEXT("A cop ahead"), S->Cop.IsValid()) || !GetWeaponAnim())
+			{
+				return;
+			}
+			S->HealthBefore = GetActorHealth(S->Cop.Get());
+			S->KicksBefore = GetWeaponAnim()->GetFireKicksStarted();
+			TapInput(GSGameplayTags::Ability_Fire);
+		});
+		WaitFrames(this, 2); // the animation picks the shot up on its next update
+		Step([this, S, Distance]()
+		{
+			const UGSWeaponAnimInstance* Anim = GetWeaponAnim();
+			if (!S->Cop.IsValid() || !Anim)
+			{
+				return;
+			}
+			const float Dealt = S->HealthBefore - GetActorHealth(S->Cop.Get());
+			TestTrue(FString::Printf(TEXT("3) %.0f m: the shot plays the fire animation (one kick, playing)"), Distance / 100.f),
+				Anim->GetFireKicksStarted() == S->KicksBefore + 1 && Anim->IsFireKickPlaying());
+			TestEqual(FString::Printf(TEXT("3) %.0f m: the shot lands on the cop the crosshair is on (45)"), Distance / 100.f), Dealt, 45.f, 0.01f);
+			AddInfo(FString::Printf(TEXT("[pistol] %.0f m: the chest turned %.1f deg to the crosshair"), Distance / 100.f, Anim->GetLastCorrectionDegrees()));
+			S->Cop->Destroy();
+		});
+		WaitWorldSeconds(this, 0.3); // past the 0.2 s refire
+	}
+
+	// 4) A reload plays the reload animation and still takes the pistol's 1.2 s.
+	Step([this, S]()
+	{
+		S->ReloadsBefore = GetWeaponAnim() ? GetWeaponAnim()->GetReloadsStarted() : 0;
+		TestTrue(TEXT("Shots fired, so the magazine isn't full"), !GetPlayer()->GetWeaponComponent()->IsCurrentMagazineFull());
+		TapInput(GSGameplayTags::Ability_Reload);
+		S->ReloadStart = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the reload to end"), [S]()
+	{
+		if (const UGSWeaponAnimInstance* Anim = GetWeaponAnim())
+		{
+			if (Anim->IsReloadPlaying())
+			{
+				S->bReloadAnimSeen = true;
+				S->ReloadAnimDuration = Anim->GetReloadDuration();
+				S->ReloadProgressAtEnd = Anim->GetReloadProgress();
+			}
+		}
+		if (!IsPlayerReloading())
+		{
+			S->ReloadTook = GetPIEWorld()->GetTimeSeconds() - S->ReloadStart;
+			return true;
+		}
+		return false;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSWeaponAnimInstance* Anim = GetWeaponAnim();
+		const float Expected = UGSDebugLibrary::FindWeaponData(TEXT("Pistol"))->ReloadTime;
+		TestTrue(FString::Printf(TEXT("4) the reload plays the reload animation (fitted to %.2f s, %.0f%% through when the reload ended)"), S->ReloadAnimDuration, S->ReloadProgressAtEnd * 100.f),
+			Anim && Anim->GetReloadsStarted() == S->ReloadsBefore + 1 && S->bReloadAnimSeen
+			&& FMath::IsNearlyEqual(S->ReloadAnimDuration, Expected, 0.001f) && S->ReloadProgressAtEnd > 0.95f);
+		TestEqual(TEXT("4) the reload still takes 1.2 s"), static_cast<float>(S->ReloadTook), Expected, 0.06f);
+		TestTrue(TEXT("The magazine is full again"), GetPlayer()->GetWeaponComponent()->IsCurrentMagazineFull());
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 67: the Strip, the run map (400 x 400 m, 100 m ceiling, four suit quarters, the roulette plaza)
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMapStripTest, "BanditBaller.Map.Strip", GSTests::TestFlags)
+bool FGSMapStripTest::RunTest(const FString& Parameters)
+{
+	static constexpr float Half = 20000.f;        // 400 x 400 m
+	static constexpr float PlazaRadius = 3500.f;  // the plaza is about 70 m across
+	TSharedRef<TWeakObjectPtr<UWorld>> HubWorld = MakeShared<TWeakObjectPtr<UWorld>>();
+
+	// Start in the hub and walk into the real portal (the tests' town override cleared).
+	BeginPIE(this, HubMap);
+	Step([this, HubWorld]()
+	{
+		AGSHubGameMode::SetRunMapOverrideForTests(FString());
+		AGSStartRunPortal* Portal = nullptr;
+		for (TActorIterator<AGSStartRunPortal> It(GetPIEWorld()); It; ++It)
+		{
+			Portal = *It;
+		}
+		if (TestNotNull(TEXT("A Start Run portal in the hub"), Portal))
+		{
+			*HubWorld = GetPIEWorld();
+			GetPlayer()->TeleportTo(Portal->GetActorLocation() + FVector(0.f, 0.f, 100.f), GetPlayer()->GetActorRotation());
+		}
+	});
+	WaitForMapTravel(this, HubWorld, StripMap);
+	Step([this]()
+	{
+		UWorld* World = GetPIEWorld();
+		const AGSGameState* GS = GetGameState();
+		const FVector P = GetPlayer() ? GetPlayer()->GetActorLocation() : FVector(1e9);
+		AddInfo(FString::Printf(TEXT("Run starts at (%.0f, %.0f, %.0f) in %s"), P.X, P.Y, P.Z, *World->GetOutermost()->GetName()));
+
+		// 4) A run started through the portal begins in the plaza on the Strip.
+		TestTrue(TEXT("4) a run started through the portal begins on the Strip (the run GameMode, round 1) in the plaza"),
+			World->GetOutermost()->GetName().EndsWith(TEXT("L_Strip_Graybox")) && GetGameMode() != nullptr && GS && GS->GetRoundNumber() >= 1
+			&& GS->GetCurrentArea() == EGSArea::Town && FVector2D(P).Size() < PlazaRadius && P.Z > 0.f && P.Z < 300.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+
+		// 1) 400 x 400 m with a 100 m ceiling; the boundary matches; ground with its top at Z 0; kill Z below it.
+		const AGSMapBoundary* Boundary = AGSMapBoundary::Find(World);
+		bool bGround = true;
+		for (const FVector2D& G : { FVector2D(19900.f, 19900.f), FVector2D(-19900.f, 19900.f), FVector2D(19900.f, -19900.f), FVector2D(-19900.f, -19900.f),
+			FVector2D(19900.f, 0.f), FVector2D(-19900.f, 0.f), FVector2D(0.f, 19900.f), FVector2D(0.f, -19900.f), FVector2D(-3000.f, 0.f) })
+		{
+			FVector Hit;
+			const bool bHit = TraceGround(World, G.X, G.Y, Hit) && FMath::IsNearlyEqual(Hit.Z, 0.f, 5.f);
+			if (!bHit)
+			{
+				AddInfo(FString::Printf(TEXT("No ground at Z 0 at (%.0f, %.0f)"), G.X, G.Y));
+			}
+			bGround &= bHit;
+		}
+		bool bNavBounds = false;
+		for (TActorIterator<ANavMeshBoundsVolume> It(World); It; ++It)
+		{
+			const FBox Box = It->GetComponentsBoundingBox(true);
+			bNavBounds |= Box.Min.X <= -Half + 1.f && Box.Min.Y <= -Half + 1.f && Box.Max.X >= Half - 1.f && Box.Max.Y >= Half - 1.f && Box.Min.Z < 0.f;
+		}
+		TestTrue(TEXT("1) the Strip is 400 x 400 m with a 100 m ceiling, the boundary matches it, the ground's top is at Z 0, kill Z is below it, the NavMesh bounds cover it"),
+			Boundary && Boundary->PlayAreaSize.Equals(FVector2D(2.f * Half, 2.f * Half), 1.f) && FMath::IsNearlyEqual(Boundary->CeilingHeight, 10000.f, 1.f)
+			&& FVector(Boundary->GetActorLocation()).IsNearlyZero(1.f) && bGround && World->GetWorldSettings()->KillZ < -1000.f && bNavBounds);
+
+		// 2) The NavMesh is one connected area: every ground sample on an 8 m grid, the four corners, the plaza and every low
+		// roof (over its ramp) have a path from where the run starts.
+		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+		const ANavigationData* NavData = NavSys ? NavSys->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) : nullptr;
+		FNavLocation StartNav;
+		if (!TestNotNull(TEXT("NavMesh data"), NavData) || !TestTrue(TEXT("The start on the NavMesh"), NavSys->ProjectPointToNavigation(P, StartNav, FVector(200.f, 200.f, 300.f))))
+		{
+			return;
+		}
+		auto Reaches = [NavSys, NavData, &StartNav](const FVector& Where, const FVector& Extent, FVector* OutNav = nullptr) -> bool
+		{
+			FNavLocation L;
+			if (!NavSys->ProjectPointToNavigation(Where, L, Extent))
+			{
+				return false;
+			}
+			if (OutNav)
+			{
+				*OutNav = L.Location;
+			}
+			return NavSys->TestPathSync(FPathFindingQuery(nullptr, *NavData, StartNav.Location, L.Location, NavData->GetDefaultQueryFilter()));
+		};
+		int32 Samples = 0;
+		TArray<FString> Unreachable;
+		for (float X = -19600.f; X <= 19600.f; X += 800.f)
+		{
+			for (float Y = -19600.f; Y <= 19600.f; Y += 800.f)
+			{
+				FNavLocation L;
+				if (!NavSys->ProjectPointToNavigation(FVector(X, Y, 30.f), L, FVector(60.f, 60.f, 80.f)) || L.Location.Z > 60.f)
+				{
+					continue; // inside a building, or a ramp
+				}
+				++Samples;
+				if (!NavSys->TestPathSync(FPathFindingQuery(nullptr, *NavData, StartNav.Location, L.Location, NavData->GetDefaultQueryFilter())))
+				{
+					Unreachable.Add(FString::Printf(TEXT("(%.0f, %.0f)"), X, Y));
+				}
+			}
+		}
+		TArray<FString> Missing;
+		for (const FVector2D& C : { FVector2D(19300.f, 19300.f), FVector2D(-19300.f, 19300.f), FVector2D(19300.f, -19300.f), FVector2D(-19300.f, -19300.f),
+			FVector2D(2800.f, 0.f), FVector2D(-2800.f, 0.f), FVector2D(0.f, 2800.f), FVector2D(0.f, -2800.f) })
+		{
+			if (!Reaches(FVector(C, 30.f), FVector(300.f, 300.f, 100.f)))
+			{
+				Missing.Add(FString::Printf(TEXT("(%.0f, %.0f)"), C.X, C.Y));
+			}
+		}
+		int32 Roofs = 0;
+		for (TActorIterator<AActor> It(World); It; ++It)
+		{
+			if (!It->ActorHasTag(TEXT("StripLowRoof")))
+			{
+				continue;
+			}
+			++Roofs;
+			const FBox Box = It->GetComponentsBoundingBox(false);
+			FVector OnRoof;
+			if (!Reaches(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Max.Z + 50.f), FVector(150.f, 150.f, 100.f), &OnRoof) || OnRoof.Z < Box.Max.Z - 60.f)
+			{
+				Missing.Add(FString::Printf(TEXT("the roof of %s"), *It->GetActorNameOrLabel()));
+			}
+		}
+		AddInfo(FString::Printf(TEXT("NavMesh: %d ground samples (8 m grid), %d unreachable %s; %d low roofs; missing %s"), Samples, Unreachable.Num(),
+			*FString::Join(Unreachable, TEXT(" ")), Roofs, *FString::Join(Missing, TEXT(", "))));
+		TestTrue(TEXT("2) the NavMesh is one connected area: every ground sample, the four corners, the plaza and every low roof have a path from the start"),
+			Samples >= 1000 && Unreachable.Num() == 0 && Missing.Num() == 0 && Roofs > 0);
+
+		// 3) 12 event spots in each quarter and 4 in the plaza, each on the NavMesh and at least 25 m from the next.
+		const TArray<AGSEventSpot*> Spots = AGSEventSpot::GetAll(World);
+		TArray<FString> Bad;
+		for (const EGSQuarter Q : { EGSQuarter::Diamonds, EGSQuarter::Hearts, EGSQuarter::Clubs, EGSQuarter::Spades, EGSQuarter::Plaza })
+		{
+			const int32 Want = Q == EGSQuarter::Plaza ? 4 : 12;
+			const int32 Have = AGSEventSpot::GetAllInQuarter(World, Q).Num();
+			if (Have != Want)
+			{
+				Bad.Add(FString::Printf(TEXT("%s has %d"), *AGSEventSpot::GetQuarterName(Q), Have));
+			}
+		}
+		float Closest = TNumericLimits<float>::Max();
+		for (const AGSEventSpot* Spot : Spots)
+		{
+			FNavLocation L;
+			if (!NavSys->ProjectPointToNavigation(Spot->GetActorLocation(), L, FVector(50.f, 50.f, 100.f)) || FMath::Abs(L.Location.Z - Spot->GetActorLocation().Z) > 60.f)
+			{
+				Bad.Add(FString::Printf(TEXT("%s off the NavMesh"), *Spot->GetActorNameOrLabel()));
+			}
+			for (const AGSEventSpot* Other : Spots)
+			{
+				if (Other != Spot)
+				{
+					Closest = FMath::Min(Closest, FVector::Dist2D(Spot->GetActorLocation(), Other->GetActorLocation()));
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("Event spots: %d, closest pair %.0f cm apart %s"), Spots.Num(), Closest, *FString::Join(Bad, TEXT(", "))));
+		TestTrue(TEXT("3) every quarter has 12 event spots and the plaza 4, each on the NavMesh and at least 25 m from the next"),
+			Spots.Num() == 52 && Bad.Num() == 0 && Closest >= 2500.f);
+
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 67b: the crowd on the Strip: the flow field near the player only (FlowFieldRadius), and roofs reached by ramps
+// ---------------------------------------------------------------------------
+
+namespace GSCrowdStripTests
+{
+	/** The test block on the town's clear south ring road: 10 x 6 m, 4.5 m tall, its ramp (4 m wide, 28 degrees) on the east wall. */
+	const FVector StripTestPlayerSpot(0.f, -8300.f, 0.f);
+	const FBox2D StripTestBlock(FVector2D(1000.f, -8600.f), FVector2D(2000.f, -8000.f));
+	const FBox2D StripTestRamp(FVector2D(2000.f, -8500.f), FVector2D(2846.f, -8100.f));
+	constexpr float StripTestRoofZ = 450.f;
+
+	struct FCrowdStripState
+	{
+		TArray<TWeakObjectPtr<AActor>> Pieces;
+		TMap<int32, float> LastZ;
+		TSet<int32> OnRamp;
+		int32 ThroughWall = 0;
+		int32 Jumps = 0;
+		int32 FarCop = INDEX_NONE;
+		int32 RelocationsBefore = 0;
+		bool bRouteSame = false;
+		int32 CellsCompared = 0;
+	};
+
+	AStaticMeshActor* SpawnStripPiece(const TCHAR* MeshPath, const FVector& Location, const FRotator& Rotation, const FVector& Scale)
+	{
+		AStaticMeshActor* Piece = GetPIEWorld()->SpawnActor<AStaticMeshActor>(Location, Rotation);
+		if (Piece)
+		{
+			Piece->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+			Piece->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, MeshPath));
+			Piece->GetStaticMeshComponent()->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Piece->SetActorScale3D(Scale);
+		}
+		return Piece;
+	}
+
+	/** Living cops' ids and positions. */
+	TArray<TPair<int32, FVector>> LivingCops(UGSCrowdSubsystem* Crowd)
+	{
+		TArray<TPair<int32, FVector>> Out;
+		for (int32 i = 0; Crowd && i < Crowd->GetPositions().Num(); ++i)
+		{
+			const int32 Id = Crowd->GetCopId(i);
+			if (Crowd->IsCopAlive(Id))
+			{
+				Out.Emplace(Id, Crowd->GetPositions()[i]);
+			}
+		}
+		return Out;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCrowdStripTest, "BanditBaller.Crowd.Strip", GSTests::TestFlags)
+bool FGSCrowdStripTest::RunTest(const FString& Parameters)
+{
+	using namespace GSCrowdStripTests;
+	TSharedRef<FCrowdStripState> S = MakeShared<FCrowdStripState>();
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true); // PreRound: no real cops
+		SpeedUpWorld(2.f);
+		CrowdConsole(TEXT("gs.God 1"));
+		CrowdConsole(TEXT("gs.SetAttr XPGain 0")); // the blast's kills drop XP: no level-up pause mid-test
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(StripTestPlayerSpot + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		// The block (SM_StripLowrise_1S is 14 x 20 x 4.5 m) and its ramp (a unit wedge rising toward +X; turned to rise west).
+		S->Pieces.Add(SpawnStripPiece(TEXT("/Game/Art/Placeholders/City/SM_StripLowrise_1S.SM_StripLowrise_1S"),
+			FVector(1500.f, -8300.f, 0.f), FRotator::ZeroRotator, FVector(10.f / 14.f, 6.f / 20.f, 1.f)));
+		S->Pieces.Add(SpawnStripPiece(TEXT("/Game/Art/Placeholders/City/SM_StripRamp.SM_StripRamp"),
+			FVector(2846.f, -8300.f, 0.f), FRotator(0.f, 180.f, 0.f), FVector(8.46f, 4.f, 4.5f)));
+	});
+	// The meshes may still be loading when they are spawned: wait until the roof and the ramp have collision.
+	WaitUntil(this, TEXT("the test block and its ramp to have collision"), []()
+	{
+		auto TopAt = [](float X) { FHitResult Hit; FCollisionQueryParams Params; Params.AddIgnoredActor(GetPlayer());
+			return GetPIEWorld()->LineTraceSingleByObjectType(Hit, FVector(X, -8300.f, 1000.f), FVector(X, -8300.f, -100.f),
+				FCollisionObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic)), Params) ? Hit.ImpactPoint.Z : -1.f; };
+		return TopAt(1500.f) > StripTestRoofZ - 20.f && TopAt(2423.f) > 150.f;
+	}, 20.0);
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		if (!TestNotNull(TEXT("Crowd subsystem"), Crowd))
+		{
+			return;
+		}
+		Crowd->RebuildGridForTest();
+		float RoofZ = 0.f, RampZ = 0.f;
+		const bool bRoof = Crowd->GetCellHeight(FVector(1500.f, -8300.f, 0.f), RoofZ);
+		const bool bRamp = Crowd->GetCellHeight(FVector(2423.f, -8300.f, 0.f), RampZ);
+		AddInfo(FString::Printf(TEXT("Test block: roof cell %s at %.0f cm, mid-ramp cell %s at %.0f cm; %d raised cells in the town"),
+			bRoof ? TEXT("walkable") : TEXT("blocked"), RoofZ, bRamp ? TEXT("walkable") : TEXT("blocked"), RampZ, Crowd->GetRaisedCells()));
+
+		// 1) Cops east of the block find the player by the same route as with a whole-grid field.
+		TArray<FVector> East;
+		for (int32 i = 0; i < 30; ++i)
+		{
+			East.Add(FVector(3600.f + (i % 6) * 250.f, -8700.f + (i / 6) * 180.f, 0.f));
+		}
+		const int32 Placed = Crowd->SpawnCrowdAt(GetPC(), East);
+		TArray<int32> Whole;
+		Crowd->ComputeFlowCostsForTest(GetPlayer()->GetActorLocation(), 0.f, Whole);
+		const TConstArrayView<int32> Live = Crowd->GetFlowCosts();
+		bool bSame = Placed == 30 && Live.Num() == Whole.Num();
+		for (const TPair<int32, FVector>& Cop : LivingCops(Crowd))
+		{
+			bSame &= Crowd->GetFlowCost(Cop.Value) > 0; // every cop on a cell the field reaches
+		}
+		const FVector P = GetPlayer()->GetActorLocation();
+		for (float X = -8000.f; X <= 8000.f && bSame; X += 100.f)
+		{
+			for (float Y = -8000.f; Y <= 8000.f; Y += 100.f)
+			{
+				const FVector At = P + FVector(X, Y, 0.f);
+				const int32 C = Crowd->GetCellIndexAt(At);
+				if (C != INDEX_NONE && FVector2D(X, Y).Size() <= 8000.f)
+				{
+					++S->CellsCompared;
+					bSame &= Live[C] == Whole[C];
+				}
+			}
+		}
+		S->bRouteSame = bSame;
+	});
+	WaitUntil(this, TEXT("the cops from beyond the block to reach the player"), []()
+	{
+		const FVector P = GetPlayer()->GetActorLocation();
+		const TArray<TPair<int32, FVector>> Cops = LivingCops(GetCrowd());
+		return Cops.Num() == 30 && Cops.FilterByPredicate([&P](const TPair<int32, FVector>& C) { return FVector::Dist2D(C.Value, P) <= 500.f; }).Num() == 30;
+	}, 30.0);
+	Step([this, S]()
+	{
+		const FVector P = GetPlayer()->GetActorLocation();
+		const TArray<TPair<int32, FVector>> Cops = LivingCops(GetCrowd());
+		const int32 Reached = Cops.FilterByPredicate([&P](const TPair<int32, FVector>& C) { return FVector::Dist2D(C.Value, P) <= 500.f; }).Num();
+		AddInfo(FString::Printf(TEXT("1) %d cells within 80 m compared, %d of 30 cops within 5 m of the player"), S->CellsCompared, Reached));
+		for (const TPair<int32, FVector>& Cop : Cops)
+		{
+			if (FVector::Dist2D(Cop.Value, P) > 500.f)
+			{
+				AddInfo(FString::Printf(TEXT("1) cop %d not there: at %s, %.0f m away"), Cop.Key, *Cop.Value.ToString(), FVector::Dist2D(Cop.Value, P) / 100.f));
+			}
+		}
+		TestTrue(TEXT("1) within the radius the flow field is the whole-grid one (every cell within 80 m has the same cost, so the same route round the block) and the 30 cops from beyond the block all reach the player"),
+			S->bRouteSame && S->CellsCompared > 10000 && Reached == 30);
+
+		// 3) Onto the roof: the player on the roof, 20 cops on the ground west of the block.
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(FVector(1300.f, -8300.f, StripTestRoofZ + HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		TArray<FVector> West;
+		for (int32 i = 0; i < 20; ++i)
+		{
+			West.Add(FVector(-1200.f + (i % 5) * 200.f, -8700.f + (i / 5) * 200.f, 0.f));
+		}
+		GetCrowd()->SpawnCrowdAt(GetPC(), West);
+		for (const TPair<int32, FVector>& Cop : LivingCops(GetCrowd()))
+		{
+			S->LastZ.Add(Cop.Key, Cop.Value.Z);
+		}
+	});
+	WaitUntil(this, TEXT("the cops to follow the player onto the roof"), [S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		const float MaxStep = Crowd->GetSettings()->MaxStepHeight;
+		int32 OnRoof = 0;
+		for (const TPair<int32, FVector>& Cop : LivingCops(Crowd))
+		{
+			const FVector& L = Cop.Value;
+			if (float* Last = S->LastZ.Find(Cop.Key))
+			{
+				S->Jumps += FMath::Abs(L.Z - *Last) > MaxStep + 10.f ? 1 : 0; // never a drop off the edge or a jump up a wall
+				*Last = L.Z;
+			}
+			S->ThroughWall += (StripTestBlock.ExpandBy(-20.f).IsInside(FVector2D(L)) && L.Z < StripTestRoofZ - 60.f) ? 1 : 0;
+			if (StripTestRamp.IsInside(FVector2D(L)) && L.Z > 30.f && L.Z < StripTestRoofZ - 30.f)
+			{
+				S->OnRamp.Add(Cop.Key);
+			}
+			OnRoof += L.Z > StripTestRoofZ - 30.f ? 1 : 0;
+		}
+		return OnRoof >= 16;
+	}, 40.0);
+	Step([this, S]()
+	{
+		int32 OnRoof = 0, ViaRamp = 0;
+		for (const TPair<int32, FVector>& Cop : LivingCops(GetCrowd()))
+		{
+			if (Cop.Value.Z > StripTestRoofZ - 30.f)
+			{
+				++OnRoof;
+				ViaRamp += S->OnRamp.Contains(Cop.Key) ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("3) %d of 20 cops on the roof, %d of them seen on the ramp; %d through the wall, %d steps over %.0f cm"),
+			OnRoof, ViaRamp, S->ThroughWall, S->Jumps, GetCrowd()->GetSettings()->MaxStepHeight));
+		TestTrue(TEXT("3) the cops follow the player onto the roof (at least 16 of 20) by the ramp (each seen on it), none goes through the wall or off the edge"),
+			OnRoof >= 16 && ViaRamp == OnRoof && S->ThroughWall == 0 && S->Jumps == 0);
+
+		// 4) A Powder Keg blast on the roof, among the cops standing there.
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		CrowdConsole(TEXT("gs.Item.Grant PowderKeg")); // the blast needs a stack (its chance doesn't matter here: it is set off by hand)
+		Crowd->SetFrozenForTest(true);
+		const FVector Center = GetPlayer()->GetActorLocation() + FVector(150.f, 0.f, 0.f);
+		const float Radius = GetGameMode()->GetCombatSettings()->BlastRadius;
+		TArray<int32> Inside;
+		for (const TPair<int32, FVector>& Cop : LivingCops(Crowd))
+		{
+			FVector CopCenter;
+			if (Crowd->GetCopCenter(Cop.Key, CopCenter) && FVector::Dist(CopCenter, Center) < Radius - 20.f)
+			{
+				Inside.Add(Cop.Key);
+			}
+		}
+		GetGameMode()->ExplodePowderKeg(Center, GetPC()->GetPlayerState<AGSPlayerState>());
+		int32 Hit = 0;
+		for (const int32 Id : Inside)
+		{
+			Hit += (!Crowd->IsCopAlive(Id) || Crowd->GetCopHealth(Id) < 30.f) ? 1 : 0;
+		}
+		AddInfo(FString::Printf(TEXT("4) %d cops on the roof inside the blast, %d hit"), Inside.Num(), Hit));
+		TestTrue(TEXT("4) a Powder Keg blast on the roof hits every cop standing there inside it"), Inside.Num() >= 3 && Hit == Inside.Num());
+		Crowd->SetFrozenForTest(false);
+
+		// 2) Beyond the radius (a 50 m field on a settings copy): a cop 70 m away holds no direction and is moved near the player.
+		UseCrowdSettingsCopy([](UGSCrowdSettings& Copy) { Copy.FlowFieldRadius = 5000.f; });
+		const float HalfHeight = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetPlayer()->SetActorLocation(StripTestPlayerSpot + FVector(0.f, 0.f, HalfHeight + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+		Crowd->SpawnCrowdAt(GetPC(), { StripTestPlayerSpot + FVector(-7000.f, 0.f, 0.f) });
+		const TArray<TPair<int32, FVector>> Cops = LivingCops(Crowd);
+		S->FarCop = Cops.Num() == 1 ? Cops[0].Key : INDEX_NONE;
+		S->RelocationsBefore = Crowd->GetRelocations();
+		TestTrue(TEXT("2) (setup) the far cop's cell is past the radius: no flow cost"), Cops.Num() == 1 && Crowd->GetFlowCost(Cops[0].Value) < 0);
+	});
+	WaitUntil(this, TEXT("the cop beyond the radius to be moved"), [S]() { return GetCrowd()->GetRelocations() > S->RelocationsBefore; }, 10.0);
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		FVector Where = FVector::ZeroVector;
+		const bool bAlive = Crowd->GetCopCenter(S->FarCop, Where);
+		const float Dist = FVector::Dist2D(Where, GetPlayer()->GetActorLocation());
+		AddInfo(FString::Printf(TEXT("2) the cop 70 m out (past the 50 m field) was moved to %.0f m from the player"), Dist / 100.f));
+		TestTrue(TEXT("2) a cop beyond the flow field's radius (and inside LeftBehindDistance) is moved near the player, onto a cell the field reaches"),
+			bAlive && Dist <= Crowd->GetSettings()->RoundSpawnRingMax + 100.f && Crowd->GetFlowCost(Where) >= 0);
+
+		GetGameMode()->SetCrowdSettingsOverride(nullptr);
+		for (const TWeakObjectPtr<AActor>& Piece : S->Pieces)
+		{
+			if (Piece.IsValid())
+			{
+				Piece->Destroy();
+			}
+		}
+		CrowdConsole(TEXT("gs.God 0"));
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 71: slide-hop chains and the ramp boost
+// ---------------------------------------------------------------------------
+
+namespace GSTests
+{
+	struct FSlideHopState
+	{
+		TWeakObjectPtr<const UGSSlideSettings> Slide;
+		TWeakObjectPtr<AStaticMeshActor> Floor;
+		TWeakObjectPtr<AStaticMeshActor> Ramp;
+		float BaseWalk = 900.f;
+		FVector FloorStart = FVector::ZeroVector;
+
+		// Check 1: one hop, no slide input.
+		float SingleHopSpeed = 0.f;
+		float SingleLandingSpeed = 0.f;
+		float SpeedAfterLanding = 0.f;
+		bool bSlidAfterSingleHop = false;
+
+		// Chains (x1, then x2).
+		TArray<float> HopSpeeds;
+		float MaxObservedSpeed = 0.f;
+		bool bCooldownBeforeLanding = false;
+		bool bSlidingOnLanding = true;
+		int32 ChainSlidesAtStart = 0;
+
+		// Ramp.
+		float RampStartSpeed = 0.f;
+		float RampEndSpeed = 0.f;
+		bool bRampStillSliding = false;
+		bool bRampBoosting = false;
+		double RampStartTime = 0.0;
+	};
+
+	/** The top of the 20 deg test ramp at LocalX along it (it drops along +X). */
+	FVector RampSurfacePoint(const AStaticMeshActor* Ramp, float LocalX)
+	{
+		const FVector Scale = Ramp->GetActorScale3D();
+		return Ramp->GetActorLocation() + Ramp->GetActorRotation().RotateVector(FVector(LocalX, 0.f, 50.f * Scale.Z));
+	}
+
+	/** Enqueue: put the player at Location on the test geometry, standing, with no speed. */
+	void PlaceOnTestGeometry(FAutomationTestBase* Test, TFunction<FVector()> Location)
+	{
+		Step([Location]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(Location(), FRotator::ZeroRotator);
+		});
+		WaitFrames(Test, 2);
+		WaitUntil(Test, TEXT("standing on the test geometry"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	}
+
+	/** Enqueue: a chain of Hops slide-hops with the slide input held. The first slide is started from a run. */
+	void RunHopChain(FAutomationTestBase* Test, TSharedRef<FSlideHopState> S, int32 Hops)
+	{
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+			S->HopSpeeds.Reset();
+			S->MaxObservedSpeed = 0.f;
+			S->bSlidingOnLanding = true;
+			S->ChainSlidesAtStart = Player->GetChainSlides();
+			CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+			if (const UGSSlideSettings* Slide = S->Slide.Get())
+			{
+				Player->StartSlide(*Slide);
+			}
+			// Hold the slide input for the whole chain (pressed while sliding: no second activation).
+			GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Slide);
+		});
+		// The first hop leaves in the same frame, before the slide has slowed.
+		for (int32 Hop = 0; Hop < Hops; ++Hop)
+		{
+			Step([S]()
+			{
+				AGSCharacter* Player = GetPlayer();
+				Player->Jump();
+				S->HopSpeeds.Add(Player->GetLastHopSpeed());
+			});
+			WaitUntil(Test, TEXT("the hop to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+			Step([S, Hop]()
+			{
+				GetPlayer()->StopJumping();
+				if (Hop == 0)
+				{
+					// A fresh, long cooldown: the landing must slide on despite it.
+					UGSAbilitySystemComponent* ASC = GetPlayerASC();
+					FGameplayEffectSpecHandle Spec = ASC->MakeOutgoingSpec(UGSCooldownEffect_Slide::StaticClass(), 1.f, ASC->MakeEffectContext());
+					Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Cooldown, 5.f);
+					ASC->ApplyGameplayEffectSpecToSelf(*Spec.Data.Get());
+				}
+			});
+			WaitUntil(Test, TEXT("the hop to land"), [S, Hop]()
+			{
+				AGSCharacter* Player = GetPlayer();
+				UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+				S->MaxObservedSpeed = FMath::Max(S->MaxObservedSpeed, CMC->Velocity.Size2D());
+				if (CMC->IsFalling())
+				{
+					if (Hop == 0)
+					{
+						S->bCooldownBeforeLanding = GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::Cooldown_Slide);
+					}
+					return false;
+				}
+				if (!Player->IsHopMomentumActive() && CMC->IsMovingOnGround())
+				{
+					S->bSlidingOnLanding &= Player->IsSliding() && Player->IsChainSlide();
+					return true;
+				}
+				return false;
+			}, 5.0);
+		}
+		Step([]()
+		{
+			GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Slide);
+			GetPlayer()->StopSlide();
+		});
+		WaitFrames(Test, 2);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSSlideHopTest, "BanditBaller.Movement.SlideHop", GSTests::TestFlags)
+bool FGSSlideHopTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	TSharedRef<FSlideHopState> S = MakeShared<FSlideHopState>();
+
+	// A 200 m flat strip and a 40 m, 20 deg ramp 50 m over the town (clear of everything), round timer paused.
+	Step([this, S]()
+	{
+		SpeedUpWorld(3.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		const UGSGameplayAbility_Slide* SlideAbility = UGSGameplayAbility_Slide::FindGrantedSlide(GetPlayerASC());
+		if (!TestNotNull(TEXT("GA_Slide granted"), SlideAbility) || !TestNotNull(TEXT("Slide settings"), SlideAbility->GetSettings()))
+		{
+			return;
+		}
+		S->Slide = SlideAbility->GetSettings();
+		S->BaseWalk = GetPlayer()->GetMovementSettings()->MaxWalkSpeed;
+		S->Floor = SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(200.f, 10.f, 1.f));
+		S->Ramp = SpawnTestWall(FVector(0.f, 3000.f, 5000.f), FVector(40.f, 8.f, 0.5f));
+		if (AStaticMeshActor* Ramp = S->Ramp.Get())
+		{
+			Ramp->SetActorRotation(FRotator(-20.f, 0.f, 0.f));
+		}
+		S->FloorStart = FVector(-9500.f, 0.f, 5110.f);
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		AddInfo(FString::Printf(TEXT("DA_SlideSettings: hop x%.2f, chain cap %.0f, buffer %.2f s, hold %.2f s, ramp from %.0f deg, %.0f cm/s2, cap %.0f"),
+			Slide->SlideHopSpeedMultiplier, Slide->MaxChainSpeed, Slide->ChainSlideBufferTime, Slide->ChainSlideHoldTime,
+			Slide->RampMinAngle, Slide->RampAcceleration, Slide->MaxRampSpeed));
+	});
+
+	// 1) One hop out of a slide (no slide input): it lands with the speed it left with, then brakes back to running.
+	PlaceOnTestGeometry(this, [S]() { return S->FloorStart; });
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+		if (const UGSSlideSettings* Slide = S->Slide.Get())
+		{
+			Player->StartSlide(*Slide);
+		}
+	});
+	WaitFrames(this, 2);
+	Step([S]()
+	{
+		GetPlayer()->Jump();
+		S->SingleHopSpeed = GetPlayer()->GetLastHopSpeed();
+	});
+	WaitUntil(this, TEXT("the single hop to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+	Step([]() { GetPlayer()->StopJumping(); });
+	WaitUntil(this, TEXT("the single hop to land"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		if (!Player->IsHopMomentumActive() && Player->GetCharacterMovement()->IsMovingOnGround())
+		{
+			S->SingleLandingSpeed = Player->GetLastHopLandingSpeed();
+			S->bSlidAfterSingleHop = Player->IsSliding();
+			return true;
+		}
+		return false;
+	}, 5.0);
+	WaitWorldSeconds(this, 0.6);
+	Step([this, S]()
+	{
+		S->SpeedAfterLanding = GetPlayer()->GetCharacterMovement()->Velocity.Size2D();
+		AddInfo(FString::Printf(TEXT("Single hop: left at %.1f cm/s, landed at %.1f cm/s, %.0f cm/s 0.6 s later"),
+			S->SingleHopSpeed, S->SingleLandingSpeed, S->SpeedAfterLanding));
+		TestTrue(FString::Printf(TEXT("1) A hop lands with the speed it left with (%.1f -> %.1f), above running speed, and a landing without "
+			"the slide input brakes back to running speed (%.0f)"), S->SingleHopSpeed, S->SingleLandingSpeed, S->SpeedAfterLanding),
+			S->SingleHopSpeed > S->BaseWalk + 100.f && FMath::Abs(S->SingleLandingSpeed - S->SingleHopSpeed) <= 2.f
+			&& !S->bSlidAfterSingleHop && S->SpeedAfterLanding <= S->BaseWalk + 1.f);
+	});
+
+	// 2 + 3) Six chained hops with the slide input held; a fresh 5 s cooldown during the first flight.
+	PlaceOnTestGeometry(this, [S]() { return S->FloorStart; });
+	RunHopChain(this, S, 6);
+	Step([this, S]()
+	{
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		const float Cap = Slide ? Slide->GetMaxChainSpeed(1.f) : 0.f;
+		FString Hops;
+		for (float Speed : S->HopSpeeds)
+		{
+			Hops += FString::Printf(TEXT("%.0f "), Speed);
+		}
+		AddInfo(FString::Printf(TEXT("x1 chain: hops %s; fastest frame %.1f cm/s; cap %.0f; chain slides %d"), *Hops, S->MaxObservedSpeed, Cap,
+			GetPlayer()->GetChainSlides() - S->ChainSlidesAtStart));
+		TestTrue(TEXT("2) With the slide held, every landing slides on at once, the first despite a running cooldown"),
+			S->bCooldownBeforeLanding && S->bSlidingOnLanding && GetPlayer()->GetChainSlides() - S->ChainSlidesAtStart == 6);
+		TestTrue(FString::Printf(TEXT("3) Six chained hops reach the chain cap (%.0f) and never pass it (fastest %.1f)"), Cap, S->MaxObservedSpeed),
+			S->HopSpeeds.Num() == 6 && FMath::Abs(S->HopSpeeds.Last() - Cap) <= 1.f && S->MaxObservedSpeed <= Cap + 1.f
+			&& S->HopSpeeds[1] > S->HopSpeeds[0]);
+	});
+
+	// 4) One second of sliding down the 20 deg ramp.
+	PlaceOnTestGeometry(this, [S]() { return RampSurfacePoint(S->Ramp.Get(), -1700.f) + FVector(0.f, 0.f, 110.f); });
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+		if (const UGSSlideSettings* Slide = S->Slide.Get())
+		{
+			Player->StartSlide(*Slide);
+		}
+		S->RampStartSpeed = Player->GetSlideStartSpeed();
+		S->RampStartTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("one second down the ramp"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->bRampBoosting |= Player->IsRampBoosting();
+		if (GetPIEWorld()->GetTimeSeconds() - S->RampStartTime < 1.0)
+		{
+			return false;
+		}
+		S->RampEndSpeed = Player->GetCharacterMovement()->Velocity.Size2D();
+		S->bRampStillSliding = Player->IsSliding();
+		return true;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		const float Cap = Slide ? Slide->GetMaxRampSpeed(1.f) : 0.f;
+		AddInfo(FString::Printf(TEXT("Ramp (20 deg): %.0f -> %.0f cm/s in 1 s (cap %.0f, running %.0f)"), S->RampStartSpeed, S->RampEndSpeed, Cap, S->BaseWalk));
+		TestTrue(FString::Printf(TEXT("4) A second down a 20 deg ramp ends faster than it began (%.0f -> %.0f), under the ramp cap (%.0f), still sliding"),
+			S->RampStartSpeed, S->RampEndSpeed, Cap),
+			S->bRampBoosting && S->bRampStillSliding && S->RampEndSpeed > S->RampStartSpeed + 100.f && S->RampEndSpeed <= Cap + 1.f);
+		GetPlayer()->StopSlide();
+		SetMoveSpeedBase(S->BaseWalk * 2.f);
+	});
+
+	// 5) Move Speed x2: both caps double. A chain at x2 reaches twice the cap; a ramp slide starting above the x1 ramp
+	// cap still speeds up.
+	PlaceOnTestGeometry(this, [S]() { return S->FloorStart; });
+	RunHopChain(this, S, 3);
+	PlaceOnTestGeometry(this, [S]() { return RampSurfacePoint(S->Ramp.Get(), -1700.f) + FVector(0.f, 0.f, 110.f); });
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+		if (const UGSSlideSettings* Slide = S->Slide.Get())
+		{
+			Player->StartSlide(*Slide);
+		}
+		S->RampStartSpeed = Player->GetSlideStartSpeed();
+		S->RampStartTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("half a second down the ramp at x2"), [S]()
+	{
+		if (GetPIEWorld()->GetTimeSeconds() - S->RampStartTime < 0.5)
+		{
+			return false;
+		}
+		S->RampEndSpeed = GetPlayer()->GetCharacterMovement()->Velocity.Size2D();
+		return true;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const UGSSlideSettings* Slide = S->Slide.Get();
+		if (!Slide)
+		{
+			return;
+		}
+		const float Ratio = GetPlayer()->GetMoveSpeedRatio();
+		const float ChainCap = Slide->GetMaxChainSpeed(Ratio);
+		const float RampCap = Slide->GetMaxRampSpeed(Ratio);
+		AddInfo(FString::Printf(TEXT("x%.1f: chain hops %.0f / %.0f / %.0f (cap %.0f, fastest %.1f); ramp %.0f -> %.0f in 0.5 s (cap %.0f)"), Ratio,
+			S->HopSpeeds.IsValidIndex(0) ? S->HopSpeeds[0] : 0.f, S->HopSpeeds.IsValidIndex(1) ? S->HopSpeeds[1] : 0.f,
+			S->HopSpeeds.IsValidIndex(2) ? S->HopSpeeds[2] : 0.f, ChainCap, S->MaxObservedSpeed, S->RampStartSpeed, S->RampEndSpeed, RampCap));
+		TestTrue(FString::Printf(TEXT("5) At Move Speed x2 both caps double (chain %.0f, ramp %.0f): the chain reaches %.0f and never passes it, "
+			"the ramp speeds a slide up past the x1 ramp cap"), ChainCap, RampCap, ChainCap),
+			FMath::IsNearlyEqual(Ratio, 2.f, 0.001f)
+			&& FMath::IsNearlyEqual(ChainCap, Slide->MaxChainSpeed * 2.f, 0.01f) && FMath::IsNearlyEqual(RampCap, Slide->MaxRampSpeed * 2.f, 0.01f)
+			&& S->HopSpeeds.Num() == 3 && FMath::Abs(S->HopSpeeds.Last() - ChainCap) <= 1.f && S->MaxObservedSpeed <= ChainCap + 1.f
+			&& S->RampStartSpeed > Slide->MaxRampSpeed && S->RampEndSpeed > S->RampStartSpeed + 50.f && S->RampEndSpeed <= RampCap + 1.f);
+
+		GetPlayer()->StopSlide();
+		SetMoveSpeedBase(S->BaseWalk);
+		if (AStaticMeshActor* Floor = S->Floor.Get()) { Floor->Destroy(); }
+		if (AStaticMeshActor* Ramp = S->Ramp.Get()) { Ramp->Destroy(); }
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 72: faster levels
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSFastLevelsTest, "BanditBaller.Progression.FastLevels", GSTests::TestFlags)
+bool FGSFastLevelsTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		UGSProgressionComponent* Progression = PS ? PS->GetProgressionComponent() : nullptr;
+		UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+		UAbilitySystemComponent* ASC = GetPlayerASC();
+		if (!TestNotNull(TEXT("Progression"), Progression) || !TestNotNull(TEXT("Upgrades"), Upgrades) || !TestNotNull(TEXT("ASC"), ASC))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->RestartRunWithSeed(7201);
+		GameMode->SetRoundTimerPaused(true);
+
+		// 5) The starting pull range is 6 m.
+		const float Radius = ASC->GetNumericAttribute(UGSAttributeSet::GetPickupRadiusAttribute());
+		TestEqual(FString::Printf(TEXT("5) The starting pull range is 6 m (%.0f cm)"), Radius), Radius, 600.f, 0.5f);
+
+		// 1) Level 2 costs 10 XP, level 3 costs 15 more.
+		GameMode->AwardXP(PS, 9.f, false);
+		const bool bNotYet = Progression->GetLevel() == 1;
+		GameMode->AwardXP(PS, 1.f, false);
+		const bool bLevel2At10 = Progression->GetLevel() == 2 && Progression->GetCurrentXP() == 0;
+		GameMode->AwardXP(PS, 14.f, false);
+		const bool bStill2 = Progression->GetLevel() == 2;
+		GameMode->AwardXP(PS, 1.f, false);
+		const bool bLevel3At25 = Progression->GetLevel() == 3 && Progression->GetCurrentXP() == 0;
+		TestTrue(TEXT("1) Level 2 costs 10 XP (not 9) and level 3 costs 15 more (not 14)"), bNotYet && bLevel2At10 && bStill2 && bLevel3At25);
+		PickAllUpgradeOffers();
+
+		// 3) A level-up adds 2 MaxHealth and heals 10% of MaxHealth, not to full.
+		// Straight on Health: a Floating Shield picked above would block a damage hit.
+		ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetHealth(ASC) - 50.f);
+		const float MaxBefore = GetMaxHealth(ASC);
+		const float HealthBefore = GetHealth(ASC);
+		GameMode->AwardXP(PS, static_cast<float>(Progression->GetXPForNextLevel()), false);
+		const float MaxAfter = GetMaxHealth(ASC);
+		const float HealthAfter = GetHealth(ASC);
+		AddInfo(FString::Printf(TEXT("Level-up: MaxHealth %.1f -> %.1f, Health %.1f -> %.1f"), MaxBefore, MaxAfter, HealthBefore, HealthAfter));
+		TestTrue(FString::Printf(TEXT("3) A level-up adds 2 MaxHealth (%.1f -> %.1f) and heals 10%% of it (%.1f -> %.1f), not to full"),
+			MaxBefore, MaxAfter, HealthBefore, HealthAfter),
+			FMath::IsNearlyEqual(MaxAfter, MaxBefore + 2.f, 0.01f) && FMath::IsNearlyEqual(HealthAfter, HealthBefore + 0.1f * MaxAfter, 0.01f)
+			&& HealthAfter < MaxAfter - 1.f);
+		PickAllUpgradeOffers();
+
+		// 4) One XP gain worth three levels: three offers in a row, the game paused throughout, the screen counting down.
+		const UGSXPCurve* Curve = GameMode->GetXPCurve();
+		const int32 Level = Progression->GetLevel();
+		GameMode->AwardXP(PS, static_cast<float>(Curve->GetTotalXPToReachLevel(Level + 3) - Curve->GetTotalXPToReachLevel(Level)), false);
+		const UGSUpgradeChoiceWidget* Widget = GetChoiceWidget();
+		bool bChain = Progression->GetLevel() == Level + 3 && Widget != nullptr;
+		FString Labels;
+		int32 Offers = 0;
+		while (bChain && Upgrades->HasOpenOffer() && Offers < 5)
+		{
+			const int32 Queued = Upgrades->GetQueuedOffers();
+			bChain &= IsWorldPaused() && GameMode->IsPausedForUpgradeChoice() && Queued == 2 - Offers;
+			const FString Label = Widget->GetQueuedLabel();
+			Labels += FString::Printf(TEXT("[%s] "), *Label);
+			bChain &= Queued > 0 ? Label.StartsWith(FString::Printf(TEXT("+%d more"), Queued)) : Label.IsEmpty();
+			bChain &= GameMode->ChooseUpgrade(PS, 0);
+			++Offers;
+			if (Upgrades->HasOpenOffer())
+			{
+				bChain &= IsWorldPaused(); // the next offer opens with the game still paused
+			}
+		}
+		AddInfo(FString::Printf(TEXT("Three levels at once: %d offers, queued labels %s"), Offers, *Labels));
+		TestTrue(TEXT("4) One XP gain worth three levels gives three offers in a row, paused throughout, the screen saying how many wait"),
+			bChain && Offers == 3 && !IsWorldPaused());
+
+		// 2) 6,370 XP in total gives exactly level 50.
+		GameMode->RestartRunWithSeed(7202);
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->AwardXP(PS, 6370.f, false);
+		TestTrue(FString::Printf(TEXT("2) 6,370 XP in total gives exactly level 50 (level %d, %d XP into it)"), Progression->GetLevel(), Progression->GetCurrentXP()),
+			Progression->GetLevel() == 50 && Progression->GetCurrentXP() == 0 && Curve->GetTotalXPToReachLevel(50) == 6370);
+		PickAllUpgradeOffers();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 73: Banish and the rerolls earned every 10 levels
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSBanishTest, "BanditBaller.Upgrades.Banish", GSTests::TestFlags)
+bool FGSBanishTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+		UGSProgressionComponent* Progression = PS ? PS->GetProgressionComponent() : nullptr;
+		const UGSUpgradePool* Pool = GameMode ? GameMode->GetUpgradePool() : nullptr;
+		if (!TestNotNull(TEXT("Upgrades"), Upgrades) || !TestNotNull(TEXT("Progression"), Progression) || !TestNotNull(TEXT("Pool"), Pool))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		auto Offers = [Upgrades]() { return Upgrades->GetCurrentOffer(); };
+
+		// 2) Banishing replaces only that card and costs no reroll.
+		GameMode->RestartRunWithSeed(7301);
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->QueueUpgradeOfferForDebug(PS);
+		const TArray<FGSUpgradeChoice> Before = Offers();
+		const int32 RerollsBefore = Upgrades->GetRerollsLeft();
+		const int32 BanishesBefore = Upgrades->GetBanishesLeft();
+		const bool bBanished = Before.Num() == 3 && GameMode->BanishUpgradeCard(PS, 1);
+		const TArray<FGSUpgradeChoice> After = Offers();
+		const bool bOnlyThatCard = After.Num() == 3 && After[0] == Before[0] && After[2] == Before[2] && After[1].Upgrade != Before[1].Upgrade
+			&& After[1].Upgrade != Before[0].Upgrade && After[1].Upgrade != Before[2].Upgrade;
+		AddInfo(FString::Printf(TEXT("Banished [1] %s -> %s; rerolls %d -> %d, banishes %d -> %d"), Before.Num() == 3 ? *Before[1].Upgrade->GetName() : TEXT("-"),
+			After.Num() == 3 ? *After[1].Upgrade->GetName() : TEXT("-"), RerollsBefore, Upgrades->GetRerollsLeft(), BanishesBefore, Upgrades->GetBanishesLeft()));
+		TestTrue(TEXT("2) Banishing card 1 replaces only that card (cards 0 and 2 the same, a new upgrade in 1) and costs no reroll, one banish"),
+			bBanished && bOnlyThatCard && Upgrades->GetRerollsLeft() == RerollsBefore && Upgrades->GetBanishesLeft() == BanishesBefore - 1
+			&& Upgrades->IsBanished(Before.Num() == 3 ? Before[1].Upgrade.Get() : nullptr));
+
+		// 1) A banished upgrade is in none of the next 300 offers (a stat boost or ability, so the weapon slots can't hide it).
+		GameMode->RestartRunWithSeed(7302);
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->QueueUpgradeOfferForDebug(PS);
+		const int32 Index = Offers().IndexOfByPredicate([](const FGSUpgradeChoice& C) { return C.Upgrade && C.Upgrade->Category != EGSUpgradeCategory::Weapon; });
+		const UGSUpgradeData* Gone = Offers().IsValidIndex(Index) ? Offers()[Index].Upgrade.Get() : nullptr;
+		bool bNeverOffered = Gone && GameMode->BanishUpgradeCard(PS, Index) && !Offers().ContainsByPredicate([Gone](const FGSUpgradeChoice& C) { return C.Upgrade == Gone; });
+		int32 Rolled = 0;
+		while (bNeverOffered && Rolled < 300)
+		{
+			bNeverOffered &= GameMode->ChooseUpgrade(PS, 0);
+			GameMode->QueueUpgradeOfferForDebug(PS);
+			++Rolled;
+			bNeverOffered &= Offers().Num() == 3 && !Offers().ContainsByPredicate([Gone](const FGSUpgradeChoice& C) { return C.Upgrade == Gone; });
+		}
+		TestTrue(FString::Printf(TEXT("1) The banished %s is in none of the next %d offers"), Gone ? *Gone->GetName() : TEXT("(none)"), Rolled),
+			bNeverOffered && Rolled == 300);
+		PickAllUpgradeOffers();
+
+		// 3) An owned weapon can't be banished and the count doesn't drop.
+		GameMode->RestartRunWithSeed(7303);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSUpgradeData* Weapon = UGSDebugLibrary::FindUpgradeData(TEXT("Dynamite"));
+		Upgrades->GrantUpgrade(Weapon, TEXT("Test"));
+		int32 WeaponIndex = INDEX_NONE;
+		for (int32 Tries = 0; Tries < 300 && WeaponIndex == INDEX_NONE; ++Tries)
+		{
+			GameMode->QueueUpgradeOfferForDebug(PS);
+			WeaponIndex = Offers().IndexOfByPredicate([Weapon](const FGSUpgradeChoice& C) { return C.Upgrade == Weapon; });
+			if (WeaponIndex == INDEX_NONE)
+			{
+				const int32 Other = Offers().IndexOfByPredicate([](const FGSUpgradeChoice& C) { return C.Upgrade && C.Upgrade->Category != EGSUpgradeCategory::Weapon; });
+				GameMode->ChooseUpgrade(PS, FMath::Max(Other, 0));
+			}
+		}
+		const TArray<FGSUpgradeChoice> WithWeapon = Offers();
+		const int32 BanishesHeld = Upgrades->GetBanishesLeft();
+		const bool bRefused = WeaponIndex != INDEX_NONE && !Upgrades->CanBanishCard(WeaponIndex) && !GameMode->BanishUpgradeCard(PS, WeaponIndex);
+		TestTrue(TEXT("3) An owned weapon's card can't be banished: refused, the offer and the banish count unchanged"),
+			bRefused && Offers() == WithWeapon && Upgrades->GetBanishesLeft() == BanishesHeld && !Upgrades->IsBanished(Weapon));
+		PickAllUpgradeOffers();
+
+		// 4) Reaching level 10 and level 20 adds one reroll each.
+		GameMode->RestartRunWithSeed(7304);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSXPCurve* Curve = GameMode->GetXPCurve();
+		auto ToLevel = [&](int32 Target) { GameMode->AwardXP(PS, static_cast<float>(Curve->GetTotalXPToReachLevel(Target) - Progression->GetTotalXP()), false); };
+		const int32 Start = Upgrades->GetRerollsLeft();
+		ToLevel(9);
+		const int32 At9 = Upgrades->GetRerollsLeft();
+		ToLevel(10);
+		const int32 At10 = Upgrades->GetRerollsLeft();
+		ToLevel(19);
+		const int32 At19 = Upgrades->GetRerollsLeft();
+		ToLevel(20);
+		const int32 At20 = Upgrades->GetRerollsLeft();
+		TestTrue(FString::Printf(TEXT("4) Rerolls: %d at the start, %d at level 9, %d at 10, %d at 19, %d at 20 (one each at 10 and 20)"), Start, At9, At10, At19, At20),
+			Pool->RerollEveryLevels == 10 && Start == Pool->RerollsPerRun && At9 == Start && At10 == Start + 1 && At19 == At10 && At20 == At10 + 1
+			&& Progression->GetLevel() == 20);
+		PickAllUpgradeOffers();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 74: the number cards (XP Gain, Max Health, Regen, Armor, Luck, Sticky Fingers), the falling chance
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSNumberCardsTest, "BanditBaller.Upgrades.NumberCards", GSTests::TestFlags)
+bool FGSNumberCardsTest::RunTest(const FString& Parameters)
+{
+	BeginPIE(this);
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+		UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+		UAbilitySystemComponent* ASC = GetPlayerASC();
+		const UGSUpgradePool* Pool = GameMode ? GameMode->GetUpgradePool() : nullptr;
+		if (!TestNotNull(TEXT("Upgrades"), Upgrades) || !TestNotNull(TEXT("ASC"), ASC) || !TestNotNull(TEXT("Pool"), Pool))
+		{
+			return;
+		}
+		GameMode->SetRoundTimerPaused(true);
+		GameMode->RestartRunWithSeed(7401);
+		GameMode->SetRoundTimerPaused(true);
+		auto Attr = [ASC](const FGameplayAttribute& A) { return ASC->GetNumericAttribute(A); };
+		auto Find = [](const TCHAR* Name) { return UGSDebugLibrary::FindUpgradeData(Name); };
+
+		// 1) Each new card's Common and Legendary pick gives its value.
+		struct FCard { const TCHAR* Name; FGameplayAttribute Attribute; float Start; float AfterCommon; float AfterLegendary; };
+		const TArray<FCard> Cards = {
+			{ TEXT("XPGain"), UGSAttributeSet::GetXPGainAttribute(), 1.f, 1.07f, 1.28f },
+			{ TEXT("MaxHealth"), UGSAttributeSet::GetMaxHealthAttribute(), Attr(UGSAttributeSet::GetMaxHealthAttribute()),
+				Attr(UGSAttributeSet::GetMaxHealthAttribute()) + 15.f, Attr(UGSAttributeSet::GetMaxHealthAttribute()) + 60.f },
+			{ TEXT("Regen"), UGSAttributeSet::GetHealthRegenAttribute(), 0.f, 0.3f, 1.2f },
+			{ TEXT("Armor"), UGSAttributeSet::GetArmorAttribute(), 0.f, 0.05f, 1.f - 0.95f * 0.85f },
+			{ TEXT("Luck"), UGSAttributeSet::GetLuckAttribute(), 0.f, 0.05f, 0.2f },
+			{ TEXT("StickyFingers"), UGSAttributeSet::GetKillCashMultiplierAttribute(), 1.f, 1.1f, 1.4f } };
+		ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), 40.f);
+		bool bValues = true;
+		FString Report;
+		for (const FCard& Card : Cards)
+		{
+			const UGSUpgradeData* Upgrade = Find(Card.Name);
+			const bool bInPool = Upgrade && Pool->Upgrades.Contains(Upgrade) && Upgrade->Category == EGSUpgradeCategory::StatBoost;
+			const float Start = Attr(Card.Attribute);
+			const float Health0 = GetHealth(ASC);
+			const bool bCommon = Upgrade && Upgrades->GrantUpgrade(Upgrade, EGSUpgradeRarity::Common, TEXT("Test"));
+			const float Common = Attr(Card.Attribute);
+			const float Health1 = GetHealth(ASC);
+			const bool bLegendary = Upgrade && Upgrades->GrantUpgrade(Upgrade, EGSUpgradeRarity::Legendary, TEXT("Test"));
+			const float Legendary = Attr(Card.Attribute);
+			bool bOk = bInPool && bCommon && bLegendary && FMath::IsNearlyEqual(Start, Card.Start, 0.001f)
+				&& FMath::IsNearlyEqual(Common, Card.AfterCommon, 0.001f) && FMath::IsNearlyEqual(Legendary, Card.AfterLegendary, 0.001f)
+				&& !Upgrade->FormatNowText(Upgrades->GetTotalValue(Upgrade)).IsEmpty() && !Upgrade->Icon.IsNull();
+			if (Card.Attribute == UGSAttributeSet::GetMaxHealthAttribute())
+			{
+				bOk &= FMath::IsNearlyEqual(Health1, Health0 + 15.f, 0.01f); // the new health comes filled
+			}
+			Report += FString::Printf(TEXT("%s %.4f -> %.4f -> %.4f (Now: %s); "), Card.Name, Start, Common, Legendary,
+				Upgrade ? *Upgrade->FormatNowText(Upgrades->GetTotalValue(Upgrade)).ToString() : TEXT("-"));
+			bValues &= bOk;
+		}
+		AddInfo(Report);
+		TestTrue(TEXT("1) XP Gain, Max Health (and the health now), Regen, Armor, Luck and Sticky Fingers: a Common and a Legendary pick give their values"), bValues);
+
+		// 2) Twenty Armor picks still let damage through, each pick removing less than the one before.
+		GameMode->RestartRunWithSeed(7402);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSUpgradeData* Armor = Find(TEXT("Armor"));
+		float Previous = 0.f;
+		float PreviousStep = 1.f;
+		bool bShrinking = Armor != nullptr;
+		for (int32 Pick = 0; Pick < 20 && bShrinking; ++Pick)
+		{
+			bShrinking &= Upgrades->GrantUpgrade(Armor, EGSUpgradeRarity::Common, TEXT("Test"));
+			const float Now = Attr(UGSAttributeSet::GetArmorAttribute());
+			const float Step = Now - Previous;
+			bShrinking &= Step > 0.f && Step < PreviousStep;
+			PreviousStep = Step;
+			Previous = Now;
+		}
+		ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetMaxHealth(ASC));
+		const float Before = GetHealth(ASC);
+		ApplyDamage(ASC, 50.f);
+		const float Taken = Before - GetHealth(ASC);
+		const float Expected = 50.f * FMath::Pow(0.95f, 20.f);
+		AddInfo(FString::Printf(TEXT("20 Armor picks: Armor %.4f, a 50 hit took %.2f (expected %.2f)"), Previous, Taken, Expected));
+		TestTrue(TEXT("2) Twenty Armor picks still let damage through (50 x 0.95^20) and each pick removed less than the one before"),
+			bShrinking && Taken > 0.f && FMath::IsNearlyEqual(Taken, Expected, 0.05f));
+
+		// 3) Luck +100%: more non-Common cards over 2,000 rolls, and nothing else about the roll changes.
+		auto NoStacks = [](const UGSUpgradeData*) { return 0; };
+		int32 PlainRare = 0;
+		int32 LuckyRare = 0;
+		int32 Compared = 0;
+		bool bSameUpgrades = true;
+		for (int32 Roll = 0; Roll < 2000; ++Roll)
+		{
+			FRandomStream Plain(74000 + Roll);
+			FRandomStream Lucky(74000 + Roll);
+			const TArray<FGSUpgradeChoice> A = Pool->RollOffer(Plain, NoStacks, false, nullptr, 0.f);
+			const TArray<FGSUpgradeChoice> B = Pool->RollOffer(Lucky, NoStacks, false, nullptr, 1.f);
+			PlainRare += A.FilterByPredicate([](const FGSUpgradeChoice& C) { return C.Rarity != EGSUpgradeRarity::Common; }).Num();
+			LuckyRare += B.FilterByPredicate([](const FGSUpgradeChoice& C) { return C.Rarity != EGSUpgradeRarity::Common; }).Num();
+			{
+				// Since Prompt 78 no card is a Legendary ability (its 0.8% roll went with the abilities), so every offer compares.
+				++Compared;
+				for (int32 Card = 0; Card < FMath::Min(A.Num(), B.Num()); ++Card)
+				{
+					bSameUpgrades &= A[Card].Upgrade == B[Card].Upgrade; // the same upgrades, only rarities can differ
+				}
+				bSameUpgrades &= A.Num() == B.Num();
+			}
+		}
+		AddInfo(FString::Printf(TEXT("2,000 offers: %d non-Common cards without Luck, %d with Luck +100%%; %d offers compared card by card"),
+			PlainRare, LuckyRare, Compared));
+		TestTrue(TEXT("3) Luck +100% gives clearly more non-Common cards over 2,000 rolls, and the same upgrades in the same places"),
+			LuckyRare > PlainRare * 1.5f && bSameUpgrades && Compared > 1800);
+
+		// 4) The falling chance: 0.98^10 of its start after 10 XP Gain picks, a fifth after 100; back with a new run.
+		GameMode->RestartRunWithSeed(7403);
+		GameMode->SetRoundTimerPaused(true);
+		const UGSUpgradeData* XPGain = Find(TEXT("XPGain"));
+		const float StartWeight = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		for (int32 Pick = 0; Pick < 10 && XPGain; ++Pick)
+		{
+			Upgrades->GrantUpgrade(XPGain, Pick % 2 ? EGSUpgradeRarity::Epic : EGSUpgradeRarity::Common, TEXT("Test")); // any rarity is one pick
+		}
+		const float After10 = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		for (int32 Pick = 0; Pick < 90 && XPGain; ++Pick)
+		{
+			Upgrades->GrantUpgrade(XPGain, TEXT("Test"));
+		}
+		const float After100 = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		GameMode->RestartRunWithSeed(7404);
+		GameMode->SetRoundTimerPaused(true);
+		const float NewRun = XPGain ? XPGain->GetAppearanceWeight(Upgrades->GetPicks(XPGain)) : 0.f;
+		const UGSUpgradeData* Move = Find(TEXT("MoveSpeed"));
+		const UGSUpgradeData* Magnet = Find(TEXT("Magnet"));
+		AddInfo(FString::Printf(TEXT("XP Gain weight: %.4f, after 10 picks %.4f (x%.4f), after 100 %.4f, new run %.4f"), StartWeight, After10,
+			StartWeight > 0.f ? After10 / StartWeight : 0.f, After100, NewRun));
+		TestTrue(TEXT("4) After 10 XP Gain picks its chance is 0.98^10 of its start, after 100 a fifth, and a new run brings it back; Move Speed and Magnet fall the same"),
+			StartWeight > 0.f && FMath::IsNearlyEqual(After10 / StartWeight, FMath::Pow(0.98f, 10.f), 1.e-4f)
+			&& FMath::IsNearlyEqual(After100 / StartWeight, 0.2f, 1.e-4f) && FMath::IsNearlyEqual(NewRun, StartWeight, 1.e-6f)
+			&& Move && Magnet && Move->ChanceFalloffPerPick == XPGain->ChanceFalloffPerPick && Magnet->ChanceFalloffPerPick == XPGain->ChanceFalloffPerPick
+			&& Move->MinChanceShare == XPGain->MinChanceShare && Magnet->MinChanceShare == XPGain->MinChanceShare);
+
+		// 5) Reload Speed and Bigger Mags are in none of 500 offers.
+		const UGSUpgradeData* Reload = Find(TEXT("ReloadSpeed"));
+		const UGSUpgradeData* Mags = Find(TEXT("BiggerMags"));
+		bool bNeverOffered = Reload && Mags && !Pool->Upgrades.Contains(Reload) && !Pool->Upgrades.Contains(Mags);
+		for (int32 Roll = 0; Roll < 500 && bNeverOffered; ++Roll)
+		{
+			FRandomStream Stream(74500 + Roll);
+			const TArray<FGSUpgradeChoice> Offer = Pool->RollOffer(Stream, NoStacks, Roll % 5 == 0);
+			bNeverOffered &= Offer.Num() == 3 && !Offer.ContainsByPredicate([Reload, Mags](const FGSUpgradeChoice& C) { return C.Upgrade == Reload || C.Upgrade == Mags; });
+		}
+		TestTrue(TEXT("5) Reload Speed and Bigger Mags are not in the pool and in none of 500 offers (their assets still exist)"), bNeverOffered);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 75: Fire Rate, Projectile Count and Size on every weapon
+// ---------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEveryWeaponStatsTest, "BanditBaller.Upgrades.EveryWeaponStats", GSTests::TestFlags)
+bool FGSEveryWeaponStatsTest::RunTest(const FString& Parameters)
+{
+	struct FState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		int32 CardsBefore = 0;
+		int32 AttacksBefore = 0;
+		int32 AmmoBefore = 0;
+		int32 BulletsBefore = 0;
+		int32 Taps = 0;
+		float HealthBefore = 0.f;
+		int32 HitsBefore = 0;
+		float PerHitPlain = 0.f;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+	auto SetAttr = [](const FGameplayAttribute& Attribute, float Value) { GetPlayerASC()->SetNumericAttributeBase(Attribute, Value); };
+
+	BeginPIE(this);
+	// 1) Fire Rate x2: Dynamite and Barbed Wire set up before they start, so each schedule runs at the doubled rate.
+	Step([this, S, SetAttr]()
+	{
+		SpeedUpWorld(4.f);
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		SetAttr(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SetAttr(UGSAttributeSet::GetFireRateAttribute(), 2.f);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Dynamite"), 1);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("BarbedWire"), 1);
+		const AGSCharacter* Player = GetPlayer();
+		S->Cop = SpawnToughCop(Player->GetActorLocation() + Player->GetActorForwardVector() * 250.f);
+	});
+	WaitWorldSeconds(this, 5.0);
+	Step([this, S]()
+	{
+		const UGSDynamiteComponent* Dynamite = GetDynamite();
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const AGSGameMode* GameMode = GetGameMode();
+		if (!TestNotNull(TEXT("Dynamite"), Dynamite) || !TestNotNull(TEXT("Barbed Wire"), Wire))
+		{
+			return;
+		}
+		const double Now = GetPIEWorld()->GetTimeSeconds();
+		const float BaseThrow = GameMode->GetDynamiteSettings()->ThrowInterval;
+		const float BaseTick = GameMode->GetBarbedWireSettings()->TickInterval;
+		const int32 ExpectedThrows = 1 + FMath::FloorToInt((Now - Dynamite->GetBurstStartTime()) / (BaseThrow / 2.f));
+		const int32 ExpectedTicks = 1 + FMath::FloorToInt((Now - Wire->GetFirstTickTime()) / (BaseTick / 2.f));
+		AddInfo(FString::Printf(TEXT("Fire Rate x2: Dynamite every %.3f s (%d throws, %d expected), Barbed Wire every %.3f s (%d ticks, %d expected)"),
+			Dynamite->GetThrowInterval(), Dynamite->GetBurstShots(), ExpectedThrows, Wire->GetTickInterval(), Wire->GetScheduledTicks(), ExpectedTicks));
+		TestTrue(TEXT("1) Fire Rate x2 halves the time between Dynamite throws and between Barbed Wire hits, on their schedules"),
+			FMath::IsNearlyEqual(Dynamite->GetThrowInterval(), BaseThrow / 2.f, 1e-4) && FMath::IsNearlyEqual(Wire->GetTickInterval(), BaseTick / 2.f, 1e-4)
+			&& Dynamite->GetBurstShots() >= 2 && FMath::Abs(Dynamite->GetBurstShots() - ExpectedThrows) <= 1
+			&& FMath::Abs(Wire->GetScheduledTicks() - ExpectedTicks) <= 1);
+
+		// 5) Barbed Wire's damage is the same with and without Projectile Count: one tick's hits on the cop without it.
+		S->HitsBefore = Wire->GetHitsDealt();
+	});
+	// 5) Measure the wire's hits per tick and damage with Projectile Count 0, then 3.
+	Step([this, S, SetAttr]()
+	{
+		// Dynamite off for this part (a new run), Barbed Wire alone on the cop.
+		GetGameMode()->RestartRunWithSeed(7501);
+		GetGameMode()->SetRoundTimerPaused(true);
+		SetAttr(UGSAttributeSet::GetFireRateAttribute(), 1.f);
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("BarbedWire"), 1);
+		RemoveAllEnemies(GetPIEWorld()); // only this cop in the ring
+		const AGSCharacter* Player = GetPlayer();
+		S->Cop = SpawnToughCop(Player->GetActorLocation() + Player->GetActorForwardVector() * 250.f);
+	});
+	WaitUntil(this, TEXT("the wire hitting the cop"), []() { return GetBarbedWire() && GetBarbedWire()->GetHitsDealt() > 0; }, 10.0);
+	Step([S]()
+	{
+		S->HealthBefore = S->Cop.IsValid() ? S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+		S->HitsBefore = GetBarbedWire()->GetHitsDealt();
+		S->AttacksBefore = GetBarbedWire()->GetScheduledTicks();
+	});
+	WaitWorldSeconds(this, 2.0);
+	Step([this, S, SetAttr]()
+	{
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const float Health = S->Cop.IsValid() ? S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+		const int32 Hits = Wire->GetHitsDealt() - S->HitsBefore;
+		const int32 Ticks = Wire->GetScheduledTicks() - S->AttacksBefore;
+		S->PerHitPlain = Hits > 0 && Hits == Ticks ? (S->HealthBefore - Health) / Hits : -1.f;
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 3.f);
+		S->HealthBefore = Health;
+		S->HitsBefore = Wire->GetHitsDealt();
+		S->AttacksBefore = Wire->GetScheduledTicks();
+	});
+	WaitWorldSeconds(this, 2.0);
+	Step([this, S, SetAttr]()
+	{
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const float Health = S->Cop.IsValid() ? S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+		const int32 Hits = Wire->GetHitsDealt() - S->HitsBefore;
+		const int32 Ticks = Wire->GetScheduledTicks() - S->AttacksBefore;
+		const float PerHit = Hits > 0 ? (S->HealthBefore - Health) / Hits : -2.f;
+		AddInfo(FString::Printf(TEXT("Barbed Wire: %.2f per hit without Projectile Count, %.2f per hit at 300%% (%d hits in %d ticks)"), S->PerHitPlain, PerHit, Hits, Ticks));
+		TestTrue(TEXT("5) Barbed Wire's damage is the same with and without Projectile Count (one hit per tick, the same damage)"),
+			S->PerHitPlain > 0.f && Hits == Ticks && FMath::IsNearlyEqual(PerHit, S->PerHitPlain, 0.01f));
+
+		// 4) Size +100% doubles the Dynamite blast radius and the Barbed Wire ring (and the ring is drawn there).
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("Dynamite"), 1);
+		SetAttr(UGSAttributeSet::GetSizeAttribute(), 2.f);
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+	});
+	WaitFrames(this, 2);
+	Step([this, S, SetAttr]()
+	{
+		const UGSBarbedWireComponent* Wire = GetBarbedWire();
+		const UGSDynamiteSettings* DynamiteSettings = GetGameMode()->GetDynamiteSettings();
+		const UGSBarbedWireSettings* WireSettings = GetGameMode()->GetBarbedWireSettings();
+		const float BaseBlast = DynamiteSettings->GetBlastRadius(GetDynamite()->GetPower());
+		const float BaseRing = WireSettings->GetRadius(Wire->GetPower());
+		FTransform Instance;
+		const bool bDrawn = Wire->GetRing() && Wire->GetRing()->GetInstanceCount() > 0 && Wire->GetRing()->GetInstanceTransform(0, Instance, /*bWorldSpace*/ true);
+		const float Drawn = bDrawn ? FVector::Dist2D(Instance.GetLocation(), Wire->GetRingCenter()) : 0.f;
+		AddInfo(FString::Printf(TEXT("Size x2: blast %.1f (base %.1f), ring %.1f (base %.1f), drawn at %.1f"), GetDynamite()->GetBlastRadius(), BaseBlast, Wire->GetRadius(), BaseRing, Drawn));
+		TestTrue(TEXT("4) Size +100% doubles the Dynamite blast radius and the Barbed Wire ring, and the ring is drawn at its new radius"),
+			FMath::IsNearlyEqual(GetDynamite()->GetBlastRadius(), 2.f * BaseBlast, 0.1f) && FMath::IsNearlyEqual(Wire->GetRadius(), 2.f * BaseRing, 0.1f)
+			&& FMath::IsNearlyEqual(Drawn, 2.f * BaseRing, 2.f));
+		SetAttr(UGSAttributeSet::GetSizeAttribute(), 1.f);
+
+		// 3) Projectile Count 50%: about half of 400 attacks send an extra one (the run stream).
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 0.5f);
+		int32 WithExtra = 0;
+		bool bAtMostOne = true;
+		for (int32 Attack = 0; Attack < 400; ++Attack)
+		{
+			const int32 Extra = GSCombat::RollExtraProjectiles(GetPlayerASC());
+			WithExtra += Extra > 0 ? 1 : 0;
+			bAtMostOne &= Extra <= 1;
+		}
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 1.5f);
+		bool bOnePlus = true;
+		for (int32 Attack = 0; Attack < 50; ++Attack)
+		{
+			const int32 Extra = GSCombat::RollExtraProjectiles(GetPlayerASC());
+			bOnePlus &= Extra == 1 || Extra == 2;
+		}
+		AddInfo(FString::Printf(TEXT("Projectile Count 50%%: %d of 400 attacks sent an extra one"), WithExtra));
+		TestTrue(TEXT("3) At 50% about half of 400 attacks send an extra one (never two); at 150% one or two"),
+			WithExtra >= 160 && WithExtra <= 240 && bAtMostOne && bOnePlus);
+
+		// 2) Projectile Count 100% with Razor Cards (a new run: Barbed Wire and Dynamite gone).
+		GetGameMode()->RestartRunWithSeed(7502);
+		GetGameMode()->SetRoundTimerPaused(true);
+		SetAttr(UGSAttributeSet::GetProjectileCountAttribute(), 1.f);
+		UGSDebugLibrary::GrantUpgradeTo(GetPC(), TEXT("RazorCards"), 1);
+		RemoveAllEnemies(GetPIEWorld());
+		const AGSCharacter* Player = GetPlayer();
+		S->Cop = SpawnToughCop(Player->GetActorLocation() + Player->GetActorForwardVector() * 600.f);
+	});
+	WaitUntil(this, TEXT("Razor Cards throwing"), []() { return GetRazorCards() && GetRazorCards()->GetBurstShots() > 0; }, 10.0);
+	Step([S]()
+	{
+		S->CardsBefore = GetRazorCards()->GetCardsThrown();
+		S->AttacksBefore = GetRazorCards()->GetBurstShots();
+	});
+	WaitWorldSeconds(this, 2.0);
+	Step([this, S]()
+	{
+		const int32 Attacks = GetRazorCards()->GetBurstShots() - S->AttacksBefore;
+		const int32 Cards = GetRazorCards()->GetCardsThrown() - S->CardsBefore;
+		AddInfo(FString::Printf(TEXT("Projectile Count 100%%: %d Razor Cards attacks threw %d cards"), Attacks, Cards));
+		S->Taps = Attacks; // reused below as a flag that the cards part passed
+		TestTrue(TEXT("2a) Projectile Count 100%: every Razor Cards attack throws two cards"), Attacks >= 2 && Cards == 2 * Attacks);
+		UGSWeaponComponent* Weapons = GetPlayer()->GetWeaponComponent();
+		S->AmmoBefore = Weapons->GetCurrentAmmo();
+		S->BulletsBefore = UGSGameplayAbility_Fire::GetExtraBullets();
+		S->Taps = 0;
+	});
+	for (int32 Tap = 0; Tap < 3; ++Tap)
+	{
+		Step([S]()
+		{
+			GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Fire);
+			GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Fire);
+			++S->Taps;
+		});
+		WaitUntil(this, TEXT("the pistol shot done"), []() { return !GetPlayerASC()->HasMatchingGameplayTag(GSGameplayTags::State_Firing); }, 5.0);
+	}
+	Step([this, S]()
+	{
+		const UGSWeaponComponent* Weapons = GetPlayer()->GetWeaponComponent();
+		const int32 Used = S->AmmoBefore - Weapons->GetCurrentAmmo();
+		const int32 Extra = UGSGameplayAbility_Fire::GetExtraBullets() - S->BulletsBefore;
+		AddInfo(FString::Printf(TEXT("Pistol at Projectile Count 100%%: %d shots, %d rounds used, %d extra bullets"), S->Taps, Used, Extra));
+		TestTrue(TEXT("2b) ... and each pistol shot fires an extra bullet with no extra ammo (one round per shot)"),
+			Weapons->GetCurrentWeaponData() && Weapons->GetCurrentWeaponData()->GetName().Contains(TEXT("Pistol")) && Used == S->Taps && Extra == S->Taps);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetProjectileCountAttribute(), 0.f);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 76: Raise the Stakes. Four checks: at +50% round 10 has 750 light guards and a specials budget of 30; a round
+// already open when the card is picked keeps its count (the next one is bigger); at +100% round 30 has 6,000 light guards
+// and never more than 3,000 alive (the rest come as others die); the same seed and the same picks give the same wave.
+namespace GSRaiseTheStakesTests
+{
+	using namespace GSTests;
+
+	const UGSUpgradeData* StakesCard()
+	{
+		return UGSDebugLibrary::FindUpgradeData(TEXT("RaiseTheStakes"));
+	}
+
+	/** A new run on Seed with Picks Common picks of Raise the Stakes. */
+	void NewRunWithPicks(int32 Seed, int32 Picks)
+	{
+		GetGameMode()->RestartRunWithSeed(Seed);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause
+		for (int32 i = 0; i < Picks; ++i)
+		{
+			GetPlayerUpgrades()->GrantUpgrade(StakesCard(), EGSUpgradeRarity::Common, TEXT("Test"));
+		}
+	}
+
+	struct FStakesState
+	{
+		TArray<uint8> CrowdA;
+		TArray<TObjectPtr<UGSEnemyData>> QueueA;
+		int32 Round5TotalAtPick = -1;
+		int32 Round5TotalAtRollOver = -1;
+		int32 Round5SpawnedAtRollOver = -1;
+		int32 MaxAlive = 0;
+		bool bReachedCap = false;
+		int32 KilledAtCap = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSRoundRaiseTheStakesTest, "BanditBaller.Round.RaiseTheStakes", GSTests::TestFlags)
+bool FGSRoundRaiseTheStakesTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRaiseTheStakesTests;
+	using namespace GSCrowdClearTests;
+	BeginPIE(this);
+	TSharedRef<FStakesState> S = MakeShared<FStakesState>();
+
+	// 1) and 4): the waves the round stream builds, before anything spawns.
+	Step([this, S]()
+	{
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		const UGSUpgradeData* Card = StakesCard();
+		TestTrue(TEXT("DA_Upgrade_RaiseTheStakes: a Stat Boost of +10% per Common pick, in the pool"), Card && Card->Category == EGSUpgradeCategory::StatBoost
+			&& FMath::IsNearlyEqual(Card->BaseValue, 0.1f) && GetGameMode()->GetUpgradePool() && GetGameMode()->GetUpgradePool()->Upgrades.Contains(Card));
+		const UGSCrowdSettings* Crowd = GetGameMode()->GetCrowdSettings();
+		TestEqual(TEXT("At most 3,000 light guards alive (DA_CrowdSettings)"), Crowd ? Crowd->MaxRoundCopsAlive : 0, 3000);
+
+		NewRunWithPicks(7601, 5);
+		UGSWaveDirector* Director = GetGameMode()->GetWaveDirector();
+		TestEqual(TEXT("Five Common picks: +50%"), Director->GetStakesBonus(), 0.5f, 0.0001f);
+		TArray<TObjectPtr<UGSEnemyData>> Queue;
+		TArray<uint8> Cops;
+		float Budget = 0.f;
+		Director->BuildRoundWave(10, Queue, nullptr, nullptr, &Cops, -1.f, &Budget);
+		TestTrue(*FString::Printf(TEXT("1) at +50%% round 10 has 750 light guards (%d) and a specials budget of 30 (%.2f)"), Cops.Num(), Budget),
+			Cops.Num() == 750 && FMath::IsNearlyEqual(Budget, 30.f, 0.001f));
+		S->CrowdA = Cops;
+		S->QueueA = Queue;
+
+		NewRunWithPicks(7601, 5);
+		TArray<TObjectPtr<UGSEnemyData>> QueueB;
+		TArray<uint8> CopsB;
+		Director->BuildRoundWave(10, QueueB, nullptr, nullptr, &CopsB);
+		TestTrue(TEXT("4) the same seed and the same picks give the same wave twice (light guards in order, specials in order)"),
+			CopsB == S->CrowdA && QueueB == S->QueueA && !S->QueueA.IsEmpty());
+
+		// 2) Round 5 opens with no picks; the card picked while it is open.
+		NewRunWithPicks(7601, 0);
+		StartFastRound(5);
+		const FGSRoundWave* W5 = Wave(5);
+		S->Round5TotalAtPick = W5 ? W5->CrowdTotal : -1;
+		for (int32 i = 0; i < 10; ++i)
+		{
+			GetPlayerUpgrades()->GrantUpgrade(StakesCard(), EGSUpgradeRarity::Common, TEXT("Test"));
+		}
+	});
+	WaitUntil(this, TEXT("round 5's light guards all arrived"), []() { const FGSRoundWave* W = Wave(5); return W && W->CrowdQueue.IsEmpty() && W->CrowdSpawned == W->CrowdTotal; }, 15.0);
+	Step([]()
+	{
+		KillCrowdOfRound(5, 100000); // round 6 rolls in
+	});
+	WaitUntil(this, TEXT("round 6 starts"), [S]()
+	{
+		const FGSRoundWave* W5 = Wave(5);
+		if (W5)
+		{
+			S->Round5TotalAtRollOver = W5->CrowdTotal;
+			S->Round5SpawnedAtRollOver = W5->CrowdSpawned;
+		}
+		return Wave(6) != nullptr;
+	}, 10.0);
+	Step([this, S]()
+	{
+		const UGSCrowdSettings* Crowd = GetGameMode()->GetCrowdSettings();
+		const FGSRoundWave* W6 = Wave(6);
+		const int32 Base5 = Crowd->GetCopsForRound(5);
+		const int32 Base6 = Crowd->GetCopsForRound(6);
+		TestTrue(*FString::Printf(TEXT("2) round 5, open when the card was picked, keeps its %d light guards (%d at the pick, %d at the end, %d arrived), round 6 has %d of %d x 2"),
+			Base5, S->Round5TotalAtPick, S->Round5TotalAtRollOver, S->Round5SpawnedAtRollOver, W6 ? W6->CrowdTotal : -1, Base6),
+			S->Round5TotalAtPick == Base5 && S->Round5TotalAtRollOver == Base5 && S->Round5SpawnedAtRollOver == Base5 && W6 && W6->CrowdTotal == Base6 * 2);
+
+		// 3) Round 30 at +100%.
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		StartFastRound(30);
+	});
+	WaitUntil(this, TEXT("round 30 reaches 3,000 light guards alive"), [S]()
+	{
+		const int32 Alive = GetGameMode()->GetWaveDirector()->GetCrowdAlive();
+		S->MaxAlive = FMath::Max(S->MaxAlive, Alive);
+		S->bReachedCap |= Alive >= 3000;
+		return S->bReachedCap && GetGameMode()->GetWaveDirector()->GetCrowdCap() == 3000;
+	}, 30.0);
+	Step([S]()
+	{
+		S->KilledAtCap = KillCrowdOfRound(30, 500); // the next 500 come in their place
+	});
+	WaitUntil(this, TEXT("500 more come in as others die"), [S]()
+	{
+		const FGSRoundWave* W30 = Wave(30);
+		const int32 Alive = GetGameMode()->GetWaveDirector()->GetCrowdAlive();
+		S->MaxAlive = FMath::Max(S->MaxAlive, Alive);
+		return W30 && W30->CrowdSpawned >= 3000 + S->KilledAtCap && Alive >= 3000;
+	}, 15.0);
+	Step([this, S]()
+	{
+		const FGSRoundWave* W30 = Wave(30);
+		TestTrue(*FString::Printf(TEXT("3) at +100%% round 30 has 6,000 light guards (%d) and never more than 3,000 alive (most %d); %d killed, %d arrived, %d still to come"),
+			W30 ? W30->CrowdTotal : -1, S->MaxAlive, S->KilledAtCap, W30 ? W30->CrowdSpawned : -1, W30 ? W30->CrowdQueue.Num() : -1),
+			W30 && W30->CrowdTotal == 6000 && S->MaxAlive == 3000 && S->KilledAtCap == 500 && W30->CrowdQueue.Num() == 6000 - 3000 - S->KilledAtCap);
+		GetGameMode()->GetWaveDirector()->StopAll(true);
+		GetCrowd()->ClearCrowd();
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Prompt 77: run cash and banked cash. Four checks: a kill's cash raises run cash and leaves the bank alone; spending run
+// cash can't go below zero and doesn't touch the bank; dying banks exactly what was left, and a second call banks nothing
+// more; a new run starts at 0 with the bank kept.
+namespace GSRunCashTests
+{
+	using namespace GSTests;
+
+	AGSPlayerState* RunCashPlayerState()
+	{
+		return GetPC() ? GetPC()->GetPlayerState<AGSPlayerState>() : nullptr;
+	}
+
+	int32 BankCash()
+	{
+		const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(GetPIEWorld());
+		return Profile ? Profile->GetCash() : -1;
+	}
+
+	struct FRunCashState
+	{
+		int32 Bank = 0;
+		int32 CashValue = 0;
+		int32 RunCashBeforeDeath = 0;
+		int32 BankAfterDeath = 0;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSEconomyRunCashTest, "BanditBaller.Economy.RunCash", GSTests::TestFlags)
+bool FGSEconomyRunCashTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRunCashTests;
+	BeginPIE(this);
+	TSharedRef<FRunCashState> S = MakeShared<FRunCashState>();
+
+	// 1) A kill's cash goes to run cash.
+	Step([this, S]()
+	{
+		SpeedUpWorld(4.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetGameMode()->SetRoundTimerPaused(true); // stays in PreRound: no enemies but the test's
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f); // no level-up pause
+		RemoveAllEnemies(GetPIEWorld());
+		UGSProfileSubsystem::Get(GetPIEWorld())->AddCash(100, TEXT("Test")); // something in the bank
+		S->Bank = BankCash();
+		AGSPlayerState* PS = RunCashPlayerState();
+		TestTrue(TEXT("A run starts with no run cash"), PS && PS->GetRunCash() == 0 && !PS->IsRunCashBanked());
+		FVector Origin;
+		KillEnemyForCash(this, GetPlayer()->GetActorLocation() + FVector(400.f, 0.f, 0.f), Origin, S->CashValue);
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("the kill's cash collected"), []() { return GetCashSubsystem()->GetNumActiveOfKind(EGSPickupKind::Cash) == 0; }, 10.0);
+	Step([this, S]()
+	{
+		AGSPlayerState* PS = RunCashPlayerState();
+		TestTrue(*FString::Printf(TEXT("1) the kill's $%d went to run cash ($%d) and the bank stayed $%d ($%d)"), S->CashValue, PS ? PS->GetRunCash() : -1, S->Bank, BankCash()),
+			PS && PS->GetRunCash() == S->CashValue && BankCash() == S->Bank && S->CashValue > 0);
+
+		// 3) Spending: never below zero, never the bank.
+		const int32 Before = PS ? PS->GetRunCash() : 0;
+		const bool bTooMuch = PS && PS->TrySpendRunCash(Before + 1, TEXT("Test"));
+		const bool bSpent = PS && PS->TrySpendRunCash(Before - 3, TEXT("Test"));
+		TestTrue(*FString::Printf(TEXT("3) spending $%d of $%d is refused, $%d is paid (run cash $%d left), the bank stays $%d, run stats count $%d spent"),
+			Before + 1, Before, Before - 3, PS ? PS->GetRunCash() : -1, BankCash(), GetGameState()->GetRunStats()->GetCashSpent()),
+			!bTooMuch && bSpent && PS->GetRunCash() == 3 && BankCash() == S->Bank && GetGameState()->GetRunStats()->GetCashSpent() == Before - 3);
+
+		// 2) Death banks what is left.
+		PS->AddRunCash(40, TEXT("Test"));
+		S->RunCashBeforeDeath = PS->GetRunCash();
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		ApplyDamage(GetPlayerASC(), 100000.f);
+	});
+	WaitUntil(this, TEXT("the player is dead"), []() { return GetPlayer()->GetHealthComponent()->IsDead(); }, 5.0);
+	Step([this, S]()
+	{
+		AGSPlayerState* PS = RunCashPlayerState();
+		S->BankAfterDeath = BankCash();
+		const int32 Again = GetGameMode()->BankRunCash(PS, TEXT("Test"));
+		GetGameMode()->BankAllRunCash(TEXT("Test"));
+		TestTrue(*FString::Printf(TEXT("2) dying banked exactly the $%d left (bank $%d -> $%d, run stats $%d), and calling again banked $%d more (bank $%d)"),
+			S->RunCashBeforeDeath, S->Bank, S->BankAfterDeath, GetGameState()->GetRunStats()->GetCashBanked(), Again, BankCash()),
+			S->BankAfterDeath == S->Bank + S->RunCashBeforeDeath && GetGameState()->GetRunStats()->GetCashBanked() == S->RunCashBeforeDeath
+			&& PS->GetRunCash() == 0 && Again == 0 && BankCash() == S->BankAfterDeath && !PS->AddRunCash(5, TEXT("Test")));
+
+		// 4) A new run.
+		GetGameMode()->RestartRunWithSeed(7701);
+		TestTrue(*FString::Printf(TEXT("4) a new run starts at $0 run cash ($%d) with the bank kept ($%d)"), PS->GetRunCash(), BankCash()),
+			PS->GetRunCash() == 0 && !PS->IsRunCashBanked() && BankCash() == S->BankAfterDeath && PS->AddRunCash(5, TEXT("Test")) && PS->GetRunCash() == 5);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Items (Prompt 78): the grant rules, the limit, no items on cards, Second Wind only as Legendary, Spiked Jacket
+// ---------------------------------------------------------------------------
+
+namespace GSItemGrantTests
+{
+	struct FItemGrantState
+	{
+		FVector Feet = FVector::ZeroVector;
+		int32 Cop = INDEX_NONE;
+		int32 TouchHits = 0;
+		int32 Cash = 0;
+		float SpikedBefore = 0.f;
+		float CopHealthBefore = 0.f;
+		float CopHealthAfterOne = -1.f;
+		float SpikedAfterOne = -1.f;
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsGrantTest, "BanditBaller.Items.Grant", GSTests::TestFlags)
+bool FGSItemsGrantTest::RunTest(const FString& Parameters)
+{
+	using namespace GSItemGrantTests;
+	TSharedRef<FItemGrantState> S = MakeShared<FItemGrantState>();
+	BeginPIE(this);
+
+	// 1) Dash: the first grant gives the dash, an Epic one adds two charges. 2) The limit: 12 charges, a 13th is refused.
+	// 4) Second Wind only as Legendary.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true); // stay in PreRound: no wave
+		GameMode->SetHealthOrbDropChanceOverride(0.f);
+		UGSItemComponent* Items = GetPlayerItems();
+		const UGSItemPool* ItemPool = GameMode->GetItemPool();
+		if (!TestNotNull(TEXT("Item component"), Items) || !TestNotNull(TEXT("DA_ItemPool on the GameMode"), ItemPool))
+		{
+			return;
+		}
+		const UGSUpgradeData* Dash = ItemPool->FindItem(TEXT("Dash"));
+		const int32 NoDash = GetDashMaxCharges();
+		const float First = UGSDebugLibrary::GrantItemTo(GetPC(), TEXT("Dash"), EGSUpgradeRarity::Common);
+		const int32 AfterFirst = GetDashMaxCharges();
+		const float Epic = UGSDebugLibrary::GrantItemTo(GetPC(), TEXT("Dash"), EGSUpgradeRarity::Epic);
+		const int32 AfterEpic = GetDashMaxCharges();
+		AddInfo(FString::Printf(TEXT("Dash charges: %d, after one Dash %d (+%.0f), after an Epic Dash %d (+%.0f)"), NoDash, AfterFirst, First, AfterEpic, Epic));
+		TestTrue(TEXT("1) One Dash gives the dash (0 -> 1 charge); an Epic Dash adds two (3)"),
+			Dash && NoDash == 0 && AfterFirst == 1 && AfterEpic == 3 && FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 3.f));
+
+		// 3 + 3 + 3 = 9, + 2 = 11, then a Legendary gives only the 1 left to the limit; a 13th charge is refused.
+		TArray<float> Added;
+		for (const EGSUpgradeRarity Rarity : { EGSUpgradeRarity::Legendary, EGSUpgradeRarity::Legendary, EGSUpgradeRarity::Epic, EGSUpgradeRarity::Legendary })
+		{
+			Added.Add(Items->GrantItem(Dash, Rarity, TEXT("Test")));
+		}
+		AddExpectedMessage(TEXT("is at its limit"), EAutomationExpectedErrorFlags::Contains, 1);
+		const float Thirteenth = Items->GrantItem(Dash, EGSUpgradeRarity::Common, TEXT("Test"));
+		AddInfo(FString::Printf(TEXT("Dash grants added %.0f, %.0f, %.0f, %.0f, then %.0f; total %.0f, %d charges"),
+			Added[0], Added[1], Added[2], Added[3], Thirteenth, Items->GetItemTotal(Dash), GetDashMaxCharges()));
+		TestTrue(TEXT("2) The last grant stops at 12, a thirteenth charge is refused, the total stays 12"),
+			Added == TArray<float>({ 3.f, 3.f, 2.f, 1.f }) && Thirteenth == 0.f && FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 12.f)
+			&& GetDashMaxCharges() == 12 && Items->IsAtLimit(Dash));
+
+		const UGSUpgradeData* SecondWind = ItemPool->FindItem(TEXT("SecondWind"));
+		AddExpectedMessage(TEXT("comes only as Legendary"), EAutomationExpectedErrorFlags::Contains, 3);
+		float Refused = 0.f;
+		for (const EGSUpgradeRarity Rarity : { EGSUpgradeRarity::Common, EGSUpgradeRarity::Rare, EGSUpgradeRarity::Epic })
+		{
+			Refused += Items->GrantItem(SecondWind, Rarity, TEXT("Test"));
+		}
+		const float Legendary = Items->GrantItem(SecondWind, EGSUpgradeRarity::Legendary, TEXT("Test"));
+		TestTrue(TEXT("4) Second Wind: Common, Rare and Epic refused; Legendary gives one charge"),
+			SecondWind && Refused == 0.f && Legendary == 1.f && GetAttr(UGSAttributeSet::GetSecondWindsAttribute()) == 1.f && Items->GetItemGrants(SecondWind) == 1);
+	});
+
+	// 5) Spiked Jacket: a guard touching the player takes 15 x Damage; the kill is the player's.
+	Step([this, S]()
+	{
+		SpeedUpWorld(2.f);
+		GetGameMode()->RestartRunWithSeed(7801); // no Second Wind or dash left over
+		GetGameMode()->SetRoundTimerPaused(true);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.HealthOrbDropChance = 0.f; });
+		GetPlayer()->TeleportTo(FVector(0.f, -8300.f, 150.f), FRotator::ZeroRotator); // the open ring road (Crowd.Combat)
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GrantItemTimes(TEXT("SpikedJacket"));
+	});
+	WaitUntil(this, TEXT("the player on the ground"), []() { return GetPlayer() && GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); });
+	Step([this, S]()
+	{
+		S->Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		const TArray<int32> Cops = PlaceFrozenCrowd(this, { S->Feet + FVector(60.f, 0.f, 0.f) });
+		S->Cop = Cops.Num() == 1 ? Cops[0] : INDEX_NONE;
+		S->CopHealthBefore = CopHealthOf(S->Cop);
+		S->SpikedBefore = DamageBySource(EGSDamageSource::SpikedJacket);
+		S->Cash = GetPlayerCash();
+		GetCashSubsystem()->ReleaseAll();
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), GetMaxHealth(GetPlayerASC()));
+		S->TouchHits = GetCrowd()->GetTouchHits();
+		UGSDebugLibrary::SetGodMode(GetPC(), false); // god mode stops the hit before Health, so Spiked Jacket too
+	});
+	WaitUntil(this, TEXT("the guard's first touch"), [S]() { return GetCrowd()->GetTouchHits() > S->TouchHits; }, 5.0);
+	Step([S]()
+	{
+		S->CopHealthAfterOne = CopHealthOf(S->Cop);
+		S->SpikedAfterOne = DamageBySource(EGSDamageSource::SpikedJacket) - S->SpikedBefore;
+	});
+	WaitUntil(this, TEXT("the guard to die of its own touches"), [S]() { return !GetCrowd()->IsCopAlive(S->Cop); }, 5.0);
+	Step([this]()
+	{
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		VacuumAllPickups();
+	});
+	WaitUntil(this, TEXT("its cash to fly in"), []()
+	{
+		return GetCashSubsystem()->GetNumPiles(EGSPickupKind::Cash) + GetCashSubsystem()->GetNumPiles(EGSPickupKind::XP) == 0;
+	});
+	Step([this, S]()
+	{
+		const float PerHit = 15.f * GetAttr(UGSAttributeSet::GetDamageAttribute());
+		AddInfo(FString::Printf(TEXT("Guard health %.1f -> %.1f after one touch; Spiked Jacket dealt %.1f (expected %.1f); cash +%d"),
+			S->CopHealthBefore, S->CopHealthAfterOne, S->SpikedAfterOne, PerHit, GetPlayerCash() - S->Cash));
+		TestTrue(TEXT("5) A guard that touches a player in Spiked Jacket takes 15 x Damage, and its death pays the player"),
+			S->Cop != INDEX_NONE && FMath::IsNearlyEqual(S->CopHealthBefore - S->CopHealthAfterOne, PerHit, 0.01f)
+			&& FMath::IsNearlyEqual(S->SpikedAfterOne, PerHit, 0.01f) && GetPlayerCash() > S->Cash);
+		GetCrowd()->SetFrozenForTest(false);
+		RestoreWorldSpeed();
+	});
+
+	// 3) None of the seven moved abilities (nor any item) is on a card in 500 level-up offers.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->RestartRunWithSeed(7802);
+		GameMode->SetRoundTimerPaused(true);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSUpgradeComponent* Upgrades = GetPlayerUpgrades();
+		TSet<const UGSUpgradeData*> Moved;
+		for (const TCHAR* Name : { TEXT("DashCharge"), TEXT("ExtraJump"), TEXT("FloatingShield"), TEXT("PiercingRounds"), TEXT("Leech"), TEXT("PowderKeg"), TEXT("SecondWind") })
+		{
+			Moved.Add(UGSDebugLibrary::FindUpgradeData(Name));
+		}
+		int32 Offers = 0, Cards = 0, ItemCards = 0;
+		for (int32 i = 0; i < 500; ++i)
+		{
+			GameMode->QueueUpgradeOfferForDebug(PS);
+			const TArray<FGSUpgradeChoice> Offer = Upgrades->GetCurrentOffer();
+			Offers += Offer.Num() > 0 ? 1 : 0;
+			for (const FGSUpgradeChoice& Choice : Offer)
+			{
+				++Cards;
+				ItemCards += !Choice.Upgrade || Moved.Contains(Choice.Upgrade) || Choice.Upgrade->IsItem() ? 1 : 0;
+			}
+			GameMode->ChooseUpgrade(PS, FirstNonWeaponCard(Offer));
+		}
+		AddInfo(FString::Printf(TEXT("%d offers, %d cards, %d item cards"), Offers, Cards, ItemCards));
+		TestTrue(TEXT("3) 500 level-up offers: no card is one of the seven moved abilities"), Moved.Num() == 7 && !Moved.Contains(nullptr) && Offers == 500 && ItemCards == 0);
+		GameMode->SetHealthOrbDropChanceOverride(-1.f);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Slot machines (Prompt 79): placement, prices, odds, the first item, the limit
+// ---------------------------------------------------------------------------
+
+namespace GSSlotMachineTests
+{
+	struct FSlotMachineState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+	};
+
+	/** The spots the machines stand on now, by machine number. */
+	TArray<const AGSEventSpot*> SlotMachineSpotsNow()
+	{
+		TArray<const AGSEventSpot*> Spots;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(GetPIEWorld()))
+		{
+			Spots.Add(Machine->GetSpot());
+		}
+		return Spots;
+	}
+
+	/** Spin Bet at Machine until it gives an item (at most MaxSpins); the result of that spin. */
+	bool SpinSlotUntilItem(AGSSlotMachine* Machine, AGSPlayerState* PS, int32 Bet, int32 MaxSpins, FGSSlotResult& OutResult)
+	{
+		for (int32 i = 0; i < MaxSpins; ++i)
+		{
+			if (!Machine->Spin(PS, Bet, OutResult))
+			{
+				return false;
+			}
+			if (OutResult.Outcome == EGSSlotOutcome::Item)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsSlotMachineTest, "BanditBaller.Items.SlotMachine", GSTests::TestFlags)
+bool FGSItemsSlotMachineTest::RunTest(const FString& Parameters)
+{
+	using namespace GSSlotMachineTests;
+	TSharedRef<FSlotMachineState> S = MakeShared<FSlotMachineState>();
+	BeginPIE(this);
+
+	// 1) Five machines on the test's own event spots, every suit quarter covered, 80 m apart; the same seed, the same five.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		struct FTestSpot { EGSQuarter Quarter; float X; float Y; };
+		const FTestSpot Layout[] = {
+			{ EGSQuarter::Diamonds, 9000.f, 9000.f }, { EGSQuarter::Diamonds, 5000.f, 11000.f },
+			{ EGSQuarter::Hearts, 9000.f, -9000.f }, { EGSQuarter::Hearts, 5000.f, -11000.f },
+			{ EGSQuarter::Clubs, -9000.f, 9000.f }, { EGSQuarter::Clubs, -5000.f, 11000.f },
+			{ EGSQuarter::Spades, -9000.f, -9000.f }, { EGSQuarter::Spades, -5000.f, -11000.f },
+			{ EGSQuarter::Plaza, 0.f, 0.f }, { EGSQuarter::Plaza, 0.f, 3000.f } };
+		for (const FTestSpot& Entry : Layout)
+		{
+			AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector(Entry.X, Entry.Y, 0.f)));
+			Spot->Quarter = Entry.Quarter;
+			S->Spots.Add(Spot);
+		}
+
+		GameMode->RestartRunWithSeed(7901);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> First = SlotMachineSpotsNow();
+		const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(World);
+		TSet<EGSQuarter> Quarters;
+		float MinGap = TNumericLimits<float>::Max();
+		for (int32 i = 0; i < Machines.Num(); ++i)
+		{
+			Quarters.Add(Machines[i]->GetQuarter());
+			for (int32 j = i + 1; j < Machines.Num(); ++j)
+			{
+				MinGap = FMath::Min(MinGap, FVector::Dist2D(Machines[i]->GetActorLocation(), Machines[j]->GetActorLocation()));
+			}
+		}
+		GameMode->RestartRunWithSeed(7902);
+		const TArray<const AGSEventSpot*> Other = SlotMachineSpotsNow();
+		GameMode->RestartRunWithSeed(7901);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> Again = SlotMachineSpotsNow();
+		FString Placed;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+		{
+			Placed += Machine->Describe() + TEXT(" ");
+		}
+		AddInfo(FString::Printf(TEXT("Seed 7901: %s; closest two %.0f m apart; seed 7902 %s; 7901 again the same: %s"), *Placed, MinGap / 100.f,
+			Other == First ? TEXT("the same") : TEXT("different"), Again == First ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Five machines, every suit quarter covered, at least 80 m apart; the same seed gives the same five"),
+			First.Num() == 5 && Machines.Num() == 5 && !First.Contains(nullptr) && Quarters.Contains(EGSQuarter::Diamonds) && Quarters.Contains(EGSQuarter::Hearts)
+			&& Quarters.Contains(EGSQuarter::Clubs) && Quarters.Contains(EGSQuarter::Spades) && MinGap >= 8000.f && Again == First && AGSSlotMachine::GetAll(World).Num() == 5);
+	});
+
+	// 2) A spin takes its price from run cash and raises that bet by 20% on that machine only.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(GetPIEWorld());
+		if (!TestTrue(TEXT("Machines placed"), Machines.Num() >= 2))
+		{
+			return;
+		}
+		AGSSlotMachine* A = Machines[0];
+		AGSSlotMachine* B = Machines[1];
+		PS->AddRunCash(5000, TEXT("Test"));
+		const int32 Before = PS->GetRunCash();
+		FGSSlotResult First;
+		const bool bSpun = A->Spin(PS, 0, First);
+		const int32 After = PS->GetRunCash();
+		const int32 Expected = Before - 150 + (First.Outcome == EGSSlotOutcome::Cash ? First.CashWon : 0);
+		const int32 LowAfterOne = A->GetBetPrice(0);
+		FGSSlotResult Second;
+		A->Spin(PS, 0, Second);
+		AddInfo(FString::Printf(TEXT("Run cash $%d -> $%d (expected $%d; won $%d); A's low bet $150 -> $%d -> $%d; A mid $%d, high $%d; B low $%d"),
+			Before, After, Expected, First.CashWon, LowAfterOne, A->GetBetPrice(0), A->GetBetPrice(1), A->GetBetPrice(2), B->GetBetPrice(0)));
+		TestTrue(TEXT("2) A spin pays its price from run cash; the bet goes 150 -> 180 -> 216 on that machine; other bets and machines keep theirs"),
+			bSpun && First.Price == 150 && After == Expected && LowAfterOne == 180 && Second.Price == 180 && A->GetBetPrice(0) == 216
+			&& A->GetBetPrice(1) == 400 && A->GetBetPrice(2) == 1000 && B->GetBetPrice(0) == 150);
+	});
+
+	// 3) 4,000 simulated spins per bet: the item / cash / nothing shares and the rarity shares within 3 points.
+	Step([this]()
+	{
+		const UGSSlotMachineSettings* Settings = GetGameMode()->GetSlotMachineSettings();
+		if (!TestNotNull(TEXT("DA_SlotMachineSettings on the GameMode"), Settings))
+		{
+			return;
+		}
+		const float ExpectedNothing[] = { 0.02f, 0.01f, 0.0025f };
+		const float ExpectedRarity[3][4] = { { 0.70f, 0.22f, 0.07f, 0.01f }, { 0.35f, 0.40f, 0.20f, 0.05f }, { 0.f, 0.f, 0.80f, 0.20f } };
+		FRandomStream Stream(7903);
+		bool bAllClose = Settings->Bets.Num() == 3;
+		for (int32 Bet = 0; Bet < 3 && bAllClose; ++Bet)
+		{
+			const int32 Spins = 4000;
+			int32 Cash = 0, Nothing = 0, Items = 0;
+			int32 Rarities[4] = { 0, 0, 0, 0 };
+			for (int32 i = 0; i < Spins; ++i)
+			{
+				const FGSSlotRoll Roll = Settings->RollSpin(Stream, Bet, 1000, 0.f);
+				Cash += Roll.Outcome == EGSSlotOutcome::Cash ? 1 : 0;
+				Nothing += Roll.Outcome == EGSSlotOutcome::Nothing ? 1 : 0;
+				if (Roll.Outcome == EGSSlotOutcome::Item)
+				{
+					++Items;
+					++Rarities[static_cast<int32>(Roll.Rarity)];
+				}
+			}
+			const float ExpectedItem = 1.f - 0.18f - ExpectedNothing[Bet];
+			bool bClose = FMath::Abs(Cash / float(Spins) - 0.18f) <= 0.03f && FMath::Abs(Nothing / float(Spins) - ExpectedNothing[Bet]) <= 0.03f
+				&& FMath::Abs(Items / float(Spins) - ExpectedItem) <= 0.03f;
+			FString RarityShares;
+			for (int32 R = 0; R < 4; ++R)
+			{
+				const float Share = Items > 0 ? Rarities[R] / float(Items) : 0.f;
+				bClose &= FMath::Abs(Share - ExpectedRarity[Bet][R]) <= 0.03f;
+				RarityShares += FString::Printf(TEXT(" %.1f%%"), Share * 100.f);
+			}
+			AddInfo(FString::Printf(TEXT("Bet %d: item %.1f%%, cash %.1f%%, nothing %.2f%%; rarities C/R/E/L%s"), Bet, Items * 100.f / Spins, Cash * 100.f / Spins,
+				Nothing * 100.f / Spins, *RarityShares));
+			bAllClose &= bClose;
+		}
+		TestTrue(TEXT("3) 4,000 spins per bet: item, cash, nothing and rarity shares within 3 points of the design"), bAllClose);
+	});
+
+	// 4) The first item of a run is Dash or Extra Jump (five runs).
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		int32 Movement = 0, Runs = 0;
+		FString Firsts;
+		for (const int32 Seed : { 7910, 18911, 40027, 123457, 990001 }) // spread out (neighbouring seeds start their streams alike)
+		{
+			GameMode->RestartRunWithSeed(Seed);
+			GameMode->SetRoundTimerPaused(true);
+			AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+			PS->AddRunCash(10000000, TEXT("Test"));
+			const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(GetPIEWorld());
+			FGSSlotResult Result;
+			if (Machines.Num() > 0 && SpinSlotUntilItem(Machines[0], PS, 0, 40, Result))
+			{
+				++Runs;
+				// Prompt 80: by name (Wall Kick is a movement item too, but never the first).
+				const FString First = GetNameSafe(Result.Item);
+				Movement += (First == TEXT("DA_Upgrade_DashCharge") || First == TEXT("DA_Upgrade_ExtraJump")) && Result.bFirstItem && GetPlayerItems()->GetRunGrants() == 1 ? 1 : 0;
+				Firsts += FString::Printf(TEXT("%s (%s) "), *GetNameSafe(Result.Item), *UGSUpgradeData::GetRarityName(Result.Rarity));
+			}
+		}
+		AddInfo(FString::Printf(TEXT("First items of five runs: %s"), *Firsts));
+		TestTrue(TEXT("4) The first item of a run is Dash or Extra Jump"), Runs == 5 && Movement == 5);
+	});
+
+	// 5) An item at its limit is never given: Dash and Extra Jump at 12, then 3,000 picks at every rarity and 40 real spins.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->RestartRunWithSeed(7920);
+		GameMode->SetRoundTimerPaused(true);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSItemComponent* Items = GetPlayerItems();
+		const UGSItemPool* Pool = GameMode->GetItemPool();
+		const UGSUpgradeData* Dash = Pool->FindItem(TEXT("Dash"));
+		const UGSUpgradeData* ExtraJump = Pool->FindItem(TEXT("ExtraJump"));
+		for (int32 i = 0; i < 4; ++i)
+		{
+			Items->GrantItem(Dash, EGSUpgradeRarity::Legendary, TEXT("Test"));
+			Items->GrantItem(ExtraJump, EGSUpgradeRarity::Legendary, TEXT("Test"));
+		}
+		const bool bAtLimit = Items->IsAtLimit(Dash) && Items->IsAtLimit(ExtraJump);
+		const int32 DashGrants = Items->GetItemGrants(Dash);
+		const int32 JumpGrants = Items->GetItemGrants(ExtraJump);
+		FRandomStream Stream(7921);
+		int32 Picks = 0, LimitPicks = 0, NullPicks = 0;
+		for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
+		{
+			for (int32 i = 0; i < 750; ++i)
+			{
+				const UGSUpgradeData* Item = Pool->PickPrize(Stream, *Items, Rarity); // Prompt 85: the shared pick
+				++Picks;
+				NullPicks += Item ? 0 : 1;
+				LimitPicks += Item == Dash || Item == ExtraJump ? 1 : 0;
+			}
+		}
+		PS->AddRunCash(100000000, TEXT("Test"));
+		int32 ItemSpins = 0;
+		for (AGSSlotMachine* Machine : AGSSlotMachine::GetAll(GetPIEWorld()))
+		{
+			for (int32 i = 0; i < 8; ++i)
+			{
+				FGSSlotResult Result;
+				Machine->Spin(PS, 2, Result);
+				ItemSpins += Result.Outcome == EGSSlotOutcome::Item ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("Dash %.0f and Extra Jump %.0f at their limit; %d picks, %d of them a limited item, %d none; %d items from 40 high spins; grants %d -> %d, %d -> %d"),
+			Items->GetItemTotal(Dash), Items->GetItemTotal(ExtraJump), Picks, LimitPicks, NullPicks, ItemSpins, DashGrants, Items->GetItemGrants(Dash), JumpGrants,
+			Items->GetItemGrants(ExtraJump)));
+		TestTrue(TEXT("5) An item at its limit is never given (3,000 picks, 40 spins)"),
+			bAtLimit && LimitPicks == 0 && NullPicks == 0 && ItemSpins > 20 && Items->GetItemGrants(Dash) == DashGrants && Items->GetItemGrants(ExtraJump) == JumpGrants
+			&& FMath::IsNearlyEqual(Items->GetItemTotal(Dash), 12.f) && FMath::IsNearlyEqual(Items->GetItemTotal(ExtraJump), 12.f));
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Wall Kick (Prompt 80): a kick off a wall in the air, once per Wall Kick per jump, before the air jumps
+// ---------------------------------------------------------------------------
+
+namespace GSWallKickTests
+{
+	struct FWallKickState
+	{
+		TWeakObjectPtr<AStaticMeshActor> Floor;
+		TWeakObjectPtr<AStaticMeshActor> Wall;
+		FVector Spot = FVector::ZeroVector;
+		float ZBefore = 0.f;
+		FVector KickVelocity = FVector::ZeroVector;
+		FVector AfterSecondPress = FVector::ZeroVector;
+		int32 KicksBefore = 0;
+		int32 KicksAfterFirst = 0;
+		int32 KicksAfterSecond = 0;
+		int32 AirJumpsAfterKick = -1;
+		int32 JumpCountBefore = -1;
+		int32 JumpCountAfterKick = -1;
+		bool bNoKickPassed = false;
+	};
+
+	/** Enqueue: stand beside the wall, jump, and wait until near the top of the jump (still in the air). */
+	void JumpBesideWallKickWall(FAutomationTestBase* Test, TSharedRef<FWallKickState> S)
+	{
+		PlaceOnTestGeometry(Test, [S]() { return S->Spot; });
+		Step([]() { GetPlayer()->Jump(); });
+		WaitUntil(Test, TEXT("the jump to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+		Step([]() { GetPlayer()->StopJumping(); });
+		WaitUntil(Test, TEXT("near the top of the jump"), []()
+		{
+			const UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+			return CMC->IsFalling() && CMC->Velocity.Z < 150.f;
+		}, 3.0);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementWallKickTest, "BanditBaller.Movement.WallKick", GSTests::TestFlags)
+bool FGSMovementWallKickTest::RunTest(const FString& Parameters)
+{
+	using namespace GSWallKickTests;
+	TSharedRef<FWallKickState> S = MakeShared<FWallKickState>();
+	BeginPIE(this);
+
+	// A 20 m floor 50 m over the town with a 6 m wall; the player stands 30-40 cm from the wall's face (+X).
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		S->Floor = SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(20.f, 20.f, 1.f));
+		const float Radius = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		S->Wall = SpawnTestWall(FVector(Radius + 35.f + 10.f, 0.f, 5300.f), FVector(0.2f, 6.f, 6.f));
+		S->Spot = FVector(0.f, 0.f, 5110.f);
+		AddInfo(FString::Printf(TEXT("Capsule radius %.0f; the wall's face %.0f cm from the capsule; reach %.0f, steeper than %.0f deg"), Radius, 35.f,
+			GetPlayer()->GetMovementSettings()->WallKickReach, GetPlayer()->GetMovementSettings()->WallKickMinSteepness));
+	});
+
+	// 1) No Wall Kick: a press in the air beside the wall does nothing new (no kick, no air jump, no lift).
+	JumpBesideWallKickWall(this, S);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->ZBefore = Player->GetCharacterMovement()->Velocity.Z;
+		Player->Jump();
+		Player->StopJumping();
+	});
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		FVector Normal, Point;
+		const bool bWall = Player->FindWallKickWall(Normal, Point);
+		const float ZAfter = Player->GetCharacterMovement()->Velocity.Z;
+		AddInfo(FString::Printf(TEXT("No Wall Kick: wall in reach %d, Z %.0f -> %.0f, kicks %d, air jumps %d"), bWall, S->ZBefore, ZAfter,
+			Player->GetWallKickCount(), Player->GetAirJumpsSinceLanded()));
+		TestTrue(TEXT("1) With no Wall Kick, a jump press in the air beside a wall does nothing new"),
+			bWall && Player->GetWallKicksPerJump() == 0 && Player->GetWallKickCount() == 0 && Player->GetAirJumpsSinceLanded() == 0 && ZAfter <= S->ZBefore + 1.f);
+	});
+	WaitUntil(this, TEXT("landing"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+
+	// 2) One Wall Kick: a kick pushes away (-X) and up; a second press in the same jump does nothing.
+	Step([]() { GrantItemTimes(TEXT("WallKick")); });
+	JumpBesideWallKickWall(this, S);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		S->KicksBefore = Player->GetWallKickCount();
+		Player->Jump();
+		Player->StopJumping();
+		S->KicksAfterFirst = Player->GetWallKickCount();
+		S->KickVelocity = CMC->Velocity;
+		Player->Jump(); // still at the wall
+		Player->StopJumping();
+		S->KicksAfterSecond = Player->GetWallKickCount();
+		S->AfterSecondPress = CMC->Velocity;
+	});
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		const FVector Away = -S->KickVelocity.X * FVector::ForwardVector; // the wall's normal is -X
+		AddInfo(FString::Printf(TEXT("Kick: velocity (%.0f, %.0f, %.0f), away %.0f (running %.0f), up %.0f (jump %.0f); kicks %d -> %d -> %d; air jumps %d"),
+			S->KickVelocity.X, S->KickVelocity.Y, S->KickVelocity.Z, Away.X, CMC->MaxWalkSpeed, S->KickVelocity.Z, CMC->JumpZVelocity,
+			S->KicksBefore, S->KicksAfterFirst, S->KicksAfterSecond, Player->GetAirJumpsSinceLanded()));
+		TestTrue(TEXT("2) A kick pushes away from the wall at running speed or more and up at a jump's speed; a second press does nothing"),
+			S->KicksAfterFirst == S->KicksBefore + 1 && S->KicksAfterSecond == S->KicksAfterFirst && S->AfterSecondPress.Equals(S->KickVelocity, 1.f)
+			&& -S->KickVelocity.X >= CMC->MaxWalkSpeed - 1.f && FMath::IsNearlyEqual(S->KickVelocity.Z, CMC->JumpZVelocity, 1.f)
+			&& Player->GetLastWallKickNormal().X < -0.99f && Player->GetAirJumpsSinceLanded() == 0);
+	});
+
+	// 3) Landing restores it: the next jump kicks again.
+	WaitUntil(this, TEXT("landing after the kick"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	Step([S]() { S->KicksBefore = GetPlayer()->GetWallKickCount(); S->KicksAfterFirst = GetPlayer()->GetWallKicksSinceLanded(); });
+	JumpBesideWallKickWall(this, S);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		const int32 SinceLandedOnGround = S->KicksAfterFirst;
+		Player->Jump();
+		Player->StopJumping();
+		AddInfo(FString::Printf(TEXT("After landing: kicks since landed %d; the next jump's press kicked: %d -> %d"), SinceLandedOnGround, S->KicksBefore,
+			Player->GetWallKickCount()));
+		TestTrue(TEXT("3) Landing restores the kick"), SinceLandedOnGround == 0 && Player->GetWallKickCount() == S->KicksBefore + 1);
+	});
+
+	// 4) With an air jump too: the press at the wall kicks and leaves the air jump; the next press is the air jump.
+	WaitUntil(this, TEXT("landing again"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	Step([]() { GrantItemTimes(TEXT("ExtraJump")); });
+	JumpBesideWallKickWall(this, S);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->KicksBefore = Player->GetWallKickCount();
+		S->JumpCountBefore = Player->JumpCurrentCount;
+		Player->Jump();
+		Player->StopJumping();
+		S->KicksAfterFirst = Player->GetWallKickCount();
+		S->JumpCountAfterKick = Player->JumpCurrentCount;
+		S->AirJumpsAfterKick = Player->GetAirJumpsSinceLanded();
+	});
+	WaitFrames(this, 3);
+	Step([]() { GetPlayer()->Jump(); }); // the kick is used: this is the air jump
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->StopJumping();
+		AddInfo(FString::Printf(TEXT("Kick then air jump: kicks %d -> %d, jump count %d -> %d, air jumps after the kick %d, after the next press %d (of %d)"),
+			S->KicksBefore, S->KicksAfterFirst, S->JumpCountBefore, S->JumpCountAfterKick, S->AirJumpsAfterKick, Player->GetAirJumpsSinceLanded(),
+			Player->JumpMaxCount - 1));
+		TestTrue(TEXT("4) With a wall in reach the kick is used first and the air jump is untouched (it comes on the next press)"),
+			S->KicksAfterFirst == S->KicksBefore + 1 && S->JumpCountAfterKick == S->JumpCountBefore && S->AirJumpsAfterKick == 0
+			&& Player->GetAirJumpsSinceLanded() == 1 && Player->GetWallKickCount() == S->KicksAfterFirst);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Wall Run (Prompt 81): along a tall wall in the air, at its height and speed, for 1.5 s (+0.5 s a grant); the push-off
+// ---------------------------------------------------------------------------
+
+namespace GSWallRunTests
+{
+	struct FWallRunState
+	{
+		FVector Start = FVector::ZeroVector;
+		bool bSawRun = false;
+		double RunStartTime = 0.0;
+		float StartZ = 0.f;
+		float StartX = 0.f;
+		float MaxDZ = 0.f;
+		float EndX = 0.f;
+		float RunSpeed = 0.f;
+		int32 RunsBefore = 0;
+		float FallZ = 0.f;
+		// The push-off
+		int32 KicksBefore = 0;
+		int32 AirJumpsBefore = 0;
+		int32 JumpCountBefore = 0;
+		int32 PushesBefore = 0;
+		FVector PushVelocity = FVector::ZeroVector;
+		bool bRunningWhenPushed = false;
+	};
+
+	/** Enqueue: in the air 3 m over the floor beside the wall, moving +X at running speed (no input yet). */
+	void StartBesideWallRunWall(FAutomationTestBase* Test, TSharedRef<FWallRunState> S)
+	{
+		WaitUntil(Test, TEXT("on the floor (a landing lets the wall be run again)"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(S->Start, FRotator::ZeroRotator);
+		});
+		WaitFrames(Test, 1);
+		Step([S]()
+		{
+			UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+			CMC->SetMovementMode(MOVE_Falling);
+			CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+			S->bSawRun = false;
+			S->MaxDZ = 0.f;
+			S->RunsBefore = GetPlayer()->GetWallRunCount();
+		});
+	}
+
+	/** Each frame: hold the input along the wall (+X) and watch the run. */
+	bool HoldAlongWallRunWall(TSharedRef<FWallRunState> S)
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector::ForwardVector, 1.f);
+		const FVector L = Player->GetActorLocation();
+		if (Player->IsWallRunning())
+		{
+			if (!S->bSawRun)
+			{
+				S->bSawRun = true;
+				S->RunStartTime = GetPIEWorld()->GetTimeSeconds();
+				S->StartZ = L.Z;
+				S->StartX = L.X;
+			}
+			S->MaxDZ = FMath::Max(S->MaxDZ, FMath::Abs(L.Z - S->StartZ));
+			S->EndX = L.X;
+		}
+		return S->bSawRun && !Player->IsWallRunning();
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementWallRunTest, "BanditBaller.Movement.WallRun", GSTests::TestFlags)
+bool FGSMovementWallRunTest::RunTest(const FString& Parameters)
+{
+	using namespace GSWallRunTests;
+	TSharedRef<FWallRunState> S = MakeShared<FWallRunState>();
+	BeginPIE(this);
+
+	// A 60 m floor 50 m over the town and a 40 m wall 13 m tall along X; the player's capsule 35 cm from its face.
+	Step([this, S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(60.f, 20.f, 1.f));
+		const float Radius = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		SpawnTestWall(FVector(0.f, Radius + 35.f + 10.f, 5150.f), FVector(40.f, 0.2f, 13.f));
+		S->Start = FVector(-1800.f, 0.f, 5300.f);
+		GetPlayer()->TeleportTo(FVector(-1800.f, -500.f, 5110.f), FRotator::ZeroRotator);
+	});
+
+	// 1) No Wall Run: in the air beside the wall at running speed with the input along it, nothing happens (it falls).
+	StartBesideWallRunWall(this, S);
+	Step([S]() { S->FallZ = GetPlayer()->GetActorLocation().Z; S->RunStartTime = GetPIEWorld()->GetTimeSeconds(); });
+	WaitUntil(this, TEXT("0.5 s along the wall with no Wall Run"), [S]()
+	{
+		HoldAlongWallRunWall(S);
+		return GetPIEWorld()->GetTimeSeconds() - S->RunStartTime >= 0.5;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Drop = S->FallZ - Player->GetActorLocation().Z;
+		AddInfo(FString::Printf(TEXT("No Wall Run: duration %.2f s, runs %d, fell %.0f cm in 0.5 s"), Player->GetWallRunDuration(), Player->GetWallRunCount(), Drop));
+		TestTrue(TEXT("1) With no Wall Run nothing happens: no run, the player falls"),
+			Player->GetWallRunDuration() == 0.f && !S->bSawRun && Player->GetWallRunCount() == 0 && Drop > 50.f);
+	});
+
+	// 2) One Wall Run: at its height and speed along the wall for 1.5 s, then it falls.
+	Step([]() { GrantItemTimes(TEXT("WallRun")); });
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("a 1.5 s wall run"), [S]() { return HoldAlongWallRunWall(S); }, 6.0);
+	Step([S]() { S->FallZ = GetPlayer()->GetActorLocation().Z; });
+	WaitFrames(this, 10);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Lasted = Player->GetLastWallRunTime();
+		const float Speed = (S->EndX - S->StartX) / FMath::Max(Lasted, 0.01f);
+		const float Run = Player->GetCharacterMovement()->MaxWalkSpeed;
+		const float Fell = S->FallZ - Player->GetActorLocation().Z;
+		AddInfo(FString::Printf(TEXT("One Wall Run: duration %.2f s, lasted %.2f s (%s), height within %.1f cm, %.0f cm/s along (running %.0f), then fell %.0f cm in 10 frames"),
+			Player->GetWallRunDuration(), Lasted, *Player->GetLastWallRunEndReason().ToString(), S->MaxDZ, Speed, Run, Fell));
+		TestTrue(TEXT("2) One Wall Run: the height and the speed along the wall held for 1.5 s, then a fall"),
+			S->bSawRun && FMath::IsNearlyEqual(Player->GetWallRunDuration(), 1.5f, 0.01f) && FMath::IsNearlyEqual(Lasted, 1.5f, 0.05f)
+			&& Player->GetLastWallRunEndReason() == FName(TEXT("Time")) && S->MaxDZ < 3.f && FMath::Abs(Speed - Run) < 0.03f * Run && Fell > 5.f);
+	});
+
+	// 3) Two: 2.0 s.
+	Step([]() { GrantItemTimes(TEXT("WallRun")); });
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("a 2.0 s wall run"), [S]() { return HoldAlongWallRunWall(S); }, 6.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		AddInfo(FString::Printf(TEXT("Two Wall Runs: duration %.2f s, lasted %.2f s (%s), height within %.1f cm"), Player->GetWallRunDuration(),
+			Player->GetLastWallRunTime(), *Player->GetLastWallRunEndReason().ToString(), S->MaxDZ));
+		TestTrue(TEXT("3) Two Wall Runs: it lasts 2.0 s"),
+			FMath::IsNearlyEqual(Player->GetWallRunDuration(), 2.f, 0.01f) && FMath::IsNearlyEqual(Player->GetLastWallRunTime(), 2.f, 0.05f)
+			&& Player->GetLastWallRunEndReason() == FName(TEXT("Time")) && S->MaxDZ < 3.f);
+	});
+
+	// 4) With a Wall Kick and an Extra Jump too: a jump 0.5 s into the run pushes off away and up and uses neither.
+	Step([]()
+	{
+		GrantItemTimes(TEXT("WallKick"));
+		GrantItemTimes(TEXT("ExtraJump"));
+	});
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("0.5 s into a wall run"), [S]()
+	{
+		HoldAlongWallRunWall(S);
+		return S->bSawRun && GetPIEWorld()->GetTimeSeconds() - S->RunStartTime >= 0.5;
+	}, 5.0);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->bRunningWhenPushed = Player->IsWallRunning();
+		S->KicksBefore = Player->GetWallKickCount();
+		S->AirJumpsBefore = Player->GetAirJumpsSinceLanded();
+		S->JumpCountBefore = Player->JumpCurrentCount;
+		S->PushesBefore = Player->GetWallRunPushCount();
+		S->RunSpeed = FMath::Abs(Player->GetCharacterMovement()->Velocity.X);
+		Player->Jump();
+		Player->StopJumping();
+		S->PushVelocity = Player->GetCharacterMovement()->Velocity;
+	});
+	WaitFrames(this, 3);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		AddInfo(FString::Printf(TEXT("Push-off: velocity (%.0f, %.0f, %.0f) (running %.0f, jump %.0f); ended %s; pushes %d -> %d, kicks %d -> %d, air jumps %d -> %d, jump count %d -> %d"),
+			S->PushVelocity.X, S->PushVelocity.Y, S->PushVelocity.Z, CMC->MaxWalkSpeed, CMC->JumpZVelocity, *Player->GetLastWallRunEndReason().ToString(),
+			S->PushesBefore, Player->GetWallRunPushCount(), S->KicksBefore, Player->GetWallKickCount(), S->AirJumpsBefore, Player->GetAirJumpsSinceLanded(),
+			S->JumpCountBefore, Player->JumpCurrentCount));
+		TestTrue(TEXT("4) A jump during the run pushes off away (-Y) and up, keeps the speed along the wall, and uses no Wall Kick or air jump"),
+			S->bRunningWhenPushed && !Player->IsWallRunning() && Player->GetLastWallRunEndReason() == FName(TEXT("Jump"))
+			&& Player->GetWallRunPushCount() == S->PushesBefore + 1 && -S->PushVelocity.Y >= CMC->MaxWalkSpeed - 1.f
+			&& FMath::IsNearlyEqual(S->PushVelocity.Z, CMC->JumpZVelocity, 1.f) && S->PushVelocity.X >= 0.97f * CMC->MaxWalkSpeed
+			&& Player->GetWallKickCount() == S->KicksBefore && Player->GetAirJumpsSinceLanded() == S->AirJumpsBefore && Player->JumpCurrentCount == S->JumpCountBefore);
+	});
+
+	// 5) Prompt 81c: input away from the wall (W+A: +X and -Y, the wall at +Y) 0.3 s into the run steps off: the run ends
+	// ("Leave") with a sidestep away at about half running speed, no lift, the speed along the wall kept.
+	StartBesideWallRunWall(this, S);
+	WaitUntil(this, TEXT("0.3 s into a wall run"), [S]()
+	{
+		HoldAlongWallRunWall(S);
+		return S->bSawRun && GetPIEWorld()->GetTimeSeconds() - S->RunStartTime >= 0.3;
+	}, 5.0);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		S->bRunningWhenPushed = Player->IsWallRunning();
+		S->KicksBefore = Player->GetWallKickCount();
+		S->AirJumpsBefore = Player->GetAirJumpsSinceLanded();
+		S->PushesBefore = Player->GetWallRunPushCount();
+		S->RunsBefore = Player->GetWallRunCount();
+		S->PushVelocity = FVector::ZeroVector;
+	});
+	WaitUntil(this, TEXT("the run to end on the input away from the wall"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector(1.f, -1.f, 0.f).GetSafeNormal(), 1.f);
+		if (!Player->IsWallRunning() && S->PushVelocity.IsZero())
+		{
+			S->PushVelocity = Player->GetCharacterMovement()->Velocity; // the frame the run ended
+		}
+		return !Player->IsWallRunning();
+	}, 2.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		const float Run = Player->GetCharacterMovement()->MaxWalkSpeed;
+		AddInfo(FString::Printf(TEXT("Step off: ended %s; velocity (%.0f, %.0f, %.0f) (running %.0f); runs %d, push-offs %d -> %d, kicks %d -> %d, air jumps %d -> %d"),
+			*Player->GetLastWallRunEndReason().ToString(), S->PushVelocity.X, S->PushVelocity.Y, S->PushVelocity.Z, Run, Player->GetWallRunCount(),
+			S->PushesBefore, Player->GetWallRunPushCount(), S->KicksBefore, Player->GetWallKickCount(), S->AirJumpsBefore, Player->GetAirJumpsSinceLanded()));
+		TestTrue(TEXT("5) Input away from the wall steps off: the run ends with a sidestep away (about half running speed), no lift, the speed along the wall kept"),
+			S->bRunningWhenPushed && Player->GetLastWallRunEndReason() == FName(TEXT("Leave")) && Player->GetWallRunCount() == S->RunsBefore
+			&& -S->PushVelocity.Y >= 0.45f * Run && -S->PushVelocity.Y <= 0.6f * Run && S->PushVelocity.Z <= 0.f && S->PushVelocity.X >= 0.9f * Run
+			&& Player->GetWallRunPushCount() == S->PushesBefore && Player->GetWallKickCount() == S->KicksBefore && Player->GetAirJumpsSinceLanded() == S->AirJumpsBefore);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Wall Run, again (Prompt 81d): one run per Wall Run grant per jump, the same wall included, refilled on landing
+// ---------------------------------------------------------------------------
+
+namespace GSWallRunRepeatTests
+{
+	struct FWallRunRepeatState
+	{
+		double PushTime = 0.0;
+		int32 RunsBefore = 0;
+		int32 RunsAfterReturn = 0;
+		int32 SinceLandedAfterReturn = 0;
+		bool bSecondRunStarted = false;
+		bool bLandedBetween = false;
+		int32 RunsBeforeThird = 0;
+		int32 SinceLandedAtLanding = -1;
+	};
+
+	/** Enqueue: jump off the run (push-off), then 0.4 s later (past the 0.3 s re-attach wait) be back beside the same wall in the air at running speed along it. */
+	void PushOffAndReturnToWallRunWall(FAutomationTestBase* Test, TSharedRef<GSWallRunTests::FWallRunState> W, TSharedRef<FWallRunRepeatState> S)
+	{
+		Step([S]()
+		{
+			GetPlayer()->Jump();
+			GetPlayer()->StopJumping();
+			S->PushTime = GetPIEWorld()->GetTimeSeconds();
+		});
+		WaitUntil(Test, TEXT("0.4 s after the push-off"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->PushTime >= 0.4; }, 3.0);
+		Step([W, S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			S->bLandedBetween |= Player->GetCharacterMovement()->IsMovingOnGround();
+			Player->TeleportTo(W->Start, FRotator::ZeroRotator); // back at the same wall, still in the air
+			UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+			CMC->SetMovementMode(MOVE_Falling);
+			CMC->Velocity = FVector(CMC->MaxWalkSpeed, 0.f, 0.f);
+			W->bSawRun = false;
+			W->RunStartTime = GetPIEWorld()->GetTimeSeconds();
+		});
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementWallRunRepeatTest, "BanditBaller.Movement.WallRunRepeat", GSTests::TestFlags)
+bool FGSMovementWallRunRepeatTest::RunTest(const FString& Parameters)
+{
+	using namespace GSWallRunTests;
+	using namespace GSWallRunRepeatTests;
+	TSharedRef<FWallRunState> W = MakeShared<FWallRunState>();
+	TSharedRef<FWallRunRepeatState> S = MakeShared<FWallRunRepeatState>();
+	BeginPIE(this);
+
+	// The Movement.WallRun floor and wall; two Wall Runs (two runs per jump, 2.0 s each).
+	Step([this, W]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		SpawnTestWall(FVector(0.f, 0.f, 4950.f), FVector(60.f, 20.f, 1.f));
+		const float Radius = GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleRadius();
+		SpawnTestWall(FVector(0.f, Radius + 35.f + 10.f, 5150.f), FVector(40.f, 0.2f, 13.f));
+		W->Start = FVector(-1800.f, 0.f, 5300.f);
+		GetPlayer()->TeleportTo(FVector(-1800.f, -500.f, 5110.f), FRotator::ZeroRotator);
+		GrantItemTimes(TEXT("WallRun"), 2);
+	});
+
+	// 1) Run, jump off, come back to the same wall: a second run starts.
+	StartBesideWallRunWall(this, W);
+	Step([W, S]() { S->RunsBefore = GetPlayer()->GetWallRunCount(); });
+	WaitUntil(this, TEXT("0.3 s into the first run"), [W]()
+	{
+		HoldAlongWallRunWall(W);
+		return W->bSawRun && GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 0.3;
+	}, 5.0);
+	PushOffAndReturnToWallRunWall(this, W, S);
+	WaitUntil(this, TEXT("a second run on the same wall (or 1 s)"), [W]()
+	{
+		HoldAlongWallRunWall(W);
+		return GetPlayer()->IsWallRunning() || GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 1.0;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		S->bSecondRunStarted = Player->IsWallRunning();
+		S->RunsAfterReturn = Player->GetWallRunCount();
+		S->SinceLandedAfterReturn = Player->GetWallRunsSinceLanded();
+		AddInfo(FString::Printf(TEXT("Back at the same wall: running %d, runs %d -> %d, %d of %d this jump, landed between %d"), S->bSecondRunStarted,
+			S->RunsBefore, S->RunsAfterReturn, S->SinceLandedAfterReturn, Player->GetWallRunsPerJump(), S->bLandedBetween));
+		TestTrue(TEXT("1) With two Wall Runs, back at the same wall after a push-off, a second run starts"),
+			S->bSecondRunStarted && S->RunsAfterReturn == S->RunsBefore + 2 && S->SinceLandedAfterReturn == 2 && Player->GetWallRunsPerJump() == 2
+			&& !S->bLandedBetween);
+	});
+
+	// 2) A third try in the same jump: no run (both are used).
+	PushOffAndReturnToWallRunWall(this, W, S);
+	// 0.25 s: long enough for a run to start (it would on the first frame), short of the 3 m fall to the floor (a landing
+	// would rightly give the runs back).
+	WaitUntil(this, TEXT("0.25 s along the same wall"), [W, S]()
+	{
+		HoldAlongWallRunWall(W);
+		S->bLandedBetween |= GetPlayer()->GetCharacterMovement()->IsMovingOnGround();
+		return GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 0.25;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		AddInfo(FString::Printf(TEXT("Third try: running %d, runs %d, %d of %d this jump, landed between %d"), Player->IsWallRunning(),
+			Player->GetWallRunCount(), Player->GetWallRunsSinceLanded(), Player->GetWallRunsPerJump(), S->bLandedBetween));
+		TestTrue(TEXT("2) A third try in the same jump starts no run"),
+			!Player->IsWallRunning() && Player->GetWallRunCount() == S->RunsAfterReturn && Player->GetWallRunsSinceLanded() == 2 && !S->bLandedBetween);
+		S->RunsBeforeThird = Player->GetWallRunCount();
+	});
+
+	// 3) Landing gives the runs back: a run starts again.
+	WaitUntil(this, TEXT("landing"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+	Step([S]() { S->SinceLandedAtLanding = GetPlayer()->GetWallRunsSinceLanded(); });
+	StartBesideWallRunWall(this, W);
+	Step([W]() { W->RunStartTime = GetPIEWorld()->GetTimeSeconds(); });
+	WaitUntil(this, TEXT("a run after landing (or 1 s)"), [W]()
+	{
+		HoldAlongWallRunWall(W);
+		return W->bSawRun || GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 1.0;
+	}, 5.0);
+	Step([this, W, S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		AddInfo(FString::Printf(TEXT("After landing: runs this jump %d at landing; a run started %d (runs %d -> %d)"), S->SinceLandedAtLanding, W->bSawRun,
+			S->RunsBeforeThird, Player->GetWallRunCount()));
+		TestTrue(TEXT("3) Landing gives the runs back"), S->SinceLandedAtLanding == 0 && W->bSawRun && Player->GetWallRunCount() == S->RunsBeforeThird + 1);
+	});
+
+	// 4) Prompt 81e: jump off, then come back diagonally into the wall (W+A: +X and +Y, the wall at +Y), moving 45 deg into
+	// it at running speed (only ~70% of it along the wall): the next run starts, at the whole speed along the wall.
+	Step([S]()
+	{
+		GetPlayer()->Jump();
+		GetPlayer()->StopJumping();
+		S->PushTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("0.4 s after the push-off"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->PushTime >= 0.4; }, 3.0);
+	Step([W, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->TeleportTo(W->Start, FRotator::ZeroRotator);
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->SetMovementMode(MOVE_Falling);
+		CMC->Velocity = FVector(1.f, 1.f, 0.f).GetSafeNormal() * CMC->MaxWalkSpeed;
+		W->bSawRun = false;
+		W->RunStartTime = GetPIEWorld()->GetTimeSeconds();
+		S->RunsBeforeThird = Player->GetWallRunCount();
+	});
+	WaitUntil(this, TEXT("a run from the diagonal approach (or 1 s)"), [W]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector(1.f, 1.f, 0.f).GetSafeNormal(), 1.f);
+		return Player->IsWallRunning() || GetPIEWorld()->GetTimeSeconds() - W->RunStartTime >= 1.0;
+	}, 5.0);
+	WaitFrames(this, 2);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->AddMovementInput(FVector(1.f, 1.f, 0.f).GetSafeNormal(), 1.f);
+		const UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		AddInfo(FString::Printf(TEXT("Diagonal return: running %d, runs %d -> %d, %d of %d this jump, velocity (%.0f, %.0f, %.0f) (running %.0f)"),
+			Player->IsWallRunning(), S->RunsBeforeThird, Player->GetWallRunCount(), Player->GetWallRunsSinceLanded(), Player->GetWallRunsPerJump(),
+			CMC->Velocity.X, CMC->Velocity.Y, CMC->Velocity.Z, CMC->MaxWalkSpeed));
+		TestTrue(TEXT("4) Back diagonally into the wall (W+A toward it), the next run starts at the whole speed along the wall"),
+			Player->IsWallRunning() && Player->GetWallRunCount() == S->RunsBeforeThird + 1 && Player->GetWallRunsSinceLanded() == 2
+			&& CMC->Velocity.X >= 0.95f * CMC->MaxWalkSpeed && FMath::Abs(CMC->Velocity.Z) < 50.f);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Momentum (Prompt 82): +2% damage per m/s over running speed per Common, read at each hit, on every source
+// ---------------------------------------------------------------------------
+
+namespace GSMomentumTests
+{
+	struct FMomentumState
+	{
+		TWeakObjectPtr<AGSEnemyCharacter> Cop;
+		FVector Home = FVector::ZeroVector;
+		float HealthBefore = 0.f;
+		/** Pistol: 0 no item standing, 1 item standing, 2 item running, 3 one Common +9 m/s, 4 two Commons +9 m/s. */
+		float Pistol[5] = { 0.f, 0.f, 0.f, 0.f, 0.f };
+		/** Dynamite: 0 no item standing, 1 item standing, 3 one Common +9 m/s, 4 two Commons +9 m/s. */
+		float Dynamite[5] = { 0.f, 0.f, 0.f, 0.f, 0.f };
+		float BonusAtShot = 0.f;
+	};
+
+	/** Moving sideways (+Y) at SpeedOver cm/s above running speed (Flying: no braking, no gravity), or standing (SpeedOver < 0). */
+	void SetMomentumTestSpeed(float SpeedOver)
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		if (SpeedOver < 0.f)
+		{
+			CMC->Velocity = FVector::ZeroVector;
+			return;
+		}
+		CMC->SetMovementMode(MOVE_Flying);
+		const float Run = GetAttr(UGSAttributeSet::GetMoveSpeedAttribute());
+		CMC->Velocity = FVector(0.f, Run + SpeedOver, 0.f);
+	}
+
+	/** Enqueue: back home standing, aim at the cop, then one pistol shot at SpeedOver; its damage into S->Pistol[Slot]. */
+	void MomentumPistolShot(FAutomationTestBase* Test, TSharedRef<FMomentumState> S, float SpeedOver, int32 Slot)
+	{
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(S->Home, Player->GetActorRotation());
+			if (S->Cop.IsValid())
+			{
+				AimAt(*S->Cop);
+			}
+		});
+		WaitWorldSeconds(Test, 0.6); // the camera swings round; the pistol is ready again
+		Step([S, SpeedOver]()
+		{
+			if (!S->Cop.IsValid())
+			{
+				return;
+			}
+			AimAt(*S->Cop);
+			S->HealthBefore = S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+			SetMomentumTestSpeed(SpeedOver);
+			S->BonusAtShot = GSCombat::GetMomentumBonus(GetPlayerASC());
+			GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Fire);
+			GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Fire);
+		});
+		WaitUntil(Test, TEXT("the shot to land"), [S, SpeedOver]()
+		{
+			if (!S->Cop.IsValid())
+			{
+				return true;
+			}
+			SetMomentumTestSpeed(SpeedOver); // the speed held until the hit
+			return S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) < S->HealthBefore;
+		}, 2.0);
+		Step([S, Slot]()
+		{
+			S->Pistol[Slot] = S->Cop.IsValid() ? S->HealthBefore - S->Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : 0.f;
+			SetMomentumTestSpeed(-1.f);
+		});
+	}
+
+	/** One Dynamite blast (40 damage) on the cop at SpeedOver; its damage into S->Dynamite[Slot]. */
+	void MomentumDynamiteBlast(TSharedRef<FMomentumState> S, float SpeedOver, int32 Slot)
+	{
+		AGSEnemyCharacter* Cop = S->Cop.Get();
+		if (!Cop)
+		{
+			return;
+		}
+		const float Before = Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		SetMomentumTestSpeed(SpeedOver);
+		GetDynamite()->ExplodeAt(Cop->GetActorLocation(), 300.f, 40.f, FGSTarget::FromEnemy(Cop));
+		S->Dynamite[Slot] = Before - Cop->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		SetMomentumTestSpeed(-1.f);
+		GetPlayer()->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsMomentumTest, "BanditBaller.Items.Momentum", GSTests::TestFlags)
+bool FGSItemsMomentumTest::RunTest(const FString& Parameters)
+{
+	using namespace GSMomentumTests;
+	TSharedRef<FMomentumState> S = MakeShared<FMomentumState>();
+	BeginPIE(this);
+
+	// A tough frozen guard 8 m in front; no XP (no level-up pause).
+	Step([S]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		AGSCharacter* Player = GetPlayer();
+		S->Home = Player->GetActorLocation();
+		S->Cop = SpawnToughCop(S->Home + Player->GetActorForwardVector() * 800.f);
+	});
+	WaitFrames(this, 5);
+
+	// No Momentum yet: the normal pistol hit and Dynamite blast, standing.
+	MomentumPistolShot(this, S, -1.f, 0);
+	Step([S]() { MomentumDynamiteBlast(S, -1.f, 0); });
+	Step([]() { GrantItemTimes(TEXT("Momentum")); });
+	// 1) One Common Momentum, standing and at running speed: the normal damage.
+	MomentumPistolShot(this, S, -1.f, 1);
+	MomentumPistolShot(this, S, 0.f, 2);
+	Step([S]() { MomentumDynamiteBlast(S, -1.f, 1); });
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Normal: pistol %.2f, Dynamite %.2f; one Momentum standing: pistol %.2f, Dynamite %.2f; at running speed: pistol %.2f"),
+			S->Pistol[0], S->Dynamite[0], S->Pistol[1], S->Dynamite[1], S->Pistol[2]));
+		TestTrue(TEXT("1) Standing or running, a hit deals its normal damage (one Momentum held)"),
+			S->Pistol[0] > 0.f && S->Dynamite[0] > 0.f && FMath::IsNearlyEqual(S->Pistol[1], S->Pistol[0], 0.01f)
+			&& FMath::IsNearlyEqual(S->Pistol[2], S->Pistol[0], 0.01f) && FMath::IsNearlyEqual(S->Dynamite[1], S->Dynamite[0], 0.01f));
+	});
+
+	// 2) One Common, 9 m/s over running speed: +18%, the pistol and Dynamite.
+	MomentumPistolShot(this, S, 900.f, 3);
+	Step([S]() { MomentumDynamiteBlast(S, 900.f, 3); });
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("One Momentum at +9 m/s (bonus %.3f at the shot): pistol %.2f (x%.3f), Dynamite %.2f (x%.3f)"), S->BonusAtShot,
+			S->Pistol[3], S->Pistol[3] / FMath::Max(S->Pistol[0], 0.01f), S->Dynamite[3], S->Dynamite[3] / FMath::Max(S->Dynamite[0], 0.01f)));
+		TestTrue(TEXT("2) One Common Momentum at 9 m/s over running speed: a hit deals 18% more (pistol and Dynamite)"),
+			FMath::IsNearlyEqual(S->Pistol[3], S->Pistol[0] * 1.18f, S->Pistol[0] * 0.005f) && FMath::IsNearlyEqual(S->Dynamite[3], S->Dynamite[0] * 1.18f, S->Dynamite[0] * 0.005f));
+	});
+
+	// 3) Two Commons: +36%.
+	Step([]() { GrantItemTimes(TEXT("Momentum")); });
+	MomentumPistolShot(this, S, 900.f, 4);
+	Step([S]() { MomentumDynamiteBlast(S, 900.f, 4); });
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Two Momentum at +9 m/s: pistol %.2f (x%.3f), Dynamite %.2f (x%.3f)"), S->Pistol[4], S->Pistol[4] / FMath::Max(S->Pistol[0], 0.01f),
+			S->Dynamite[4], S->Dynamite[4] / FMath::Max(S->Dynamite[0], 0.01f)));
+		TestTrue(TEXT("3) Two Commons: 36% more"),
+			FMath::IsNearlyEqual(S->Pistol[4], S->Pistol[0] * 1.36f, S->Pistol[0] * 0.005f) && FMath::IsNearlyEqual(S->Dynamite[4], S->Dynamite[0] * 1.36f, S->Dynamite[0] * 0.005f));
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Trample (Prompt 83): light guards in reach knocked down for 1 s and hurt; not twice in 1 s; specials hurt, not knocked
+// ---------------------------------------------------------------------------
+
+namespace GSTrampleTests
+{
+	struct FTrampleState
+	{
+		FVector Feet = FVector::ZeroVector;
+		TArray<int32> Near;     // two guards 95 cm from the player (inside the 1 m reach)
+		int32 Far = INDEX_NONE; // one 2 m away (outside)
+		float HealthNear0 = 0.f;
+		float HealthFar0 = 0.f;
+		float Expected = 0.f;
+		int32 TrampledBefore = 0;
+		double TrampleTime = 0.0;
+		FVector NearStart = FVector::ZeroVector;
+		float MaxMoveWhileDown = 0.f;
+		int32 TouchHitsAtTrample = 0;
+		int32 TouchHitsWhileDown = 0;
+		bool bDownAtHalf = false;
+		bool bUpAfter = false;
+		float HealthAtHalfTry = 0.f;
+		int32 TrampledAtHalfTry = 0;
+		TWeakObjectPtr<AGSEnemyCharacter> Heavy;
+		float HeavyHealth0 = 0.f;
+		float HeavyHealthAfter = 0.f;
+		FVector HeavyAt = FVector::ZeroVector;
+	};
+
+	/** The player's velocity, held while MOVE_None keeps the player in place: Scale x running speed along +X (0 = still). */
+	void SetTrampleTestSpeed(float Scale)
+	{
+		UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+		if (CMC->MovementMode != MOVE_None)
+		{
+			CMC->SetMovementMode(MOVE_None);
+		}
+		CMC->Velocity = FVector(Scale * GetAttr(UGSAttributeSet::GetMoveSpeedAttribute()), 0.f, 0.f);
+	}
+
+	/** Enqueue: Scale x running speed for one crowd tick, then still. */
+	void TrampleTestBurst(FAutomationTestBase* Test, float Scale)
+	{
+		Step([Scale]() { SetTrampleTestSpeed(Scale); });
+		WaitFrames(Test, 2);
+		Step([]() { SetTrampleTestSpeed(0.f); });
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSItemsTrampleTest, "BanditBaller.Items.Trample", GSTests::TestFlags)
+bool FGSItemsTrampleTest::RunTest(const FString& Parameters)
+{
+	using namespace GSTrampleTests;
+	TSharedRef<FTrampleState> S = MakeShared<FTrampleState>();
+	BeginPIE(this);
+
+	// The open ring road; tough guards (100,000 health) and no orbs; a Legendary Trample (30 x Damage).
+	Step([this]()
+	{
+		GetGameMode()->SetRoundTimerPaused(true);
+		GetGameMode()->SetHealthOrbDropChanceOverride(0.f);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GetPlayerASC()->SetNumericAttributeBase(UGSAttributeSet::GetXPGainAttribute(), 0.f);
+		UseCrowdSettingsCopy([](UGSCrowdSettings& C) { C.Types[0].Health = 100000.f; C.HealthOrbDropChance = 0.f; });
+		GetPlayer()->TeleportTo(FVector(0.f, -8300.f, 150.f), FRotator::ZeroRotator);
+		GrantItemTimes(TEXT("Trample"), 1, EGSUpgradeRarity::Legendary);
+	});
+	WaitUntil(this, TEXT("the player on the ground"), []() { return GetPlayer() && GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); });
+	Step([this, S]()
+	{
+		S->Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		const TArray<int32> Ids = PlaceFrozenCrowd(this, { S->Feet + FVector(0.f, 95.f, 0.f), S->Feet + FVector(0.f, -95.f, 0.f), S->Feet + FVector(-200.f, 0.f, 0.f) });
+		if (Ids.Num() == 3)
+		{
+			S->Near = { Ids[0], Ids[1] };
+			S->Far = Ids[2];
+		}
+		S->HealthNear0 = CopHealthOf(Ids.Num() > 0 ? Ids[0] : INDEX_NONE);
+		S->HealthFar0 = CopHealthOf(S->Far);
+		S->Expected = 30.f * GetAttr(UGSAttributeSet::GetDamageAttribute());
+		S->TrampledBefore = GetCrowd()->GetTrampledCops();
+		AddInfo(FString::Printf(TEXT("Trample %.0f, Damage %.2f: %.0f a guard; guards at 95 cm (x2) and 2 m"), GetAttr(UGSAttributeSet::GetTrampleAttribute()),
+			GetAttr(UGSAttributeSet::GetDamageAttribute()), S->Expected));
+	});
+
+	// 1) Below the speed (1.4 x running) for 0.3 s: nothing happens.
+	Step([S]() { SetTrampleTestSpeed(1.4f); S->TrampleTime = GetPIEWorld()->GetTimeSeconds(); });
+	WaitUntil(this, TEXT("0.3 s at 1.4 x running speed"), [S]()
+	{
+		SetTrampleTestSpeed(1.4f);
+		return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 0.3;
+	});
+	Step([this, S]()
+	{
+		SetTrampleTestSpeed(0.f);
+		const float Health = CopHealthOf(S->Near.Num() > 0 ? S->Near[0] : INDEX_NONE);
+		AddInfo(FString::Printf(TEXT("At 1.4 x: health %.0f -> %.0f, knocked %d, trampled %d -> %d"), S->HealthNear0, Health,
+			S->Near.Num() > 0 && GetCrowd()->IsCopKnockedDown(S->Near[0]), S->TrampledBefore, GetCrowd()->GetTrampledCops()));
+		TestTrue(TEXT("1) Below 1.5 x running speed nothing happens"),
+			S->Near.Num() == 2 && Health == S->HealthNear0 && !GetCrowd()->IsCopKnockedDown(S->Near[0]) && GetCrowd()->GetTrampledCops() == S->TrampledBefore);
+	});
+
+	// 2) At 1.6 x running: the two near guards take 30 x Damage and lie still and harmless for 1 s; the far one is untouched.
+	TrampleTestBurst(this, 1.6f);
+	Step([this, S]()
+	{
+		UGSCrowdSubsystem* Crowd = GetCrowd();
+		S->TrampleTime = GetPIEWorld()->GetTimeSeconds();
+		const bool bBothDown = S->Near.Num() == 2 && Crowd->IsCopKnockedDown(S->Near[0]) && Crowd->IsCopKnockedDown(S->Near[1]);
+		const float D0 = S->HealthNear0 - CopHealthOf(S->Near[0]);
+		const float D1 = S->HealthNear0 - CopHealthOf(S->Near[1]);
+		AddInfo(FString::Printf(TEXT("At 1.6 x: near guards took %.1f and %.1f (expected %.1f), down %d; far guard took %.1f, down %d"), D0, D1, S->Expected,
+			bBothDown, S->HealthFar0 - CopHealthOf(S->Far), Crowd->IsCopKnockedDown(S->Far)));
+		S->bDownAtHalf = bBothDown && FMath::IsNearlyEqual(D0, S->Expected, 0.01f) && FMath::IsNearlyEqual(D1, S->Expected, 0.01f)
+			&& CopHealthOf(S->Far) == S->HealthFar0 && !Crowd->IsCopKnockedDown(S->Far);
+		// The far guard goes (it would walk in and touch); the crowd moves again; the down ones should neither move nor hit.
+		Crowd->KillCop(S->Far, nullptr);
+		Crowd->SetFrozenForTest(false);
+		S->NearStart = CopCenterOf(S->Near[0]);
+		S->TouchHitsAtTrample = Crowd->GetTouchHits();
+	});
+	WaitUntil(this, TEXT("0.9 s after the trample"), [S]()
+	{
+		S->MaxMoveWhileDown = FMath::Max(S->MaxMoveWhileDown, FVector::Dist(CopCenterOf(S->Near[0]), S->NearStart));
+		return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 0.9;
+	});
+	Step([S]()
+	{
+		S->TouchHitsWhileDown = GetCrowd()->GetTouchHits() - S->TouchHitsAtTrample;
+		S->bDownAtHalf &= GetCrowd()->IsCopKnockedDown(S->Near[0]);
+	});
+	WaitUntil(this, TEXT("a touch hit after they get up"), [S]() { return GetCrowd()->GetTouchHits() > S->TouchHitsAtTrample; }, 3.0);
+	Step([this, S]()
+	{
+		const double UpAfter = GetPIEWorld()->GetTimeSeconds() - S->TrampleTime;
+		AddInfo(FString::Printf(TEXT("While down (0.9 s): moved %.1f cm, %d touch hits; first touch hit %.2f s after the trample"), S->MaxMoveWhileDown,
+			S->TouchHitsWhileDown, UpAfter));
+		TestTrue(TEXT("2) Above it, guards within 1 m take 30 x Damage and neither move nor hit for 1 s (the guard at 2 m is untouched)"),
+			S->bDownAtHalf && S->MaxMoveWhileDown < 0.5f && S->TouchHitsWhileDown == 0 && UpAfter >= 0.95); // the clock starts 2 frames after the trample
+	});
+
+	// 3) Not twice in 1 s: a second burst 0.5 s after a trample does nothing; one 1.1 s after tramples again.
+	Step([S]() { GetCrowd()->SetFrozenForTest(true); S->TrampledBefore = GetCrowd()->GetTrampledCops(); });
+	TrampleTestBurst(this, 1.6f);
+	Step([S]() { S->TrampleTime = GetPIEWorld()->GetTimeSeconds(); S->TrampledAtHalfTry = GetCrowd()->GetTrampledCops(); S->HealthAtHalfTry = CopHealthOf(S->Near[0]); });
+	WaitUntil(this, TEXT("0.5 s after"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 0.5; });
+	TrampleTestBurst(this, 1.6f);
+	Step([S]() { S->bUpAfter = GetCrowd()->GetTrampledCops() == S->TrampledAtHalfTry && CopHealthOf(S->Near[0]) == S->HealthAtHalfTry; });
+	WaitUntil(this, TEXT("1.1 s after"), [S]() { return GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 1.1; });
+	TrampleTestBurst(this, 1.6f);
+	Step([this, S]()
+	{
+		const int32 Now = GetCrowd()->GetTrampledCops();
+		AddInfo(FString::Printf(TEXT("Trampled: %d before, %d after the first burst, unchanged at 0.5 s: %d, %d after 1.1 s; health %.0f -> %.0f"),
+			S->TrampledBefore, S->TrampledAtHalfTry, S->bUpAfter, Now, S->HealthAtHalfTry, CopHealthOf(S->Near[0])));
+		TestTrue(TEXT("3) A guard isn't trampled twice inside 1 s (again after it)"),
+			S->TrampledAtHalfTry == S->TrampledBefore + 2 && S->bUpAfter && Now == S->TrampledAtHalfTry + 2
+			&& FMath::IsNearlyEqual(S->HealthAtHalfTry - CopHealthOf(S->Near[0]), S->Expected, 0.01f));
+		for (const int32 Id : S->Near)
+		{
+			GetCrowd()->KillCop(Id, nullptr);
+		}
+	});
+
+	// 4) A Heavy beside the player takes the damage but isn't knocked down: it walks on straight away (its move input driven).
+	Step([S]()
+	{
+		const FVector At = S->Feet + FVector(0.f, 100.f, 100.f);
+		S->Heavy = AGSEnemyCharacter::SpawnEnemy(GetPIEWorld(), UGSDebugLibrary::FindEnemyData(TEXT("Heavy")), At, GetPlayer()->GetActorLocation());
+	});
+	WaitFrames(this, 5);
+	Step([S]()
+	{
+		AGSEnemyCharacter* Heavy = S->Heavy.Get();
+		if (Heavy)
+		{
+			Heavy->SetActorLocation(S->Feet + FVector(0.f, 100.f, Heavy->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 5.f));
+			S->HeavyHealth0 = Heavy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
+		}
+	});
+	TrampleTestBurst(this, 1.6f);
+	Step([S]()
+	{
+		AGSEnemyCharacter* Heavy = S->Heavy.Get();
+		S->HeavyHealthAfter = Heavy ? Heavy->GetAbilitySystemComponent()->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f;
+		// The player leaves (8 m); a knocked-down enemy would stay put.
+		UCharacterMovementComponent* CMC = GetPlayer()->GetCharacterMovement();
+		CMC->SetMovementMode(MOVE_Walking);
+		GetPlayer()->TeleportTo(GetPlayer()->GetActorLocation() + FVector(800.f, 0.f, 0.f), GetPlayer()->GetActorRotation());
+		S->HeavyAt = Heavy ? Heavy->GetActorLocation() : FVector::ZeroVector;
+		S->TrampleTime = GetPIEWorld()->GetTimeSeconds();
+	});
+	WaitUntil(this, TEXT("the Heavy to walk 1 m (or 2 s)"), [S]()
+	{
+		if (S->Heavy.IsValid())
+		{
+			S->Heavy->AddMovementInput(FVector::LeftVector * -1.f, 1.f); // walk on (+Y), as a moving enemy would
+		}
+		return !S->Heavy.IsValid() || FVector::Dist2D(S->Heavy->GetActorLocation(), S->HeavyAt) >= 100.f || GetPIEWorld()->GetTimeSeconds() - S->TrampleTime >= 2.0;
+	}, 5.0);
+	Step([this, S]()
+	{
+		const float Walked = S->Heavy.IsValid() ? FVector::Dist2D(S->Heavy->GetActorLocation(), S->HeavyAt) : 0.f;
+		const double After = GetPIEWorld()->GetTimeSeconds() - S->TrampleTime;
+		AddInfo(FString::Printf(TEXT("Heavy: took %.1f (expected %.1f), then walked %.0f cm in %.2f s; specials trampled %d"), S->HeavyHealth0 - S->HeavyHealthAfter,
+			S->Expected, Walked, After, GetCrowd()->GetTrampledSpecials()));
+		TestTrue(TEXT("4) A Heavy in reach takes the damage and keeps walking (not knocked down)"),
+			S->Heavy.IsValid() && FMath::IsNearlyEqual(S->HeavyHealth0 - S->HeavyHealthAfter, S->Expected, 0.01f) && Walked >= 100.f && After < 2.0);
+		GetGameMode()->SetHealthOrbDropChanceOverride(-1.f);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 84: a dash keeps the player's speed.
+// ---------------------------------------------------------------------------
+
+namespace GSDashKeepsSpeedTests
+{
+	struct FDashKeepState
+	{
+		FVector Lane = FVector::ZeroVector;
+		FVector Dir = FVector::ForwardVector;
+		TWeakObjectPtr<const UGSDashSettings> Dash;
+		TWeakObjectPtr<const UGSSlideSettings> Slide;
+		FDelegateHandle DashHandle;
+		int32 DashesDone = 0;
+		float ExitSpeed = -1.f;
+		float ExitAlongDir = -1.f;
+		float OwnExit = 0.f;
+		float Cap = 0.f;
+		bool bHopKept = false;
+		bool bHopAfterDash = false;
+		float LandingSpeed = -1.f;
+		bool bChainSlideOnLanding = false;
+	};
+
+	/** Enqueue: stand still at the lane's start, facing along it (the dash goes along the camera with no input). */
+	void PlaceAtDashLane(FAutomationTestBase* Test, TSharedRef<FDashKeepState> S)
+	{
+		Step([S]()
+		{
+			AGSCharacter* Player = GetPlayer();
+			Player->StopSlide();
+			Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+			Player->TeleportTo(S->Lane, S->Dir.Rotation());
+			GetPC()->SetControlRotation(S->Dir.Rotation());
+		});
+		WaitFrames(Test, 2);
+		WaitUntil(Test, TEXT("standing at the lane's start"), []() { return GetPlayer()->GetCharacterMovement()->IsMovingOnGround(); }, 5.0);
+		Step([]() { GetPlayer()->GetCharacterMovement()->Velocity = FVector::ZeroVector; });
+		WaitFrames(Test, 2);
+	}
+
+	/** Enqueue: wait for the dash started before this to finish (its exit speed recorded by the OnDashFinished hook). */
+	void WaitForDashEnd(FAutomationTestBase* Test, TSharedRef<FDashKeepState> S, int32 DashNumber)
+	{
+		WaitUntil(Test, TEXT("the dash to finish"), [S, DashNumber]() { return S->DashesDone >= DashNumber && !GetPlayer()->IsDashing(); }, 5.0);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSMovementDashKeepsSpeedTest, "BanditBaller.Movement.DashKeepsSpeed", GSTests::TestFlags)
+bool FGSMovementDashKeepsSpeedTest::RunTest(const FString& Parameters)
+{
+	using namespace GSDashKeepsSpeedTests;
+	BeginPIE(this);
+	TSharedRef<FDashKeepState> S = MakeShared<FDashKeepState>();
+
+	// Three dash charges, a clear lane on the town's ring road, the dash's own exit speed and the ramp cap.
+	Step([this, S]()
+	{
+		SpeedUpWorld(1.f);
+		GetGameMode()->SetRoundTimerPaused(true); // PreRound: no enemies
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		GrantFirstDashCharge(this);
+		GrantItemTimes(TEXT("DashCharge"), 2);
+
+		const UGSGameplayAbility_Dash* DashAbility = UGSGameplayAbility_Dash::FindGrantedDash(GetPlayerASC());
+		const UGSGameplayAbility_Slide* SlideAbility = UGSGameplayAbility_Slide::FindGrantedSlide(GetPlayerASC());
+		S->Dash = DashAbility ? DashAbility->GetSettings() : nullptr;
+		S->Slide = SlideAbility ? SlideAbility->GetSettings() : nullptr;
+		if (!TestTrue(TEXT("Dash and slide settings"), S->Dash.IsValid() && S->Slide.IsValid()))
+		{
+			return;
+		}
+		AGSCharacter* Player = GetPlayer();
+		const float Ratio = Player->GetMoveSpeedRatio();
+		TestEqual(TEXT("No Move Speed: ratio 1"), Ratio, 1.f);
+		S->OwnExit = FMath::Min(S->Dash->GetExitSpeed(Ratio), S->Dash->GetDashSpeed(Ratio));
+		S->Cap = S->Slide->GetMaxRampSpeed(Ratio);
+		TestTrue(TEXT("A clear 36 m lane in the town"), FindClearLane(3600.f, S->Lane, S->Dir));
+
+		S->DashHandle = Player->OnDashFinished.AddLambda([S]()
+		{
+			const FVector Velocity = GetPlayer()->GetCharacterMovement()->Velocity;
+			S->ExitSpeed = Velocity.Size2D();
+			S->ExitAlongDir = FVector::DotProduct(FVector(Velocity.X, Velocity.Y, 0.f), S->Dir);
+			S->bHopAfterDash = GetPlayer()->IsHopMomentumActive();
+			++S->DashesDone;
+		});
+	});
+
+	// 1) From a standstill: the dash ends at today's exit speed.
+	PlaceAtDashLane(this, S);
+	Step([]() { TapInput(GSGameplayTags::Ability_Dash); });
+	WaitForDashEnd(this, S, 1);
+	Step([this, S]()
+	{
+		AddInfo(FString::Printf(TEXT("Standstill: exit %.1f cm/s (own exit %.1f), entry %.1f"), S->ExitSpeed, S->OwnExit, GetPlayer()->GetDashEntrySpeed()));
+		TestEqual(TEXT("1) A dash from a standstill ends at today's exit speed"), S->ExitSpeed, S->OwnExit, 0.5f);
+	});
+
+	// 2) In the air during a slide-hop at 1,800 cm/s: the dash ends at 1,800 along the dash, the hop goes on, and the
+	// player lands with that speed (a held slide chains on).
+	PlaceAtDashLane(this, S);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->GetCharacterMovement()->Velocity = S->Dir * Player->GetCharacterMovement()->MaxWalkSpeed;
+		Player->StartSlide(*S->Slide.Get());
+		GetPlayerASC()->AbilityInputTagPressed(GSGameplayTags::Ability_Slide); // held through the landing
+	});
+	Step([]() { GetPlayer()->Jump(); });
+	WaitUntil(this, TEXT("the hop to leave the ground"), []() { return GetPlayer()->GetCharacterMovement()->IsFalling(); }, 3.0);
+	Step([S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		Player->StopJumping();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		CMC->Velocity = S->Dir * 1800.f + FVector(0.f, 0.f, CMC->Velocity.Z);
+	});
+	WaitFrames(this, 2);
+	Step([S]()
+	{
+		// The camera points along the lane; no move input: the dash goes along it.
+		S->bHopKept = false;
+		TapInput(GSGameplayTags::Ability_Dash);
+		S->bHopKept = GetPlayer()->DidDashKeepHop();
+	});
+	WaitForDashEnd(this, S, 2);
+	WaitUntil(this, TEXT("the hop to land"), [S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		UCharacterMovementComponent* CMC = Player->GetCharacterMovement();
+		if (CMC->IsMovingOnGround() && !Player->IsHopMomentumActive())
+		{
+			S->LandingSpeed = Player->GetLastHopLandingSpeed();
+			S->bChainSlideOnLanding = Player->IsSliding() && Player->IsChainSlide();
+			return true;
+		}
+		return false;
+	}, 5.0);
+	Step([this, S]()
+	{
+		GetPlayerASC()->AbilityInputTagReleased(GSGameplayTags::Ability_Slide);
+		GetPlayer()->StopSlide();
+		AddInfo(FString::Printf(TEXT("Air dash at 1800: entry %.1f, exit %.1f (%.1f along the dash), hop kept %d/%d, landed at %.1f, chain slide %d"),
+			GetPlayer()->GetDashEntrySpeed(), S->ExitSpeed, S->ExitAlongDir, S->bHopKept, S->bHopAfterDash, S->LandingSpeed, S->bChainSlideOnLanding));
+		TestTrue(TEXT("2) An air dash during a hop at 1,800 ends at 1,800 along the dash, keeps the hop and lands at 1,800 sliding on"),
+			FMath::IsNearlyEqual(S->ExitSpeed, 1800.f, 1.f) && FMath::IsNearlyEqual(S->ExitAlongDir, 1800.f, 1.f)
+			&& S->bHopKept && S->bHopAfterDash && FMath::IsNearlyEqual(S->LandingSpeed, 1800.f, 10.f) && S->bChainSlideOnLanding);
+	});
+
+	// 3) Begun at the ramp cap: the dash ends at the cap, never above it (also from past it).
+	PlaceAtDashLane(this, S);
+	Step([S]()
+	{
+		GetPlayer()->GetCharacterMovement()->Velocity = S->Dir * S->Cap;
+		TapInput(GSGameplayTags::Ability_Dash);
+	});
+	WaitForDashEnd(this, S, 3);
+	Step([this, S]()
+	{
+		AGSCharacter* Player = GetPlayer();
+		const float FromPastCap = Player->GetDashExitSpeedFor(*S->Dash.Get(), S->Cap + 1000.f, 1.f);
+		AddInfo(FString::Printf(TEXT("At the cap %.0f: entry %.1f, exit %.1f; from %.0f the exit would be %.1f"),
+			S->Cap, Player->GetDashEntrySpeed(), S->ExitSpeed, S->Cap + 1000.f, FromPastCap));
+		TestTrue(TEXT("3) A dash begun at the ramp cap ends at it, never above (from past the cap too)"),
+			FMath::IsNearlyEqual(Player->GetDashEntrySpeed(), S->Cap, 1.f) && S->ExitSpeed <= S->Cap + 0.5f
+			&& FMath::IsNearlyEqual(S->ExitSpeed, S->Cap, 1.f) && FMath::IsNearlyEqual(FromPastCap, S->Cap, 0.5f));
+
+		Player->OnDashFinished.Remove(S->DashHandle);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+		RestoreWorldSpeed();
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Blackjack tables (Prompt 85): placement, a deal's payouts, naturals, splits and doubles, the dealer's soft 17, the rarities
+// ---------------------------------------------------------------------------
+
+namespace GSBlackjackTests
+{
+	struct FBlackjackState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+	};
+
+	/** The next deal's cards (player, dealer up, player, dealer down, then the draws). */
+	void SetBlackjackTestDeck(const TCHAR* Cards)
+	{
+		TArray<uint8> Parsed;
+		GSBlackjack::ParseCards(Cards, Parsed);
+		AGSBlackjackTable::SetNextDeckForTest(Parsed);
+	}
+
+	/** Table Index (by number order), null if not placed. */
+	AGSBlackjackTable* BlackjackTestTable(int32 Index)
+	{
+		const TArray<AGSBlackjackTable*> Tables = AGSBlackjackTable::GetAll(GetPIEWorld());
+		return Tables.IsValidIndex(Index) ? Tables[Index] : nullptr;
+	}
+
+	TArray<const AGSEventSpot*> BlackjackTableSpotsNow()
+	{
+		TArray<const AGSEventSpot*> Spots;
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(GetPIEWorld()))
+		{
+			Spots.Add(Table->GetSpot());
+		}
+		return Spots;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoBlackjackTest, "BanditBaller.Casino.Blackjack", GSTests::TestFlags)
+bool FGSCasinoBlackjackTest::RunTest(const FString& Parameters)
+{
+	using namespace GSBlackjackTests;
+	TSharedRef<FBlackjackState> S = MakeShared<FBlackjackState>();
+	BeginPIE(this);
+
+	// 1) Three tables in Diamonds on spots no slot machine uses; the same seed gives the same three.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		struct FTestSpot { EGSQuarter Quarter; float X; float Y; };
+		const FTestSpot Layout[] = {
+			{ EGSQuarter::Diamonds, 9000.f, 9000.f }, { EGSQuarter::Diamonds, 5000.f, 11000.f }, { EGSQuarter::Diamonds, 11000.f, 4000.f },
+			{ EGSQuarter::Diamonds, 13000.f, 12000.f }, { EGSQuarter::Diamonds, 6000.f, 15000.f }, { EGSQuarter::Diamonds, 14000.f, 7000.f },
+			{ EGSQuarter::Hearts, 9000.f, -9000.f }, { EGSQuarter::Clubs, -9000.f, 9000.f }, { EGSQuarter::Spades, -9000.f, -9000.f },
+			{ EGSQuarter::Plaza, 0.f, 0.f } };
+		for (const FTestSpot& Entry : Layout)
+		{
+			AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector(Entry.X, Entry.Y, 0.f)));
+			Spot->Quarter = Entry.Quarter;
+			S->Spots.Add(Spot);
+		}
+		GameMode->RestartRunWithSeed(8501);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> First = BlackjackTableSpotsNow();
+		TArray<const AGSEventSpot*> MachineSpots;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+		{
+			MachineSpots.Add(Machine->GetSpot());
+		}
+		bool bAllDiamondsFree = First.Num() == 3;
+		FString Placed;
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World))
+		{
+			const AGSEventSpot* Spot = Table->GetSpot();
+			bAllDiamondsFree &= Spot && Spot->GetQuarter() == EGSQuarter::Diamonds && Table->GetQuarter() == EGSQuarter::Diamonds && !MachineSpots.Contains(Spot);
+			Placed += FString::Printf(TEXT("%s at (%.0f, %.0f) "), *Table->Describe(), Table->GetActorLocation().X, Table->GetActorLocation().Y);
+		}
+		const int32 DiamondMachines = MachineSpots.FilterByPredicate([](const AGSEventSpot* Spot) { return Spot && Spot->GetQuarter() == EGSQuarter::Diamonds; }).Num();
+		GameMode->RestartRunWithSeed(8502);
+		const TArray<const AGSEventSpot*> Other = BlackjackTableSpotsNow();
+		GameMode->RestartRunWithSeed(8501);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> Again = BlackjackTableSpotsNow();
+		AddInfo(FString::Printf(TEXT("Seed 8501: %s(%d machine(s) on Diamonds spots); seed 8502 %s; 8501 again the same: %s"), *Placed, DiamondMachines,
+			Other == First ? TEXT("the same") : TEXT("different"), Again == First ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Three tables, all on Diamonds spots no slot machine uses; the same seed gives the same three"),
+			bAllDiamondsFree && !First.Contains(nullptr) && DiamondMachines >= 1 && Again == First && AGSBlackjackTable::GetAll(World).Num() == 3);
+	});
+
+	// 2) A low-stake win gives one item (Rare or better) and raises that stake 20% at that table only; a push returns the
+	//    stake; a bust loses it.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		const TArray<AGSBlackjackTable*> Tables = AGSBlackjackTable::GetAll(GetPIEWorld());
+		if (!TestTrue(TEXT("Tables placed"), Tables.Num() == 3))
+		{
+			return;
+		}
+		AGSBlackjackTable* A = Tables[0];
+		AGSBlackjackTable* B = Tables[1];
+		PS->AddRunCash(100000, TEXT("Test"));
+
+		SetBlackjackTestDeck(TEXT("10 10 9 7")); // 19 against 17
+		int32 Cash = PS->GetRunCash();
+		const bool bDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackHand Win = A->GetDeal().Hands[0];
+		const int32 WinDelta = PS->GetRunCash() - Cash;
+		const bool bRareOrBetter = Win.Prizes.Num() == 1 && Win.Prizes[0].Item && Win.Prizes[0].Rarity >= EGSUpgradeRarity::Rare;
+		const int32 LowAfter = A->GetStakePrice(0);
+
+		SetBlackjackTestDeck(TEXT("10 10 8 8")); // 18 against 18
+		Cash = PS->GetRunCash();
+		const bool bPushDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackHand Push = A->GetDeal().Hands[0];
+		const int32 PushDelta = PS->GetRunCash() - Cash;
+
+		SetBlackjackTestDeck(TEXT("10 10 6 7 10")); // 16, a hit to 26
+		Cash = PS->GetRunCash();
+		const bool bBustDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Hit);
+		const FGSBlackjackHand Bust = A->GetDeal().Hands[0];
+		const int32 BustDelta = PS->GetRunCash() - Cash;
+
+		AddInfo(FString::Printf(TEXT("Win: %s, %d item(s) (%s %s), run cash %+d; A's low stake $150 -> $%d, A mid $%d, high $%d, B low $%d; push %s %+d; bust %s %+d (dealer drew %d)"),
+			*GSBlackjack::GetOutcomeName(Win.Outcome), Win.Prizes.Num(), Win.Prizes.Num() > 0 ? *UGSUpgradeData::GetRarityName(Win.Prizes[0].Rarity) : TEXT("-"),
+			Win.Prizes.Num() > 0 ? *GetNameSafe(Win.Prizes[0].Item) : TEXT("-"), WinDelta, LowAfter, A->GetStakePrice(1), A->GetStakePrice(2), B->GetStakePrice(0),
+			*GSBlackjack::GetOutcomeName(Push.Outcome), PushDelta, *GSBlackjack::GetOutcomeName(Bust.Outcome), BustDelta, A->GetDeal().DealerCards.Num() - 2));
+		TestTrue(TEXT("2) A low-stake win gives one item of Rare or better and raises that stake 20% at that table only; a push returns the stake; a bust loses it"),
+			bDealt && Win.Outcome == EGSBlackjackOutcome::Win && bRareOrBetter && WinDelta == -150 && LowAfter == 180 && A->GetStakePrice(1) == 400
+			&& A->GetStakePrice(2) == 1000 && B->GetStakePrice(0) == 150
+			&& bPushDealt && Push.Outcome == EGSBlackjackOutcome::Push && Push.Prizes.Num() == 0 && PushDelta == 0 && Push.CashBack == 180
+			&& bBustDealt && Bust.Outcome == EGSBlackjackOutcome::Bust && Bust.Prizes.Num() == 0 && BustDelta == -216);
+	});
+
+	// 3) A natural gives an item and twice the stake; a 21 on a split hand gives only the item.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBlackjackTable* B = BlackjackTestTable(1);
+		if (!TestNotNull(TEXT("Table 2"), B))
+		{
+			return;
+		}
+
+		SetBlackjackTestDeck(TEXT("A 10 K 7")); // A K against 10 7
+		int32 Cash = PS->GetRunCash();
+		const bool bNaturalDealt = B->StartDeal(PS, 0);
+		const FGSBlackjackDeal NaturalDeal = B->GetDeal();
+		const int32 NaturalDelta = PS->GetRunCash() - Cash;
+
+		SetBlackjackTestDeck(TEXT("A 10 A 7 K 9")); // split aces: A K = 21 and A 9 = 20, against 17
+		Cash = PS->GetRunCash();
+		const bool bSplitDealt = B->StartDeal(PS, 0) && B->MakeMove(PS, EGSBlackjackMove::Split);
+		const FGSBlackjackDeal SplitDeal = B->GetDeal();
+		const int32 SplitDelta = PS->GetRunCash() - Cash;
+		const FGSBlackjackHand* Hand21 = SplitDeal.Hands.Num() == 2 ? &SplitDeal.Hands[0] : nullptr;
+
+		AddInfo(FString::Printf(TEXT("Natural: %s (dealt at once: %s), %d item(s), $%d back, run cash %+d; split aces: %d hands, hand 1 %d = %s, %d item(s), $%d back; run cash %+d"),
+			NaturalDeal.Hands.Num() > 0 ? *GSBlackjack::GetOutcomeName(NaturalDeal.Hands[0].Outcome) : TEXT("-"), NaturalDeal.IsInProgress() ? TEXT("no") : TEXT("yes"),
+			NaturalDeal.GetTotalItems(), NaturalDeal.GetTotalCashBack(), NaturalDelta, SplitDeal.Hands.Num(), Hand21 ? GSBlackjack::GetTotal(Hand21->Cards) : 0,
+			Hand21 ? *GSBlackjack::GetOutcomeName(Hand21->Outcome) : TEXT("-"), Hand21 ? Hand21->Prizes.Num() : 0, Hand21 ? Hand21->CashBack : 0, SplitDelta));
+		TestTrue(TEXT("3) A natural gives an item and twice the stake back; a 21 on a split hand gives only the item"),
+			bNaturalDealt && !NaturalDeal.IsInProgress() && NaturalDeal.Hands.Num() == 1 && NaturalDeal.Hands[0].Outcome == EGSBlackjackOutcome::Natural
+			&& NaturalDeal.GetTotalItems() == 1 && NaturalDeal.Hands[0].CashBack == 300 && NaturalDelta == 150
+			&& bSplitDealt && !SplitDeal.IsInProgress() && Hand21 && GSBlackjack::GetTotal(Hand21->Cards) == 21 && Hand21->bFromSplit
+			&& Hand21->Outcome == EGSBlackjackOutcome::Win && Hand21->Prizes.Num() == 1 && Hand21->CashBack == 0 && SplitDelta == -360);
+	});
+
+	// 4) A split makes two hands paid for separately; each won hand gives its own item, a doubled win two.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBlackjackTable* C = BlackjackTestTable(2);
+		if (!TestNotNull(TEXT("Table 3"), C))
+		{
+			return;
+		}
+		const UGSItemComponent* Items = GetPlayerItems();
+		// 8 8 against 10 6: split; hand 1 gets 3 (11) and doubles to 21 with a 10; hand 2 gets 10 (18) and stands; the dealer
+		// draws a 10 to 26.
+		SetBlackjackTestDeck(TEXT("8 10 8 6 3 10 10 10"));
+		const int32 Cash = PS->GetRunCash();
+		const int32 GrantsBefore = Items->GetRunGrants();
+		const bool bSplit = C->StartDeal(PS, 0) && C->MakeMove(PS, EGSBlackjackMove::Split);
+		const int32 AfterSplit = PS->GetRunCash() - Cash;
+		const bool bCanDouble = C->CanMove(PS, EGSBlackjackMove::Double);
+		const bool bDoubled = C->MakeMove(PS, EGSBlackjackMove::Double);
+		const bool bStood = C->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackDeal& Deal = C->GetDeal();
+		const int32 Delta = PS->GetRunCash() - Cash;
+		const int32 Grants = Items->GetRunGrants() - GrantsBefore;
+		const bool bTwoHands = Deal.Hands.Num() == 2;
+		AddInfo(FString::Printf(TEXT("%s; run cash %+d after the split, %+d in all; hands' stakes $%d and $%d; items %d and %d; grants +%d"),
+			*C->DescribeDeal(), AfterSplit, Delta, bTwoHands ? Deal.Hands[0].Stake : 0, bTwoHands ? Deal.Hands[1].Stake : 0,
+			bTwoHands ? Deal.Hands[0].Prizes.Num() : 0, bTwoHands ? Deal.Hands[1].Prizes.Num() : 0, Grants));
+		TestTrue(TEXT("4) A split makes two hands paid for separately; each won hand gives its own item and a doubled win gives two"),
+			bSplit && AfterSplit == -300 && bCanDouble && bDoubled && bStood && bTwoHands && !Deal.IsInProgress()
+			&& Deal.Hands[0].bDoubled && Deal.Hands[0].Stake == 300 && Deal.Hands[1].Stake == 150
+			&& Deal.Hands[0].Outcome == EGSBlackjackOutcome::Win && Deal.Hands[1].Outcome == EGSBlackjackOutcome::Win
+			&& Deal.Hands[0].Prizes.Num() == 2 && Deal.Hands[1].Prizes.Num() == 1 && Delta == -450 && Grants == 3);
+	});
+
+	// 5) The dealer stands on a soft 17; 2,000 simulated low-stake wins: the rarities within 3 points of 70 / 22 / 8.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBlackjackTable* A = BlackjackTestTable(0);
+		if (!TestNotNull(TEXT("Table 1"), A))
+		{
+			return;
+		}
+		SetBlackjackTestDeck(TEXT("10 A 9 6 4")); // 19 against A 6 (soft 17); a 4 waits if the dealer drew
+		const bool bDealt = A->StartDeal(PS, 0) && A->MakeMove(PS, EGSBlackjackMove::Stand);
+		const FGSBlackjackDeal& Deal = A->GetDeal();
+		bool bSoft = false;
+		const int32 DealerTotal = GSBlackjack::GetTotal(Deal.DealerCards, &bSoft);
+
+		const UGSSlotMachineSettings* SlotSettings = GetGameMode()->GetSlotMachineSettings();
+		FRandomStream Stream(8550);
+		int32 Counts[4] = { 0, 0, 0, 0 };
+		const int32 Wins = 2000;
+		for (int32 i = 0; i < Wins; ++i)
+		{
+			++Counts[static_cast<int32>(AGSBlackjackTable::RollPrizeRarity(Stream, SlotSettings, 0, 0.f, A->GetSettings()->RarityStepsUp))];
+		}
+		const float Rare = Counts[1] / float(Wins), Epic = Counts[2] / float(Wins), Legendary = Counts[3] / float(Wins);
+		AddInfo(FString::Printf(TEXT("Dealer %d cards, %s%d, player %s; 2,000 low-stake wins: Common %d, Rare %.1f%%, Epic %.1f%%, Legendary %.1f%%"),
+			Deal.DealerCards.Num(), bSoft ? TEXT("soft ") : TEXT(""), DealerTotal, Deal.Hands.Num() > 0 ? *GSBlackjack::GetOutcomeName(Deal.Hands[0].Outcome) : TEXT("-"),
+			Counts[0], Rare * 100.f, Epic * 100.f, Legendary * 100.f));
+		TestTrue(TEXT("5) The dealer stands on a soft 17; 2,000 simulated low-stake wins are within 3 points of Rare 70 / Epic 22 / Legendary 8"),
+			bDealt && Deal.DealerCards.Num() == 2 && bSoft && DealerTotal == 17 && Deal.Hands[0].Outcome == EGSBlackjackOutcome::Win
+			&& SlotSettings && Counts[0] == 0 && FMath::Abs(Rare - 0.70f) <= 0.03f && FMath::Abs(Epic - 0.22f) <= 0.03f && FMath::Abs(Legendary - 0.08f) <= 0.03f);
+		AGSBlackjackTable::SetNextDeckForTest({});
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// The bookie (Prompt 86): placement, the offers, taking a bet, winning and losing, the timer and the pause
+// ---------------------------------------------------------------------------
+
+namespace GSBookieTests
+{
+	struct FBookieState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+		TArray<FGSBookieOffer> FirstOffers;
+		FGSBookieOffer WinOffer;
+		int32 GrantsBeforeWin = 0;
+		float ItemTotalBeforeWin = 0.f;
+		int32 CashBeforeLose = 0;
+		int32 GrantsBeforeLose = 0;
+		float TimeLeftAtPause = 0.f;
+		double PauseRealStart = 0.0;
+		bool bTimerStoodStill = false;
+	};
+
+	AGSBookie* BookieTestBookie(int32 Index)
+	{
+		const TArray<AGSBookie*> Bookies = AGSBookie::GetAll(GetPIEWorld());
+		return Bookies.IsValidIndex(Index) ? Bookies[Index] : nullptr;
+	}
+
+	UGSBookieBetComponent* BookieTestBets()
+	{
+		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		return PS ? PS->GetBookieBetComponent() : nullptr;
+	}
+
+	/** Open Bookie (rolls his offers), give the easy offer ChallengeId and take it. */
+	bool TakeBookieTestBet(AGSBookie* Bookie, FName ChallengeId)
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		Bookie->EnsureOffers(PS);
+		Bookie->SetOfferChallengeForTest(0, GameMode->GetBookieSettings()->FindChallenge(ChallengeId));
+		return Bookie->TakeBet(PS, 0);
+	}
+
+	TArray<const AGSEventSpot*> BookieSpotsNow()
+	{
+		TArray<const AGSEventSpot*> Spots;
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(GetPIEWorld()))
+		{
+			Spots.Add(Bookie->GetSpot());
+		}
+		return Spots;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoBookieTest, "BanditBaller.Casino.Bookie", GSTests::TestFlags)
+bool FGSCasinoBookieTest::RunTest(const FString& Parameters)
+{
+	using namespace GSBookieTests;
+	TSharedRef<FBookieState> S = MakeShared<FBookieState>();
+	BeginPIE(this);
+
+	// 1) Two bookies in Clubs on spots no other event uses; the same seed gives the same two.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		struct FTestSpot { EGSQuarter Quarter; float X; float Y; };
+		const FTestSpot Layout[] = {
+			{ EGSQuarter::Clubs, -9000.f, 9000.f }, { EGSQuarter::Clubs, -5000.f, 11000.f }, { EGSQuarter::Clubs, -11000.f, 4000.f },
+			{ EGSQuarter::Clubs, -13000.f, 12000.f }, { EGSQuarter::Clubs, -6000.f, 15000.f },
+			{ EGSQuarter::Diamonds, 9000.f, 9000.f }, { EGSQuarter::Diamonds, 5000.f, 11000.f }, { EGSQuarter::Diamonds, 11000.f, 4000.f },
+			{ EGSQuarter::Diamonds, 13000.f, 12000.f }, { EGSQuarter::Hearts, 9000.f, -9000.f }, { EGSQuarter::Spades, -9000.f, -9000.f },
+			{ EGSQuarter::Plaza, 0.f, 0.f } };
+		for (const FTestSpot& Entry : Layout)
+		{
+			AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector(Entry.X, Entry.Y, 0.f)));
+			Spot->Quarter = Entry.Quarter;
+			S->Spots.Add(Spot);
+		}
+		GameMode->RestartRunWithSeed(8601);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> First = BookieSpotsNow();
+		TArray<const AGSEventSpot*> Used;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World))
+		{
+			Used.Add(Machine->GetSpot());
+		}
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World))
+		{
+			Used.Add(Table->GetSpot());
+		}
+		bool bClubsFree = First.Num() == 2;
+		FString Placed;
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(World))
+		{
+			bClubsFree &= Bookie->GetSpot() && Bookie->GetSpot()->GetQuarter() == EGSQuarter::Clubs && !Used.Contains(Bookie->GetSpot());
+			Placed += FString::Printf(TEXT("%s at (%.0f, %.0f) "), *Bookie->Describe(), Bookie->GetActorLocation().X, Bookie->GetActorLocation().Y);
+		}
+		const int32 ClubsUsed = Used.FilterByPredicate([](const AGSEventSpot* Spot) { return Spot && Spot->GetQuarter() == EGSQuarter::Clubs; }).Num();
+		GameMode->RestartRunWithSeed(8602);
+		const TArray<const AGSEventSpot*> Other = BookieSpotsNow();
+		GameMode->RestartRunWithSeed(8601);
+		GameMode->SetRoundTimerPaused(true);
+		const TArray<const AGSEventSpot*> Again = BookieSpotsNow();
+		AddInfo(FString::Printf(TEXT("Seed 8601: %s(%d other event(s) on Clubs spots); seed 8602 %s; 8601 again the same: %s"), *Placed, ClubsUsed,
+			Other == First ? TEXT("the same") : TEXT("different"), Again == First ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Two bookies, on Clubs spots no other event uses; the same seed gives the same two"),
+			bClubsFree && ClubsUsed >= 1 && !First.Contains(nullptr) && Again == First && AGSBookie::GetAll(World).Num() == 2);
+	});
+
+	// 2) The three offers: a Rare, an Epic and a Legendary with three different challenges, the same when reopened.
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBookie* A = BookieTestBookie(0);
+		if (!TestNotNull(TEXT("Bookie 1"), A))
+		{
+			return;
+		}
+		PS->AddRunCash(100000, TEXT("Test"));
+		GetPlayer()->SetActorLocation(A->GetActorLocation() + A->GetActorForwardVector() * 200.f + FVector(0.f, 0.f, 100.f));
+		const bool bOpened = GameMode->OpenBookie(PS, A);
+		const bool bPaused = GetPIEWorld()->IsPaused();
+		S->FirstOffers = A->GetOffers();
+		GameMode->CloseBookie(PS);
+		const bool bReopened = GameMode->OpenBookie(PS, A);
+		const TArray<FGSBookieOffer> Again = A->GetOffers();
+		GameMode->CloseBookie(PS);
+		TSet<int32> Challenges;
+		FString Shown;
+		bool bRarities = S->FirstOffers.Num() == 3;
+		const EGSUpgradeRarity Wanted[] = { EGSUpgradeRarity::Rare, EGSUpgradeRarity::Epic, EGSUpgradeRarity::Legendary };
+		for (int32 i = 0; i < S->FirstOffers.Num() && i < 3; ++i)
+		{
+			const FGSBookieOffer& Offer = S->FirstOffers[i];
+			Challenges.Add(Offer.Challenge);
+			bRarities &= Offer.Item && Offer.Rarity == Wanted[i];
+			Shown += FString::Printf(TEXT("%s%s %s (%s)"), i > 0 ? TEXT("; ") : TEXT(""), *UGSUpgradeData::GetRarityName(Offer.Rarity), *GetNameSafe(Offer.Item),
+				*A->DescribeOffer(i).ToString());
+		}
+		AddInfo(FString::Printf(TEXT("Offers: %s; paused while open: %s; reopened the same: %s"), *Shown, bPaused ? TEXT("yes") : TEXT("no"),
+			Again == S->FirstOffers ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("2) The three offers are a Rare, an Epic and a Legendary with three different challenges, and stay the same when reopened"),
+			bOpened && bReopened && bPaused && bRarities && Challenges.Num() == 3 && !Challenges.Contains(INDEX_NONE) && Again == S->FirstOffers
+			&& !GetPIEWorld()->IsPaused());
+	});
+
+	// 3) Taking a bet pays the stake, raises that bet 20% at that bookie only; no second bet at either bookie.
+	Step([this]()
+	{
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AGSBookie* A = BookieTestBookie(0);
+		AGSBookie* B = BookieTestBookie(1);
+		if (!TestTrue(TEXT("Two bookies"), A && B))
+		{
+			return;
+		}
+		B->EnsureOffers(PS);
+		const int32 Cash = PS->GetRunCash();
+		const bool bTaken = A->TakeBet(PS, 0);
+		const int32 Delta = PS->GetRunCash() - Cash;
+		const bool bSecondA = A->TakeBet(PS, 1);
+		const bool bSecondB = B->TakeBet(PS, 0);
+		const bool bRunning = BookieTestBets()->IsBetRunning();
+		AddInfo(FString::Printf(TEXT("Taken: %s, run cash %+d; bookie 1's bets $%d / $%d / $%d, bookie 2's easy $%d; a second bet at bookie 1 %s, at bookie 2 %s"),
+			bTaken ? TEXT("yes") : TEXT("no"), Delta, A->GetTierPrice(0), A->GetTierPrice(1), A->GetTierPrice(2), B->GetTierPrice(0),
+			bSecondA ? TEXT("taken") : TEXT("refused"), bSecondB ? TEXT("taken") : TEXT("refused")));
+		TestTrue(TEXT("3) Taking a bet pays the stake and raises that bet's price 20% at that bookie only; no second bet at either bookie"),
+			bTaken && bRunning && Delta == -150 && A->GetTierPrice(0) == 180 && A->GetTierPrice(1) == 400 && A->GetTierPrice(2) == 1000
+			&& B->GetTierPrice(0) == 150 && !bSecondA && !bSecondB && PS->GetRunCash() == Cash - 150);
+		BookieTestBets()->EndBet(false, TEXT("test")); // clear it for the next checks
+	});
+
+	// 4) A met challenge gives exactly the item shown; a failed one gives nothing and keeps the stake.
+	Step([this, S]()
+	{
+		AGSBookie* B = BookieTestBookie(1);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSItemComponent* Items = GetPlayerItems();
+		const bool bTaken = B && TakeBookieTestBet(B, TEXT("Untouchable")); // 20 s with no damage: met by waiting (round held, no enemies)
+		S->WinOffer = BookieTestBets()->GetOffer();
+		S->GrantsBeforeWin = Items->GetRunGrants();
+		S->ItemTotalBeforeWin = S->WinOffer.Item ? Items->GetItemTotal(S->WinOffer.Item) : 0.f;
+		TestTrue(TEXT("The Untouchable bet is taken"), bTaken && BookieTestBets()->IsBetRunning());
+		SpeedUpWorld(4.f);
+	});
+	WaitUntil(this, TEXT("the Untouchable bet to end"), []() { return !BookieTestBets()->IsBetRunning(); }, 15.0);
+	Step([this, S]()
+	{
+		RestoreWorldSpeed();
+		const FGSBookieBetResult Won = BookieTestBets()->GetLastResult();
+		UGSItemComponent* Items = GetPlayerItems();
+		const float ItemTotalAfter = S->WinOffer.Item ? Items->GetItemTotal(S->WinOffer.Item) : 0.f;
+		const int32 GrantsAfterWin = Items->GetRunGrants();
+		AddInfo(FString::Printf(TEXT("Won: %s (%s), %s %s shown, grants %d -> %d, its total %.2f -> %.2f"), Won.bWon ? TEXT("yes") : TEXT("no"), *Won.Reason,
+			*UGSUpgradeData::GetRarityName(S->WinOffer.Rarity), *GetNameSafe(S->WinOffer.Item), S->GrantsBeforeWin, GrantsAfterWin, S->ItemTotalBeforeWin, ItemTotalAfter));
+		const bool bWinOk = Won.bWon && Won.Offer == S->WinOffer && Won.ItemValue > 0.f && GrantsAfterWin == S->GrantsBeforeWin + 1
+			&& FMath::IsNearlyEqual(ItemTotalAfter - S->ItemTotalBeforeWin, Won.ItemValue, 0.001f);
+
+		// Lose: Hands off, then the gun fires once.
+		AGSBookie* A = BookieTestBookie(0);
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		S->CashBeforeLose = PS->GetRunCash();
+		S->GrantsBeforeLose = Items->GetRunGrants();
+		const int32 Price = A ? A->GetTierPrice(0) : 0;
+		const bool bTaken = A && TakeBookieTestBet(A, TEXT("HandsOff"));
+		S->CashBeforeLose -= bTaken ? Price : 0; // the stake paid
+		TestTrue(TEXT("4a) The won bet gave exactly the item shown at its rarity"), bWinOk);
+		TestTrue(TEXT("The Hands off bet is taken"), bTaken);
+		TapInput(GSGameplayTags::Ability_Fire);
+	});
+	WaitUntil(this, TEXT("the shot to lose the Hands off bet"), []() { return !BookieTestBets()->IsBetRunning(); }, 5.0);
+	Step([this, S]()
+	{
+		const FGSBookieBetResult Lost = BookieTestBets()->GetLastResult();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		AddInfo(FString::Printf(TEXT("Lost: %s (%s); run cash $%d (expected $%d), grants %d -> %d"), Lost.bWon ? TEXT("no") : TEXT("yes"), *Lost.Reason,
+			PS->GetRunCash(), S->CashBeforeLose, S->GrantsBeforeLose, GetPlayerItems()->GetRunGrants()));
+		TestTrue(TEXT("4) A met challenge gives exactly the item shown; a failed one gives nothing and the stake is not returned"),
+			!Lost.bWon && Lost.Reason == TEXT("fired the gun") && Lost.ItemValue == 0.f && Lost.CashWon == 0 && PS->GetRunCash() == S->CashBeforeLose
+			&& GetPlayerItems()->GetRunGrants() == S->GrantsBeforeLose);
+	});
+
+	// 5) The timer doesn't run while the game is paused.
+	Step([this, S]()
+	{
+		AGSBookie* B = BookieTestBookie(1);
+		const bool bTaken = B && TakeBookieTestBet(B, TEXT("Speed"));
+		TestTrue(TEXT("The Speed bet is taken"), bTaken);
+		UGameplayStatics::SetGamePaused(GetPIEWorld(), true);
+		S->TimeLeftAtPause = BookieTestBets()->GetTimeLeft();
+		S->PauseRealStart = FPlatformTime::Seconds();
+	});
+	WaitRealSeconds(this, 0.5);
+	Step([this, S]()
+	{
+		const float PausedLeft = BookieTestBets()->GetTimeLeft();
+		const bool bStillPaused = GetPIEWorld()->IsPaused();
+		UGameplayStatics::SetGamePaused(GetPIEWorld(), false);
+		S->bTimerStoodStill = FMath::IsNearlyEqual(PausedLeft, S->TimeLeftAtPause, 0.0001f);
+		AddInfo(FString::Printf(TEXT("Time left %.3f s at the pause, %.3f s after %.2f real seconds paused"), S->TimeLeftAtPause, PausedLeft, FPlatformTime::Seconds() - S->PauseRealStart));
+		TestTrue(TEXT("Paused 0.5 s"), bStillPaused);
+	});
+	WaitUntil(this, TEXT("the bet's timer to run again"), [S]() { return BookieTestBets()->GetTimeLeft() < S->TimeLeftAtPause - 0.2f; }, 5.0);
+	Step([this, S]()
+	{
+		const float After = BookieTestBets()->GetTimeLeft();
+		AddInfo(FString::Printf(TEXT("Unpaused: %.3f s left"), After));
+		TestTrue(TEXT("5) The bet's timer doesn't run while the game is paused (and runs again after)"),
+			S->bTimerStoodStill && BookieTestBets()->IsBetRunning() && S->TimeLeftAtPause > 29.f && After < S->TimeLeftAtPause);
+		BookieTestBets()->EndBet(false, TEXT("test"));
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// The poker hand (Prompt 87): the deal, picking up by Use only, the swap, the hands and prizes, the hand-in
+// ---------------------------------------------------------------------------
+
+namespace GSPokerTests
+{
+	struct FPokerState
+	{
+		TArray<TWeakObjectPtr<AGSEventSpot>> Spots;
+		TWeakObjectPtr<AGSPokerCard> WalkCard;
+		uint8 WalkCardValue = 0;
+		FVector WalkCardLocation = FVector::ZeroVector;
+	};
+
+	UGSPokerHandComponent* PokerTestHand()
+	{
+		const AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		return PS ? PS->GetPokerHandComponent() : nullptr;
+	}
+
+	TArray<uint8> PokerTestCards(const TCHAR* Text)
+	{
+		TArray<uint8> Cards;
+		GSBlackjack::ParseCards(Text, Cards);
+		return Cards;
+	}
+
+	/** Put the player Offset in front of Actor (its facing: toward the plaza), at standing height. */
+	void PutPlayerBeside(const AActor* Actor, float Offset = 60.f)
+	{
+		GetPlayer()->SetActorLocation(Actor->GetActorLocation() + Actor->GetActorForwardVector() * Offset + FVector(0.f, 0.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		GetPlayer()->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+	}
+
+	/** The cards on the map and where, in their fixed order. */
+	FString DescribePokerDeal(TArray<uint8>* OutValues = nullptr, TArray<const AGSEventSpot*>* OutSpots = nullptr)
+	{
+		FString Text;
+		for (const AGSPokerCard* Card : AGSPokerCard::GetAll(GetPIEWorld()))
+		{
+			Text += Card->Describe() + TEXT(" ");
+			if (OutValues) { OutValues->Add(Card->GetCard()); }
+			if (OutSpots) { OutSpots->Add(Card->GetSpot()); }
+		}
+		return Text;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoPokerHandTest, "BanditBaller.Casino.PokerHand", GSTests::TestFlags)
+bool FGSCasinoPokerHandTest::RunTest(const FString& Parameters)
+{
+	using namespace GSPokerTests;
+	TSharedRef<FPokerState> S = MakeShared<FPokerState>();
+	BeginPIE(this);
+
+	// 1) Eight different cards, two per quarter, and two hand-in places in Hearts; the same seed gives the same.
+	Step([this, S]()
+	{
+		UWorld* World = GetPIEWorld();
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		// Eight spots in each suit quarter (spread over a 4 x 2 grid of 30 m cells) and one in the plaza.
+		const struct { EGSQuarter Quarter; float SX; float SY; } Quarters[] = {
+			{ EGSQuarter::Diamonds, 1.f, 1.f }, { EGSQuarter::Hearts, 1.f, -1.f }, { EGSQuarter::Clubs, -1.f, 1.f }, { EGSQuarter::Spades, -1.f, -1.f } };
+		for (const auto& Q : Quarters)
+		{
+			for (int32 i = 0; i < 8; ++i)
+			{
+				const FVector Location((3000.f + 3000.f * (i % 4)) * Q.SX, (3000.f + 4000.f * (i / 4)) * Q.SY, 0.f);
+				AGSEventSpot* Spot = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(Location));
+				Spot->Quarter = Q.Quarter;
+				S->Spots.Add(Spot);
+			}
+		}
+		AGSEventSpot* Plaza = World->SpawnActor<AGSEventSpot>(AGSEventSpot::StaticClass(), FTransform(FVector::ZeroVector));
+		Plaza->Quarter = EGSQuarter::Plaza;
+		S->Spots.Add(Plaza);
+
+		GameMode->RestartRunWithSeed(8701);
+		GameMode->SetRoundTimerPaused(true);
+		TArray<uint8> Values;
+		TArray<const AGSEventSpot*> CardSpots;
+		const FString First = DescribePokerDeal(&Values, &CardSpots);
+		TArray<const AGSEventSpot*> Used;
+		for (const AGSSlotMachine* Machine : AGSSlotMachine::GetAll(World)) { Used.Add(Machine->GetSpot()); }
+		for (const AGSBlackjackTable* Table : AGSBlackjackTable::GetAll(World)) { Used.Add(Table->GetSpot()); }
+		for (const AGSBookie* Bookie : AGSBookie::GetAll(World)) { Used.Add(Bookie->GetSpot()); }
+		TArray<const AGSEventSpot*> HandInSpots;
+		bool bHandInsOk = AGSPokerHandIn::GetAll(World).Num() == 2;
+		for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World))
+		{
+			bHandInsOk &= Place->GetSpot() && Place->GetSpot()->GetQuarter() == EGSQuarter::Hearts && !Used.Contains(Place->GetSpot());
+			HandInSpots.Add(Place->GetSpot());
+		}
+		TMap<EGSQuarter, int32> PerQuarter;
+		bool bCardsFree = true;
+		for (const AGSEventSpot* Spot : CardSpots)
+		{
+			PerQuarter.FindOrAdd(Spot ? Spot->GetQuarter() : EGSQuarter::Plaza)++;
+			bCardsFree &= Spot && !Used.Contains(Spot) && !HandInSpots.Contains(Spot);
+		}
+		const bool bDistinct = TSet<uint8>(Values).Num() == Values.Num();
+		GameMode->RestartRunWithSeed(8702);
+		const FString Other = DescribePokerDeal();
+		GameMode->RestartRunWithSeed(8701);
+		GameMode->SetRoundTimerPaused(true);
+		const FString Again = DescribePokerDeal();
+		TArray<const AGSEventSpot*> HandInSpotsAgain;
+		for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World)) { HandInSpotsAgain.Add(Place->GetSpot()); }
+		AddInfo(FString::Printf(TEXT("Seed 8701: %s; per quarter D %d, H %d, C %d, S %d; hand-ins in Hearts on free spots: %s; seed 8702 %s; 8701 again the same: %s"),
+			*First, PerQuarter.FindRef(EGSQuarter::Diamonds), PerQuarter.FindRef(EGSQuarter::Hearts), PerQuarter.FindRef(EGSQuarter::Clubs),
+			PerQuarter.FindRef(EGSQuarter::Spades), bHandInsOk ? TEXT("yes") : TEXT("no"), Other == First ? TEXT("the same") : TEXT("different"),
+			Again == First && HandInSpotsAgain == HandInSpots ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) Eight different cards, two per quarter, on free spots, and two hand-in places in Hearts; the same seed gives the same"),
+			Values.Num() == 8 && bDistinct && bCardsFree && PerQuarter.FindRef(EGSQuarter::Diamonds) == 2 && PerQuarter.FindRef(EGSQuarter::Hearts) == 2
+			&& PerQuarter.FindRef(EGSQuarter::Clubs) == 2 && PerQuarter.FindRef(EGSQuarter::Spades) == 2 && bHandInsOk && Again == First
+			&& HandInSpotsAgain == HandInSpots);
+	});
+
+	// 2) Walking over a card doesn't pick it up; Use does.
+	Step([S]()
+	{
+		const TArray<AGSPokerCard*> Cards = AGSPokerCard::GetAll(GetPIEWorld());
+		if (Cards.Num() > 0)
+		{
+			S->WalkCard = Cards[0];
+			S->WalkCardValue = Cards[0]->GetCard();
+			S->WalkCardLocation = Cards[0]->GetActorLocation();
+			GetPlayer()->SetActorLocation(S->WalkCardLocation + FVector(0.f, 0.f, 95.f), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	});
+	WaitRealSeconds(this, 0.4);
+	Step([this, S]()
+	{
+		const bool bStillThere = S->WalkCard.IsValid() && PokerTestHand()->GetCards().IsEmpty();
+		const bool bUsed = GetPC()->TryUse();
+		const UGSPokerHandComponent* Hand = PokerTestHand();
+		AddInfo(FString::Printf(TEXT("Standing on %s for 0.4 s: %s; Use: %s, hand %d card(s), the card %s"), *GSPoker::GetCardLongName(S->WalkCardValue),
+			bStillThere ? TEXT("not picked up") : TEXT("picked up"), bUsed ? TEXT("yes") : TEXT("no"), Hand->GetCards().Num(),
+			S->WalkCard.IsValid() && !S->WalkCard->IsActorBeingDestroyed() ? TEXT("still there") : TEXT("gone")));
+		TestTrue(TEXT("2) Walking over a card doesn't pick it up, and Use does"),
+			bStillThere && bUsed && Hand->GetCards().Num() == 1 && Hand->GetCards()[0] == S->WalkCardValue
+			&& (!S->WalkCard.IsValid() || S->WalkCard->IsActorBeingDestroyed()));
+	});
+
+	// 3) With five held, Use on a sixth opens the swap screen; backing out changes nothing; a swap leaves the dropped card there.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSPokerHandComponent* Hand = PokerTestHand();
+		// Four more cards that aren't on the map.
+		TSet<uint8> OnMap;
+		for (const AGSPokerCard* Card : AGSPokerCard::GetAll(GetPIEWorld())) { OnMap.Add(Card->GetCard()); }
+		for (uint8 Card = 0; Card < 52 && Hand->GetCards().Num() < 5; ++Card)
+		{
+			if (!OnMap.Contains(Card) && !Hand->HasCard(Card))
+			{
+				Hand->AddCard(Card);
+			}
+		}
+		const TArray<uint8> Before = Hand->GetCards();
+		AGSPokerCard* Sixth = AGSPokerCard::GetAll(GetPIEWorld())[0];
+		const uint8 SixthValue = Sixth->GetCard();
+		const FVector SixthLocation = Sixth->GetActorLocation();
+		PutPlayerBeside(Sixth);
+		const bool bOpened = GetPC()->TryUse() && Hand->GetOpenScreen() == EGSPokerScreen::Swap && GetPIEWorld()->IsPaused();
+		GameMode->ClosePokerScreen(PS); // back out
+		const bool bBackOk = Hand->GetCards() == Before && Sixth->GetCard() == SixthValue && Hand->GetOpenScreen() == EGSPokerScreen::None
+			&& !GetPIEWorld()->IsPaused();
+		const bool bReopened = GetPC()->TryUse() && Hand->GetOpenScreen() == EGSPokerScreen::Swap;
+		const bool bSwapped = GameMode->SwapPokerCard(PS, 2);
+		AddInfo(FString::Printf(TEXT("Hand %s; Use on %s: swap screen %s; backed out unchanged: %s; dropped %s for it: hand[2] %s, the card on the ground %s, at the same place: %s"),
+			*FString::JoinBy(Before, TEXT(" "), [](uint8 C) { return GSBlackjack::GetCardName(C); }), *GSPoker::GetCardLongName(SixthValue),
+			bOpened ? TEXT("open (paused)") : TEXT("not open"), bBackOk ? TEXT("yes") : TEXT("no"), *GSBlackjack::GetCardName(Before[2]),
+			*GSBlackjack::GetCardName(Hand->GetCards()[2]), *GSBlackjack::GetCardName(Sixth->GetCard()),
+			Sixth->GetActorLocation().Equals(SixthLocation) ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("3) With five held, Use on a sixth swaps the chosen card onto the ground in its place, and backing out changes nothing"),
+			Before.Num() == 5 && bOpened && bBackOk && bReopened && bSwapped && Hand->GetCards()[2] == SixthValue && Sixth->GetCard() == Before[2]
+			&& Sixth->GetActorLocation().Equals(SixthLocation) && Hand->GetOpenScreen() == EGSPokerScreen::None && !GetPIEWorld()->IsPaused());
+	});
+
+	// 4) One sample hand of each rank (A-2-3-4-5 and 10-J-Q-K-A included) is named correctly and has the prize above.
+	Step([this]()
+	{
+		const UGSPokerSettings* Settings = GetGameMode()->GetPokerSettings();
+		struct FSample { const TCHAR* Cards; EGSPokerHand Hand; const TCHAR* Name; EGSUpgradeRarity Rarity; int32 Count; };
+		const FSample Samples[] = {
+			{ TEXT("2S 5H 9D JC KS"), EGSPokerHand::HighCard, TEXT("High card"), EGSUpgradeRarity::Common, 1 },
+			{ TEXT("2S 2H 9D JC KS"), EGSPokerHand::OnePair, TEXT("One pair"), EGSUpgradeRarity::Rare, 1 },
+			{ TEXT("2S 2H 9D 9C KS"), EGSPokerHand::TwoPair, TEXT("Two pair"), EGSUpgradeRarity::Epic, 1 },
+			{ TEXT("2S 2H 2D 9C KS"), EGSPokerHand::ThreeOfAKind, TEXT("Three of a kind"), EGSUpgradeRarity::Epic, 1 },
+			{ TEXT("5S 6H 7D 8C 9S"), EGSPokerHand::Straight, TEXT("Straight"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("AS 2H 3D 4C 5S"), EGSPokerHand::Straight, TEXT("Straight"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("10S JH QD KC AS"), EGSPokerHand::Straight, TEXT("Straight"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("2H 5H 9H JH KH"), EGSPokerHand::Flush, TEXT("Flush"), EGSUpgradeRarity::Legendary, 1 },
+			{ TEXT("2S 2H 9D 9C 9S"), EGSPokerHand::FullHouse, TEXT("Full house"), EGSUpgradeRarity::Legendary, 2 },
+			{ TEXT("9S 9H 9D 9C KS"), EGSPokerHand::FourOfAKind, TEXT("Four of a kind"), EGSUpgradeRarity::Legendary, 2 },
+			{ TEXT("5H 6H 7H 8H 9H"), EGSPokerHand::StraightFlush, TEXT("Straight flush"), EGSUpgradeRarity::Legendary, 2 },
+		};
+		bool bAll = Settings != nullptr;
+		FString Shown;
+		for (const FSample& Sample : Samples)
+		{
+			const EGSPokerHand Hand = GSPoker::EvaluateHand(PokerTestCards(Sample.Cards));
+			const FGSPokerPrize* Prize = Settings ? Settings->GetPrize(Hand) : nullptr;
+			const bool bOk = Hand == Sample.Hand && GSPoker::GetHandName(Hand) == Sample.Name && Prize && Prize->Rarity == Sample.Rarity && Prize->Count == Sample.Count;
+			bAll &= bOk;
+			Shown += FString::Printf(TEXT("%s%s = %s (%d %s)%s"), Shown.IsEmpty() ? TEXT("") : TEXT("; "), Sample.Cards, *GSPoker::GetHandName(Hand),
+				Prize ? Prize->Count : 0, Prize ? *UGSUpgradeData::GetRarityName(Prize->Rarity) : TEXT("-"), bOk ? TEXT("") : TEXT(" WRONG"));
+		}
+		// A 4-straight with a gap and A-K-Q-J-9 aren't straights.
+		bAll &= GSPoker::EvaluateHand(PokerTestCards(TEXT("AS KH QD JC 9S"))) == EGSPokerHand::HighCard
+			&& GSPoker::EvaluateHand(PokerTestCards(TEXT("QS KH AD 2C 3S"))) == EGSPokerHand::HighCard;
+		AddInfo(Shown);
+		TestTrue(TEXT("4) One sample hand of each rank, A-2-3-4-5 included, is named correctly and has the prize above"), bAll);
+	});
+
+	// 5) A hand-in gives the prize, empties the hand and deals eight new cards.
+	Step([this]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		AGSPlayerState* PS = GetPC()->GetPlayerState<AGSPlayerState>();
+		UGSPokerHandComponent* Hand = PokerTestHand();
+		Hand->SetCardsForTest(PokerTestCards(TEXT("2S 2H 9D 9C 9S"))); // a full house: two Legendaries
+		const TArray<AGSPokerCard*> OldCards = AGSPokerCard::GetAll(GetPIEWorld());
+		const int32 Grants = GetPlayerItems()->GetRunGrants();
+		AGSPokerHandIn* Place = AGSPokerHandIn::GetAll(GetPIEWorld())[0];
+		PutPlayerBeside(Place, 160.f);
+		const bool bOpened = GetPC()->TryUse() && Hand->GetOpenScreen() == EGSPokerScreen::HandIn;
+		FGSPokerHandInResult Result;
+		const bool bHandedIn = GameMode->HandInPokerHand(PS, Result);
+		GameMode->ClosePokerScreen(PS);
+		const TArray<AGSPokerCard*> NewCards = AGSPokerCard::GetAll(GetPIEWorld());
+		TSet<uint8> NewValues;
+		bool bAllNew = true;
+		for (const AGSPokerCard* Card : NewCards)
+		{
+			NewValues.Add(Card->GetCard());
+			bAllNew &= !OldCards.Contains(Card);
+		}
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		bool bLegendaries = Result.Rarities.Num() == 2;
+		for (const EGSUpgradeRarity Rarity : Result.Rarities) { bLegendaries &= Rarity == EGSUpgradeRarity::Legendary; }
+		AddInfo(FString::Printf(TEXT("Hand-in screen opened: %s; %s -> %d item(s): %s; grants %d -> %d; hand %d card(s); %d new card(s) on the map (%d different); stats %d hand(s), best %s"),
+			bOpened ? TEXT("yes") : TEXT("no"), *GSPoker::GetHandName(Result.Hand), Result.Items.Num(),
+			*FString::JoinBy(Result.Items, TEXT(", "), [](const TObjectPtr<const UGSUpgradeData>& I) { return GetNameSafe(I); }), Grants, GetPlayerItems()->GetRunGrants(),
+			Hand->GetCards().Num(), NewCards.Num(), NewValues.Num(), Stats ? Stats->GetPokerHands() : 0,
+			Stats ? *GSPoker::GetHandName(static_cast<EGSPokerHand>(Stats->GetBestPokerHand())) : TEXT("-")));
+		TestTrue(TEXT("5) A hand-in gives the prize, empties the hand and deals eight new cards"),
+			bOpened && bHandedIn && Result.Hand == EGSPokerHand::FullHouse && bLegendaries && Result.Items.Num() == 2
+			&& GetPlayerItems()->GetRunGrants() == Grants + 2 && Hand->GetCards().IsEmpty() && NewCards.Num() == 8 && NewValues.Num() == 8 && bAllNew
+			&& Stats && Stats->GetPokerHands() == 1 && Stats->GetBestPokerHand() == static_cast<int32>(EGSPokerHand::FullHouse));
+	});
+	EndPIE();
+	return true;
+}
+
+namespace GSRouletteTests
+{
+	struct FRouletteState
+	{
+		TWeakObjectPtr<AGSRouletteWheel> Wheel;
+		int32 Grants = 0;
+		int32 SpinsBefore = 0;
+		FString Info;
+		bool bAllNothing = true;
+	};
+
+	AGSPlayerState* RouletteTestPS()
+	{
+		return GetPC()->GetPlayerState<AGSPlayerState>();
+	}
+
+	/** Hold the player still with their feet on the wheel at Location (flying: no fall, no push), so the pocket under them is exact. */
+	void PutPlayerOnWheel(const FVector& Location)
+	{
+		ACharacter* Player = GetPlayer();
+		Player->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+		Player->GetCharacterMovement()->Velocity = FVector::ZeroVector;
+		Player->SetActorLocation(Location + FVector(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f), false, nullptr,
+			ETeleportType::TeleportPhysics);
+	}
+
+	/** Start a spin won by WinnerIndex with the player on StandAt; true if it started. */
+	bool StartRouletteTestSpin(FRouletteState& S, int32 WinnerIndex, const FVector& StandAt)
+	{
+		AGSRouletteWheel* Wheel = S.Wheel.Get();
+		if (!Wheel)
+		{
+			return false;
+		}
+		S.Grants = GetPlayerItems()->GetRunGrants();
+		S.SpinsBefore = Wheel->GetSpinsFinished();
+		PutPlayerOnWheel(StandAt);
+		return GetGameMode()->StartRouletteSpin(RouletteTestPS(), Wheel, WinnerIndex);
+	}
+
+	void WaitForRouletteStop(FAutomationTestBase* Test, TSharedRef<FRouletteState> S)
+	{
+		WaitUntil(Test, TEXT("the roulette spin to end"), [S]() { return !S->Wheel.IsValid() || S->Wheel->GetSpinsFinished() > S->SpinsBefore; }, 10.0);
+	}
+
+	FString DescribeRouletteResult(const AGSRouletteWheel& Wheel, const FGSRouletteResult& Result)
+	{
+		const UGSRouletteSettings* Settings = Wheel.GetSettings();
+		FString Items;
+		for (int32 i = 0; i < Result.Items.Num(); ++i)
+		{
+			Items += FString::Printf(TEXT("%s%s %s"), Items.IsEmpty() ? TEXT("") : TEXT(", "),
+				Result.Rarities.IsValidIndex(i) ? *UGSUpgradeData::GetRarityName(Result.Rarities[i]) : TEXT("?"), *GetNameSafe(Result.Items[i]));
+		}
+		return FString::Printf(TEXT("won by %s, stood on %s: %s%s"), *Settings->DescribePocket(Result.WinningPocket), *Settings->DescribePocket(Result.PlayerPocket),
+			Result.bJackpot ? TEXT("jackpot ") : Result.bColorWin ? TEXT("colour win ") : TEXT("nothing "), Items.IsEmpty() ? *FString::Printf(TEXT("(%s)"), *Result.Reason) : *Items);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSCasinoRouletteTest, "BanditBaller.Casino.Roulette", GSTests::TestFlags)
+bool FGSCasinoRouletteTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRouletteTests;
+	TSharedRef<FRouletteState> S = MakeShared<FRouletteState>();
+	BeginPIE(this);
+
+	// 1) A spin takes its price from run cash and raises it by 20%; a second spin can't start while one runs.
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		GameMode->SetRoundTimerPaused(true);
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		// A short spin (the test's own copy of the settings; the town has no wheel, so the test puts one at the player's feet).
+		const UGSRouletteSettings* Base = GameMode->GetRouletteSettings();
+		UGSRouletteSettings* Settings = Base ? DuplicateObject<UGSRouletteSettings>(Base, GetTransientPackage()) : NewObject<UGSRouletteSettings>(GetTransientPackage());
+		Settings->SpinDuration = 1.f;
+		Settings->FlashDuration = 0.2f;
+		GameMode->SetRouletteSettingsOverride(Settings);
+		const FVector Feet = GetPlayer()->GetActorLocation() - FVector(0.f, 0.f, GetPlayer()->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		S->Wheel = GameMode->PlaceRouletteWheelAt(FTransform(FRotator::ZeroRotator, Feet));
+		AGSRouletteWheel* Wheel = S->Wheel.Get();
+		AGSPlayerState* PS = RouletteTestPS();
+		PS->AddRunCash(20000, TEXT("Test"));
+		if (!TestNotNull(TEXT("a roulette wheel"), Wheel))
+		{
+			return;
+		}
+		const int32 CashBefore = PS->GetRunCash();
+		const int32 Price = Wheel->GetPrice();
+		const bool bStarted = StartRouletteTestSpin(*S, Settings->FindPocket(32), Wheel->GetPocketLocation(Settings->FindPocket(21))); // red wins, the player on 21 red
+		const int32 CashAfter = PS->GetRunCash();
+		const bool bSecond = GameMode->StartRouletteSpin(PS, Wheel);
+		const bool bInRange = Wheel->IsInUseRange(GetPlayer());
+		AddInfo(FString::Printf(TEXT("Run cash $%d -> $%d (price $%d), next price $%d; spinning %s; a second spin %s (cash $%d); usable while spinning %s"),
+			CashBefore, CashAfter, Price, Wheel->GetPrice(), Wheel->IsSpinning() ? TEXT("yes") : TEXT("no"), bSecond ? TEXT("started") : TEXT("refused"),
+			PS->GetRunCash(), bInRange ? TEXT("yes") : TEXT("no")));
+		TestTrue(TEXT("1) A spin takes its price from run cash and raises it by 20%; a second spin can't start while one runs"),
+			bStarted && Price == Settings->StartPrice && CashAfter == CashBefore - Price && Wheel->GetPrice() == Settings->GetRaisedPrice(Price)
+			&& Wheel->GetPrice() == FMath::RoundToInt(Price * 1.2f) && Wheel->IsSpinning() && !bSecond && PS->GetRunCash() == CashAfter && !bInRange);
+	});
+	WaitForRouletteStop(this, S);
+
+	// 2) On another pocket of the winning colour: three items, each Epic or better.
+	Step([this, S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		bool bEpic = Result.Rarities.Num() == 3;
+		for (const EGSUpgradeRarity Rarity : Result.Rarities) { bEpic &= Rarity >= EGSUpgradeRarity::Epic; }
+		AddInfo(FString::Printf(TEXT("%s; grants %d -> %d"), *DescribeRouletteResult(*Wheel, Result), S->Grants, GetPlayerItems()->GetRunGrants()));
+		TestTrue(TEXT("2) Standing on a pocket of the winning colour gives three items, each Epic or Legendary"),
+			Result.bColorWin && !Result.bJackpot && Result.Items.Num() == 3 && bEpic && Result.Cash == 0 && GetPlayerItems()->GetRunGrants() == S->Grants + 3);
+		// Next: black 17 wins, the player on it.
+		const UGSRouletteSettings* Settings = Wheel->GetSettings();
+		TestTrue(TEXT("the jackpot spin started"), StartRouletteTestSpin(*S, Settings->FindPocket(17), Wheel->GetPocketLocation(Settings->FindPocket(17), 0.8f)));
+	});
+	WaitForRouletteStop(this, S);
+
+	// 3) On the winning pocket: five Legendaries and no colour win.
+	Step([this, S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		bool bLegendary = Result.Rarities.Num() == 5;
+		for (const EGSUpgradeRarity Rarity : Result.Rarities) { bLegendary &= Rarity == EGSUpgradeRarity::Legendary; }
+		AddInfo(FString::Printf(TEXT("%s; grants %d -> %d"), *DescribeRouletteResult(*Wheel, Result), S->Grants, GetPlayerItems()->GetRunGrants()));
+		TestTrue(TEXT("3) Standing on the winning pocket gives five Legendaries and no colour win"),
+			Result.bJackpot && !Result.bColorWin && Result.Items.Num() == 5 && bLegendary && GetPlayerItems()->GetRunGrants() == S->Grants + 5);
+		// Next: red 32 wins, the player on black 15 (the other colour).
+		const UGSRouletteSettings* Settings = Wheel->GetSettings();
+		StartRouletteTestSpin(*S, Settings->FindPocket(32), Wheel->GetPocketLocation(Settings->FindPocket(15)));
+	});
+	WaitForRouletteStop(this, S);
+
+	// 4) On the other colour, on green when red wins, or off the wheel: nothing.
+	Step([S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		S->bAllNothing &= !Result.IsWin() && Result.Items.IsEmpty() && Result.PlayerPocket == Wheel->GetSettings()->FindPocket(15)
+			&& GetPlayerItems()->GetRunGrants() == S->Grants;
+		S->Info = TEXT("Black: ") + DescribeRouletteResult(*Wheel, Result);
+		// Red 19 wins, the player on green 0.
+		const UGSRouletteSettings* Settings = Wheel->GetSettings();
+		StartRouletteTestSpin(*S, Settings->FindPocket(19), Wheel->GetPocketLocation(Settings->FindPocket(0)));
+	});
+	WaitForRouletteStop(this, S);
+	Step([S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		S->bAllNothing &= !Result.IsWin() && Result.Items.IsEmpty() && Result.PlayerPocket == 0 && GetPlayerItems()->GetRunGrants() == S->Grants;
+		S->Info += TEXT("; green: ") + DescribeRouletteResult(*Wheel, Result);
+		// Red 32 wins, the player off the wheel (beyond the rim, then over a red pocket but 4 m up).
+		const FVector Rim = Wheel->GetPocketLocation(Wheel->GetSettings()->FindPocket(32), 1.f);
+		StartRouletteTestSpin(*S, Wheel->GetSettings()->FindPocket(32), Rim + (Rim - Wheel->GetActorLocation()).GetSafeNormal2D() * 300.f);
+	});
+	WaitForRouletteStop(this, S);
+	Step([this, S]()
+	{
+		const AGSRouletteWheel* Wheel = S->Wheel.Get();
+		if (!Wheel)
+		{
+			return;
+		}
+		const FGSRouletteResult& Result = Wheel->GetLastResult();
+		S->bAllNothing &= !Result.IsWin() && Result.Items.IsEmpty() && Result.PlayerPocket == INDEX_NONE && GetPlayerItems()->GetRunGrants() == S->Grants;
+		S->Info += TEXT("; off the wheel: ") + DescribeRouletteResult(*Wheel, Result);
+		// Too high over a pocket counts as off the wheel too (no spin needed: the pocket under the player).
+		const int32 Red = Wheel->GetSettings()->FindPocket(5);
+		PutPlayerOnWheel(Wheel->GetPocketLocation(Red) + FVector(0.f, 0.f, 400.f));
+		const int32 High = Wheel->GetPocketUnder(GetPlayer());
+		PutPlayerOnWheel(Wheel->GetPocketLocation(Red) + FVector(0.f, 0.f, 200.f));
+		const int32 Low = Wheel->GetPocketUnder(GetPlayer());
+		S->Info += FString::Printf(TEXT("; 4 m over 5 red: %s, 2 m over it: %s"), *Wheel->GetSettings()->DescribePocket(High), *Wheel->GetSettings()->DescribePocket(Low));
+		const UGSRunStats* Stats = GetGameState() ? GetGameState()->GetRunStats() : nullptr;
+		S->Info += FString::Printf(TEXT("; stats %d spins, $%d staked, %d items"), Stats ? Stats->GetRouletteSpins() : 0, Stats ? Stats->GetRouletteCashStaked() : 0,
+			Stats ? Stats->GetRouletteItemsWon() : 0);
+		AddInfo(S->Info);
+		TestTrue(TEXT("4) Standing on the other colour, on green when red wins, or off the wheel gives nothing"),
+			S->bAllNothing && High == INDEX_NONE && Low == Red);
+		GetPlayer()->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		GetGameMode()->SetRouletteSettingsOverride(nullptr);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 89: the run log and the automatic player
+// ---------------------------------------------------------------------------
+
+namespace GSRunLogTests
+{
+	struct FRunLogState
+	{
+		FString CleanPath;
+		FVector AutoStart = FVector::ZeroVector;
+		int32 TouchHitsBefore = 0;
+		float GunDamageBefore = 0.f;
+	};
+
+	FString ReadRunLog(const FString& Path)
+	{
+		FString Text;
+		FFileHelper::LoadFileToString(Text, *Path);
+		return Text;
+	}
+
+	FVector RunLogPlayerFeet()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		return Player ? Player->GetActorLocation() - FVector(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : FVector::ZeroVector;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSBalanceRunLogTest, "BanditBaller.Balance.RunLog", GSTests::TestFlags)
+bool FGSBalanceRunLogTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRunLogTests;
+	TSharedRef<FRunLogState> S = MakeShared<FRunLogState>();
+
+	// A clean run: a fresh run (seed 8901), round 1 left to start by itself, two kinds of hits taken, then death.
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		const IConsoleVariable* AutoPlayVar = IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Debug.AutoPlay"));
+		// Check 4 (part): the automatic player is off by default.
+		TestTrue(TEXT("gs.Debug.AutoPlay is 0 by default and no automatic player runs"), AutoPlayVar && AutoPlayVar->GetInt() == 0 && GetPC()->GetAutoPlay() == nullptr);
+		GetGameMode()->RestartRunWithSeed(8901); // a run with nothing the test did before
+	});
+	WaitUntil(this, TEXT("round 1's Combat"), []() { return GetGameState()->GetRoundPhase() == EGSRoundPhase::Combat; }, 10.0);
+	Step([S]()
+	{
+		// A hit from nowhere (the player's own GE: "other") and a light guard's touch, frozen beside the player.
+		ApplyDamage(GetPlayerASC(), 5.f);
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		S->TouchHitsBefore = Crowd->GetTouchHits();
+		Crowd->SetFrozenForTest(true);
+		Crowd->SpawnCrowdAt(GetPC(), { RunLogPlayerFeet() + FVector(60.f, 0.f, 0.f) }, 0);
+	});
+	WaitUntil(this, TEXT("two touch hits"), [S]() { return UGSCrowdSubsystem::Get(GetPIEWorld())->GetTouchHits() >= S->TouchHitsBefore + 2; }, 5.0);
+	Step([S]()
+	{
+		UGSCrowdSubsystem::Get(GetPIEWorld())->SetFrozenForTest(false);
+		S->CleanPath = GetGameMode()->GetRunLogPath();
+		ApplyDamage(GetPlayerASC(), 100000.f); // death ends the run: the log is written a frame later
+	});
+	WaitUntil(this, TEXT("the run log written for the death"), []() { return GetGameMode()->IsRunLogFinal(); }, 5.0);
+	Step([this, S]()
+	{
+		const UGSRunStats* Stats = GetGameState()->GetRunStats();
+		const FString Text = ReadRunLog(S->CleanPath);
+		// 1) Ending a run writes a file with the head, the summary and a row for each round started.
+		bool bRounds = Stats->GetRounds().Num() > 0;
+		for (const FGSRoundStats& Round : Stats->GetRounds())
+		{
+			bRounds &= Text.Contains(FString::Printf(TEXT("Round %d: "), Round.Round)) && Text.Contains(FString::Printf(TEXT("\n%5d | "), Round.Round));
+		}
+		TestTrue(*FString::Printf(TEXT("The death wrote %s with the head (seed, map), the summary, the end and a block and a table line for each of the %d round(s)"),
+			*S->CleanPath, Stats->GetRounds().Num()),
+			Text.StartsWith(TEXT("BanditBaller run log")) && Text.Contains(TEXT("Seed:         8901")) && Text.Contains(TEXT("L_Town_Graybox"))
+			&& Text.Contains(TEXT("SUMMARY")) && Text.Contains(TEXT("Ended:        died in round 1")) && Text.Contains(TEXT("THE END")) && bRounds);
+		// 2) Damage taken by source adds up to the round's total (two sources here).
+		const FGSRoundStats* Round1 = Stats->FindRound(1);
+		TestTrue(*FString::Printf(TEXT("Round 1's damage taken by source (%s) adds up to its total %.1f, from two sources"),
+			Round1 ? *Round1->DamageTakenBySource.Describe(true) : TEXT("no round 1"), Round1 ? Round1->DamageTaken : -1.f),
+			Round1 && Round1->DamageTaken > 5.f && FMath::IsNearlyEqual(Round1->DamageTakenBySource.GetTotal(), Round1->DamageTaken, 0.01f)
+			&& Round1->DamageTakenBySource.Get(TEXT("crowd touch")) > 0.f && Round1->DamageTakenBySource.Get(TEXT("other")) >= 5.f);
+		// 3, part 1: a clean run says "none", played by the player.
+		TestTrue(TEXT("The clean run's log: \"CHEATS USED: none\", played by the player"),
+			Text.Contains(TEXT("CHEATS USED: none")) && Text.Contains(TEXT("Played by:    the player") LINE_TERMINATOR));
+	});
+	EndPIE();
+	WaitUntil(this, TEXT("PIE ended"), []() { return GetPIEWorld() == nullptr; }, 15.0);
+
+	// A run with god mode and the automatic player.
+	BeginPIE(this);
+	Step([S]()
+	{
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Debug.AutoPlay"))->Set(1, ECVF_SetByConsole);
+		GetGameMode()->RestartRunWithSeed(8902); // the whole run is the automatic player's
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		S->AutoStart = GetPlayer()->GetActorLocation();
+		S->GunDamageBefore = GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::Gun);
+		// Something to shoot at, near enough to see: three light guards 12 m out.
+		UGSCrowdSubsystem::Get(GetPIEWorld())->SpawnCrowdAt(GetPC(), { RunLogPlayerFeet() + FVector(1200.f, 0.f, 0.f), RunLogPlayerFeet() + FVector(0.f, 1200.f, 0.f),
+			RunLogPlayerFeet() + FVector(-1200.f, 0.f, 0.f) }, 0);
+	});
+	WaitUntil(this, TEXT("the automatic player moved 3 m and its gun hit something"), [S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		// At least 3 s of the run (so "played by" is judged over some play, not its first frames).
+		return Player && FVector::Dist2D(Player->GetActorLocation(), S->AutoStart) > 300.f
+			&& GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::Gun) > S->GunDamageBefore
+			&& GetGameState()->GetRunStats()->GetRunTime() > 3.f;
+	}, 15.0);
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const FGSAutoPlay* AutoPlay = GetPC()->GetAutoPlay();
+		GameMode->WriteRunLog(TEXT("test check"), false);
+		const FString Text = ReadRunLog(GameMode->GetRunLogPath());
+		// 3, part 2: god mode marks the log as cheated.
+		TestTrue(TEXT("God mode: \"CHEATS USED: gs.God\""), Text.Contains(TEXT("CHEATS USED: gs.God")));
+		// 4) With it on, the character moves and fires, and the log names the automatic player (not as a cheat).
+		TestTrue(*FString::Printf(TEXT("The automatic player moved %.1f m and fired (%d frames, gun damage %.0f); its log names it"),
+			FVector::Dist2D(GetPlayer()->GetActorLocation(), S->AutoStart) / 100.f, AutoPlay ? AutoPlay->GetShotFrames() : -1,
+			GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::Gun)),
+			AutoPlay && AutoPlay->GetShotFrames() > 0 && Text.Contains(TEXT("Played by:    the automatic player (gs.Debug.AutoPlay)"))
+			&& !Text.Contains(TEXT("gs.Debug.AutoPlay,")) && !Text.Contains(TEXT("gs.Debug.AutoPickUpgrades")));
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Debug.AutoPlay"))->Set(0, ECVF_SetByConsole);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+	});
+	EndPIE();
+	return true;
+}
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

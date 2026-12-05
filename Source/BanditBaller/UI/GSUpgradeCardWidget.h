@@ -32,6 +32,12 @@ public:
 	 */
 	void SetChoice(const UGSUpgradeData* InUpgrade, EGSUpgradeRarity InRarity, float PickValue, int32 OwnedPicks, float OwnedTotal, int32 Index);
 
+	/** Prompt 73: the Banish button: enabled when the card may be banished now (greyed out otherwise). */
+	void SetBanishAllowed(bool bAllowed);
+
+	/** True while the Banish button is enabled (tests). */
+	bool IsBanishAllowed() const;
+
 	/** Gamepad selection highlight. */
 	void SetSelected(bool bSelected);
 
@@ -42,6 +48,9 @@ public:
 
 	/** Set by the choice screen. */
 	FGSOnUpgradeCardClicked OnCardClicked;
+
+	/** Prompt 73: the card's Banish button was clicked (set by the choice screen). */
+	FGSOnUpgradeCardClicked OnBanishClicked;
 
 	// --- Shown state (tests) ---
 	const UGSUpgradeData* GetUpgrade() const { return Upgrade.Get(); }
@@ -89,6 +98,10 @@ protected:
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> NowText;
 
+	/** Prompt 73: "BANISH", under the card (outside CardButton, so it never picks the card). */
+	UPROPERTY(meta = (BindWidgetOptional))
+	TObjectPtr<UButton> BanishButton;
+
 	/** "[1]" */
 	UPROPERTY(meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> KeyHintText;
@@ -108,6 +121,9 @@ protected:
 private:
 	UFUNCTION()
 	void HandleButtonClicked();
+
+	UFUNCTION()
+	void HandleBanishButtonClicked();
 
 	TWeakObjectPtr<const UGSUpgradeData> Upgrade;
 	EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common;

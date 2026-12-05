@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSDynamiteComponent.h"
+#include "GSFrameProfile.h"
 #include "GSEffects.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -70,7 +71,9 @@ float UGSDynamiteComponent::GetDamageMultiplier() const
 float UGSDynamiteComponent::GetBlastRadius() const
 {
 	const UGSDynamiteSettings* Settings = GetSettings();
-	return Settings ? Settings->GetBlastRadius(GetPower()) : 0.f;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: x the player's Size.
+	return Settings ? Settings->GetBlastRadius(GetPower()) * GSCombat::GetSize(Character ? Character->GetAbilitySystemComponent() : nullptr) : 0.f;
 }
 
 float UGSDynamiteComponent::GetBlastDamage() const
@@ -84,7 +87,10 @@ float UGSDynamiteComponent::GetBlastDamage() const
 double UGSDynamiteComponent::GetThrowInterval() const
 {
 	const UGSDynamiteSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->ThrowInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSDynamiteComponent::GetThrowOrigin() const
@@ -113,61 +119,60 @@ bool UGSDynamiteComponent::CanThrow() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool UGSDynamiteComponent::IsLivingEnemy(const AGSEnemyCharacter* Enemy) const
-{
-	const UGSHealthComponent* Health = IsValid(Enemy) ? Enemy->GetHealthComponent() : nullptr;
-	return Health && !Health->IsDead();
-}
-
-bool UGSDynamiteComponent::IsInRange(const AGSEnemyCharacter* Enemy) const
+bool UGSDynamiteComponent::HasAnyInRange() const
 {
 	const UGSDynamiteSettings* Settings = GetSettings();
 	const AGSCharacter* Character = GetCharacter();
-	return Settings && Character && IsLivingEnemy(Enemy)
-		&& FVector::DistSquared(Enemy->GetActorLocation(), Character->GetActorLocation()) <= FMath::Square(Settings->Range);
+	if (!Settings || !Character)
+	{
+		return false;
+	}
+	TArray<TPair<float, FGSTarget>> InRange;
+	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, InRange);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(InRange); // Prompt 66f (on for Dynamite: its blast reaches a Drone)
+	}
+	return InRange.Num() > 0;
 }
 
-int32 UGSDynamiteComponent::CountNeighbours(const AGSEnemyCharacter* Enemy) const
+int32 UGSDynamiteComponent::CountNeighboursOf(const FGSTarget& Target) const
 {
-	if (!IsLivingEnemy(Enemy))
+	FVector Center;
+	if (!GSTargets::IsAlive(GetWorld(), Target) || !GSTargets::GetCenter(GetWorld(), Target, Center))
 	{
 		return 0;
 	}
-	const float RadiusSq = FMath::Square(GetBlastRadius());
-	int32 Count = 0;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		if (*It != Enemy && IsLivingEnemy(*It) && FVector::DistSquared(It->GetActorLocation(), Enemy->GetActorLocation()) <= RadiusSq)
-		{
-			++Count;
-		}
-	}
-	return Count;
+	// Enemies and light cops (Prompt 61g) within the blast radius, not counting the target itself.
+	TArray<FGSTarget> Near;
+	GSTargets::GatherInSphere(GetWorld(), Center, GetBlastRadius(), Near);
+	return FMath::Max(Near.Num() - (Near.Contains(Target) ? 1 : 0), 0);
 }
 
-AGSEnemyCharacter* UGSDynamiteComponent::FindTarget() const
+FGSTarget UGSDynamiteComponent::FindAnyTarget() const
 {
 	const AGSCharacter* Character = GetCharacter();
-	if (!Character || !GetSettings())
+	const UGSDynamiteSettings* Settings = GetSettings();
+	if (!Character || !Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
-	AGSEnemyCharacter* Best = nullptr;
-	int32 BestCount = -1;
-	float BestDistanceSq = 0.f;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
+	// The one with the most neighbours; the nearest on a tie (candidates come nearest first).
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
 	{
-		if (!IsInRange(*It))
+		GSTargets::RemoveFlying(Candidates);
+	}
+	FGSTarget Best;
+	int32 BestCount = -1;
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
+	{
+		const int32 Count = CountNeighboursOf(Candidate.Value);
+		if (Count > BestCount)
 		{
-			continue;
-		}
-		const int32 Count = CountNeighbours(*It);
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), Character->GetActorLocation());
-		if (Count > BestCount || (Count == BestCount && DistanceSq < BestDistanceSq))
-		{
-			Best = *It;
+			Best = Candidate.Value;
 			BestCount = Count;
-			BestDistanceSq = DistanceSq;
 		}
 	}
 	return Best;
@@ -176,6 +181,7 @@ AGSEnemyCharacter* UGSDynamiteComponent::FindTarget() const
 void UGSDynamiteComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Dynamite); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -225,7 +231,7 @@ void UGSDynamiteComponent::UpdateThrowing(float DeltaSeconds)
 	TargetRefreshRemaining -= DeltaSeconds;
 	if (TargetRefreshRemaining <= 0.f || !bTargetInRange)
 	{
-		bTargetInRange = FindTarget() != nullptr;
+		bTargetInRange = HasAnyInRange();
 		TargetRefreshRemaining = GetSettings()->TargetRefreshInterval;
 	}
 	if (!bTargetInRange)
@@ -244,23 +250,30 @@ void UGSDynamiteComponent::UpdateThrowing(float DeltaSeconds)
 	// Every throw due by now, each on its own scheduled time (a long frame throws all it owes).
 	for (int32 Guard = 0; NextThrowTime <= Now && Guard < MaxDynamiteThrowsPerFrame; ++Guard)
 	{
-		AGSEnemyCharacter* Target = FindTarget();
-		if (!Target)
+		// Prompt 75 (Projectile Count): one throw at the biggest group, extra ones at the next groups.
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		const TArray<FGSTarget> Targets = FindAnyTargets(1 + Extra);
+		if (Targets.Num() == 0)
 		{
 			StopThrowing(Now);
 			return;
 		}
-		ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		for (const FGSTarget& Target : Targets)
+		{
+			ThrowAt(Target, static_cast<float>(Now - NextThrowTime));
+		}
+		ExtraThrows += Targets.Num() - 1;
 		NextThrowTime += Interval;
 		++BurstShots;
 	}
 }
 
-void UGSDynamiteComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSDynamiteComponent::ThrowAt(const FGSTarget& AtTarget, float Lateness)
 {
 	const UGSDynamiteSettings* Settings = GetSettings();
 	UGSThrownSubsystem* Thrown = GetWorld()->GetSubsystem<UGSThrownSubsystem>();
-	if (!AtTarget || !Settings || !Thrown)
+	if (!AtTarget.IsSet() || !Settings || !Thrown)
 	{
 		return;
 	}
@@ -273,7 +286,9 @@ void UGSDynamiteComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	// It lands where the target will be when it comes down (its flat velocity x the flight time left x LeadFactor, on the
 	// ground there), at its feet; the blast is centered on the body over that point (where Powder Keg measures).
 	const float AlreadyFlown = FMath::Clamp(Lateness, 0.f, Settings->FlightTime); // a late throw starts that far along its arc
-	const FGSLobAim Aim = AGSLobbedThrow::AimAt(AtTarget, Settings->FlightTime - AlreadyFlown, Settings->LeadFactor);
+	const FGSLobAim Aim = AGSLobbedThrow::AimAtTarget(GetWorld(), AtTarget, Settings->FlightTime - AlreadyFlown, Settings->LeadFactor);
+	FVector TargetNow = Aim.BodyCenter;
+	GSTargets::GetCenter(GetWorld(), AtTarget, TargetNow);
 	const FVector Center = Aim.BodyCenter;
 	const float Radius = GetBlastRadius();
 	const float Damage = GetBlastDamage(); // set at the throw, like the projectiles
@@ -292,12 +307,12 @@ void UGSDynamiteComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	Lob.Scale = Settings->StickScale;
 	Lob.SpinRate = Settings->StickSpinRate;
 	TWeakObjectPtr<UGSDynamiteComponent> WeakThis(this);
-	TWeakObjectPtr<AGSEnemyCharacter> WeakTarget(AtTarget);
-	Lob.OnLanded = [WeakThis, WeakTarget, Center, Radius, Damage](const FVector&)
+	const FGSTarget ThrownAt = AtTarget;
+	Lob.OnLanded = [WeakThis, ThrownAt, Center, Radius, Damage](const FVector&)
 	{
 		if (UGSDynamiteComponent* Self = WeakThis.Get())
 		{
-			Self->Explode(Center, Radius, Damage, WeakTarget.Get());
+			Self->ExplodeAt(Center, Radius, Damage, ThrownAt);
 		}
 	};
 	Stick->Launch(MoveTemp(Lob));
@@ -309,12 +324,13 @@ void UGSDynamiteComponent::ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness)
 		UGameplayStatics::PlaySoundAtLocation(this, Settings->ThrowSound, GetThrowOrigin());
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[dynamite] stick %d at %s (%d neighbour(s), moving %.0f cm/s), %.1f damage in %.0f cm, %.3f s late, %s"),
-		Throws, *GetNameSafe(AtTarget), CountNeighbours(AtTarget), AtTarget->GetVelocity().Size2D(), Damage, Radius, Lateness,
-		Aim.bLed ? *FString::Printf(TEXT("led %.0f cm ahead"), FVector::Dist2D(Aim.Landing, AtTarget->GetActorLocation())) : TEXT("not led"));
+		Throws, *GSTargets::Describe(AtTarget), CountNeighboursOf(AtTarget), GSTargets::GetVelocity(GetWorld(), AtTarget).Size2D(), Damage, Radius, Lateness,
+		Aim.bLed ? *FString::Printf(TEXT("led %.0f cm ahead"), FVector::Dist2D(Aim.Landing, TargetNow)) : TEXT("not led"));
 }
 
-int32 UGSDynamiteComponent::Explode(const FVector& Center, float Radius, float Damage, const AGSEnemyCharacter* Target)
+int32 UGSDynamiteComponent::ExplodeAt(const FVector& Center, float Radius, float Damage, const FGSTarget& Target)
 {
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Dynamite); // Prompt 61i: gs.Crowd.Stats
 	AGSCharacter* Character = GetCharacter();
 	UAbilitySystemComponent* SourceASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
 	const UGSDynamiteSettings* Settings = GetSettings();
@@ -328,44 +344,34 @@ int32 UGSDynamiteComponent::Explode(const FVector& Center, float Radius, float D
 
 	// Everyone in the blast first, then the damage (a kill can spawn pickups or set off Powder Keg mid-loop). Only
 	// enemies: the player is never hit.
-	TArray<AGSEnemyCharacter*> Targets;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
-	{
-		if (IsLivingEnemy(*It) && FVector::DistSquared(It->GetActorLocation(), Center) <= FMath::Square(Radius))
-		{
-			Targets.Add(*It);
-		}
-	}
-	bLastBlastHitTarget = Target && Targets.ContainsByPredicate([Target](const AGSEnemyCharacter* Enemy) { return Enemy == Target; });
+	TArray<FGSTarget> Targets;
+	GSTargets::GatherInSphere(GetWorld(), Center, Radius, Targets); // enemies and light cops (Prompt 61g)
+	bLastBlastHitTarget = Target.IsSet() && Targets.Contains(Target);
 	TargetHits += bLastBlastHitTarget ? 1 : 0;
 	LastBlastHits = 0;
 	if (Settings->DamageEffect && Damage > 0.f)
 	{
-		for (AGSEnemyCharacter* Enemy : Targets)
+		GSTargets::FAreaHitScope Area(GetWorld(), Center); // one damage number for the light cops it hits
+		for (const FGSTarget& Victim : Targets)
 		{
-			UAbilitySystemComponent* TargetASC = IsLivingEnemy(Enemy) ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Enemy) : nullptr;
-			if (!TargetASC)
+			FVector Where;
+			if (!GSTargets::IsAlive(GetWorld(), Victim) || !GSTargets::GetCenter(GetWorld(), Victim, Where))
 			{
 				continue; // died in this blast already (a Powder Keg blast)
 			}
-			// Its own critical roll per enemy (Loaded Dice); GE_Damage from the player (kills are the player's).
+			// Its own critical roll per enemy (Loaded Dice); GE_Damage from the player (kills are the player's), or the
+			// crowd's damage function with the same numbers.
 			const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
-			FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Settings->DamageEffect, 1.f, SourceASC->MakeEffectContext());
-			if (!Spec.IsValid())
-			{
-				continue;
-			}
-			Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Damage, Damage * Crit.DamageMultiplier);
-			Spec.Data->AddDynamicAssetTag(GSGameplayTags::Damage_Source_Dynamite); // run stats by source
-			if (Crit.bCritical)
-			{
-				Spec.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Critical, Crit.GetLevel());
-			}
-			const FVector Where = Enemy->GetActorLocation();
-			FHitResult Hit(Enemy, nullptr, Where, (Where - Center).GetSafeNormal());
+			FHitResult Hit(Victim.GetEnemy(), nullptr, Where, (Where - Center).GetSafeNormal());
 			Hit.ImpactPoint = Where;
-			Spec.Data->GetContext().AddHitResult(Hit);
-			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
+			FGSTargetHit TargetHit;
+			TargetHit.SourceASC = SourceASC;
+			TargetHit.DamageEffect = Settings->DamageEffect;
+			TargetHit.Amount = Damage * Crit.DamageMultiplier;
+			TargetHit.CritLevel = Crit.GetLevel();
+			TargetHit.SourceTag = GSGameplayTags::Damage_Source_Dynamite; // run stats by source
+			TargetHit.HitResult = &Hit;
+			GSTargets::DamageTarget(GetWorld(), Victim, TargetHit);
 			++LastBlastHits;
 			++HitsDealt;
 		}
@@ -391,6 +397,57 @@ int32 UGSDynamiteComponent::Explode(const FVector& Center, float Radius, float D
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("[dynamite] blast %d at %s: radius %.0f, damage %.1f, %d enemies hit%s"),
 		Blasts, *Center.ToCompactString(), Radius, Damage, LastBlastHits,
-		Target ? (bLastBlastHitTarget ? TEXT(", target hit") : TEXT(", target missed")) : TEXT(""));
+		Target.IsSet() ? (bLastBlastHitTarget ? TEXT(", target hit") : TEXT(", target missed")) : TEXT(""));
 	return LastBlastHits;
+}
+
+TArray<FGSTarget> UGSDynamiteComponent::FindAnyTargets(int32 Count) const
+{
+	TArray<FGSTarget> Result;
+	const AGSCharacter* Character = GetCharacter();
+	const UGSDynamiteSettings* Settings = GetSettings();
+	if (!Character || !Settings || Count <= 0)
+	{
+		return Result;
+	}
+	// Candidates by group size (most neighbours first), nearest first on a tie: the first is FindAnyTarget's pick.
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), Character->GetActorLocation(), Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
+	{
+		GSTargets::RemoveFlying(Candidates);
+	}
+	struct FRanked { FGSTarget Target; int32 Neighbours; float Distance; FVector Center; };
+	TArray<FRanked> Ranked;
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
+	{
+		FVector Center;
+		if (GSTargets::GetCenter(GetWorld(), Candidate.Value, Center))
+		{
+			Ranked.Add({ Candidate.Value, CountNeighboursOf(Candidate.Value), Candidate.Key, Center });
+		}
+	}
+	Ranked.StableSort([](const FRanked& A, const FRanked& B) { return A.Neighbours > B.Neighbours; });
+	if (Ranked.Num() == 0)
+	{
+		return Result;
+	}
+	// Prompt 75: each extra throw goes at the next group (a target outside every chosen blast); with none left, at the
+	// biggest group again.
+	const float Radius = GetBlastRadius();
+	TArray<FVector> Chosen;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FRanked* Pick = Ranked.FindByPredicate([&Chosen, Radius](const FRanked& R)
+		{
+			return !Chosen.ContainsByPredicate([&R, Radius](const FVector& C) { return FVector::Dist(C, R.Center) <= Radius; });
+		});
+		if (!Pick)
+		{
+			Pick = &Ranked[0];
+		}
+		Result.Add(Pick->Target);
+		Chosen.Add(Pick->Center);
+	}
+	return Result;
 }

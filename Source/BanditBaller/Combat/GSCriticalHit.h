@@ -43,3 +43,30 @@ namespace GSCombat
 	 */
 	BANDITBALLER_API float SnapChance(float Chance);
 }
+
+/** Prompt 75: the stats that reach every weapon (Fire Rate, Projectile Count, Size). */
+namespace GSCombat
+{
+	/** Source's FireRate (1 without one, at least 0.01): every automatic weapon's time between attacks is divided by it. */
+	BANDITBALLER_API float GetFireRate(const UAbilitySystemComponent* Source);
+
+	/** Source's Size (1 without one, at least 0.01): blast, ring and patch radii and how wide cards, coins and tomahawks hit. */
+	BANDITBALLER_API float GetSize(const UAbilitySystemComponent* Source);
+
+	/**
+	 * Prompt 82, Momentum: the share of extra damage Source's hits deal right now: its Momentum attribute (0.02 per Common
+	 * grant) x every 1 m/s its avatar moves (flat) faster than its MoveSpeed (running speed). 0 without the item, standing
+	 * or running. Read at the moment of each hit.
+	 */
+	BANDITBALLER_API float GetMomentumBonus(const UAbilitySystemComponent* Source);
+
+	/** 1 + GetMomentumBonus: what every hit from Source is multiplied by (with the Damage stat already in it). */
+	BANDITBALLER_API float GetMomentumMultiplier(const UAbilitySystemComponent* Source);
+
+	/**
+	 * How many extra projectiles one attack from Source sends (Projectile Count): the whole part of the ProjectileCount
+	 * attribute is certain, its fraction is rolled once on the run stream (no dice at a whole value, so a player without
+	 * the card replays as before). 1.5 = one extra, and a 50% chance of a second. No cap. Server only.
+	 */
+	BANDITBALLER_API int32 RollExtraProjectiles(const UAbilitySystemComponent* Source);
+}

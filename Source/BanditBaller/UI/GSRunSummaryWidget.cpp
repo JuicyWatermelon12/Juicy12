@@ -6,8 +6,10 @@
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Components/WrapBoxSlot.h"
+#include "GSPoker.h"
 #include "Engine/World.h"
 #include "GSGameState.h"
+#include "GSItemComponent.h"
 #include "GSPlayerController.h"
 #include "GSPlayerState.h"
 #include "GSProfileSubsystem.h"
@@ -160,10 +162,18 @@ void UGSRunSummaryWidget::Refresh()
 	SetText(KillsValue, GetKillsText());
 	SetText(BestComboValue, GetBestComboText());
 	SetText(CashEarnedValue, GetCashEarnedText());
+	SetText(CashSpentValue, GetCashSpentText());
+	SetText(CashBankedValue, GetCashBankedText());
 	SetText(TotalCashValue, GetTotalCashText());
 	SetText(RunTimeValue, GetRunTimeText());
 	SetText(SeedValue, GetSeedText());
 	SetText(WeaponsValue, GetWeaponsText());
+	SetText(SlotsValue, GetSlotsText());
+	SetText(BlackjackValue, GetBlackjackText());
+	SetText(BookieValue, GetBookieText());
+	SetText(PokerValue, GetPokerText());
+	SetText(RouletteValue, GetRouletteText());
+	SetText(ItemsValue, GetItemsText());
 	RefreshUpgrades();
 }
 
@@ -257,6 +267,18 @@ FText UGSRunSummaryWidget::GetCashEarnedText() const
 {
 	const UGSRunStats* Stats = BoundStats.Get();
 	return FText::Format(NSLOCTEXT("GSRunSummary", "Cash", "${0}"), FText::AsNumber(Stats ? Stats->GetCashEarned() : 0));
+}
+
+FText UGSRunSummaryWidget::GetCashSpentText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Cash", "${0}"), FText::AsNumber(Stats ? Stats->GetCashSpent() : 0));
+}
+
+FText UGSRunSummaryWidget::GetCashBankedText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Cash", "${0}"), FText::AsNumber(Stats ? Stats->GetCashBanked() : 0));
 }
 
 FText UGSRunSummaryWidget::GetTotalCashText() const
@@ -367,4 +389,82 @@ FText UGSRunSummaryWidget::GetWeaponsText() const
 		}
 	}
 	return Names.IsEmpty() ? NSLOCTEXT("GSRunSummary", "NoWeapons", "None") : FText::Join(FText::FromString(TEXT(", ")), Names);
+}
+
+FText UGSRunSummaryWidget::GetSlotsText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetSlotSpins() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoSlots", "None");
+	}
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Slots", "{0} spins, ${1} bet, ${2} won"),
+		FText::AsNumber(Stats->GetSlotSpins()), FText::AsNumber(Stats->GetSlotCashSpent()), FText::AsNumber(Stats->GetSlotCashWon()));
+}
+
+FText UGSRunSummaryWidget::GetBlackjackText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetBlackjackDeals() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoBlackjack", "None");
+	}
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Blackjack", "{0} deals, ${1} staked, ${2} won, {3} items"),
+		FText::AsNumber(Stats->GetBlackjackDeals()), FText::AsNumber(Stats->GetBlackjackCashStaked()), FText::AsNumber(Stats->GetBlackjackCashWon()),
+		FText::AsNumber(Stats->GetBlackjackItemsWon()));
+}
+
+FText UGSRunSummaryWidget::GetItemsText() const
+{
+	TArray<FText> Parts;
+	const AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+	if (const UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr) // TODO(co-op): the server's copy
+	{
+		for (const FGSUpgradeStack& Stack : Items->GetItems())
+		{
+			if (Stack.Upgrade && Stack.Stacks > 0)
+			{
+				const int32 Count = Stack.Upgrade->bWholeUnits ? FMath::RoundToInt(Stack.TotalValue) : Stack.Stacks;
+				Parts.Add(FText::Format(NSLOCTEXT("GSRunSummary", "ItemCount", "{0} x{1}"), Stack.Upgrade->DisplayName, FText::AsNumber(Count)));
+			}
+		}
+	}
+	return Parts.IsEmpty() ? NSLOCTEXT("GSRunSummary", "NoItems", "None") : FText::Join(FText::FromString(TEXT(", ")), Parts);
+}
+
+FText UGSRunSummaryWidget::GetBookieText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetBookieBets() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoBookie", "None");
+	}
+	return FText::Format(NSLOCTEXT("GSRunSummary", "Bookie", "{0} bets, {1} won, ${2} staked"),
+		FText::AsNumber(Stats->GetBookieBets()), FText::AsNumber(Stats->GetBookieBetsWon()), FText::AsNumber(Stats->GetBookieCashStaked()));
+}
+
+FText UGSRunSummaryWidget::GetPokerText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetPokerHands() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoPoker", "None");
+	}
+	const FText Format = Stats->GetPokerHands() == 1 ? NSLOCTEXT("GSRunSummary", "PokerOne", "{0} hand, best: {1}")
+		: NSLOCTEXT("GSRunSummary", "Poker", "{0} hands, best: {1}");
+	return FText::Format(Format, FText::AsNumber(Stats->GetPokerHands()),
+		FText::FromString(GSPoker::GetHandName(static_cast<EGSPokerHand>(Stats->GetBestPokerHand()))));
+}
+
+FText UGSRunSummaryWidget::GetRouletteText() const
+{
+	const UGSRunStats* Stats = BoundStats.Get();
+	if (!Stats || Stats->GetRouletteSpins() == 0)
+	{
+		return NSLOCTEXT("GSRunSummary", "NoRoulette", "None");
+	}
+	const FText Format = Stats->GetRouletteSpins() == 1 ? NSLOCTEXT("GSRunSummary", "RouletteOne", "{0} spin, ${1} staked, {2} items")
+		: NSLOCTEXT("GSRunSummary", "Roulette", "{0} spins, ${1} staked, {2} items");
+	return FText::Format(Format, FText::AsNumber(Stats->GetRouletteSpins()), FText::AsNumber(Stats->GetRouletteCashStaked()),
+		FText::AsNumber(Stats->GetRouletteItemsWon()));
 }

@@ -77,7 +77,7 @@ UGSLevelUpMaxHealthEffect::UGSLevelUpMaxHealthEffect(const FObjectInitializer& O
 	FGameplayModifierInfo& Modifier = Modifiers.AddDefaulted_GetRef();
 	Modifier.Attribute = UGSAttributeSet::GetMaxHealthAttribute();
 	Modifier.ModifierOp = EGameplayModOp::Additive;
-	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(10.f));
+	Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(2.f)); // +2 per level since Prompt 72 (was +10)
 }
 
 UGSUpgradeEffect::UGSUpgradeEffect(const FObjectInitializer& ObjectInitializer)
@@ -351,4 +351,95 @@ UGSSafeZoneEffect::UGSSafeZoneEffect(const FObjectInitializer& ObjectInitializer
 	Tags.Added.AddTag(GSGameplayTags::State_SafeZone);
 	TagsComponent->SetAndApplyTargetTagChanges(Tags);
 	GEComponents.Add(TagsComponent);
+}
+
+// --- Prompt 74: the number cards ---
+
+UGSUpgradeEffect_XPGain::UGSUpgradeEffect_XPGain(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddMultiplierModifier(UGSAttributeSet::GetXPGainAttribute());
+}
+
+UGSUpgradeEffect_MaxHealth::UGSUpgradeEffect_MaxHealth(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetMaxHealthAttribute());
+	bHealsByPickValue = true;
+}
+
+UGSUpgradeEffect_Regen::UGSUpgradeEffect_Regen(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetHealthRegenAttribute());
+}
+
+UGSUpgradeEffect_Armor::UGSUpgradeEffect_Armor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetArmorAttribute());
+}
+
+UGSUpgradeEffect_Luck::UGSUpgradeEffect_Luck(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetLuckAttribute());
+}
+
+UGSUpgradeEffect_StickyFingers::UGSUpgradeEffect_StickyFingers(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddMultiplierModifier(UGSAttributeSet::GetKillCashMultiplierAttribute());
+}
+
+// --- Prompt 75: the stats that reach every weapon ---
+
+UGSUpgradeEffect_ProjectileCount::UGSUpgradeEffect_ProjectileCount(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetProjectileCountAttribute());
+}
+
+UGSUpgradeEffect_Size::UGSUpgradeEffect_Size(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddMultiplierModifier(UGSAttributeSet::GetSizeAttribute());
+}
+
+// --- Prompt 76 ---
+
+UGSUpgradeEffect_RaiseTheStakes::UGSUpgradeEffect_RaiseTheStakes(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetRaiseTheStakesAttribute());
+}
+
+UGSUpgradeEffect_SpikedJacket::UGSUpgradeEffect_SpikedJacket(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetSpikedJacketAttribute());
+}
+UGSUpgradeEffect_WallKick::UGSUpgradeEffect_WallKick(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetWallKicksAttribute());
+}
+
+UGSUpgradeEffect_WallRun::UGSUpgradeEffect_WallRun(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetWallRunTimeAttribute());
+	AddPicksModifier(UGSAttributeSet::GetWallRunsAttribute()); // Prompt 81d: one wall run per jump per grant
+}
+
+UGSUpgradeEffect_Momentum::UGSUpgradeEffect_Momentum(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetMomentumAttribute());
+}
+
+UGSUpgradeEffect_Trample::UGSUpgradeEffect_Trample(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	AddAdditiveModifier(UGSAttributeSet::GetTrampleAttribute());
 }

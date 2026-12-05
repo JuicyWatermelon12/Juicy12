@@ -15,6 +15,8 @@
 #include "GSAttributeSet.h"
 #include "GSCharacter.h"
 #include "GSComboComponent.h"
+#include "GSCrowdSettings.h"
+#include "GSCrowdSubsystem.h"
 #include "GSEnemyCharacter.h"
 #include "GSEnemyData.h"
 #include "GSCombatSettings.h"
@@ -36,6 +38,17 @@
 #include "GSTomahawkSettings.h"
 #include "GSSecondWindComponent.h"
 #include "GSShieldComponent.h"
+#include "GSSlotMachine.h"
+#include "GSBlackjackTable.h"
+#include "GSBookie.h"
+#include "GSBookieBetComponent.h"
+#include "GSPoker.h"
+#include "GSPokerCard.h"
+#include "GSPokerHandComponent.h"
+#include "GSPokerHandIn.h"
+#include "GSPokerSettings.h"
+#include "GSRouletteSettings.h"
+#include "GSRouletteWheel.h"
 #include "GSGameplayAbility_Dash.h"
 #include "GSGameplayAbility_Slide.h"
 #include "GSGameplayTags.h"
@@ -45,6 +58,8 @@
 #include "GSHubGameMode.h"
 #include "GSPlayerController.h"
 #include "GSPlayerState.h"
+#include "GSItemComponent.h"
+#include "GSItemPool.h"
 #include "GSProfileSubsystem.h"
 #include "GSProgressionComponent.h"
 #include "GSRunRandom.h"
@@ -54,6 +69,11 @@
 #include "GSUpgradePool.h"
 #include "GSWeaponComponent.h"
 #include "GSWeaponData.h"
+#include "GSRunStats.h"
+#include "GSRunLog.h"
+#include "GSAutoPlay.h"
+#include "GSWaveDirector.h"
+#include "GSXPCurve.h"
 #include "NavigationSystem.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
@@ -193,6 +213,7 @@ TArray<FString> UGSDebugLibrary::GetUpgradeDataNames()
 int32 UGSDebugLibrary::GrantUpgradeTo(AGSPlayerController* PC, const FString& UpgradeName, int32 Count, EGSUpgradeRarity Rarity)
 {
 #if !UE_BUILD_SHIPPING
+	UGSRunStats::NoteCheat(PC, TEXT("gs.Upgrade.Grant"), false); // Prompt 89: the run log's cheats
 	const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
 	UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
 	if (!GSDebug::CheckAuthority(PC, TEXT("gs.Upgrade.Grant")) || !Upgrades)
@@ -225,6 +246,413 @@ int32 UGSDebugLibrary::GrantUpgradeTo(AGSPlayerController* PC, const FString& Up
 #endif
 }
 
+float UGSDebugLibrary::GrantItemTo(AGSPlayerController* PC, const FString& ItemName, EGSUpgradeRarity Rarity)
+{
+#if !UE_BUILD_SHIPPING
+	UGSRunStats::NoteCheat(PC, TEXT("gs.Item.Grant"), false); // Prompt 89: the run log's cheats
+	const AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSItemPool* Pool = GameMode ? GameMode->GetItemPool() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (!Pool || !Items)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Item.Grant: only in a run (no ItemPool or item component)."));
+		return 0.f;
+	}
+	const UGSUpgradeData* Item = Pool->FindItem(ItemName);
+	if (!Item)
+	{
+		FString Names;
+		for (const UGSUpgradeData* Each : Pool->Items)
+		{
+			Names += Each ? FString::Printf(TEXT("%s%s"), Names.IsEmpty() ? TEXT("") : TEXT(", "), *Each->DisplayName.ToString().Replace(TEXT(" "), TEXT(""))) : FString();
+		}
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Item.Grant: no item '%s'. Items: %s"), *ItemName, *Names);
+		return 0.f;
+	}
+	const float Added = Items->GrantItem(Item, Rarity, TEXT("Debug"));
+	if (Added > 0.f)
+	{
+		UE_LOG(LogBanditBaller, Log, TEXT("gs.Item.Grant: %s %s -> %s (now %s)."), *Item->DisplayName.ToString(), *UGSUpgradeData::GetRarityName(Rarity),
+			*Item->FormatValue(Added), *Item->FormatNowText(Items->GetItemTotal(Item)).ToString());
+	}
+	return Added;
+#else
+	return 0.f;
+#endif
+}
+
+void UGSDebugLibrary::ListItems(AGSPlayerController* PC)
+{
+#if !UE_BUILD_SHIPPING
+	const AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSItemPool* Pool = GameMode ? GameMode->GetItemPool() : nullptr;
+	const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	const UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (!Pool)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Item.List: no ItemPool (only in a run)."));
+		return;
+	}
+	FString Text = FString::Printf(TEXT("Items (DA_ItemPool, %d):"), Pool->Items.Num());
+	for (const UGSUpgradeData* Item : Pool->Items)
+	{
+		if (!Item)
+		{
+			continue;
+		}
+		const FGSUpgradeStack* Entry = Items ? Items->FindItem(Item) : nullptr;
+		Text += FString::Printf(TEXT("\n  %s (%s%s%s%s): %d grant(s), %s; %s %s; %s"), *Item->DisplayName.ToString(), *Item->GetCategoryName(),
+			Item->bWholeUnits ? TEXT(", whole units") : TEXT(""),
+			Item->ItemLimit > 0.f ? *FString::Printf(TEXT(", limit %s"), *Item->FormatValue(Item->ItemLimit)) : TEXT(""),
+			Items && Items->IsAtLimit(Item) ? TEXT(", AT LIMIT") : TEXT(""),
+			Entry ? Entry->Stacks : 0, *Item->FormatNowText(Entry ? Entry->TotalValue : 0.f).ToString(),
+			Item->bLegendaryOnly ? TEXT("Legendary") : TEXT("Common"), *Item->FormatValue(Item->BaseValue),
+			*Item->Description.ToString());
+	}
+	if (const UAbilitySystemComponent* ASC = GSDebug::GetPlayerASC(PC))
+	{
+		Text += FString::Printf(TEXT("\n  Spiked Jacket: %.1f per hit (x Damage %.2f), %d hit(s) returned this run"),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetSpikedJacketAttribute()), ASC->GetNumericAttribute(UGSAttributeSet::GetDamageAttribute()),
+			GameMode->GetSpikedJacketHits());
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Cyan, Text);
+	}
+#endif
+}
+
+void UGSDebugLibrary::ShowSlotMachines(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSSlotMachine::AreMarkersShown() : bShow != 0;
+	AGSSlotMachine::SetShowMarkers(bNewShow);
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const TArray<AGSSlotMachine*> Machines = AGSSlotMachine::GetAll(PC ? PC->GetWorld() : nullptr);
+	FString Text = FString::Printf(TEXT("gs.Slots.Show %d: %d slot machine(s)"), bNewShow ? 1 : 0, Machines.Num());
+	for (const AGSSlotMachine* Machine : Machines)
+	{
+		const FVector L = Machine->GetActorLocation();
+		FString Prices;
+		for (int32 i = 0; i < Machine->GetNumBets(); ++i)
+		{
+			Prices += FString::Printf(TEXT("%s$%d (%d spins)"), i > 0 ? TEXT(", ") : TEXT(""), Machine->GetBetPrice(i), Machine->GetBetSpins(i));
+		}
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away; bets %s"), *Machine->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f, *Prices);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor::Green, Text);
+	}
+#endif
+}
+
+int32 UGSDebugLibrary::SpinNearestSlotMachine(AGSPlayerController* PC, const FString& BetName, int32 Count)
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSSlotMachine* Machine = Pawn ? AGSSlotMachine::FindNearest(Pawn->GetWorld(), Pawn->GetActorLocation()) : nullptr;
+	const int32 Bet = Machine && Machine->GetSettings() ? Machine->GetSettings()->FindBet(BetName) : INDEX_NONE;
+	if (!PS || !Machine || Bet == INDEX_NONE)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Slots.Spin %s: %s."), *BetName, !Machine ? TEXT("no slot machine in this map") : TEXT("no such bet (low, mid, high)"));
+		return 0;
+	}
+	int32 Spins = 0;
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FGSSlotResult Result;
+		if (!Machine->Spin(PS, Bet, Result))
+		{
+			break; // can't afford it (logged)
+		}
+		++Spins;
+	}
+	return Spins;
+#else
+	return 0;
+#endif
+}
+
+void UGSDebugLibrary::ShowBlackjackTables(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSBlackjackTable::AreMarkersShown() : bShow != 0;
+	AGSBlackjackTable::SetShowMarkers(bNewShow);
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const TArray<AGSBlackjackTable*> Tables = AGSBlackjackTable::GetAll(PC ? PC->GetWorld() : nullptr);
+	FString Text = FString::Printf(TEXT("gs.Blackjack.Show %d: %d blackjack table(s)"), bNewShow ? 1 : 0, Tables.Num());
+	for (const AGSBlackjackTable* Table : Tables)
+	{
+		const FVector L = Table->GetActorLocation();
+		FString Prices;
+		for (int32 i = 0; i < Table->GetNumStakes(); ++i)
+		{
+			Prices += FString::Printf(TEXT("%s$%d (%d deals)"), i > 0 ? TEXT(", ") : TEXT(""), Table->GetStakePrice(i), Table->GetStakeDeals(i));
+		}
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away; stakes %s"), *Table->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f, *Prices);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(205, 235, 255), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::SetBlackjackDeck(const FString& Cards)
+{
+#if !UE_BUILD_SHIPPING
+	TArray<uint8> Parsed;
+	if (!GSBlackjack::ParseCards(Cards, Parsed))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Blackjack.Deck: can't read \"%s\" (ranks A 2..10 J Q K, optional suit s h d c: \"8 8 10 6 3 10 10\")."), *Cards);
+		return false;
+	}
+	AGSBlackjackTable::SetNextDeckForTest(Parsed);
+	FString Names;
+	for (const uint8 Card : Parsed)
+	{
+		Names += GSBlackjack::GetCardName(Card) + TEXT(" ");
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("gs.Blackjack.Deck: the next deal deals %s(player, dealer up, player, dealer down, then draws), then a shuffled deck."),
+		Parsed.IsEmpty() ? TEXT("nothing set ") : *Names);
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::ShowBookies(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSBookie::AreMarkersShown() : bShow != 0;
+	AGSBookie::SetShowMarkers(bNewShow);
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const TArray<AGSBookie*> Bookies = AGSBookie::GetAll(PC ? PC->GetWorld() : nullptr);
+	FString Text = FString::Printf(TEXT("gs.Bookie.Show %d: %d bookie(s)"), bNewShow ? 1 : 0, Bookies.Num());
+	for (const AGSBookie* Bookie : Bookies)
+	{
+		const FVector L = Bookie->GetActorLocation();
+		FString Offers;
+		for (int32 i = 0; i < Bookie->GetNumTiers(); ++i)
+		{
+			const FGSBookieOffer* Offer = Bookie->GetOffer(i);
+			Offers += FString::Printf(TEXT("\n    %d) $%d (%d bets): %s"), i + 1, Bookie->GetTierPrice(i), Bookie->GetTierBets(i),
+				Offer ? *FString::Printf(TEXT("%s for %s %s"), *Bookie->DescribeOffer(i).ToString(), *UGSUpgradeData::GetRarityName(Offer->Rarity), *GetNameSafe(Offer->Item))
+					: TEXT("not rolled yet"));
+		}
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away%s"), *Bookie->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f, *Offers);
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(180, 120, 255), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::TakeNearestBookieBet(AGSPlayerController* PC, const FString& TierName)
+{
+#if !UE_BUILD_SHIPPING
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSBookie* Bookie = Pawn ? AGSBookie::FindNearest(Pawn->GetWorld(), Pawn->GetActorLocation()) : nullptr;
+	const int32 Tier = Bookie && Bookie->GetSettings() ? Bookie->GetSettings()->FindTier(TierName) : INDEX_NONE;
+	if (!PS || !Bookie || Tier == INDEX_NONE)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Bookie.Take %s: %s."), *TierName, !Bookie ? TEXT("no bookie in this map") : TEXT("no such bet (easy, medium, hard)"));
+		return false;
+	}
+	Bookie->EnsureOffers(PS);
+	const bool bTaken = Bookie->TakeBet(PS, Tier);
+	if (!bTaken)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Bookie.Take %s: refused at %s (a bet running, no offer or not enough run cash: $%d)."), *TierName, *Bookie->Describe(),
+			PS->GetRunCash());
+	}
+	return bTaken;
+#else
+	return false;
+#endif
+}
+
+bool UGSDebugLibrary::FinishBookieBet(AGSPlayerController* PC, bool bWin)
+{
+#if !UE_BUILD_SHIPPING
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	UGSBookieBetComponent* Bets = PS ? PS->GetBookieBetComponent() : nullptr;
+	if (!Bets || !Bets->IsBetRunning())
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Bookie.Finish: no bet is running."));
+		return false;
+	}
+	Bets->EndBet(bWin, TEXT("gs.Bookie.Finish"));
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::ShowPoker(AGSPlayerController* PC, int32 bShow)
+{
+#if !UE_BUILD_SHIPPING
+	const bool bNewShow = bShow < 0 ? !AGSPokerCard::AreMarkersShown() : bShow != 0;
+	AGSPokerCard::SetShowMarkers(bNewShow);
+	const UWorld* World = PC ? PC->GetWorld() : nullptr;
+	const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	const AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	const UGSPokerHandComponent* Hand = PS ? PS->GetPokerHandComponent() : nullptr;
+	const TArray<AGSPokerCard*> Cards = AGSPokerCard::GetAll(World);
+	FString Text = FString::Printf(TEXT("gs.Poker.Show %d: %d card(s) on the map"), bNewShow ? 1 : 0, Cards.Num());
+	for (const AGSPokerCard* Card : Cards)
+	{
+		const FVector L = Card->GetActorLocation();
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away"), *Card->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f);
+	}
+	for (const AGSPokerHandIn* Place : AGSPokerHandIn::GetAll(World))
+	{
+		const FVector L = Place->GetActorLocation();
+		Text += FString::Printf(TEXT("\n  %s at (%.0f, %.0f, %.0f), %.0f m away"), *Place->Describe(), L.X, L.Y, L.Z,
+			Pawn ? FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f : 0.f);
+	}
+	FString Held;
+	for (const uint8 Card : Hand ? Hand->GetCards() : TArray<uint8>())
+	{
+		Held += GSBlackjack::GetCardName(Card) + TEXT(" ");
+	}
+	Text += FString::Printf(TEXT("\n  Hand: %s(%s)"), Held.IsEmpty() ? TEXT("empty ") : *Held, Hand ? *GSPoker::GetHandName(Hand->GetBestHand()) : TEXT("-"));
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(255, 150, 60), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::GivePokerCard(AGSPlayerController* PC, const FString& CardName)
+{
+#if !UE_BUILD_SHIPPING
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSPokerSettings* Settings = GameMode ? GameMode->GetPokerSettings() : nullptr;
+	UGSPokerHandComponent* Hand = PS ? PS->GetPokerHandComponent() : nullptr;
+	TArray<uint8> Parsed;
+	if (!Hand || !Settings || !GSBlackjack::ParseCards(CardName, Parsed) || Parsed.Num() != 1)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.Give %s: give one card, rank A 2..10 J Q K and suit S H D C (AS, 10H, QD)."), *CardName);
+		return false;
+	}
+	if (Hand->GetCards().Num() >= Settings->HandSize || Hand->HasCard(Parsed[0]))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.Give %s: the hand is full or holds it already."), *CardName);
+		return false;
+	}
+	for (AGSPokerCard* Card : AGSPokerCard::GetAll(PC->GetWorld()))
+	{
+		if (Card->GetCard() == Parsed[0])
+		{
+			Card->Destroy(); // no card twice
+		}
+	}
+	Hand->AddCard(Parsed[0]);
+	UE_LOG(LogBanditBaller, Log, TEXT("gs.Poker.Give: %s into the hand (%d card(s), %s)."), *GSBlackjack::GetCardName(Parsed[0]), Hand->GetCards().Num(),
+		*GSPoker::GetHandName(Hand->GetBestHand()));
+	return true;
+#else
+	return false;
+#endif
+}
+
+bool UGSDebugLibrary::HandInPokerNow(AGSPlayerController* PC)
+{
+#if !UE_BUILD_SHIPPING
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	FGSPokerHandInResult Result;
+	if (!GameMode || !GameMode->HandInPokerHand(PS, Result))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Poker.HandIn: the hand isn't full."));
+		return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::ShowRoulette(AGSPlayerController* PC)
+{
+#if !UE_BUILD_SHIPPING
+	const AGSRouletteWheel* Wheel = PC ? AGSRouletteWheel::Get(PC->GetWorld()) : nullptr;
+	const UGSRouletteSettings* Settings = Wheel ? Wheel->GetSettings() : nullptr;
+	FString Text;
+	if (!Settings)
+	{
+		Text = TEXT("gs.Roulette.Show: no roulette wheel in this run.");
+	}
+	else
+	{
+		const APawn* Pawn = PC->GetPawn();
+		const int32 Pocket = Wheel->GetPocketUnder(Pawn);
+		const FVector L = Wheel->GetActorLocation();
+		Text = FString::Printf(TEXT("gs.Roulette.Show: %s, next spin $%d. Under the player: %s"), *Wheel->Describe(), Wheel->GetPrice(),
+			Pocket == INDEX_NONE ? TEXT("no pocket") : *FString::Printf(TEXT("pocket %s"), *Settings->DescribePocket(Pocket)));
+		if (Pawn)
+		{
+			Text += FString::Printf(TEXT(" (%.1f m from the middle)"), FVector::Dist2D(Pawn->GetActorLocation(), L) / 100.f);
+		}
+		if (Wheel->IsSpinning())
+		{
+			Text += FString::Printf(TEXT("\n  Spinning: %.1f s left, the light on %s, the winner %s"), Wheel->GetTimeLeft(),
+				*Settings->DescribePocket(Wheel->GetLitPocket()), *Settings->DescribePocket(Wheel->GetWinningPocketForDebug()));
+		}
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("%s"), *Text);
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 10.f, FColor(255, 60, 50), Text);
+	}
+#endif
+}
+
+bool UGSDebugLibrary::SpinRoulette(AGSPlayerController* PC, int32 PocketNumber)
+{
+#if !UE_BUILD_SHIPPING
+	AGSRouletteWheel* Wheel = PC ? AGSRouletteWheel::Get(PC->GetWorld()) : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	const UGSRouletteSettings* Settings = Wheel ? Wheel->GetSettings() : nullptr;
+	if (!Settings || !GameMode)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Roulette.Spin: no roulette wheel in this run."));
+		return false;
+	}
+	const int32 Forced = PocketNumber == INDEX_NONE ? INDEX_NONE : Settings->FindPocket(PocketNumber);
+	if (PocketNumber != INDEX_NONE && Forced == INDEX_NONE)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Roulette.Spin %d: no such pocket (0-36)."), PocketNumber);
+		return false;
+	}
+	if (!GameMode->StartRouletteSpin(PS, Wheel, Forced))
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Roulette.Spin: refused (a spin runs, or $%d of run cash is missing, or a screen is open)."), Wheel->GetPrice());
+		return false;
+	}
+	return true;
+#else
+	return false;
+#endif
+}
+
 void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 {
 #if !UE_BUILD_SHIPPING
@@ -243,16 +671,17 @@ void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 			All.Add(Upgrade);
 		}
 	}
+	// Prompt 78: items aren't upgrades any more (gs.Item.List).
 	auto GroupOf = [](const UGSUpgradeData* Upgrade)
 	{
 		switch (Upgrade->Category)
 		{
 		case EGSUpgradeCategory::StatBoost: return 0;
-		case EGSUpgradeCategory::Ability: return Upgrade->bLegendaryAbility ? 2 : 1;
-		default: return 3;
+		case EGSUpgradeCategory::Weapon: return 1;
+		default: return -1;
 		}
 	};
-	const TCHAR* GroupNames[] = { TEXT("Stat Boosts"), TEXT("Abilities"), TEXT("Legendary abilities"), TEXT("Weapons") };
+	const TCHAR* GroupNames[] = { TEXT("Stat Boosts"), TEXT("Weapons") };
 	for (int32 Group = 0; Group < UE_ARRAY_COUNT(GroupNames); ++Group)
 	{
 		Text += FString::Printf(TEXT("\n  %s:"), GroupNames[Group]);
@@ -292,6 +721,13 @@ void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 		}
 		Text += FString::Printf(TEXT("\n  Weapon slots (MaxWeapons %d): %s; first offer's weapon card %s"), Pool->MaxWeapons, *Slots,
 			Upgrades->IsFirstOfferPending() ? TEXT("still pending") : TEXT("done"));
+		FString BanishedNames;
+		for (const UGSUpgradeData* Banished : Upgrades->GetBanished())
+		{
+			BanishedNames += FString::Printf(TEXT("%s%s"), BanishedNames.IsEmpty() ? TEXT("") : TEXT(", "), *Banished->DisplayName.ToString());
+		}
+		Text += FString::Printf(TEXT("\n  Rerolls: %d left (+1 every %d levels); banishes: %d left; banished: %s"), Upgrades->GetRerollsLeft(), Pool->RerollEveryLevels,
+			Upgrades->GetBanishesLeft(), BanishedNames.IsEmpty() ? TEXT("none") : *BanishedNames);
 	}
 	if (ASC)
 	{
@@ -320,6 +756,17 @@ void UGSDebugLibrary::ListUpgrades(AGSPlayerController* PC)
 			ASC->GetNumericAttribute(UGSAttributeSet::GetMolotovPowerAttribute()),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetTomahawkLevelAttribute()),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetTomahawkPowerAttribute()));
+		// Prompt 74: the number cards.
+		Text += FString::Printf(TEXT(", XPGain %.3f, MaxHealth %.0f, HealthRegen %g/s, Armor %.4f, Luck %.3f, KillCashMultiplier %.3f, ProjectileCount %.2f, Size %.3f, RaiseTheStakes %.2f"),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetXPGainAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetHealthRegenAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetArmorAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetLuckAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetKillCashMultiplierAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetProjectileCountAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetSizeAttribute()),
+			ASC->GetNumericAttribute(UGSAttributeSet::GetRaiseTheStakesAttribute()));
 		Text += FString::Printf(TEXT(", DynamiteLevel %.0f, DynamitePower %g, LuckyCoinLevel %.0f, LuckyCoinPower %g"),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetDynamiteLevelAttribute()),
 			ASC->GetNumericAttribute(UGSAttributeSet::GetDynamitePowerAttribute()),
@@ -563,7 +1010,7 @@ int32 UGSDebugLibrary::ChooseUpgradeForAutoPick(const TArray<FGSUpgradeChoice>& 
 void UGSDebugLibrary::ScheduleAutoPickUpgrades(AGSGameMode* GameMode)
 {
 #if !UE_BUILD_SHIPPING
-	if (CVarAutoPickUpgrades.GetValueOnGameThread() == 0 || !GameMode || GAutoPickScheduled)
+	if ((CVarAutoPickUpgrades.GetValueOnGameThread() == 0 && !GSAutoPlay::IsEnabled()) || !GameMode || GAutoPickScheduled)
 	{
 		return;
 	}
@@ -575,7 +1022,7 @@ void UGSDebugLibrary::ScheduleAutoPickUpgrades(AGSGameMode* GameMode)
 		GAutoPickScheduled = false;
 		AGSGameMode* Mode = WeakGameMode.Get();
 		const AGSGameState* GS = Mode ? Mode->GetGameState<AGSGameState>() : nullptr;
-		if (!GS || CVarAutoPickUpgrades.GetValueOnGameThread() == 0)
+		if (!GS || (CVarAutoPickUpgrades.GetValueOnGameThread() == 0 && !GSAutoPlay::IsEnabled()))
 		{
 			return false;
 		}
@@ -584,6 +1031,13 @@ void UGSDebugLibrary::ScheduleAutoPickUpgrades(AGSGameMode* GameMode)
 		{
 			AGSPlayerState* PS = Cast<AGSPlayerState>(BasePS);
 			UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+			// Prompt 89: gs.Debug.AutoPlay 2 keeps the build fixed: the offers are dropped, not picked.
+			if (Upgrades && Upgrades->HasOpenOffer() && GSAutoPlay::GetMode() == 2)
+			{
+				Upgrades->DropOffers(TEXT("gs.Debug.AutoPlay 2 (a fixed build)"));
+				Mode->UpdateUpgradeChoicePause();
+				continue;
+			}
 			// Every queued offer in turn (each pick opens the next); at most a few rerolls per offer.
 			for (int32 Guard = 0; Upgrades && Upgrades->HasOpenOffer() && Guard < 1000; ++Guard)
 			{
@@ -605,6 +1059,218 @@ void UGSDebugLibrary::ScheduleAutoPickUpgrades(AGSGameMode* GameMode)
 		}
 		return false; // one shot
 	}));
+#endif
+}
+
+int32 UGSDebugLibrary::GetStandardBuildLevel(const AGSGameMode* GameMode, int32 Round, int64* OutXP)
+{
+	const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr;
+	const UGSXPCurve* Curve = GameMode ? GameMode->GetXPCurve() : nullptr;
+	if (!Crowd || !Curve || !Crowd->GetType(0))
+	{
+		return 1;
+	}
+	double XP = 0.0;
+	for (int32 R = 1; R < Round; ++R)
+	{
+		// Each type's share at the middle of its range (type 0 takes the rest), times its XP.
+		double Rest = 1.0, PerGuard = 0.0;
+		for (int32 T = 1; Crowd->GetType(T); ++T)
+		{
+			const FGSCrowdCopType* Type = Crowd->GetType(T);
+			if (Type->MinRound <= R && Type->RoundShareMax > 0.f)
+			{
+				const double Share = 0.5 * (Type->RoundShareMin + FMath::Max(Type->RoundShareMin, Type->RoundShareMax));
+				Rest -= Share;
+				PerGuard += Share * Type->XPPerKill;
+			}
+		}
+		PerGuard += FMath::Max(Rest, 0.0) * Crowd->GetType(0)->XPPerKill;
+		XP += Crowd->GetCopsForRound(R) * PerGuard;
+	}
+	int32 Level = 1;
+	while (Level < 100000 && static_cast<double>(Curve->GetTotalXPToReachLevel(Level + 1)) <= XP + KINDA_SMALL_NUMBER)
+	{
+		++Level;
+	}
+	if (OutXP)
+	{
+		*OutXP = static_cast<int64>(XP + 0.5);
+	}
+	return Level;
+}
+
+bool UGSDebugLibrary::StartStandardRound(AGSPlayerController* PC, int32 Round, float Seconds)
+{
+#if !UE_BUILD_SHIPPING
+	AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+	AGSPlayerState* PS = PC ? PC->GetPlayerState<AGSPlayerState>() : nullptr;
+	UGSUpgradeComponent* Upgrades = PS ? PS->GetUpgradeComponent() : nullptr;
+	UAbilitySystemComponent* ASC = PS ? PS->GetAbilitySystemComponent() : nullptr;
+	const UGSUpgradePool* Pool = GameMode ? GameMode->GetUpgradePool() : nullptr;
+	if (!GameMode || !Upgrades || !ASC || !Pool || Round < 1)
+	{
+		UE_LOG(LogBanditBaller, Warning, TEXT("gs.Balance.StandardRound: only in a run (no GameMode, player, upgrades or pool)."));
+		return false;
+	}
+	// The level, without its offers (the build below is the whole of its picks).
+	int64 XP = 0;
+	const int32 Level = GetStandardBuildLevel(GameMode, Round, &XP);
+	Upgrades->ResetUpgrades();
+	GameMode->SetPlayerLevelForDebug(PS, Level);
+	Upgrades->DropOffers(TEXT("gs.Balance.StandardRound"));
+	GameMode->UpdateUpgradeChoicePause();
+
+	// A third of the picks to the three weapons (at least one each), the rest spread over the number cards.
+	const int32 Picks = FMath::Max(Level - 1, 0);
+	const int32 WeaponPicks = FMath::Max(3, FMath::RoundToInt(Picks / 3.f));
+	const TCHAR* WeaponNames[] = { TEXT("Dynamite"), TEXT("RazorCards"), TEXT("BarbedWire") };
+	TArray<FString> BuildText;
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		const UGSUpgradeData* Weapon = FindUpgradeData(WeaponNames[Index]);
+		const int32 Count = WeaponPicks / 3 + (Index < WeaponPicks % 3 ? 1 : 0);
+		int32 Granted = 0;
+		for (int32 Pick = 0; Weapon && Pick < Count; ++Pick)
+		{
+			Granted += Upgrades->GrantUpgrade(Weapon, EGSUpgradeRarity::Common, TEXT("StandardBuild")) ? 1 : 0;
+		}
+		BuildText.Add(FString::Printf(TEXT("%s x%d"), WeaponNames[Index], Granted));
+	}
+	TArray<const UGSUpgradeData*> Numbers;
+	for (const UGSUpgradeData* Upgrade : Pool->Upgrades)
+	{
+		if (Upgrade && Upgrade->Category == EGSUpgradeCategory::StatBoost)
+		{
+			Numbers.Add(Upgrade);
+		}
+	}
+	const int32 NumberPicks = FMath::Max(Picks - WeaponPicks, 0);
+	for (int32 Index = 0; Index < Numbers.Num(); ++Index)
+	{
+		const int32 Count = NumberPicks / Numbers.Num() + (Index < NumberPicks % Numbers.Num() ? 1 : 0);
+		int32 Granted = 0;
+		for (int32 Pick = 0; Pick < Count; ++Pick)
+		{
+			Granted += Upgrades->GrantUpgrade(Numbers[Index], EGSUpgradeRarity::Common, TEXT("StandardBuild")) ? 1 : 0;
+		}
+		if (Granted > 0)
+		{
+			BuildText.Add(FString::Printf(TEXT("%s x%d"), *Numbers[Index]->GetName().Replace(TEXT("DA_Upgrade_"), TEXT("")), Granted));
+		}
+	}
+	// God mode that still counts the damage taken: a pool of health nothing in a minute empties.
+	ASC->SetNumericAttributeBase(UGSAttributeSet::GetMaxHealthAttribute(), 10000000.f);
+	ASC->SetNumericAttributeBase(UGSAttributeSet::GetHealthAttribute(), ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()));
+
+	UE_LOG(LogBanditBaller, Log, TEXT("[balance] standard build for round %d: level %d (%lld XP from the guards of rounds 1-%d), %d picks: %s; all Common; no items; MaxHealth %.0f"),
+		Round, Level, XP, Round - 1, Picks, *FString::Join(BuildText, TEXT(", ")), ASC->GetNumericAttribute(UGSAttributeSet::GetMaxHealthAttribute()));
+	GameMode->SetRound(Round);
+	GameMode->SetRoundTimerPaused(false);
+	StartBalanceWindow(PC, Seconds, FString::Printf(TEXT("standard round %d"), Round));
+	return true;
+#else
+	return false;
+#endif
+}
+
+void UGSDebugLibrary::StartBalanceWindow(AGSPlayerController* PC, float Seconds, const FString& Label)
+{
+#if !UE_BUILD_SHIPPING
+	UWorld* World = PC ? PC->GetWorld() : nullptr;
+	if (!World || !World->GetAuthGameMode<AGSGameMode>())
+	{
+		return;
+	}
+	struct FBalanceWindow
+	{
+		bool bStarted = false;
+		double Start = 0.0;
+		int32 StartRound = 0;
+		int32 LightKills = 0;
+		int32 SpecialKills = 0;
+		int32 GuardsAlive = 0;
+		float DamageTaken = 0.f;
+		FGSNamedAmounts Taken;
+		float Dealt[GSDamageSource::Num] = {};
+		FTimerHandle Timer;
+	};
+	TSharedRef<FBalanceWindow> W = MakeShared<FBalanceWindow>();
+	TWeakObjectPtr<UWorld> WeakWorld(World);
+	const float Length = FMath::Max(Seconds, 1.f);
+	World->GetTimerManager().SetTimer(W->Timer, FTimerDelegate::CreateLambda([W, WeakWorld, Length, Label]()
+	{
+		// Clearing the timer destroys this lambda and what it captured: keep them alive for the rest of this call.
+		const TSharedRef<FBalanceWindow> Window = W;
+		const FString WindowLabel = Label;
+		UWorld* WindowWorld = WeakWorld.Get();
+		AGSGameMode* GameMode = WindowWorld ? WindowWorld->GetAuthGameMode<AGSGameMode>() : nullptr;
+		const AGSGameState* GS = GameMode ? GameMode->GetGameState<AGSGameState>() : nullptr;
+		const UGSRunStats* Stats = GS ? GS->GetRunStats() : nullptr;
+		const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(WindowWorld);
+		if (!Stats || !Crowd || GS->GetRoundPhase() == EGSRoundPhase::GameOver)
+		{
+			if (WindowWorld)
+			{
+				WindowWorld->GetTimerManager().ClearTimer(Window->Timer);
+			}
+			return;
+		}
+		const double Now = WindowWorld->GetTimeSeconds();
+		if (!Window->bStarted)
+		{
+			if (GS->GetRoundPhase() != EGSRoundPhase::Combat)
+			{
+				return; // from the round's Combat
+			}
+			Window->bStarted = true;
+			Window->Start = Now;
+			Window->StartRound = GS->GetRoundNumber();
+			Window->LightKills = Stats->GetLightKills();
+			Window->SpecialKills = Stats->GetSpecialKills();
+			Window->GuardsAlive = Crowd->GetNumCops();
+			Window->DamageTaken = Stats->GetDamageTaken();
+			Window->Taken = Stats->GetDamageTakenBySource();
+			FMemory::Memcpy(Window->Dealt, Stats->GetDamageDealtBySourceArray(), sizeof(Window->Dealt));
+			UE_LOG(LogBanditBaller, Log, TEXT("[balance] %s: a %.0f s window starts in round %d"), *WindowLabel, Length, Window->StartRound);
+			return;
+		}
+		if (Now - Window->Start < Length)
+		{
+			return;
+		}
+		WindowWorld->GetTimerManager().ClearTimer(Window->Timer);
+		const float Secs = static_cast<float>(Now - Window->Start);
+		const int32 Light = Stats->GetLightKills() - Window->LightKills;
+		const int32 Special = Stats->GetSpecialKills() - Window->SpecialKills;
+		const int32 Alive = Crowd->GetNumCops();
+		const int32 Arrived = Light + Alive - Window->GuardsAlive;
+		FGSNamedAmounts Taken;
+		const FGSNamedAmounts& NowTaken = Stats->GetDamageTakenBySource();
+		for (int32 Index = 0; Index < NowTaken.Names.Num(); ++Index)
+		{
+			const float Delta = NowTaken.Amounts[Index] - Window->Taken.Get(NowTaken.Names[Index]);
+			if (Delta > 0.f)
+			{
+				Taken.Add(FString::Printf(TEXT("%s %.1f/s"), *NowTaken.Names[Index], Delta / Secs), Delta);
+			}
+		}
+		float Dealt[GSDamageSource::Num] = {};
+		for (int32 Index = 0; Index < GSDamageSource::Num; ++Index)
+		{
+			Dealt[Index] = Stats->GetDamageDealtBySourceArray()[Index] - Window->Dealt[Index];
+		}
+		TArray<FString> Open;
+		for (const int32 Round : Stats->GetOpenRounds())
+		{
+			Open.Add(FString::FromInt(Round));
+		}
+		const float TakenTotal = Stats->GetDamageTaken() - Window->DamageTaken;
+		UE_LOG(LogBanditBaller, Log, TEXT("[balance] %s: %.1f s from round %d to round %d (open now: %s) | kills %.2f/s (guards %d, specials %d) | guards arriving %.2f/s (%d) | alive at the end: %d guards, %d specials | damage taken %.1f/s (%.0f: %s) | damage dealt %.0f (%s), gun %.0f%%, automatic weapons %.0f%%"),
+			*WindowLabel, Secs, Window->StartRound, GS->GetRoundNumber(), Open.IsEmpty() ? TEXT("none") : *FString::Join(Open, TEXT(", ")), (Light + Special) / Secs, Light, Special,
+			Arrived / Secs, Arrived, Alive, GameMode->GetWaveDirector() ? GameMode->GetWaveDirector()->GetAlive() : 0, TakenTotal / Secs, TakenTotal, *Taken.Describe(),
+			UGSRunStats::SumDamage(Dealt), *Stats->DescribeDamageBySource(Dealt), UGSRunStats::GetGunShare(Dealt) * 100.f, UGSRunStats::GetAutoWeaponShare(Dealt) * 100.f);
+	}), 0.1f, /*bLoop*/ true);
 #endif
 }
 
@@ -672,7 +1338,7 @@ FGSUpgradeOfferSimulation UGSDebugLibrary::SimulateUpgradeOffersOwning(int32 Cou
 	Result.ChoicesPerOffer = Pool->ChoicesPerOffer;
 
 	// Every rarity, category and pooled upgrade starts at 0, so ones that never come up are reported too.
-	auto CategoryKey = [](const UGSUpgradeData* Upgrade) { return Upgrade->GetCategoryName(); }; // Legendary abilities apart
+	auto CategoryKey = [](const UGSUpgradeData* Upgrade) { return Upgrade->GetCategoryName(); };
 	for (const EGSUpgradeRarity Rarity : UGSUpgradePool::GetAllRarities())
 	{
 		Result.RarityChoices.Add(UGSUpgradeData::GetRarityName(Rarity), 0);
@@ -727,6 +1393,59 @@ FGSUpgradeOfferSimulation UGSDebugLibrary::SimulateUpgradeOffersOwning(int32 Cou
 	return Result;
 }
 
+FString UGSDebugLibrary::ToSpawnName(const FText& DisplayName)
+{
+	return DisplayName.ToString().Replace(TEXT(" "), TEXT(""));
+}
+
+UGSEnemyData* UGSDebugLibrary::FindEnemyDataBySpawnName(const FString& Name)
+{
+	const FString Wanted = Name.TrimStartAndEnd();
+	if (Wanted.StartsWith(TEXT("DA_"), ESearchCase::IgnoreCase))
+	{
+		return FindEnemyData(Wanted); // a full asset name still works
+	}
+	const FString WantedSpawnName = Wanted.Replace(TEXT(" "), TEXT(""));
+	for (const FAssetData& Asset : GSDebug::GetAssetsOfClass(UGSEnemyData::StaticClass()))
+	{
+		UGSEnemyData* Data = Cast<UGSEnemyData>(Asset.GetAsset());
+		if (Data && !WantedSpawnName.IsEmpty() && ToSpawnName(Data->DisplayName).Equals(WantedSpawnName, ESearchCase::IgnoreCase))
+		{
+			return Data;
+		}
+	}
+	return nullptr;
+}
+
+TArray<FString> UGSDebugLibrary::GetSpawnNames(const UObject* WorldContextObject)
+{
+	TArray<FString> Names;
+	TSet<FString> CrowdNames;
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const AGSGameMode* GameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr;
+	if (const UGSCrowdSettings* Crowd = GameMode ? GameMode->GetCrowdSettings() : nullptr)
+	{
+		for (const FGSCrowdCopType& Type : Crowd->Types)
+		{
+			CrowdNames.Add(ToSpawnName(Type.DisplayName));
+			Names.Add(ToSpawnName(Type.DisplayName) + TEXT(" (light)"));
+		}
+	}
+	// A full enemy whose name a crowd type has (the full Bouncer and Runner) is spawned by its asset name.
+	TArray<FString> Full;
+	for (const FAssetData& Asset : GSDebug::GetAssetsOfClass(UGSEnemyData::StaticClass()))
+	{
+		if (const UGSEnemyData* Data = Cast<UGSEnemyData>(Asset.GetAsset()))
+		{
+			const FString SpawnName = ToSpawnName(Data->DisplayName);
+			Full.Add(CrowdNames.Contains(SpawnName) ? Asset.AssetName.ToString() : SpawnName);
+		}
+	}
+	Full.Sort();
+	Names.Append(Full);
+	return Names;
+}
+
 TArray<FString> UGSDebugLibrary::GetEnemyDataNames()
 {
 	return GSDebug::GetAssetNames(UGSEnemyData::StaticClass());
@@ -752,6 +1471,7 @@ TArray<AGSEnemyCharacter*> UGSDebugLibrary::SpawnEnemiesAround(AGSPlayerControll
 {
 	TArray<AGSEnemyCharacter*> Spawned;
 #if !UE_BUILD_SHIPPING
+	UGSRunStats::NoteCheat(PC, TEXT("gs.Spawn"), false); // Prompt 89: the run log's cheats
 	if (!GSDebug::CheckAuthority(PC, TEXT("gs.Spawn")) || !EnemyData || Count <= 0)
 	{
 		return Spawned;
@@ -771,7 +1491,8 @@ TArray<AGSEnemyCharacter*> UGSDebugLibrary::SpawnEnemiesAround(AGSPlayerControll
 
 	// Same location rules as round spawns (ring, NavMesh, reachable, spacing, off-screen, fallback).
 	FGSSpawnSearchStats Stats;
-	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(PC, FMath::Min(Count, 200), &Stats);
+	const TArray<FGSSpawnPoint> Points = UGSSpawnLocationFinder::FindSpawnLocations(PC, FMath::Min(Count, 200), &Stats,
+		EnemyData->SpawnRingMin, EnemyData->SpawnRingMax); // a type's own ring (the Sniper's 30-45 m)
 	for (const FGSSpawnPoint& Point : Points)
 	{
 		if (AGSEnemyCharacter* Enemy = AGSEnemyCharacter::SpawnEnemy(World, EnemyData, Point.Location, Origin))
@@ -790,6 +1511,7 @@ int32 UGSDebugLibrary::KillAllEnemies(AGSPlayerController* PC)
 {
 	int32 Killed = 0;
 #if !UE_BUILD_SHIPPING
+	UGSRunStats::NoteCheat(PC, TEXT("gs.KillAll"), false); // Prompt 89: the run log's cheats
 	if (!GSDebug::CheckAuthority(PC, TEXT("gs.KillAll")))
 	{
 		return 0;
@@ -830,7 +1552,14 @@ int32 UGSDebugLibrary::KillAllEnemies(AGSPlayerController* PC)
 		}
 	}
 
-	UE_LOG(LogBanditBaller, Log, TEXT("gs.KillAll: killed %d enemies"), Killed);
+	// Prompt 61g: the crowd's light cops too, as the player's kills.
+	int32 CopsKilled = 0;
+	if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC))
+	{
+		CopsKilled = Crowd->KillAllCops(PC->GetPawn() ? static_cast<AActor*>(PC->GetPawn()) : SourceASC->GetOwnerActor());
+		Killed += CopsKilled;
+	}
+	UE_LOG(LogBanditBaller, Log, TEXT("gs.KillAll: killed %d enemies (%d of them light cops)"), Killed, CopsKilled);
 #endif
 	return Killed;
 }
@@ -838,6 +1567,7 @@ int32 UGSDebugLibrary::KillAllEnemies(AGSPlayerController* PC)
 bool UGSDebugLibrary::SetGodMode(AGSPlayerController* PC, bool bEnabled)
 {
 #if !UE_BUILD_SHIPPING
+	if (bEnabled) { UGSRunStats::NoteCheat(PC, TEXT("gs.God"), false); } // Prompt 89: the run log's cheats
 	UAbilitySystemComponent* ASC = GSDebug::GetPlayerASC(PC);
 	if (!GSDebug::CheckAuthority(PC, TEXT("gs.God")) || !ASC)
 	{
@@ -867,6 +1597,7 @@ bool UGSDebugLibrary::SetGodMode(AGSPlayerController* PC, bool bEnabled)
 bool UGSDebugLibrary::GiveWeaponTo(AGSPlayerController* PC, UGSWeaponData* WeaponData)
 {
 #if !UE_BUILD_SHIPPING
+	UGSRunStats::NoteCheat(PC, TEXT("gs.GiveWeapon"), false); // Prompt 89: the run log's cheats
 	if (!GSDebug::CheckAuthority(PC, TEXT("gs.GiveWeapon")) || !WeaponData)
 	{
 		return false;
@@ -884,6 +1615,7 @@ bool UGSDebugLibrary::GiveWeaponTo(AGSPlayerController* PC, UGSWeaponData* Weapo
 bool UGSDebugLibrary::SetAttributeOn(AGSPlayerController* PC, const FString& AttributeName, float Value)
 {
 #if !UE_BUILD_SHIPPING
+	UGSRunStats::NoteCheat(PC, TEXT("gs.SetAttr"), false); // Prompt 89: the run log's cheats
 	UAbilitySystemComponent* ASC = GSDebug::GetPlayerASC(PC);
 	if (!GSDebug::CheckAuthority(PC, TEXT("gs.SetAttr")) || !ASC)
 	{
@@ -939,7 +1671,11 @@ TMap<FString, float> UGSDebugLibrary::GetAttributesOf(const AGSPlayerController*
 	}
 	if (const UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(PC))
 	{
-		Result.Add(TEXT("Cash"), static_cast<float>(Profile->GetCash())); // permanent balance (profile)
+		Result.Add(TEXT("Cash"), static_cast<float>(Profile->GetCash())); // banked cash (profile)
+	}
+	if (const AGSPlayerState* CashPS = PC->GetPlayerState<AGSPlayerState>())
+	{
+		Result.Add(TEXT("RunCash"), static_cast<float>(CashPS->GetRunCash())); // Prompt 77
 	}
 	if (const AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>())
 	{
@@ -970,21 +1706,56 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	{
 		return;
 	}
+	// Prompt 89: a command that changes play is named in the run's log ("CHEATS USED").
+	if (const FString CheatName = GSRunLog::GetCheatName(Command, Args); !CheatName.IsEmpty())
+	{
+		UGSRunStats::NoteCheat(PC, CheatName);
+	}
+
+	if (Command == TEXT("BalanceStandardRound"))
+	{
+		const int32 Round = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+		if (Round < 1)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Balance.StandardRound <Round> [Seconds=60]"));
+			return;
+		}
+		StartStandardRound(PC, Round, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 60.f);
+		return;
+	}
+	if (Command == TEXT("BalanceWindow"))
+	{
+		StartBalanceWindow(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 60.f, TEXT("gs.Balance.Window"));
+		return;
+	}
 
 	if (Command == TEXT("Spawn"))
 	{
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Spawn <EnemyDataName> [Count=1] (locations from UGSSpawnLocationFinder). Types: %s"), *FString::Join(GetEnemyDataNames(), TEXT(", ")));
-			return;
-		}
-		UGSEnemyData* Data = FindEnemyData(Args[0]);
-		if (!Data)
-		{
-			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Spawn: unknown enemy '%s'. Types: %s"), *Args[0], *FString::Join(GetEnemyDataNames(), TEXT(", ")));
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Spawn <Name> [Count=1] (locations from UGSSpawnLocationFinder). Names: %s"), *FString::Join(GetSpawnNames(PC), TEXT(", ")));
 			return;
 		}
 		const int32 Count = Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1;
+		// Prompt 61h / 66e: the on-screen names of the crowd's types (Bouncer, Runner) spawn light ones; a full enemy comes by
+		// its on-screen name (ArmedGuard, Shield) or its asset name (gs.Spawn DA_Enemy_BeatCop for the full Bouncer).
+		const AGSGameMode* CrowdGameMode = PC->GetWorld()->GetAuthGameMode<AGSGameMode>();
+		const UGSCrowdSettings* CrowdSettings = CrowdGameMode ? CrowdGameMode->GetCrowdSettings() : nullptr;
+		const int32 CrowdType = CrowdSettings ? CrowdSettings->FindTypeBySpawnName(Args[0]) : INDEX_NONE;
+		if (CrowdType != INDEX_NONE)
+		{
+			if (UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC))
+			{
+				Crowd->SpawnCopsOfType(PC, CrowdType, Count);
+			}
+			return;
+		}
+		UGSEnemyData* Data = FindEnemyDataBySpawnName(Args[0]);
+		if (!Data)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Spawn: unknown enemy '%s'. Names: %s"), *Args[0], *FString::Join(GetSpawnNames(PC), TEXT(", ")));
+			return;
+		}
 		SpawnEnemiesAround(PC, Data, Count);
 	}
 	else if (Command == TEXT("God"))
@@ -1014,6 +1785,24 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 			return;
 		}
 		SetAttributeOn(PC, Args[0], FCString::Atof(*Args[1]));
+	}
+	else if (Command == TEXT("RunAddCash"))
+	{
+		// Prompt 77: run cash (the bank is gs.Profile.AddCash). Not counted as cash earned in run stats.
+		AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>();
+		const int32 Value = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 0;
+		if (!PS || !PC->GetWorld()->GetAuthGameMode<AGSGameMode>())
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Run.AddCash: only in a run."));
+		}
+		else if (Value <= 0)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Run.AddCash <N> (N > 0)"));
+		}
+		else if (PS->AddRunCash(Value, TEXT("Debug")))
+		{
+			UE_LOG(LogBanditBaller, Log, TEXT("gs.Run.AddCash: +%d -> run cash %d"), Value, PS->GetRunCash());
+		}
 	}
 	else if (Command == TEXT("XPAdd") || Command == TEXT("XPSetLevel"))
 	{
@@ -1098,7 +1887,81 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 	{
 		ListUpgrades(PC);
 	}
-	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll"))
+	else if (Command == TEXT("ItemGrant"))
+	{
+		EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common;
+		if (Args.Num() < 1 || (Args.Num() > 1 && !UGSUpgradeData::ParseRarity(Args[1], Rarity)))
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Item.Grant <ItemName> [Rarity=Common] (Common, Rare, Epic, Legendary; a Legendary-only item defaults to Legendary). gs.Item.List lists the items."));
+			return;
+		}
+		if (Args.Num() == 1)
+		{
+			// No rarity given: an item that comes only as Legendary (Second Wind) is granted as one.
+			const AGSGameMode* GameMode = PC ? PC->GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr;
+			const UGSUpgradeData* Item = GameMode && GameMode->GetItemPool() ? GameMode->GetItemPool()->FindItem(Args[0]) : nullptr;
+			Rarity = Item && Item->bLegendaryOnly ? EGSUpgradeRarity::Legendary : Rarity;
+		}
+		GrantItemTo(PC, Args[0], Rarity);
+	}
+	else if (Command == TEXT("ItemList"))
+	{
+		ListItems(PC);
+	}
+	else if (Command == TEXT("SlotsShow"))
+	{
+		ShowSlotMachines(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("SlotsSpin"))
+	{
+		if (Args.Num() < 1)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Slots.Spin <low|mid|high> [Count=1]"));
+			return;
+		}
+		SpinNearestSlotMachine(PC, Args[0], Args.Num() > 1 ? FMath::Max(FCString::Atoi(*Args[1]), 1) : 1);
+	}
+	else if (Command == TEXT("BlackjackShow"))
+	{
+		ShowBlackjackTables(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("BlackjackDeck"))
+	{
+		SetBlackjackDeck(FString::Join(Args, TEXT(" ")));
+	}
+	else if (Command == TEXT("BookieShow"))
+	{
+		ShowBookies(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("BookieTake"))
+	{
+		TakeNearestBookieBet(PC, Args.Num() > 0 ? Args[0] : FString(TEXT("easy")));
+	}
+	else if (Command == TEXT("BookieFinish"))
+	{
+		FinishBookieBet(PC, Args.Num() == 0 || !Args[0].Equals(TEXT("lose"), ESearchCase::IgnoreCase));
+	}
+	else if (Command == TEXT("PokerShow"))
+	{
+		ShowPoker(PC, Args.Num() > 0 ? FCString::Atoi(*Args[0]) : -1);
+	}
+	else if (Command == TEXT("PokerGive"))
+	{
+		GivePokerCard(PC, Args.Num() > 0 ? Args[0] : FString());
+	}
+	else if (Command == TEXT("PokerHandIn"))
+	{
+		HandInPokerNow(PC);
+	}
+	else if (Command == TEXT("RouletteShow"))
+	{
+		ShowRoulette(PC);
+	}
+	else if (Command == TEXT("RouletteSpin"))
+	{
+		SpinRoulette(PC, Args.Num() > 0 && Args[0].IsNumeric() ? FCString::Atoi(*Args[0]) : INDEX_NONE);
+	}
+	else if (Command == TEXT("UpgradeOffer") || Command == TEXT("UpgradeChoose") || Command == TEXT("UpgradeReroll") || Command == TEXT("UpgradeBanish"))
 	{
 		AGSGameMode* GameMode = PC->GetWorld()->GetAuthGameMode<AGSGameMode>();
 		AGSPlayerState* PS = PC->GetPlayerState<AGSPlayerState>();
@@ -1119,6 +1982,15 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 				return;
 			}
 			GameMode->ChooseUpgrade(PS, FCString::Atoi(*Args[0]));
+		}
+		else if (Command == TEXT("UpgradeBanish"))
+		{
+			if (Args.Num() < 1 || !Args[0].IsNumeric())
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Upgrade.Banish <card index 0-2>"));
+				return;
+			}
+			GameMode->BanishUpgradeCard(PS, FCString::Atoi(*Args[0]));
 		}
 		else
 		{
@@ -1198,6 +2070,63 @@ void UGSDebugLibrary::ExecuteDebugCommand(AGSPlayerController* PC, const FString
 		else
 		{
 			GameMode->SetRound(FCString::Atoi(*Args[0]));
+		}
+	}
+	else if (Command.StartsWith(TEXT("Crowd")))
+	{
+		// Prompt 61f crowd test (UGSCrowdSubsystem; single-player only, TODO(co-op)).
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(PC);
+		if (!Crowd)
+		{
+			UE_LOG(LogBanditBaller, Warning, TEXT("gs.Crowd: no crowd subsystem in this world."));
+		}
+		else if (Command == TEXT("CrowdHold"))
+		{
+			if (Args.Num() < 1)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Crowd.Hold <Count> [Round=1] (0 turns it off)"));
+			}
+			else
+			{
+				Crowd->SetHold(PC, FCString::Atoi(*Args[0]), Args.Num() > 1 ? FCString::Atoi(*Args[1]) : 1);
+			}
+		}
+		else if (Command == TEXT("CrowdTest"))
+		{
+			if (Args.Num() < 1)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Crowd.Test <Count> (0 removes them all)"));
+			}
+			else
+			{
+				Crowd->SpawnCrowd(PC, FCString::Atoi(*Args[0]));
+			}
+		}
+		else if (Command == TEXT("CrowdStats"))
+		{
+			Crowd->StartStatsWindow(Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f);
+		}
+		else if (Command == TEXT("CrowdRunCircle"))
+		{
+			Crowd->StartRunCircle(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 20.f, (Args.Num() > 1 ? FCString::Atof(*Args[1]) : 15.f) * 100.f);
+		}
+		else if (Command == TEXT("CrowdRunRoute"))
+		{
+			// Prompt 67b measuring aid: <Seconds> then X Y pairs in metres (world), run in turn and looped.
+			TArray<FVector2D> Points;
+			for (int32 i = 1; i + 1 < Args.Num(); i += 2)
+			{
+				Points.Add(FVector2D(FCString::Atof(*Args[i]), FCString::Atof(*Args[i + 1])) * 100.f);
+			}
+			if (Args.Num() < 1 || Points.Num() < 2)
+			{
+				UE_LOG(LogBanditBaller, Warning, TEXT("Usage: gs.Crowd.RunRoute <Seconds> X1 Y1 X2 Y2 ... (metres; 0 seconds stops)"));
+			}
+			Crowd->StartRunRoute(PC, Points, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.f);
+		}
+		else if (Command == TEXT("CrowdLook"))
+		{
+			Crowd->LookAtCrowd(PC, Args.Num() > 0 ? FCString::Atof(*Args[0]) : -35.f);
 		}
 	}
 	else

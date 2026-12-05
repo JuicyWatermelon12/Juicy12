@@ -1,6 +1,9 @@
 // BanditBaller
 
 #include "GSTomahawk.h"
+#include "GSFrameProfile.h"
+#include "GSCrowdSubsystem.h"
+#include "GSTarget.h"
 #include "GSEffects.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -31,6 +34,8 @@ void AGSTomahawk::Launch(const FGSTomahawkLaunch& InLaunch)
 	TurnPoint = Params.Start;
 	HitOut.Reset();
 	HitBack.Reset();
+	HitCopsOut.Reset();
+	HitCopsBack.Reset();
 	if (Params.Mesh)
 	{
 		Mesh->SetStaticMesh(Params.Mesh);
@@ -58,6 +63,7 @@ void AGSTomahawk::DeactivateThrown()
 void AGSTomahawk::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::Tomahawk); // Prompt 61i: gs.Crowd.Stats
 	if (!bActive)
 	{
 		return;
@@ -104,6 +110,18 @@ void AGSTomahawk::StepOut(float Step)
 	TArray<FHitResult> Hits;
 	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Params.SweepRadius), Query);
 	Hits.Sort([](const FHitResult& A, const FHitResult& B) { return A.Time < B.Time; });
+	// Light cops (Prompt 61g) up to the first wall, which turns it back.
+	FVector CopsEnd = To;
+	for (const FHitResult& Hit : Hits)
+	{
+		const APawn* HitPawn = Cast<APawn>(Hit.GetActor());
+		if (!HitPawn && !(Hit.GetActor() && UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Hit.GetActor())))
+		{
+			CopsEnd = Hit.bStartPenetrating ? FVector(Hit.TraceStart) : FVector(Hit.Location);
+			break;
+		}
+	}
+	HitCopsAlong(From, CopsEnd, HitCopsOut);
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* Actor = Hit.GetActor();
@@ -183,6 +201,10 @@ void AGSTomahawk::StepBack(float Step)
 		}
 		TryHit(Actor, Hit.bStartPenetrating ? FVector(Hit.TraceStart) : FVector(Hit.Location), HitBack);
 	}
+	if (Step > 0.f)
+	{
+		HitCopsAlong(From, To, HitCopsBack); // light cops on the way back (Prompt 61g)
+	}
 	if (GSWeaponDebug::IsEnabled())
 	{
 		DrawDebugLine(GetWorld(), From, To, FColor::White, false, GSWeaponDebug::DrawDuration);
@@ -231,6 +253,11 @@ bool AGSTomahawk::TryHit(AActor* Actor, const FVector& Where, TArray<TWeakObject
 	}
 	FHitResult Hit(Actor, nullptr, Where, FVector::UpVector);
 	Hit.ImpactPoint = Where;
+	// The way it is flying (out along its throw, back toward the player): a riot shield judges the hit by it (Prompt 62).
+	const AActor* ReturnTo = Params.ReturnTo.Get();
+	const FVector Travel = (bReturning ? (ReturnTo ? ReturnTo->GetActorLocation() - GetActorLocation() : -Params.Direction) : Params.Direction).GetSafeNormal();
+	Hit.TraceStart = Where - Travel * 100.f;
+	Hit.TraceEnd = Where;
 	Spec.Data->GetContext().AddHitResult(Hit);
 	SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
 	if (UGSTomahawkComponent* Thrower = Params.Owner.Get())
@@ -243,6 +270,38 @@ bool AGSTomahawk::TryHit(AActor* Actor, const FVector& Where, TArray<TWeakObject
 		GSEffects::SpawnOneShot(GetWorld(), Params.HitEffect, Where, FRotator::ZeroRotator, Params.HitEffectScale);
 	}
 	return true;
+}
+
+void AGSTomahawk::HitCopsAlong(const FVector& From, const FVector& To, TArray<int32>& HitThisLeg)
+{
+	UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(GetWorld());
+	UAbilitySystemComponent* SourceASC = Params.SourceASC.Get();
+	if (!Crowd || !SourceASC || Params.Damage <= 0.f)
+	{
+		return;
+	}
+	// Every cop on the segment, nearest first (each once per leg).
+	FGSCrowdQueryHit CopHit;
+	for (int32 Guard = 0; Guard < 64 && Crowd->TraceCops(From, To, Params.SweepRadius, &HitThisLeg, CopHit); ++Guard)
+	{
+		HitThisLeg.Add(CopHit.Id);
+		// Its own critical roll per hit (Loaded Dice), the same numbers through the crowd's damage function.
+		const FGSCritRoll Crit = GSCombat::RollCriticalHit(SourceASC);
+		FHitResult Hit;
+		Hit.ImpactPoint = CopHit.Location;
+		FGSTargetHit TargetHit;
+		TargetHit.SourceASC = SourceASC;
+		TargetHit.DamageEffect = Params.DamageEffect;
+		TargetHit.Amount = Params.Damage * Crit.DamageMultiplier;
+		TargetHit.CritLevel = Crit.GetLevel();
+		TargetHit.SourceTag = Params.DamageSource;
+		TargetHit.HitResult = &Hit;
+		GSTargets::DamageTarget(GetWorld(), FGSTarget::FromCrowd(CopHit.Id), TargetHit);
+		if (UGSTomahawkComponent* Thrower = Params.Owner.Get())
+		{
+			Thrower->NotifyTomahawkHit();
+		}
+	}
 }
 
 void AGSTomahawk::Finish()

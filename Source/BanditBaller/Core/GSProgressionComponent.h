@@ -103,7 +103,7 @@ private:
 	void BroadcastChanges(const FGSProgressionState& OldState, int32 Delta);
 
 	/**
-	 * Server: UGSLevelRewards for each level FirstLevel..LastLevel, then one full heal (skipped if dead).
+	 * Server: UGSLevelRewards for each level FirstLevel..LastLevel, each followed by a heal of LevelUpHealFraction x MaxHealth (skipped if dead).
 	 * Runs before the level-up events fire, so listeners already see the new stats.
 	 */
 	void ApplyLevelUpRewards(int32 FirstLevel, int32 LastLevel);

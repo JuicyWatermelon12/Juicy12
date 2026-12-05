@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GSTarget.h"
 #include "GSProjectile.h"
 #include "GSLuckyCoinComponent.generated.h"
 
@@ -62,23 +63,32 @@ public:
 	FVector GetThrowOrigin() const;
 
 	/** The nearest living enemy within Range of the throw origin with a clear line, or nullptr. */
-	AGSEnemyCharacter* FindTarget() const;
+	FGSTarget FindAnyTarget() const;
+	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
+	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
 	/** The nearest living enemy within BounceRange of From with a clear line from From, not in Exclude; or nullptr. */
-	AGSEnemyCharacter* FindBounceTarget(const FVector& From, const TArray<TWeakObjectPtr<AActor>>& Exclude) const;
+	FGSTarget FindAnyBounceTarget(const FVector& From, const TArray<TWeakObjectPtr<AActor>>& Exclude, const TArray<int32>& ExcludeCops) const;
 
 	/** It could flip now if it had a target: owned, settings, alive, not in a safe zone, server. */
 	bool CanFlip() const;
 
 	// --- State for tests / debug ---
-	AGSEnemyCharacter* GetTarget() const { return Target.Get(); }
+	AGSEnemyCharacter* GetTarget() const { return Target.GetEnemy(); }
+	const FGSTarget& GetAnyTarget() const { return Target; }
 	int32 GetFlips() const { return Flips; }
 	/** Flips whose coin has finished (no bounce left, nobody in reach, or a miss). */
 	int32 GetFlipsDone() const { return FlipsDone; }
 	int32 GetFlipsInAir() const { return Flips - FlipsDone; }
+	/** Prompt 75: extra flips by Projectile Count (counted in GetFlips too). */
+	int32 GetExtraFlips() const { return ExtraFlips; }
+	/** Prompt 75: Count targets for one attack: First, then the next nearest with a clear line; First again when none is left. */
+	TArray<FGSTarget> FindTargetsFor(const FGSTarget& First, int32 Count) const;
 	int32 GetHitsDealt() const { return HitsDealt; }
 	/** The enemies the last finished flip hit, in order. */
 	const TArray<TWeakObjectPtr<AActor>>& GetLastFlipHits() const { return LastFlipHits; }
+	/** The light cops the last flip hit, in order (Prompt 61g). */
+	const TArray<int32>& GetLastFlipCrowdHits() const { return LastFlipCrowdHits; }
 	float GetLastFlipDamage() const { return LastFlipDamage; }
 	double GetBurstStartTime() const { return BurstStartTime; }
 	int32 GetBurstShots() const { return BurstShots; }
@@ -88,23 +98,24 @@ private:
 	struct FFlip
 	{
 		TArray<TWeakObjectPtr<AActor>> Hit;
+		TArray<int32> HitCops;
 		int32 BouncesLeft = 0;
 		float Damage = 0.f;
 	};
 
 	AGSCharacter* GetCharacter() const;
-	bool HasClearLine(const FVector& From, const AActor* Candidate) const;
-	bool IsValidTarget(const AGSEnemyCharacter* Candidate) const;
+	bool HasClearLine(const FVector& From, const FGSTarget& Candidate) const;
+	bool IsValidTarget(const FGSTarget& Candidate) const;
 	void UpdateFlipping(float DeltaSeconds);
 	void StopFlipping(double Now);
-	void FlipAt(AGSEnemyCharacter* AtTarget, float Lateness);
+	void FlipAt(const FGSTarget& AtTarget, float Lateness);
 	/** Launch one leg of a flip from Start at Target (the first throw or a bounce). */
-	void LaunchCoin(const TSharedRef<FFlip>& Flip, const FVector& Start, AGSEnemyCharacter* AtTarget, float Lateness);
+	void LaunchCoin(const TSharedRef<FFlip>& Flip, const FVector& Start, const FGSTarget& AtTarget, float Lateness);
 	/** A leg ended: bounce on or end the flip. */
-	void HandleCoinFinished(const TSharedRef<FFlip>& Flip, EGSProjectileEnd Reason, AActor* HitActor, const FVector& Where);
+	void HandleCoinFinished(const TSharedRef<FFlip>& Flip, EGSProjectileEnd Reason, AActor* HitActor, int32 HitCrowdId, const FVector& Where);
 	void EndFlip(const TSharedRef<FFlip>& Flip);
 
-	TWeakObjectPtr<AGSEnemyCharacter> Target;
+	FGSTarget Target;
 	float TargetRefreshRemaining = 0.f;
 	double NextFlipTime = 0.0;
 	bool bFlipping = false;
@@ -112,8 +123,10 @@ private:
 	int32 BurstShots = 0;
 	int32 Flips = 0;
 	int32 FlipsDone = 0;
+	int32 ExtraFlips = 0;
 	int32 HitsDealt = 0;
 	TArray<TWeakObjectPtr<AActor>> LastFlipHits;
+	TArray<int32> LastFlipCrowdHits;
 	float LastFlipDamage = 0.f;
 	bool bPrewarmed = false;
 	int32 LoggedLevel = 0;

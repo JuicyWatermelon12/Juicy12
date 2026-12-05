@@ -48,6 +48,7 @@ public class BanditBaller : ModuleRules
 			"BanditBaller/Market",
 			"BanditBaller/Casino",
 			"BanditBaller/AI",
+			"BanditBaller/AI/Crowd",
 			"BanditBaller/UI",
 			"BanditBaller/Variant_Platforming",
 			"BanditBaller/Variant_Platforming/Animation",

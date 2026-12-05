@@ -4,6 +4,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystemComponent.h"
 #include "GSAttributeSet.h"
+#include "GSCharacter.h"
 #include "GSGameplayTags.h"
 #include "GSWeaponComponent.h"
 #include "GSWeaponData.h"
@@ -50,7 +51,12 @@ void UGSGameplayAbility_Reload::ActivateAbility(const FGameplayAbilitySpecHandle
 
 	const UAbilitySystemComponent* ASC = ActorInfo->AbilitySystemComponent.Get();
 	const float ReloadSpeed = ASC ? ASC->GetNumericAttribute(UGSAttributeSet::GetReloadSpeedAttribute()) : 1.f;
-	UAbilityTask_WaitDelay* Wait = UAbilityTask_WaitDelay::WaitDelay(this, GetReloadDuration(WeaponData->ReloadTime, ReloadSpeed));
+	const float Duration = GetReloadDuration(WeaponData->ReloadTime, ReloadSpeed);
+	if (AGSCharacter* Character = Cast<AGSCharacter>(ActorInfo->AvatarActor.Get()))
+	{
+		Character->NotifyReloadStarted(Duration); // Prompt 66g: the reload animation is fitted to this (TODO(co-op): local only)
+	}
+	UAbilityTask_WaitDelay* Wait = UAbilityTask_WaitDelay::WaitDelay(this, Duration);
 	Wait->OnFinish.AddDynamic(this, &UGSGameplayAbility_Reload::OnReloadFinished);
 	Wait->ReadyForActivation();
 }

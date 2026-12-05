@@ -3,7 +3,10 @@
 #include "GSHUDWidget.h"
 #include "AbilitySystemComponent.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/Image.h"
+#include "GSItemComponent.h"
 #include "Components/ProgressBar.h"
+#include "Engine/Texture2D.h"
 #include "Components/TextBlock.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -14,6 +17,9 @@
 #include "GSSecondWindComponent.h"
 #include "GSUpgradeComponent.h"
 #include "GSUpgradeIconWidget.h"
+#include "GSCriticalHit.h"
+#include "GSGameplayEffects.h"
+#include "GSUpgradeData.h"
 #include "GSUpgradePool.h"
 #include "GSGameMode.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -181,6 +187,7 @@ void UGSHUDWidget::NativeDestruct()
 	UnbindSecondWind();
 	UnbindGameState();
 	UnbindUpgrades();
+	UnbindItems();
 	Super::NativeDestruct();
 }
 
@@ -370,16 +377,18 @@ FText UGSHUDWidget::GetCountdownText() const
 bool UGSHUDWidget::IsEnemiesShowing() const
 {
 	const AGSGameState* GS = BoundGameState.Get();
-	return GS && GS->GetRoundPhase() == EGSRoundPhase::Combat;
+	// Prompt 61h: in the breather too, since a breather round's leftovers stay and chase.
+	return GS && (GS->GetRoundPhase() == EGSRoundPhase::Combat || GS->GetRoundPhase() == EGSRoundPhase::Breather);
 }
 
 FText UGSHUDWidget::GetEnemiesText() const
 {
-	// The newest round's enemies not yet killed, and every round's living enemies (leftovers of older rounds included).
+	// Prompt 61h: the light cops alive and the special enemies alive (every open round, leftovers included). On screen the
+	// light cops are "guards" since Prompt 66e (the House).
 	const AGSGameState* GS = BoundGameState.Get();
 	return IsEnemiesShowing()
-		? FText::Format(NSLOCTEXT("GSHUD", "EnemiesLeft", "{0} {0}|plural(one=enemy,other=enemies) left · {1} alive"), GS->GetWaveEnemiesRemaining(),
-			GS->GetWaveEnemiesAlive())
+		? FText::Format(NSLOCTEXT("GSHUD", "CopsAlive", "{0} {0}|plural(one=guard,other=guards) · {1} {1}|plural(one=special,other=specials)"),
+			GS->GetWaveCrowdAlive(), GS->GetWaveEnemiesAlive())
 		: FText::GetEmpty();
 }
 
@@ -589,6 +598,100 @@ void UGSHUDWidget::SetUpgradeIcon(const UGSUpgradeData* Upgrade, int32 Stacks)
 const UGSUpgradeIconWidget* UGSHUDWidget::FindUpgradeIcon(const UGSUpgradeData* Upgrade) const
 {
 	const TObjectPtr<UGSUpgradeIconWidget>* Found = UpgradeIcons.FindByPredicate([Upgrade](const UGSUpgradeIconWidget* Icon) { return Icon && Icon->GetUpgrade() == Upgrade; });
+	return Found ? Found->Get() : nullptr;
+}
+
+bool UGSHUDWidget::TryBindItems()
+{
+	const AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+	UGSItemComponent* Items = PS ? PS->GetItemComponent() : nullptr;
+	if (Items == BoundItems.Get())
+	{
+		return Items != nullptr;
+	}
+	UnbindItems();
+	if (!Items)
+	{
+		return false;
+	}
+	BoundItems = Items;
+	ItemChangedHandle = Items->OnItemChanged.AddUObject(this, &UGSHUDWidget::HandleItemChanged);
+	for (const FGSUpgradeStack& Entry : Items->GetItems())
+	{
+		SetItemIcon(Entry.Upgrade, Entry.TotalValue);
+	}
+	return true;
+}
+
+void UGSHUDWidget::UnbindItems()
+{
+	if (UGSItemComponent* Items = BoundItems.Get())
+	{
+		Items->OnItemChanged.Remove(ItemChangedHandle);
+	}
+	ItemChangedHandle.Reset();
+	BoundItems.Reset();
+	for (UGSUpgradeIconWidget* Icon : ItemIcons)
+	{
+		if (Icon)
+		{
+			Icon->RemoveFromParent();
+		}
+	}
+	ItemIcons.Reset();
+}
+
+void UGSHUDWidget::HandleItemChanged(const UGSUpgradeData* Item, float NewTotal)
+{
+	SetItemIcon(Item, NewTotal);
+}
+
+void UGSHUDWidget::SetItemIcon(const UGSUpgradeData* Item, float Total)
+{
+	if (!Item)
+	{
+		return;
+	}
+	const UGSItemComponent* Items = BoundItems.Get();
+	const FGSUpgradeStack* Entry = Items ? Items->FindItem(Item) : nullptr;
+	// The count: whole units show the total (3 dash charges), the rest how many were granted.
+	const int32 Count = !Entry || Total <= 0.f ? 0 : (Item->bWholeUnits ? FMath::RoundToInt32(Total) : Entry->Stacks);
+	const int32 Index = ItemIcons.IndexOfByPredicate([Item](const UGSUpgradeIconWidget* Icon) { return Icon && Icon->GetUpgrade() == Item; });
+	if (Count <= 0)
+	{
+		if (Index != INDEX_NONE)
+		{
+			ItemIcons[Index]->RemoveFromParent();
+			ItemIcons.RemoveAt(Index);
+		}
+		return;
+	}
+	const EGSUpgradeRarity BestRarity = Entry->GetBestRarity();
+	if (Index != INDEX_NONE)
+	{
+		ItemIcons[Index]->SetUpgrade(Item, Count, BestRarity);
+		return;
+	}
+	if (!ItemIconsBox || !UpgradeIconWidgetClass)
+	{
+		return;
+	}
+	UGSUpgradeIconWidget* Icon = CreateWidget<UGSUpgradeIconWidget>(GetOwningPlayer(), UpgradeIconWidgetClass);
+	if (!Icon)
+	{
+		return;
+	}
+	Icon->SetUpgrade(Item, Count, BestRarity);
+	if (UHorizontalBoxSlot* IconSlot = Cast<UHorizontalBoxSlot>(ItemIconsBox->AddChild(Icon)))
+	{
+		IconSlot->SetPadding(FMargin(0.f, 0.f, UpgradeIconSpacing, 0.f));
+	}
+	ItemIcons.Add(Icon);
+}
+
+const UGSUpgradeIconWidget* UGSHUDWidget::FindItemIcon(const UGSUpgradeData* Item) const
+{
+	const TObjectPtr<UGSUpgradeIconWidget>* Found = ItemIcons.FindByPredicate([Item](const UGSUpgradeIconWidget* Icon) { return Icon && Icon->GetUpgrade() == Item; });
 	return Found ? Found->Get() : nullptr;
 }
 
@@ -965,12 +1068,37 @@ void UGSHUDWidget::TickCombo(float DeltaTime)
 
 bool UGSHUDWidget::TryBindCash()
 {
-	UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this);
-	if (Profile == BoundProfile.Get())
+	// Prompt 77: in a run (the world's GameState outside the hub's safe area) the run cash on the PlayerState, otherwise
+	// the banked cash in the profile. The world's GameState, not BoundGameState: on the first tick after a map load the
+	// HUD may not have bound it yet, and the counter would show the bank for a frame.
+	const AGSGameState* WorldGameState = GetWorld() ? GetWorld()->GetGameState<AGSGameState>() : nullptr;
+	const bool bRun = WorldGameState && WorldGameState->GetCurrentArea() != EGSArea::MarketDistrict;
+	if (bRun)
 	{
-		return Profile != nullptr;
+		AGSPlayerState* PS = GetOwningPlayerState<AGSPlayerState>();
+		if (PS && PS == BoundRunCashPlayerState.Get() && bShowingRunCash)
+		{
+			return true;
+		}
+		UnbindCash();
+		if (!PS)
+		{
+			return false;
+		}
+		BoundRunCashPlayerState = PS;
+		RunCashChangedHandle = PS->OnRunCashChanged.AddUObject(this, &UGSHUDWidget::HandleRunCashChanged);
+		bShowingRunCash = true;
+		DisplayedCash = PS->GetRunCash();
+		RefreshCashIcon();
+		RefreshCashDisplay();
+		return true;
 	}
 
+	UGSProfileSubsystem* Profile = UGSProfileSubsystem::Get(this);
+	if (Profile && Profile == BoundProfile.Get() && !bShowingRunCash)
+	{
+		return true;
+	}
 	UnbindCash();
 	if (!Profile)
 	{
@@ -978,7 +1106,9 @@ bool UGSHUDWidget::TryBindCash()
 	}
 	BoundProfile = Profile;
 	Profile->OnCashChanged.AddUniqueDynamic(this, &UGSHUDWidget::HandleCashChanged);
+	bShowingRunCash = false;
 	DisplayedCash = Profile->GetCash();
+	RefreshCashIcon();
 	RefreshCashDisplay();
 	return true;
 }
@@ -990,6 +1120,37 @@ void UGSHUDWidget::UnbindCash()
 		Profile->OnCashChanged.RemoveDynamic(this, &UGSHUDWidget::HandleCashChanged);
 	}
 	BoundProfile.Reset();
+	if (AGSPlayerState* PS = BoundRunCashPlayerState.Get())
+	{
+		PS->OnRunCashChanged.Remove(RunCashChangedHandle);
+	}
+	RunCashChangedHandle.Reset();
+	BoundRunCashPlayerState.Reset();
+}
+
+void UGSHUDWidget::HandleRunCashChanged(int32 NewCash, int32 Delta)
+{
+	HandleCashChanged(NewCash, Delta);
+}
+
+const UTexture2D* UGSHUDWidget::GetShownCashIcon() const
+{
+	return bCashIconSet ? (bShowingRunCash ? RunCashIcon.Get() : BankCashIcon.Get()) : nullptr;
+}
+
+void UGSHUDWidget::RefreshCashIcon()
+{
+	if (!CashIcon)
+	{
+		return;
+	}
+	UTexture2D* Texture = bShowingRunCash ? RunCashIcon.Get() : BankCashIcon.Get();
+	if (Texture)
+	{
+		CashIcon->SetBrushFromTexture(Texture, /*bMatchSize*/ false);
+	}
+	CashIcon->SetColorAndOpacity(bShowingRunCash ? RunCashIconTint : BankCashIconTint);
+	bCashIconSet = true;
 }
 
 void UGSHUDWidget::HandleCashChanged(int32 NewCash, int32 Delta)
@@ -1368,6 +1529,50 @@ void UGSHUDWidget::AddDamageNumber(const FVector& WorldLocation, float Damage, u
 	LastDamageNumberCritLevel = CritLevel;
 }
 
+void UGSHUDWidget::AddShieldDamageNumber(const FVector& WorldLocation, float Damage)
+{
+	FDamageNumber& Entry = AllocateFloatingNumber();
+	Entry.WorldLocation = WorldLocation;
+	Entry.Damage = Damage;
+	Entry.Lifetime = DamageNumberLifetime;
+	Entry.bShield = true;
+	++ShieldDamageNumbersAdded;
+}
+
+void UGSHUDWidget::AddCrowdDamageNumber(const FVector& WorldLocation, float Damage, uint8 CritLevel, int32 Limit)
+{
+	// Prompt 61g: the crowd has its own pool, so a crowd never pushes out the numbers on full enemies. Round robin: at the
+	// limit the oldest goes first, so there are never more than Limit on screen.
+	const int32 PoolSize = FMath::Max(Limit, 1);
+	if (CrowdDamageNumbers.Num() != PoolSize)
+	{
+		CrowdDamageNumbers.SetNum(PoolSize);
+		NextCrowdDamageNumber = 0;
+	}
+	FDamageNumber& Entry = CrowdDamageNumbers[NextCrowdDamageNumber];
+	NextCrowdDamageNumber = (NextCrowdDamageNumber + 1) % PoolSize;
+	Entry = FDamageNumber();
+	Entry.JitterX = FMath::FRandRange(-12.f, 12.f); // cosmetic, local only (not a gameplay roll)
+	Entry.bActive = true;
+	Entry.WorldLocation = WorldLocation;
+	Entry.Damage = Damage;
+	Entry.Lifetime = DamageNumberLifetime;
+	Entry.CritLevel = CritLevel;
+	++CrowdDamageNumbersAdded;
+	LastDamageNumber = Damage;
+	LastDamageNumberCritLevel = CritLevel;
+}
+
+int32 UGSHUDWidget::GetActiveCrowdDamageNumbers() const
+{
+	int32 Count = 0;
+	for (const FDamageNumber& Entry : CrowdDamageNumbers)
+	{
+		Count += Entry.bActive ? 1 : 0;
+	}
+	return Count;
+}
+
 void UGSHUDWidget::AddCashPopup(const FVector& WorldLocation, int32 Amount)
 {
 	if (Amount <= 0)
@@ -1428,9 +1633,23 @@ void UGSHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TryBindCombo();
 	TryBindSecondWind();
 	TryBindUpgrades();
+	TryBindItems();
 	TryBindGameState();
 
 	UpdateWeaponDisplay();
+	// Prompt 82: the Momentum item's icon is lit while its bonus is above zero (faster than running speed).
+	if (ItemIcons.Num() > 0)
+	{
+		const float MomentumBonus = GSCombat::GetMomentumBonus(BoundAbilitySystem.Get());
+		for (UGSUpgradeIconWidget* Icon : ItemIcons)
+		{
+			const UGSUpgradeData* Item = Icon ? Icon->GetUpgrade() : nullptr;
+			if (Item && Item->Effect && Item->Effect->IsChildOf(UGSUpgradeEffect_Momentum::StaticClass()))
+			{
+				Icon->SetLit(MomentumBonus > 0.f);
+			}
+		}
+	}
 	TickLevelUpFeedback(InDeltaTime);
 	TickXPPopupPairing(InDeltaTime);
 	TickCombo(InDeltaTime);
@@ -1459,12 +1678,15 @@ void UGSHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		CashText->SetRenderScale(FVector2D(Scale, Scale));
 	}
 
-	for (FDamageNumber& Entry : DamageNumbers)
+	for (TArray<FDamageNumber>* Pool : { &DamageNumbers, &CrowdDamageNumbers })
 	{
-		if (Entry.bActive)
+		for (FDamageNumber& Entry : *Pool)
 		{
-			Entry.Age += InDeltaTime;
-			Entry.bActive = Entry.Age < Entry.Lifetime;
+			if (Entry.bActive)
+			{
+				Entry.Age += InDeltaTime;
+				Entry.bActive = Entry.Age < Entry.Lifetime;
+			}
 		}
 	}
 }
@@ -1608,7 +1830,8 @@ void UGSHUDWidget::PaintDamageNumbers(const FGeometry& Geometry, FSlateWindowEle
 
 	const TSharedRef<FSlateFontMeasure> FontMeasure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 
-	for (const FDamageNumber& Entry : DamageNumbers)
+	for (const TArray<FDamageNumber>* Pool : { &DamageNumbers, &CrowdDamageNumbers })
+	for (const FDamageNumber& Entry : *Pool)
 	{
 		if (!Entry.bActive || Entry.Lifetime <= 0.f)
 		{
@@ -1644,6 +1867,11 @@ void UGSHUDWidget::PaintDamageNumbers(const FGeometry& Geometry, FSlateWindowEle
 			Text = FString::Printf(TEXT("+%d"), Entry.Heal);
 			FontSize = HealthPopupFontSize;
 			Color = HealthPopupColor;
+		}
+		else if (Entry.bShield)
+		{
+			Text = FString::Printf(TEXT("%.0f"), Entry.Damage);
+			Color = ShieldHitColor;
 		}
 		else if (Entry.CritLevel >= 2)
 		{

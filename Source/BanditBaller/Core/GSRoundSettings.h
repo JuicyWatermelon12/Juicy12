@@ -9,9 +9,9 @@
 /**
  * Round loop timing (DA_RoundSettings), read by AGSGameMode and UGSWaveDirector.
  *
- * Since Prompt 59 rounds roll over: the next round starts while the current one still has a few enemies left, with no
- * countdown (only round 1 has one). Every BreatherEveryRounds rounds the next round waits for a full clear, then a
- * breather of BreatherDuration seconds.
+ * Since Prompt 59 rounds roll over, with no countdown (only round 1 has one). Since Prompt 61h the next round starts when
+ * the newest has RollOverShare of its enemies or fewer left, or RoundTimeLimit after it started. After every
+ * BreatherEveryRounds-th round nothing rolls over: at that point a breather of BreatherDuration seconds begins instead.
  */
 UCLASS(BlueprintType, Const)
 class BANDITBALLER_API UGSRoundSettings : public UPrimaryDataAsset
@@ -26,6 +26,18 @@ public:
 		return FMath::Clamp(Gap, FMath::Max(MinSpawnGap, 0.01f), FMath::Max(MaxSpawnGap, MinSpawnGap));
 	}
 
+	/** Prompt 61h: the light cops arrive evenly over RoundSpawnWindow (no gap limits): the window / their count. */
+	float GetCrowdGap(int32 CrowdCount) const
+	{
+		return CrowdCount > 0 ? FMath::Max(RoundSpawnWindow, 0.f) / static_cast<float>(CrowdCount) : 0.f;
+	}
+
+	/** A round of Total enemies with Remaining left, Age seconds after it started, lets the next one start (or the breather). */
+	bool IsRollOverReady(int32 Total, int32 Remaining, double Age) const
+	{
+		return static_cast<float>(Remaining) <= RollOverShare * static_cast<float>(Total) + KINDA_SMALL_NUMBER || Age >= RoundTimeLimit;
+	}
+
 	/** Round after which a breather comes (and into which nothing rolls over): 10, 20, 30, ... */
 	bool IsBreatherRound(int32 Round) const
 	{
@@ -37,20 +49,17 @@ public:
 	float PreRoundDuration = 3.f;
 
 	/**
-	 * Safety guard for the wait before a breather: if the breather round still has enemies this long after it would
-	 * have rolled over, the stuck leftovers are removed and the open rounds clear, so one stuck enemy can't hold the run.
+	 * Prompt 61h: the next round starts (or, after a breather round, the breather) when the newest round has this share of
+	 * its enemies or fewer left (light cops and specials, alive or still to arrive)...
 	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Round", meta = (ClampMin = "1", Units = "s"))
-	float CombatFallbackDuration = 180.f;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll-over", meta = (ClampMin = "0", ClampMax = "1"))
+	float RollOverShare = 0.1f;
 
-	/**
-	 * The next round starts as soon as the newest round has this many enemies or fewer left (alive + not spawned yet)
-	 * and at least one of its own enemies has died. 0 = only once it is fully cleared.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll-over", meta = (ClampMin = "0"))
-	int32 RollOverRemaining = 3;
+	/** ...or this long after it started, whatever is left. Also the fast-clear limit: a round cleared within it pays the bonus. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll-over", meta = (ClampMin = "1", Units = "s"))
+	float RoundTimeLimit = 45.f;
 
-	/** A round's enemies arrive one at a time, evenly spread over this window... */
+	/** A round's light cops arrive evenly over this window; its specials one at a time over it... */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll-over", meta = (ClampMin = "0", Units = "s"))
 	float RoundSpawnWindow = 20.f;
 
@@ -61,11 +70,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Roll-over", meta = (ClampMin = "0.01", Units = "s"))
 	float MaxSpawnGap = 2.f;
 
-	/** After every this many rounds the next round doesn't roll over: a full clear, then a breather (0 = never). */
+	/** After every this many rounds nothing rolls over: the breather begins instead, by the same rule (0 = never). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Breather", meta = (ClampMin = "0"))
 	int32 BreatherEveryRounds = 10;
 
-	/** Length of the breather (nothing spawns; a placeholder for a boss later). */
+	/** Length of the breather (nothing spawns; leftovers stay and chase; a placeholder for a boss later). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Breather", meta = (ClampMin = "0", Units = "s"))
 	float BreatherDuration = 10.f;
 

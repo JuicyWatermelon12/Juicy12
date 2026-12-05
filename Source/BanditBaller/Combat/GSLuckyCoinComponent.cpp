@@ -1,17 +1,20 @@
 // BanditBaller
 
 #include "GSLuckyCoinComponent.h"
+#include "GSFrameProfile.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "EngineUtils.h"
 #include "Engine/World.h"
 #include "GSAttributeSet.h"
+#include "GSCriticalHit.h"
 #include "GSCharacter.h"
 #include "GSEnemyCharacter.h"
 #include "GSGameMode.h"
 #include "GSGameplayTags.h"
 #include "GSHealthComponent.h"
 #include "GSLuckyCoinSettings.h"
+#include "GSCrowdSubsystem.h"
 #include "GSProjectileSubsystem.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -75,7 +78,10 @@ float UGSLuckyCoinComponent::GetHitDamage() const
 double UGSLuckyCoinComponent::GetFlipInterval() const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	return Settings ? FMath::Max(static_cast<double>(Settings->FlipInterval), 0.05) : 0.0;
+	const AGSCharacter* Character = GetCharacter();
+	// Prompt 75: divided by the player's Fire Rate.
+	const double FireRate = GSCombat::GetFireRate(Character ? Character->GetAbilitySystemComponent() : nullptr);
+	return Settings ? FMath::Max(static_cast<double>(Settings->FlipInterval) / FireRate, 0.05) : 0.0;
 }
 
 FVector UGSLuckyCoinComponent::GetThrowOrigin() const
@@ -104,89 +110,75 @@ bool UGSLuckyCoinComponent::CanFlip() const
 		&& !ASC->HasMatchingGameplayTag(GSGameplayTags::State_SafeZone);
 }
 
-bool UGSLuckyCoinComponent::HasClearLine(const FVector& From, const AActor* Candidate) const
+bool UGSLuckyCoinComponent::HasClearLine(const FVector& From, const FGSTarget& Candidate) const
 {
 	// World geometry blocks the line; other enemies and the player don't (pawns aren't queried).
-	FCollisionObjectQueryParams Objects;
-	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(GSLuckyCoinLine), false, GetOwner());
-	Params.AddIgnoredActor(Candidate);
-	FHitResult Hit;
-	return !GetWorld()->LineTraceSingleByObjectType(Hit, From, Candidate->GetActorLocation(), Objects, Params);
+	return GSTargets::HasClearLine(GetWorld(), From, Candidate, GetOwner());
 }
 
-bool UGSLuckyCoinComponent::IsValidTarget(const AGSEnemyCharacter* Candidate) const
+bool UGSLuckyCoinComponent::IsValidTarget(const FGSTarget& Candidate) const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	const UGSHealthComponent* Health = IsValid(Candidate) ? Candidate->GetHealthComponent() : nullptr;
-	return Settings && Health && !Health->IsDead()
-		&& FVector::DistSquared(Candidate->GetActorLocation(), GetThrowOrigin()) <= FMath::Square(Settings->Range)
+	FVector Center;
+	return Settings && GSTargets::IsAlive(GetWorld(), Candidate) && GSTargets::GetCenter(GetWorld(), Candidate, Center)
+		&& FVector::DistSquared(Center, GetThrowOrigin()) <= FMath::Square(Settings->Range)
 		&& HasClearLine(GetThrowOrigin(), Candidate);
 }
 
-AGSEnemyCharacter* UGSLuckyCoinComponent::FindTarget() const
+FGSTarget UGSLuckyCoinComponent::FindAnyTarget() const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
 	if (!Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
+	// Enemies and light cops (Prompt 61g), nearest first; the first with a clear line.
 	const FVector From = GetThrowOrigin();
-	const float RangeSq = FMath::Square(Settings->Range);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), From, Settings->Range, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
 	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq)
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
+		GSTargets::RemoveFlying(Candidates); // Prompt 66f (on for the Lucky Coin: it reaches a Drone)
 	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
 		if (HasClearLine(From, Candidate.Value))
 		{
 			return Candidate.Value;
 		}
 	}
-	return nullptr;
+	return FGSTarget();
 }
 
-AGSEnemyCharacter* UGSLuckyCoinComponent::FindBounceTarget(const FVector& From, const TArray<TWeakObjectPtr<AActor>>& Exclude) const
+FGSTarget UGSLuckyCoinComponent::FindAnyBounceTarget(const FVector& From, const TArray<TWeakObjectPtr<AActor>>& Exclude, const TArray<int32>& ExcludeCops) const
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
 	if (!Settings)
 	{
-		return nullptr;
+		return FGSTarget();
 	}
-	const float RangeSq = FMath::Square(Settings->BounceRange);
-	TArray<TPair<float, AGSEnemyCharacter*>> Candidates;
-	for (TActorIterator<AGSEnemyCharacter> It(GetWorld()); It; ++It)
+	TArray<TPair<float, FGSTarget>> Candidates;
+	GSTargets::GatherNearest(GetWorld(), From, Settings->BounceRange, Candidates);
+	if (!Settings->bCanTargetFlyingEnemies)
 	{
-		const UGSHealthComponent* Health = It->GetHealthComponent();
-		const float DistanceSq = FVector::DistSquared(It->GetActorLocation(), From);
-		if (Health && !Health->IsDead() && DistanceSq <= RangeSq && !Exclude.Contains(*It))
-		{
-			Candidates.Emplace(DistanceSq, *It);
-		}
+		GSTargets::RemoveFlying(Candidates);
 	}
-	Candidates.Sort([](const TPair<float, AGSEnemyCharacter*>& A, const TPair<float, AGSEnemyCharacter*>& B) { return A.Key < B.Key; });
-	for (const TPair<float, AGSEnemyCharacter*>& Candidate : Candidates)
+	for (const TPair<float, FGSTarget>& Candidate : Candidates)
 	{
-		if (HasClearLine(From, Candidate.Value))
+		const bool bExcluded = Candidate.Value.IsCrowd() ? ExcludeCops.Contains(Candidate.Value.CrowdId)
+			: Exclude.Contains(TWeakObjectPtr<AActor>(Candidate.Value.GetEnemy()));
+		if (!bExcluded && HasClearLine(From, Candidate.Value))
 		{
 			return Candidate.Value;
 		}
 	}
-	return nullptr;
+	return FGSTarget();
 }
 
 void UGSLuckyCoinComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	GSFrameProfile::FScope ProfileScope(GSFrameProfile::EBucket::LuckyCoin); // Prompt 61i: gs.Crowd.Stats
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
 		return;
@@ -245,12 +237,12 @@ void UGSLuckyCoinComponent::UpdateFlipping(float DeltaSeconds)
 	const double Interval = GetFlipInterval();
 
 	TargetRefreshRemaining -= DeltaSeconds;
-	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target.Get()))
+	if (TargetRefreshRemaining <= 0.f || !IsValidTarget(Target))
 	{
-		Target = FindTarget();
+		Target = FindAnyTarget();
 		TargetRefreshRemaining = GetSettings()->TargetRefreshInterval;
 	}
-	if (!Target.IsValid())
+	if (!Target.IsSet())
 	{
 		StopFlipping(Now);
 		return;
@@ -266,25 +258,33 @@ void UGSLuckyCoinComponent::UpdateFlipping(float DeltaSeconds)
 	// Every flip due by now, each on its own scheduled time (a long frame flips all it owes).
 	for (int32 Guard = 0; NextFlipTime <= Now && Guard < MaxFlipsPerFrame; ++Guard)
 	{
-		if (!IsValidTarget(Target.Get()))
+		if (!IsValidTarget(Target))
 		{
-			Target = FindTarget();
-			if (!Target.IsValid())
+			Target = FindAnyTarget();
+			if (!Target.IsSet())
 			{
 				StopFlipping(Now);
 				return;
 			}
 		}
-		FlipAt(Target.Get(), static_cast<float>(Now - NextFlipTime));
+		// Prompt 75 (Projectile Count): extra coins, each its own flip, at the next nearest targets (the same one if it is
+		// the only one).
+		const AGSCharacter* Character = GetCharacter();
+		const int32 Extra = GSCombat::RollExtraProjectiles(Character ? Character->GetAbilitySystemComponent() : nullptr);
+		for (const FGSTarget& Each : FindTargetsFor(Target, 1 + Extra))
+		{
+			FlipAt(Each, static_cast<float>(Now - NextFlipTime));
+		}
+		ExtraFlips += Extra;
 		NextFlipTime += Interval;
 		++BurstShots;
 	}
 }
 
-void UGSLuckyCoinComponent::FlipAt(AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSLuckyCoinComponent::FlipAt(const FGSTarget& AtTarget, float Lateness)
 {
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	if (!AtTarget || !Settings)
+	if (!AtTarget.IsSet() || !Settings)
 	{
 		return;
 	}
@@ -301,45 +301,50 @@ void UGSLuckyCoinComponent::FlipAt(AGSEnemyCharacter* AtTarget, float Lateness)
 	}
 }
 
-void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVector& Start, AGSEnemyCharacter* AtTarget, float Lateness)
+void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVector& Start, const FGSTarget& AtTarget, float Lateness)
 {
 	AGSCharacter* Character = GetCharacter();
 	UAbilitySystemComponent* SourceASC = Character ? Character->GetAbilitySystemComponent() : nullptr;
 	UGSProjectileSubsystem* Projectiles = GetWorld()->GetSubsystem<UGSProjectileSubsystem>();
 	const UGSLuckyCoinSettings* Settings = GetSettings();
-	if (!AtTarget || !SourceASC || !Projectiles || !Settings)
+	FVector TargetCenter;
+	if (!SourceASC || !Projectiles || !Settings || !GSTargets::GetCenter(GetWorld(), AtTarget, TargetCenter))
 	{
 		EndFlip(Flip);
 		return;
 	}
 
 	FGSProjectileLaunch Launch;
-	Launch.Direction = (AtTarget->GetActorLocation() - Start).GetSafeNormal(); // homing does the rest
+	Launch.Direction = (TargetCenter - Start).GetSafeNormal(); // homing does the rest
 	// A late coin (flipped in a frame after its scheduled time) starts as far along as it would be by now.
 	const float Late = FMath::Clamp(Lateness, 0.f, Settings->CoinLifetime);
 	Launch.Start = Start + Launch.Direction * Settings->CoinSpeed * Late;
 	Launch.Speed = Settings->CoinSpeed;
 	Launch.Lifetime = FMath::Max(Settings->CoinLifetime - Late, 0.01f);
-	Launch.Radius = Settings->CoinRadius;
+	// Prompt 75: Size widens how the coin hits, and how it looks.
+	const float Size = GSCombat::GetSize(SourceASC);
+	Launch.Radius = Settings->CoinRadius * Size;
 	Launch.Damage = Flip->Damage;
 	Launch.SourceASC = SourceASC;
 	Launch.DamageEffect = Settings->DamageEffect;
 	Launch.DamageSource = GSGameplayTags::Damage_Source_LuckyCoin;
 	Launch.Mesh = Settings->CoinMesh;
 	Launch.Material = Settings->CoinMaterial;
-	Launch.Scale = Settings->CoinScale;
+	Launch.Scale = Settings->CoinScale * Size;
 	Launch.ImpactEffect = Settings->ImpactEffect;
 	Launch.ImpactEffectScale = Settings->ImpactEffectScale;
-	Launch.HomingTarget = AtTarget;
+	Launch.HomingTarget = AtTarget.GetEnemy();
+	Launch.HomingCrowdId = AtTarget.CrowdId;
 	Launch.HomingTurnRate = Settings->HomingTurnRate;
 	Launch.SpinRate = Settings->CoinSpinRate;
 	Launch.IgnoredTargets = Flip->Hit; // never the same enemy twice in one flip
+	Launch.IgnoredCrowdIds = Flip->HitCops; // nor the same light cop
 	TWeakObjectPtr<UGSLuckyCoinComponent> WeakThis(this);
-	Launch.OnFinished = [WeakThis, Flip](EGSProjectileEnd Reason, AActor* HitActor, const FVector& Where)
+	Launch.OnFinished = [WeakThis, Flip](EGSProjectileEnd Reason, AActor* HitActor, int32 HitCrowdId, const FVector& Where)
 	{
 		if (UGSLuckyCoinComponent* Self = WeakThis.Get())
 		{
-			Self->HandleCoinFinished(Flip, Reason, HitActor, Where);
+			Self->HandleCoinFinished(Flip, Reason, HitActor, HitCrowdId, Where);
 		}
 	};
 	if (!Projectiles->FireProjectile(Launch))
@@ -348,23 +353,37 @@ void UGSLuckyCoinComponent::LaunchCoin(const TSharedRef<FFlip>& Flip, const FVec
 	}
 }
 
-void UGSLuckyCoinComponent::HandleCoinFinished(const TSharedRef<FFlip>& Flip, EGSProjectileEnd Reason, AActor* HitActor, const FVector& Where)
+void UGSLuckyCoinComponent::HandleCoinFinished(const TSharedRef<FFlip>& Flip, EGSProjectileEnd Reason, AActor* HitActor, int32 HitCrowdId, const FVector& Where)
 {
-	if (Reason != EGSProjectileEnd::HitTarget || !HitActor)
+	if (Reason != EGSProjectileEnd::HitTarget || (!HitActor && HitCrowdId == INDEX_NONE))
 	{
 		EndFlip(Flip); // a miss: the wall or the end of its flight
 		return;
 	}
-	Flip->Hit.Add(HitActor);
+	// Where the bounce is measured from: the enemy just hit (a light cop that died of the hit is still where it fell).
+	FVector HitCenter = Where;
+	if (HitActor)
+	{
+		Flip->Hit.Add(HitActor);
+		HitCenter = HitActor->GetActorLocation();
+	}
+	else
+	{
+		Flip->HitCops.Add(HitCrowdId);
+		if (const UGSCrowdSubsystem* Crowd = GSTargets::GetCrowd(GetWorld()))
+		{
+			Crowd->GetCopCenter(HitCrowdId, HitCenter);
+		}
+	}
 	++HitsDealt;
 	if (Flip->BouncesLeft <= 0 || !CanFlip())
 	{
 		EndFlip(Flip);
 		return;
 	}
-	// Bounce: the nearest other living enemy within reach of the one just hit, not hit yet this flip.
-	AGSEnemyCharacter* Next = FindBounceTarget(HitActor->GetActorLocation(), Flip->Hit);
-	if (!Next)
+	// Bounce: the nearest other living enemy or light cop within reach of the one just hit, not hit yet this flip.
+	const FGSTarget Next = FindAnyBounceTarget(HitCenter, Flip->Hit, Flip->HitCops);
+	if (!Next.IsSet())
 	{
 		EndFlip(Flip); // nobody else in bounce range
 		return;
@@ -377,6 +396,41 @@ void UGSLuckyCoinComponent::EndFlip(const TSharedRef<FFlip>& Flip)
 {
 	++FlipsDone;
 	LastFlipHits = Flip->Hit;
+	LastFlipCrowdHits = Flip->HitCops;
 	LastFlipDamage = Flip->Damage;
-	UE_LOG(LogBanditBaller, Verbose, TEXT("[coin] flip done: %d hit(s), %.1f damage each"), Flip->Hit.Num(), Flip->Damage);
+	UE_LOG(LogBanditBaller, Verbose, TEXT("[coin] flip done: %d hit(s), %.1f damage each"), Flip->Hit.Num() + Flip->HitCops.Num(), Flip->Damage);
+}
+
+TArray<FGSTarget> UGSLuckyCoinComponent::FindTargetsFor(const FGSTarget& First, int32 Count) const
+{
+	TArray<FGSTarget> Ordered = { First };
+	const UGSLuckyCoinSettings* Settings = GetSettings();
+	if (Settings && Count > 1)
+	{
+		// Prompt 75: the next nearest with a clear line (at most a few line checks per extra coin).
+		const FVector From = GetThrowOrigin();
+		TArray<TPair<float, FGSTarget>> Candidates;
+		GSTargets::GatherNearest(GetWorld(), From, Settings->Range, Candidates);
+		if (!Settings->bCanTargetFlyingEnemies)
+		{
+			GSTargets::RemoveFlying(Candidates);
+		}
+		int32 Checks = 0;
+		for (const TPair<float, FGSTarget>& Candidate : Candidates)
+		{
+			if (Ordered.Num() >= Count || Checks >= Count * 4)
+			{
+				break;
+			}
+			if (Candidate.Value != First)
+			{
+				++Checks;
+				if (HasClearLine(From, Candidate.Value))
+				{
+					Ordered.Add(Candidate.Value);
+				}
+			}
+		}
+	}
+	return GSTargets::PickForExtras(GetWorld(), Ordered, Count);
 }

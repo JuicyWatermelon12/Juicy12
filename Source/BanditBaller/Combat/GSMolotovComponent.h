@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "GSTarget.h"
 #include "GSMolotovComponent.generated.h"
 
 class AGSCharacter;
@@ -61,7 +62,13 @@ public:
 	FVector GetThrowOrigin() const;
 
 	/** The nearest living enemy within Range of the player, or nullptr. No clear line needed. */
-	AGSEnemyCharacter* FindTarget() const;
+	FGSTarget FindAnyTarget() const;
+	/** Prompt 75: every target in range, nearest first (FindAnyTarget is the first). */
+	TArray<FGSTarget> FindAnyTargetsInOrder() const;
+	/** Prompt 75: extra bottles thrown by Projectile Count. */
+	int32 GetExtraThrows() const { return ExtraThrows; }
+	/** FindAnyTarget's full enemy (null if it is a light cop or nothing). */
+	AGSEnemyCharacter* FindTarget() const { return FindAnyTarget().GetEnemy(); }
 
 	/** It could throw now if an enemy were in range: owned, settings, alive, not in a safe zone, server. */
 	bool CanThrow() const;
@@ -72,7 +79,8 @@ public:
 	/** Light a patch at a floor point now, at the current power (what a landing does; also the debug command). */
 	AGSFirePatch* IgnitePatch(const FVector& FloorPoint);
 	/** Target: the enemy the bottle was thrown at (optional); whether it stood in the fire at the first burn is counted. */
-	AGSFirePatch* IgnitePatch(const FVector& FloorPoint, float Radius, float Damage, const AGSEnemyCharacter* Target = nullptr);
+	AGSFirePatch* IgnitePatchAt(const FVector& FloorPoint, float Radius, float Damage, const FGSTarget& Target);
+	AGSFirePatch* IgnitePatch(const FVector& FloorPoint, float Radius, float Damage, const AGSEnemyCharacter* Target = nullptr) { return IgnitePatchAt(FloorPoint, Radius, Damage, FGSTarget::FromEnemy(Target)); }
 
 	/** Debug (gs.Molotov.Patches): Count patches around the player, 4 m out, at the current power. Returns how many. */
 	int32 SpawnPatchesForDebug(int32 Count);
@@ -89,7 +97,8 @@ public:
 	int32 GetBurns() const { return Burns; }
 	int32 GetHitsDealt() const { return HitsDealt; }
 	FVector GetLastLanding() const { return LastLanding; }
-	AGSEnemyCharacter* GetLastTarget() const { return LastTarget.Get(); }
+	AGSEnemyCharacter* GetLastTarget() const { return LastTarget.GetEnemy(); }
+	const FGSTarget& GetLastAnyTarget() const { return LastTarget; }
 	/** Whether the last bottle's landing was led ahead of its target (it was moving and LeadFactor > 0). */
 	bool WasLastThrowLed() const { return bLastThrowLed; }
 	/** Patches whose first burn caught the enemy their bottle was thrown at, and whether the last one did. */
@@ -100,10 +109,9 @@ public:
 
 private:
 	AGSCharacter* GetCharacter() const;
-	bool IsInRange(const AGSEnemyCharacter* Enemy) const;
 	void UpdateThrowing(float DeltaSeconds);
 	void StopThrowing(double Now);
-	void ThrowAt(AGSEnemyCharacter* AtTarget, float Lateness);
+	void ThrowAt(const FGSTarget& AtTarget, float Lateness);
 
 	bool bTargetInRange = false;
 	float TargetRefreshRemaining = 0.f;
@@ -112,11 +120,12 @@ private:
 	double BurstStartTime = 0.0;
 	int32 BurstShots = 0;
 	int32 Throws = 0;
+	int32 ExtraThrows = 0;
 	int32 PatchesLit = 0;
 	int32 Burns = 0;
 	int32 HitsDealt = 0;
 	FVector LastLanding = FVector::ZeroVector;
-	TWeakObjectPtr<AGSEnemyCharacter> LastTarget;
+	FGSTarget LastTarget;
 	bool bLastThrowLed = false;
 	int32 FirstBurnTargetHits = 0;
 	bool bLastPatchHitTarget = false;

@@ -142,6 +142,48 @@ public:
 	/** gs.Upgrade.List: log + screen every upgrade by category with this run's picks and total value, and the stats they change. */
 	static void ListUpgrades(AGSPlayerController* PC);
 
+	/** Prompt 78, gs.Item.Grant: grant the item called ItemName (DA_ItemPool: asset or display name) at Rarity. Returns the value added. */
+	static float GrantItemTo(AGSPlayerController* PC, const FString& ItemName, EGSUpgradeRarity Rarity = EGSUpgradeRarity::Common);
+
+	/** Prompt 78, gs.Item.List: every item in DA_ItemPool with this run's grants, total, limit and description. */
+	static void ListItems(AGSPlayerController* PC);
+
+	/** Prompt 79, gs.Slots.Show: mark the slot machines (bShow < 0 toggles) and list them. */
+	static void ShowSlotMachines(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 79, gs.Slots.Spin: spin BetName Count times at the machine nearest the player. Returns the spins made. */
+	static int32 SpinNearestSlotMachine(AGSPlayerController* PC, const FString& BetName, int32 Count = 1);
+
+	/** Prompt 85, gs.Blackjack.Show: mark the blackjack tables (bShow < 0 toggles) and list them. */
+	static void ShowBlackjackTables(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 85, gs.Blackjack.Deck: the next deal at any table deals Cards first ("8 8 10 6 3 10 10"; AGSBlackjackTable::SetNextDeckForTest). Empty clears it. */
+	static bool SetBlackjackDeck(const FString& Cards);
+
+	/** Prompt 86, gs.Bookie.Show: mark the bookies (bShow < 0 toggles) and list them with their offers. */
+	static void ShowBookies(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 86, gs.Bookie.Take: take the TierName bet at the bookie nearest the player (any distance; rolls his offers if he has none). */
+	static bool TakeNearestBookieBet(AGSPlayerController* PC, const FString& TierName);
+
+	/** Prompt 86, gs.Bookie.Finish: end the player's running bet as won or lost. */
+	static bool FinishBookieBet(AGSPlayerController* PC, bool bWin);
+
+	/** Prompt 87, gs.Poker.Show: mark the cards and hand-in places (bShow < 0 toggles) and list them with the hand. */
+	static void ShowPoker(AGSPlayerController* PC, int32 bShow = -1);
+
+	/** Prompt 87, gs.Poker.Give: put CardName ("AS", "10H") into the hand (a free place needed; the same card on the map goes). */
+	static bool GivePokerCard(AGSPlayerController* PC, const FString& CardName);
+
+	/** Prompt 87, gs.Poker.HandIn: hand in a full hand now (anywhere). */
+	static bool HandInPokerNow(AGSPlayerController* PC);
+
+	/** Prompt 88, gs.Roulette.Show: name the pocket under the player, the wheel's price and its spin. */
+	static void ShowRoulette(AGSPlayerController* PC);
+
+	/** Prompt 88, gs.Roulette.Spin [pocket]: start a spin from anywhere (paid as at the post); PocketNumber (the number on the wheel) sets the winner. */
+	static bool SpinRoulette(AGSPlayerController* PC, int32 PocketNumber = INDEX_NONE);
+
 	/** Log + screen PC's open offer, queued offers and rerolls left (gs.Upgrade.Offer / Choose / Reroll). */
 	static void PrintUpgradeOffer(AGSPlayerController* PC);
 
@@ -178,8 +220,41 @@ public:
 	 */
 	static void ScheduleAutoPickUpgrades(AGSGameMode* GameMode);
 
+	/**
+	 * Prompt 89 (measuring, gs.Balance.StandardRound <Round> [Seconds=60]): give PC's player the standard build for Round
+	 * (GetStandardBuildLevel's level, its offers dropped; three automatic weapons, Dynamite, Razor Cards and Barbed Wire,
+	 * share a third of the level-up picks equally, at least one each; the other picks spread evenly over the pool's number
+	 * cards in pool order; all Common; no items) and god mode that still counts the damage (MaxHealth and Health
+	 * 10,000,000), start Round (its countdown, the round timer running) and a balance window of Seconds from its Combat.
+	 * Logs the exact build ("[balance] standard build ...").
+	 */
+	static bool StartStandardRound(AGSPlayerController* PC, int32 Round, float Seconds = 60.f);
+
+	/** The standard build's level for Round: the XP of every light guard of rounds 1 to Round - 1 (their mid type shares; no XP Gain). */
+	static int32 GetStandardBuildLevel(const AGSGameMode* GameMode, int32 Round, int64* OutXP = nullptr);
+
+	/**
+	 * Prompt 89 (measuring, gs.Balance.Window <Seconds>): from the next Combat moment (now if in Combat) for Seconds of game
+	 * time, then one "[balance]" line: kills a second (guards, specials), guards arriving a second (guard kills + the change in
+	 * guards alive), guards and specials alive at the end, damage taken a second by source, damage dealt by source and the
+	 * gun's and the automatic weapons' shares, and the rounds open.
+	 */
+	static void StartBalanceWindow(AGSPlayerController* PC, float Seconds, const FString& Label);
+
 	/** The auto-pick policy for one offer: the card index to take, or INDEX_NONE to reroll (bCanReroll). */
 	static int32 ChooseUpgradeForAutoPick(const TArray<FGSUpgradeChoice>& Offer, const UGSUpgradeComponent* Upgrades, int32 MaxWeapons, bool bCanReroll);
+
+	/**
+	 * Prompt 66e: the enemy gs.Spawn names. Its on-screen name without spaces ("ArmedGuard", "Shield"), case-insensitive,
+	 * or a full asset name ("DA_Enemy_PatrolOfficer"). The code names alone ("PatrolOfficer") don't count here.
+	 */
+	static UGSEnemyData* FindEnemyDataBySpawnName(const FString& Name);
+
+	/** An enemy's or a crowd type's gs.Spawn name: its on-screen name without spaces ("Armed Guard" -> "ArmedGuard"). */
+	static FString ToSpawnName(const FText& DisplayName);
+
+	/** Every gs.Spawn name: the crowd's types (light) and the full enemies (for help text and errors). */
+	static TArray<FString> GetSpawnNames(const UObject* WorldContextObject);
 
 	/** Names of all enemy / weapon data assets (for help text and errors). */
 	static TArray<FString> GetEnemyDataNames();

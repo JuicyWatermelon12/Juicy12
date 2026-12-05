@@ -26,6 +26,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Critical Hits", meta = (ClampMin = "1"))
 	float TripleCritMultiplier = 3.f;
 
+	/** Prompt 75 (Projectile Count): degrees between the gun's extra bullets in one shot (fanned out to alternating sides). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Projectile Count", meta = (ClampMin = "0", Units = "deg"))
+	float ExtraBulletSpread = 3.f;
+
 	// --- Powder Keg: enemies the player kills have a chance to explode ---
 
 	/**
@@ -51,6 +55,13 @@ public:
 	/** An enemy killed by a blast rolls its own chance; if it explodes, it does this long after (so chains ripple). World time: pauses with the game. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Powder Keg", meta = (ClampMin = "0", Units = "s"))
 	float ChainDelay = 0.1f;
+
+	/**
+	 * Prompt 61g: a chain stops after this many blasts one after another (the kill that starts it, then at most this many
+	 * links). Kills by the last link don't roll. Every chain, full enemies included.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Powder Keg", meta = (ClampMin = "1"))
+	int32 MaxChainLinks = 3;
 
 	/** The damage effect blasts apply (GE_Damage: SetByCaller Data.Damage). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Powder Keg")
@@ -78,6 +89,10 @@ public:
 	/** Seconds of invulnerability right after (State.Invulnerable: GE_Damage isn't applied, no shield is used). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Second Wind", meta = (ClampMin = "0", Units = "s"))
 	float SecondWindInvulnerableTime = 2.f;
+
+	/** Prompt 74 (Regen): seconds between regen heals (each heals HealthRegen x this). Pauses with the game. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Regen", meta = (ClampMin = "0.05", Units = "s"))
+	float RegenInterval = 0.5f;
 
 	/** The invulnerability (SetByCaller Data.Duration). Unset = the native UGSTimedInvulnerabilityEffect. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Second Wind")
