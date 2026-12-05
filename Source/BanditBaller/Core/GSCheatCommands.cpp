@@ -33,6 +33,7 @@
 //   gs.Bookie.Show [0|1] / gs.Bookie.Take <easy|medium|hard> / gs.Bookie.Finish <win|lose>  the bookies (Prompt 86)
 //   gs.Poker.Show [0|1] / gs.Poker.Give <card> / gs.Poker.HandIn             the poker hand (Prompt 87)
 //   gs.Roulette.Show / gs.Roulette.Spin [pocket]        the roulette plaza (Prompt 88)
+//   gs.Balance.StandardRound <N> [S] / gs.Balance.Window [S]  measuring (Prompt 89); cvar gs.Debug.AutoPlay 0|1|2
 
 #include "BanditBaller.h"
 #include "Containers/Ticker.h"
@@ -315,6 +316,20 @@ namespace GSCheats
 		TEXT("gs.Roulette.Spin"),
 		TEXT("Prompt 88: start a roulette spin from anywhere, paid from run cash as at the post. Usage: gs.Roulette.Spin [pocket] (the number on the wheel, 0-36, sets the winner)"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("RouletteSpin"), Args, World); }),
+		ECVF_Cheat);
+
+	// --- Prompt 89: measuring the balance ---
+
+	FAutoConsoleCommandWithWorldAndArgs BalanceStandardRoundCommand(
+		TEXT("gs.Balance.StandardRound"),
+		TEXT("Prompt 89 (measuring): the standard build for round N (the level of every guard of the rounds before it killed; Dynamite, Razor Cards and Barbed Wire share a third of the picks, the rest spread over the number cards, all Common, no items), MaxHealth 10,000,000 (god mode that counts damage), then round N and a balance window of Seconds from its Combat (a [balance] log line). Pair with gs.Debug.AutoPlay 2. Usage: gs.Balance.StandardRound <Round> [Seconds=60]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BalanceStandardRound"), Args, World); }),
+		ECVF_Cheat);
+
+	FAutoConsoleCommandWithWorldAndArgs BalanceWindowCommand(
+		TEXT("gs.Balance.Window"),
+		TEXT("Prompt 89 (measuring): from the next Combat moment for Seconds of game time, then a [balance] log line: kills and guards arriving a second, guards alive, damage taken a second by source, damage dealt and the gun's share. Usage: gs.Balance.Window [Seconds=60]"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { Run(TEXT("BalanceWindow"), Args, World); }),
 		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs UpgradeOfferCommand(

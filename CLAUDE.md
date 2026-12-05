@@ -15,6 +15,7 @@ Read these on demand (open or grep them); never import them with @.
 - `docs/reference/environment.md`: how this machine, the editor, PIE and the MCP tools behave (frame timing, editor
   Python, screenshots, Smart App Control, the MSIX app). Read before measuring or scripting the editor.
 - `docs/reference/coop.md`: the M6 co-op plan and today's co-op gaps.
+- `docs/balance/`: the balance reports (`report-89.md`: today's numbers from the automatic player, Prompt 89).
 - `docs/progress/archive.md` and its parts: every older prompt entry, the design updates and the step table. Search
   them (grep) to see how and why something was built.
 
@@ -213,7 +214,8 @@ Source/BanditBaller/
               kill combo, floating shields, second wind, items (UGSItemComponent + UGSItemPool), debug library + cheat commands, profile subsystem + save,
               map boundary + collision channels, worn props (FGSMeshAttachment), the player's gun animations
               (UGSWeaponAnimInstance + UGSWeaponAnimSet), event spots (AGSEventSpot + EGSQuarter), usable things
-              (IGSUsable + UGSUseSubsystem: the Use input's nearest target)
+              (IGSUsable + UGSUseSubsystem: the Use input's nearest target), the run log (GSRunLog) and the automatic
+              player (GSAutoPlay)
   Abilities/  GAS: ASC, AttributeSet, tags, abilities, effects, ability sets
   Combat/     weapons, health/death component, target dummy, hit camera shake, critical hits, projectile + pool,
               the seven automatic weapons (character component + settings each), thrown weapon actors + pool,
@@ -419,6 +421,27 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   filled by `UpdateMaterialInstanceFromDataAsset`; in `/Game/Art/Placeholders/Enemies/Crowd/`. The steps: archive,
   Prompts 61f and 61g.
 
+## Run log and the automatic player
+Prompt 89, the first step of the rebalance; today's numbers: `docs/balance/report-89.md`.
+- **The run log** (always on, every build): one text file per run in `Saved/RunLogs/`
+  (`RunLog_<date>_<time>_seed<N>.txt`; automation tests write to `Saved/RunLogs/Tests/`), written by `AGSGameMode`
+  (`WriteRunLog`, the text in `Core/GSRunLog.cpp`) at every round clear (with the save) and when the run ends (death, a
+  frame later so the killing hit counts; a restart; leaving; quitting). Head (date, seed, map, who played, "CHEATS USED: …"
+  or "none"), summary, the last 5 s, a block per round started, a row every 30 s and a round table. The counting is in
+  `UGSRunStats` (kills and damage by source, damage taken by who dealt it, healing by source, shield blocks, cards,
+  gambles and items per round, the 30 s rows). Damage taken, shield blocks and healing count for every round open at the
+  time (as damage taken always has).
+- **Cheats** in the log: every play-changing `gs.*` command (`GSRunLog::GetCheatName`; showing, listing, measuring
+  windows, travel, `gs.Run.Seed` and the offer screen's own choices aren't), the debug statics tests and Python call
+  (god mode, kill-all, spawn, grants, weapons, attributes), and states checked every 0.5 s (god mode, a held round timer,
+  time dilation, a held crowd, ghost, `gs.Wave.MaxAlive`, `gs.Cash.Lifetime`, and `gs.Debug.AutoFire` /
+  `gs.Debug.AutoPickUpgrades` without the automatic player). A test that wants a clean log uses no cheat and no
+  `SpeedUpWorld`.
+- **The automatic player** (`gs.Debug.AutoPlay 1`, cvar, off by default; `Core/GSAutoPlay.h`): plays a run by fixed rules,
+  no god mode (the rules: `docs/reference/commands.md`); `2` plays without gambling and drops level-up offers (a fixed build).
+  Its logs say "Played by: the automatic player" and aren't cheats. Measuring aids: `gs.Balance.StandardRound`,
+  `gs.Balance.Window`.
+
 ## Conventions
 - C++ classes use the `GS` prefix (`AGSGameMode`, `UGSWaveDirector`); asset prefixes `BP_`, `DA_`, `DT_`, `GA_`,
   `GE_`, `ST_`, `WBP_`, `M_`, `MI_`, `IA_`, `IMC_`.
@@ -438,7 +461,7 @@ The rounds' Bouncers and Runners ("light cops" in code): `UGSCrowdSubsystem` (`A
   cvars.
 - Logs: `LogBanditBaller`, with bracketed prefixes for noisy systems (`[wave]`, `[cash]`, `[dmg]`, `[shot]`, `[xp]`,
   `[profile]`, `[upgrade]`, `[item]`, `[combo]`, `[blast]`, `[heal]`, `[shield]`, `[gun]`, `[cards]`, `[wire]`, `[dynamite]`,
-  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[blackjack]`, `[bookie]`, `[poker]`, `[roulette]`, `[jump]`, `[round]` one line per finished round).
+  `[coin]`, `[molotov]`, `[tomahawk]`, `[crowd]`, `[slots]`, `[blackjack]`, `[bookie]`, `[poker]`, `[roulette]`, `[runlog]`, `[autoplay]`, `[balance]`, `[jump]`, `[round]` one line per finished round).
 - Tests: PIE-based latent tests in `Tests/GSGameplayTests.cpp`, built from the `GSTests` helpers (`BeginPIE`,
   `WaitUntil`, `Step`, `EndPIE`, …). `BeginPIE` opens `L_Town_Graybox` first (pass `HubMap` for the hub) and points
   Start Run at the town for the test; only `Map.StartRunPortal` and `Map.Strip` clear that and go to the Strip.

@@ -185,6 +185,10 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 			UGSShieldComponent* ShieldComponent = OwnerPS ? OwnerPS->GetShieldComponent() : nullptr;
 			if (ShieldComponent && ShieldComponent->TryAbsorbHit(LocalDamage, Data.EffectSpec.GetEffectContext().GetOriginalInstigator()))
 			{
+				if (AGSGameMode* BlockGameMode = GetWorld() ? GetWorld()->GetAuthGameMode<AGSGameMode>() : nullptr)
+				{
+					BlockGameMode->HandlePlayerHitBlocked(Data.Target.GetAvatarActor()); // Prompt 89: the run log
+				}
 				return; // blocked: no Health lost (no damage taken, combo and no-damage bonus unaffected)
 			}
 			// Prompt 62: an enemy's riot shield takes a single-target hit from the front instead of the body.
@@ -212,7 +216,11 @@ void UGSAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallback
 			// (it never reaches 0, so nothing dies), then the component uses one up and makes the player invulnerable.
 			UGSSecondWindComponent* SecondWind = OwnerPS ? OwnerPS->GetSecondWindComponent() : nullptr;
 			const bool bSecondWind = OldHealth > 0.f && NewHealth <= 0.f && SecondWind && SecondWind->CanSave();
-			SetHealth(bSecondWind ? SecondWind->GetRestoredHealth(GetMaxHealth()) : NewHealth);
+			{
+				// Prompt 89: a death inside SetHealth counts this hit's source as its killing blow (the run log).
+				const FGSKillSourceScope KillSource(GetWorld(), GSDamageSource::FromTags(Data.EffectSpec.GetDynamicAssetTags()));
+				SetHealth(bSecondWind ? SecondWind->GetRestoredHealth(GetMaxHealth()) : NewHealth);
+			}
 			if (bSecondWind)
 			{
 				SecondWind->UseSecondWind(OldHealth, LastDamageInstigator.Get());

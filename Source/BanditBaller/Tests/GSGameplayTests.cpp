@@ -38,6 +38,8 @@
 #include "GSRoundSettings.h"
 #include "GSRunRandom.h"
 #include "GSRunStats.h"
+#include "GSAutoPlay.h"
+#include "Misc/FileHelper.h"
 #include "GSSpawnLocationFinder.h"
 #include "GSSpawnSettings.h"
 #include "GSWaveDirector.h"
@@ -25370,6 +25372,136 @@ bool FGSCasinoRouletteTest::RunTest(const FString& Parameters)
 			S->bAllNothing && High == INDEX_NONE && Low == Red);
 		GetPlayer()->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
 		GetGameMode()->SetRouletteSettingsOverride(nullptr);
+		UGSDebugLibrary::SetGodMode(GetPC(), false);
+	});
+	EndPIE();
+	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 89: the run log and the automatic player
+// ---------------------------------------------------------------------------
+
+namespace GSRunLogTests
+{
+	struct FRunLogState
+	{
+		FString CleanPath;
+		FVector AutoStart = FVector::ZeroVector;
+		int32 TouchHitsBefore = 0;
+		float GunDamageBefore = 0.f;
+	};
+
+	FString ReadRunLog(const FString& Path)
+	{
+		FString Text;
+		FFileHelper::LoadFileToString(Text, *Path);
+		return Text;
+	}
+
+	FVector RunLogPlayerFeet()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		return Player ? Player->GetActorLocation() - FVector(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()) : FVector::ZeroVector;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGSBalanceRunLogTest, "BanditBaller.Balance.RunLog", GSTests::TestFlags)
+bool FGSBalanceRunLogTest::RunTest(const FString& Parameters)
+{
+	using namespace GSRunLogTests;
+	TSharedRef<FRunLogState> S = MakeShared<FRunLogState>();
+
+	// A clean run: a fresh run (seed 8901), round 1 left to start by itself, two kinds of hits taken, then death.
+	BeginPIE(this);
+	Step([this, S]()
+	{
+		const IConsoleVariable* AutoPlayVar = IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Debug.AutoPlay"));
+		// Check 4 (part): the automatic player is off by default.
+		TestTrue(TEXT("gs.Debug.AutoPlay is 0 by default and no automatic player runs"), AutoPlayVar && AutoPlayVar->GetInt() == 0 && GetPC()->GetAutoPlay() == nullptr);
+		GetGameMode()->RestartRunWithSeed(8901); // a run with nothing the test did before
+	});
+	WaitUntil(this, TEXT("round 1's Combat"), []() { return GetGameState()->GetRoundPhase() == EGSRoundPhase::Combat; }, 10.0);
+	Step([S]()
+	{
+		// A hit from nowhere (the player's own GE: "other") and a light guard's touch, frozen beside the player.
+		ApplyDamage(GetPlayerASC(), 5.f);
+		UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(GetPIEWorld());
+		S->TouchHitsBefore = Crowd->GetTouchHits();
+		Crowd->SetFrozenForTest(true);
+		Crowd->SpawnCrowdAt(GetPC(), { RunLogPlayerFeet() + FVector(60.f, 0.f, 0.f) }, 0);
+	});
+	WaitUntil(this, TEXT("two touch hits"), [S]() { return UGSCrowdSubsystem::Get(GetPIEWorld())->GetTouchHits() >= S->TouchHitsBefore + 2; }, 5.0);
+	Step([S]()
+	{
+		UGSCrowdSubsystem::Get(GetPIEWorld())->SetFrozenForTest(false);
+		S->CleanPath = GetGameMode()->GetRunLogPath();
+		ApplyDamage(GetPlayerASC(), 100000.f); // death ends the run: the log is written a frame later
+	});
+	WaitUntil(this, TEXT("the run log written for the death"), []() { return GetGameMode()->IsRunLogFinal(); }, 5.0);
+	Step([this, S]()
+	{
+		const UGSRunStats* Stats = GetGameState()->GetRunStats();
+		const FString Text = ReadRunLog(S->CleanPath);
+		// 1) Ending a run writes a file with the head, the summary and a row for each round started.
+		bool bRounds = Stats->GetRounds().Num() > 0;
+		for (const FGSRoundStats& Round : Stats->GetRounds())
+		{
+			bRounds &= Text.Contains(FString::Printf(TEXT("Round %d: "), Round.Round)) && Text.Contains(FString::Printf(TEXT("\n%5d | "), Round.Round));
+		}
+		TestTrue(*FString::Printf(TEXT("The death wrote %s with the head (seed, map), the summary, the end and a block and a table line for each of the %d round(s)"),
+			*S->CleanPath, Stats->GetRounds().Num()),
+			Text.StartsWith(TEXT("BanditBaller run log")) && Text.Contains(TEXT("Seed:         8901")) && Text.Contains(TEXT("L_Town_Graybox"))
+			&& Text.Contains(TEXT("SUMMARY")) && Text.Contains(TEXT("Ended:        died in round 1")) && Text.Contains(TEXT("THE END")) && bRounds);
+		// 2) Damage taken by source adds up to the round's total (two sources here).
+		const FGSRoundStats* Round1 = Stats->FindRound(1);
+		TestTrue(*FString::Printf(TEXT("Round 1's damage taken by source (%s) adds up to its total %.1f, from two sources"),
+			Round1 ? *Round1->DamageTakenBySource.Describe(true) : TEXT("no round 1"), Round1 ? Round1->DamageTaken : -1.f),
+			Round1 && Round1->DamageTaken > 5.f && FMath::IsNearlyEqual(Round1->DamageTakenBySource.GetTotal(), Round1->DamageTaken, 0.01f)
+			&& Round1->DamageTakenBySource.Get(TEXT("crowd touch")) > 0.f && Round1->DamageTakenBySource.Get(TEXT("other")) >= 5.f);
+		// 3, part 1: a clean run says "none", played by the player.
+		TestTrue(TEXT("The clean run's log: \"CHEATS USED: none\", played by the player"),
+			Text.Contains(TEXT("CHEATS USED: none")) && Text.Contains(TEXT("Played by:    the player") LINE_TERMINATOR));
+	});
+	EndPIE();
+	WaitUntil(this, TEXT("PIE ended"), []() { return GetPIEWorld() == nullptr; }, 15.0);
+
+	// A run with god mode and the automatic player.
+	BeginPIE(this);
+	Step([S]()
+	{
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Debug.AutoPlay"))->Set(1, ECVF_SetByConsole);
+		GetGameMode()->RestartRunWithSeed(8902); // the whole run is the automatic player's
+		UGSDebugLibrary::SetGodMode(GetPC(), true);
+		S->AutoStart = GetPlayer()->GetActorLocation();
+		S->GunDamageBefore = GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::Gun);
+		// Something to shoot at, near enough to see: three light guards 12 m out.
+		UGSCrowdSubsystem::Get(GetPIEWorld())->SpawnCrowdAt(GetPC(), { RunLogPlayerFeet() + FVector(1200.f, 0.f, 0.f), RunLogPlayerFeet() + FVector(0.f, 1200.f, 0.f),
+			RunLogPlayerFeet() + FVector(-1200.f, 0.f, 0.f) }, 0);
+	});
+	WaitUntil(this, TEXT("the automatic player moved 3 m and its gun hit something"), [S]()
+	{
+		const AGSCharacter* Player = GetPlayer();
+		// At least 3 s of the run (so "played by" is judged over some play, not its first frames).
+		return Player && FVector::Dist2D(Player->GetActorLocation(), S->AutoStart) > 300.f
+			&& GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::Gun) > S->GunDamageBefore
+			&& GetGameState()->GetRunStats()->GetRunTime() > 3.f;
+	}, 15.0);
+	Step([this, S]()
+	{
+		AGSGameMode* GameMode = GetGameMode();
+		const FGSAutoPlay* AutoPlay = GetPC()->GetAutoPlay();
+		GameMode->WriteRunLog(TEXT("test check"), false);
+		const FString Text = ReadRunLog(GameMode->GetRunLogPath());
+		// 3, part 2: god mode marks the log as cheated.
+		TestTrue(TEXT("God mode: \"CHEATS USED: gs.God\""), Text.Contains(TEXT("CHEATS USED: gs.God")));
+		// 4) With it on, the character moves and fires, and the log names the automatic player (not as a cheat).
+		TestTrue(*FString::Printf(TEXT("The automatic player moved %.1f m and fired (%d frames, gun damage %.0f); its log names it"),
+			FVector::Dist2D(GetPlayer()->GetActorLocation(), S->AutoStart) / 100.f, AutoPlay ? AutoPlay->GetShotFrames() : -1,
+			GetGameState()->GetRunStats()->GetDamageDealtBy(EGSDamageSource::Gun)),
+			AutoPlay && AutoPlay->GetShotFrames() > 0 && Text.Contains(TEXT("Played by:    the automatic player (gs.Debug.AutoPlay)"))
+			&& !Text.Contains(TEXT("gs.Debug.AutoPlay,")) && !Text.Contains(TEXT("gs.Debug.AutoPickUpgrades")));
+		IConsoleManager::Get().FindConsoleVariable(TEXT("gs.Debug.AutoPlay"))->Set(0, ECVF_SetByConsole);
 		UGSDebugLibrary::SetGodMode(GetPC(), false);
 	});
 	EndPIE();

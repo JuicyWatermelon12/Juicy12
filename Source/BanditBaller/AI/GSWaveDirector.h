@@ -131,6 +131,9 @@ struct FGSRoundWave
 	/** Held back by the crowd cap: when room appears one comes and the next is due one gap later (nothing banked). */
 	bool bCrowdHeld = false;
 
+	/** Prompt 89: its specials by on-screen type name as bought ("Armed Guard 3, Shield 1"; the run log). */
+	FString SpecialsByType;
+
 	int32 GetCrowdAlive() const { return FMath::Max(0, CrowdSpawned - CrowdKilled - CrowdLost); }
 	/** Every enemy of the round: specials and light cops. */
 	int32 GetTotalAll() const { return Total + CrowdTotal; }

@@ -168,7 +168,12 @@ void UGSProgressionComponent::ApplyLevelUpRewards(int32 FirstLevel, int32 LastLe
 			if (Heal.IsValid() && Amount > 0.f)
 			{
 				Heal.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Heal, Amount);
+				const float HealthBefore = ASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
 				ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
+				if (AGSGameMode* HealGameMode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr)
+				{
+					HealGameMode->RecordHeal(EGSHealSource::LevelUp, ASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) - HealthBefore); // Prompt 89
+				}
 			}
 		}
 	}

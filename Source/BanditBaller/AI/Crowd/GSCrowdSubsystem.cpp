@@ -2394,6 +2394,7 @@ float UGSCrowdSubsystem::DamageCop(int32 Id, const FGSCrowdHit& Hit)
 
 	if (bKilled)
 	{
+		const FGSKillSourceScope KillSource(World, GSDamageSource::FromTags(FGameplayTagContainer(Hit.SourceTag))); // Prompt 89: the run log
 		KillCopAt(Index, CrowdHitKiller(SourceASC));
 	}
 	return Applied;

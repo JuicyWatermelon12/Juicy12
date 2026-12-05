@@ -221,6 +221,39 @@ public:
 	/** Called by UGSAttributeSet when damage actually removed Health (server): feeds run stats. */
 	void HandleDamageApplied(AActor* Victim, AActor* DamageInstigator, float Amount, EGSDamageSource Source = EGSDamageSource::Other);
 
+	// --- Prompt 89: the run log (always on; one file per run in Saved/RunLogs/) ---
+
+	/** A Floating Shield stopped a hit on Victim (a player): run stats (the run log). */
+	void HandlePlayerHitBlocked(AActor* Victim);
+
+	/** A player healed Amount from Source: run stats (the run log). */
+	void RecordHeal(EGSHealSource Source, float Amount);
+
+	/** The source of the killing blow being applied now (FGSKillSourceScope; Other outside one): a kill's source in run stats. */
+	EGSDamageSource GetKillSource() const { return CurrentKillSource; }
+	void SetKillSource(EGSDamageSource Source) { CurrentKillSource = Source; }
+
+	/** Who dealt a hit to a player: "crowd touch" (a light guard's touch), a special's on-screen name ("Armed Guard"), or "other". */
+	FString DescribeDamageTakenSource(AActor* DamageInstigator) const;
+
+	/** This run's log file (Saved/RunLogs/RunLog_<date>_<time>_seed<N>.txt; automation tests: Saved/RunLogs/Tests/). */
+	const FString& GetRunLogPath() const { return RunLogPath; }
+
+	/** The run log as it stands (Ending: how the run ended, or "still running"). */
+	FString BuildRunLogText(const FString& Ending) const;
+
+	/**
+	 * Write the run log now (it is rewritten at every round clear and written when the run ends). bFinal: the run is over;
+	 * later writes are skipped. Returns false if the file couldn't be written.
+	 */
+	bool WriteRunLog(const FString& Ending, bool bFinal);
+
+	/** The run log's file was written for the run's end (death, a restart, leaving). */
+	bool IsRunLogFinal() const { return bRunLogFinal; }
+
+	/** The local time the run started (the run log's head and file name). */
+	const FDateTime& GetRunStartedAt() const { return RunStartedAt; }
+
 	// --- Cash (server) ---
 
 	/** Cash pickup tuning (DA_CashSettings). Enemies drop no cash if unset. */
@@ -841,4 +874,37 @@ private:
 	int32 RunSeed = 0;
 
 	UGSRunStats* GetRunStats() const;
+
+	// --- Prompt 89: the run log ---
+	EGSDamageSource CurrentKillSource = EGSDamageSource::Other;
+	FString RunLogPath;
+	FDateTime RunStartedAt;
+	bool bRunLogFinal = false;
+	/** Every 0.5 s of game time: Health samples, the cheat checks, the automatic player's time and the 30 s rows. */
+	FTimerHandle RunLogTimer;
+	void TickRunLog();
+	/** Run time of the next 30 s row, and the run totals at the last row (its deltas). */
+	float NextRunLogSampleAt = 30.f;
+	int32 LastSampleKills = 0;
+	float LastSampleDamageDealt = 0.f;
+	float LastSampleDamageTaken = 0.f;
+	/** Ending of the run's log on a death (written a frame later, once the killing hit is counted). */
+	void WriteDeathRunLog();
+	/** Health, level and run cash of the (first) player, for the run log; false if there is none. */
+	bool GetRunLogPlayerState(float& OutHealth, float& OutMaxHealth, int32& OutLevel, int32& OutRunCash) const;
+};
+
+/**
+ * Prompt 89: while alive, a kill counts its killing blow as Source in run stats (the run log's kills by source). Set around
+ * the Health change of a hit (UGSAttributeSet) and a light guard's killing hit (UGSCrowdSubsystem::DamageCop).
+ */
+struct BANDITBALLER_API FGSKillSourceScope
+{
+	FGSKillSourceScope(const UWorld* World, EGSDamageSource Source);
+	~FGSKillSourceScope();
+	FGSKillSourceScope(const FGSKillSourceScope&) = delete;
+	FGSKillSourceScope& operator=(const FGSKillSourceScope&) = delete;
+private:
+	TWeakObjectPtr<AGSGameMode> GameMode;
+	EGSDamageSource Previous = EGSDamageSource::Other;
 };

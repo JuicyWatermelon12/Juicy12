@@ -73,6 +73,9 @@
 #include "GSXPCurve.h"
 #include "GSDebugLibrary.h"
 #include "GSLevelRewards.h"
+#include "GSRunLog.h"
+#include "Containers/Ticker.h"
+#include "Misc/Paths.h"
 
 const TCHAR* AGSGameMode::RunSeedOption = TEXT("GSSeed");
 
@@ -193,6 +196,10 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 	if (Stats && IsPlayerActor(Kill.Killer))
 	{
 		Stats->RecordKill(Kill.TypeName, Kill.Round);
+		if (Kill.bEnemy)
+		{
+			Stats->RecordKillSource(Kill.bCrowd, CurrentKillSource, Kill.Round); // Prompt 89: the run log
+		}
 	}
 
 	// Prompt 86: the killer's bookie bet hears the kill (Body count, Headhunter, Hands off).
@@ -226,6 +233,7 @@ void AGSGameMode::HandleKill(const FGSKillInfo& Kill)
 		{
 			const float Before = KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute());
 			KillerASC->ApplyGameplayEffectToSelf(HealthOnKillEffect->GetDefaultObject<UGameplayEffect>(), 1.f, KillerASC->MakeEffectContext());
+			RecordHeal(EGSHealSource::Leech, KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) - Before);
 			UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: Leech +%.0f on %s -> Health %.0f -> %.0f"), *GetNameSafe(KillerState), HealthOnKill,
 				Kill.bCrowd ? TEXT("crowd kills") : TEXT("kill"), Before, KillerASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()));
 		}
@@ -697,6 +705,7 @@ float AGSGameMode::AwardHealthPickup(APlayerController* Player, int32 HealAmount
 	if (UGSRunStats* Stats = GetRunStats())
 	{
 		Stats->RecordHealthOrbCollected(Healed, SourceRound);
+		Stats->AddHealing(EGSHealSource::Orb, Healed); // Prompt 89: the run log
 	}
 	// Placeholder sound (local: single-player). TODO(co-op): play it on the collecting player's machine.
 	if (CashSettings && CashSettings->HealthOrbSound)
@@ -721,12 +730,15 @@ void AGSGameMode::HandleDamageApplied(AActor* Victim, AActor* DamageInstigator, 
 	UGSRunStats* Stats = GetRunStats();
 	if (IsPlayerActor(Victim))
 	{
+		const AGSPlayerState* VictimState = GetGSPlayerStateOf(Victim);
 		if (Stats)
 		{
-			Stats->AddDamageTaken(Amount);
+			// Prompt 89: by who dealt it, with the Health left (the run log).
+			const UAbilitySystemComponent* VictimASC = VictimState ? VictimState->GetAbilitySystemComponent() : nullptr;
+			Stats->AddDamageTakenFrom(Amount, DescribeDamageTakenSource(DamageInstigator),
+				VictimASC ? VictimASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) : -1.f);
 		}
 		// Health lost (blocked damage never gets here) can end the player's combo (bEndComboOnDamage).
-		const AGSPlayerState* VictimState = GetGSPlayerStateOf(Victim);
 		if (UGSComboComponent* Combo = VictimState ? VictimState->GetComboComponent() : nullptr)
 		{
 			Combo->HandleDamageTaken(Amount);
@@ -786,6 +798,62 @@ void AGSGameMode::TriggerSpikedJacket(AActor* PlayerActor, AActor* Attacker)
 	GSTargets::DamageTarget(GetWorld(), Target, Hit);
 	++SpikedJacketHits;
 	UE_LOG(LogBanditBaller, Verbose, TEXT("[item] Spiked Jacket: %s took %.1f"), *GSTargets::Describe(Target), Hit.Amount);
+}
+
+FString AGSGameMode::DescribeDamageTakenSource(AActor* DamageInstigator) const
+{
+	// A light guard's touch: the crowd names the guard while it applies the hit (the player's own ASC applies it).
+	if (const UGSCrowdSubsystem* Crowd = UGSCrowdSubsystem::Get(this); Crowd && Crowd->GetTouchHitCopId() != INDEX_NONE)
+	{
+		return TEXT("crowd touch");
+	}
+	// A special: the instigator, or the enemy that owns the shot or grenade that hit (as Spiked Jacket finds it).
+	AActor* Candidate = DamageInstigator;
+	for (int32 Hop = 0; Candidate && Hop < 3 && !Cast<AGSEnemyCharacter>(Candidate); ++Hop)
+	{
+		Candidate = Candidate->GetInstigator() ? Candidate->GetInstigator() : Candidate->GetOwner();
+	}
+	if (const AGSEnemyCharacter* Enemy = Cast<AGSEnemyCharacter>(Candidate))
+	{
+		const UGSEnemyData* Data = Enemy->GetEnemyData();
+		const FString Name = Data ? Data->DisplayName.ToString() : FString();
+		return Name.IsEmpty() ? GetEnemyTypeName(Enemy).ToString() : Name;
+	}
+	return TEXT("other");
+}
+
+void AGSGameMode::HandlePlayerHitBlocked(AActor* Victim)
+{
+	if (UGSRunStats* Stats = IsPlayerActor(Victim) ? GetRunStats() : nullptr)
+	{
+		Stats->RecordShieldBlock();
+	}
+}
+
+void AGSGameMode::RecordHeal(EGSHealSource Source, float Amount)
+{
+	if (UGSRunStats* Stats = Amount > 0.f ? GetRunStats() : nullptr)
+	{
+		Stats->AddHealing(Source, Amount);
+	}
+}
+
+FGSKillSourceScope::FGSKillSourceScope(const UWorld* World, EGSDamageSource Source)
+{
+	if (AGSGameMode* Mode = World ? World->GetAuthGameMode<AGSGameMode>() : nullptr)
+	{
+		GameMode = Mode;
+		Previous = Mode->GetKillSource();
+		Mode->SetKillSource(Source);
+	}
+}
+
+FGSKillSourceScope::~FGSKillSourceScope()
+{
+	if (AGSGameMode* Mode = GameMode.Get())
+	{
+		Mode->SetKillSource(Previous);
+	}
 }
 
 const UGSComboSettings* AGSGameMode::GetComboSettings() const
@@ -940,16 +1008,48 @@ void AGSGameMode::BankAllRunCash(const TCHAR* Why, bool bAlwaysSave)
 void AGSGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	BankAllRunCash(TEXT("LeftRun")); // nothing if the run's cash was banked already (death)
+	// Prompt 89: the run log of a run left without dying (the hub, quitting, the end of PIE); a death wrote it already.
+	if (!bRunLogFinal && RunSeed != 0)
+	{
+		const AGSGameState* GS = GetGameState<AGSGameState>();
+		if (UGSRunStats* Stats = GS ? GetRunStats() : nullptr)
+		{
+			Stats->EndRun(GS->GetServerWorldTimeSeconds());
+		}
+		const TCHAR* How = EndPlayReason == EEndPlayReason::LevelTransition ? TEXT("left the run for the hub")
+			: EndPlayReason == EEndPlayReason::EndPlayInEditor ? TEXT("play in the editor stopped")
+			: EndPlayReason == EEndPlayReason::Quit ? TEXT("the game quit") : TEXT("the world ended");
+		WriteRunLog(FString::Printf(TEXT("%s in round %d"), How, GS ? GS->GetRoundNumber() : 0), true);
+	}
+	GetWorldTimerManager().ClearTimer(RunLogTimer);
 	Super::EndPlay(EndPlayReason);
 }
 
 void AGSGameMode::StartRun(int32 Seed, const TCHAR* Source)
 {
+	// Prompt 89: a run restarted in place (gs.Run.Seed) ends the old one: its log is written first.
+	if (RunSeed != 0 && !bRunLogFinal)
+	{
+		const AGSGameState* OldGS = GetGameState<AGSGameState>();
+		WriteRunLog(FString::Printf(TEXT("restarted in round %d (gs.Run.Seed)"), OldGS ? OldGS->GetRoundNumber() : 0), true);
+	}
 	// Prompt 77: a run restarted in place (gs.Run.Seed) ends the old one: its run cash goes to the bank first.
 	BankAllRunCash(TEXT("RunRestart"));
 	PendingRoundLogs.Reset(); // the last run's waiting lines (its stats are about to reset)
 	RunSeed = Seed;
 	RunStream.Initialize(Seed);
+
+	// Prompt 89: this run's log file (named by the local start time and the seed).
+	RunStartedAt = FDateTime::Now();
+	RunLogPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("RunLogs"), GIsAutomationTesting ? TEXT("Tests") : TEXT(""),
+		FString::Printf(TEXT("RunLog_%s_seed%d.txt"), *RunStartedAt.ToString(TEXT("%Y-%m-%d_%H-%M-%S")), Seed));
+	RunLogPath = FPaths::ConvertRelativePathToFull(RunLogPath);
+	FPaths::NormalizeFilename(RunLogPath);
+	bRunLogFinal = false;
+	NextRunLogSampleAt = 30.f;
+	LastSampleKills = 0;
+	LastSampleDamageDealt = 0.f;
+	LastSampleDamageTaken = 0.f;
 
 	// Chain blasts from the last run don't carry into this one.
 	for (FTimerHandle& Handle : PendingPowderKegs)
@@ -1061,6 +1161,24 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 
 	// The run is over. TODO(co-op): only once the whole party is dead (M6, with revives).
 	AGSGameState* GS = GetGameState<AGSGameState>();
+	// Prompt 89: the run log's end: who stood within 5 m, which rounds were open and how each open round ended.
+	if (UGSRunStats* DeathStats = (GS && GS->GetRoundPhase() != EGSRoundPhase::GameOver) ? GetRunStats() : nullptr)
+	{
+		const FVector Where = Player ? Player->GetActorLocation() : FVector::ZeroVector;
+		TArray<FGSTarget> Near;
+		GSTargets::GatherInSphere(GetWorld(), Where, 500.f, Near);
+		const int32 GuardsNear = Near.FilterByPredicate([](const FGSTarget& Target) { return Target.IsCrowd(); }).Num();
+		FString Open;
+		float Health = 0.f, MaxHealth = 0.f;
+		int32 Level = 0, RunCash = 0;
+		GetRunLogPlayerState(Health, MaxHealth, Level, RunCash);
+		for (const int32 Round : DeathStats->GetOpenRounds())
+		{
+			Open += FString::Printf(TEXT("%s%d"), Open.IsEmpty() ? TEXT("") : TEXT(", "), Round);
+			DeathStats->RecordRoundEnd(Round, 0.f, Level, RunCash);
+		}
+		DeathStats->RecordDeath(GuardsNear, Near.Num() - GuardsNear, Open.IsEmpty() ? FString(TEXT("none")) : Open);
+	}
 	if (GS && GS->GetRoundPhase() != EGSRoundPhase::GameOver)
 	{
 		// Stops the waves and the phase timers: nothing more spawns and no round clears (or pays its bonus) after this.
@@ -1111,6 +1229,29 @@ void AGSGameMode::HandlePlayerDeath(APawn* Player, AActor* Killer)
 	{
 		PC->ClientShowRunSummary(RunSummaryWidgetClass);
 	}
+
+	// Prompt 89: the run log, a frame later: the death happens inside the killing hit, which is counted after it.
+	TWeakObjectPtr<AGSGameMode> WeakThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float) -> bool
+	{
+		if (AGSGameMode* Mode = WeakThis.Get())
+		{
+			Mode->WriteDeathRunLog();
+		}
+		return false;
+	}));
+}
+
+void AGSGameMode::WriteDeathRunLog()
+{
+	if (bRunLogFinal)
+	{
+		return;
+	}
+	const AGSGameState* GS = GetGameState<AGSGameState>();
+	const UGSRunStats* Stats = GetRunStats();
+	WriteRunLog(FString::Printf(TEXT("died in round %d at %s run time"), GS ? GS->GetRoundNumber() : 0,
+		Stats ? *FString::Printf(TEXT("%d:%02d"), FMath::FloorToInt(Stats->GetRunTime() / 60.f), FMath::FloorToInt(FMath::Fmod(Stats->GetRunTime(), 60.f))) : TEXT("?")), true);
 }
 
 bool AGSGameMode::RequestReturnToHub(AController* Requester)
@@ -1192,6 +1333,8 @@ void AGSGameMode::StartPlay()
 	const UGSCombatSettings* RegenSettings = GetCombatSettings();
 	const float RegenInterval = RegenSettings ? RegenSettings->RegenInterval : 0.5f;
 	GetWorldTimerManager().SetTimer(RegenTimer, this, &AGSGameMode::TickRegen, FMath::Max(RegenInterval, 0.05f), /*bLoop*/ true);
+	// Prompt 89: the run log's sampler (game time: it pauses with the game).
+	GetWorldTimerManager().SetTimer(RunLogTimer, this, &AGSGameMode::TickRunLog, 0.5f, /*bLoop*/ true);
 
 	if (!RoundSettings)
 	{
@@ -1350,6 +1493,8 @@ void AGSGameMode::StartRound(int32 Round)
 	if (Stats)
 	{
 		Stats->RecordCombatStarted(Round, GS->GetServerWorldTimeSeconds(), Wave ? Wave->GetTotalAll() : 0); // the fast-clear clock
+		// Prompt 89: the round's crowd and its specials by type, as bought (the run log).
+		Stats->RecordRoundEnemies(Round, Wave ? Wave->CrowdTotal : 0, Wave ? Wave->Total : 0, Wave ? Wave->SpecialsByType : FString());
 	}
 	UE_LOG(LogBanditBaller, Log, TEXT("Round %d starts at t=%.2fs (%d light cops, %d specials; %d round(s) open)%s"), Round, GetWorld()->GetTimeSeconds(),
 		Wave ? Wave->CrowdTotal : 0, Wave ? Wave->Total : 0, WaveDirector->GetActiveRounds().Num(), IsBreatherRound(Round) ? TEXT(", a breather follows it") : TEXT(""));
@@ -1398,6 +1543,12 @@ void AGSGameMode::HandleRoundCleared(int32 Round)
 	if (UGSRunStats* Stats = GetRunStats())
 	{
 		Stats->RecordRoundCleared(Round);
+		float Health = 0.f, MaxHealth = 0.f;
+		int32 Level = 0, RunCash = 0;
+		if (GetRunLogPlayerState(Health, MaxHealth, Level, RunCash))
+		{
+			Stats->RecordRoundEnd(Round, Health, Level, RunCash); // Prompt 89 (run cash before this round's bonus)
+		}
 	}
 	PayRoundClearBonus(Round);
 	PendingRoundLogs.AddUnique(Round); // logged with the save, once the vacuum below has paid out (as before Prompt 59)
@@ -1442,6 +1593,8 @@ void AGSGameMode::CheckClearSave()
 		Profile->Save(TEXT("RoundClear"));
 		++RoundClearSaves;
 	}
+	// Prompt 89: the run log is rewritten at every round clear (with the save), so a crash keeps what was there.
+	WriteRunLog(TEXT("still running"), false);
 }
 
 void AGSGameMode::FlushPendingRoundLogs()
@@ -1629,6 +1782,7 @@ void AGSGameMode::TickRegen()
 		{
 			Heal.Data->SetSetByCallerMagnitude(GSGameplayTags::Data_Heal, Regen * Interval);
 			ASC->ApplyGameplayEffectSpecToSelf(*Heal.Data);
+			RecordHeal(EGSHealSource::Regen, ASC->GetNumericAttribute(UGSAttributeSet::GetHealthAttribute()) - Health); // Prompt 89
 		}
 	}
 }

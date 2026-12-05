@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSRunStats.h"
+#include "BanditBaller.h"
 #include "GameFramework/GameStateBase.h"
 #include "GSGameplayTags.h"
 #include "GSPoker.h"
@@ -41,6 +42,67 @@ const TCHAR* GSDamageSource::GetName(EGSDamageSource Source)
 	case EGSDamageSource::Trample: return TEXT("Trample");
 	default: return TEXT("other");
 	}
+}
+
+const TCHAR* GSHealSource::GetName(EGSHealSource Source)
+{
+	switch (Source)
+	{
+	case EGSHealSource::Orb: return TEXT("orbs");
+	case EGSHealSource::LevelUp: return TEXT("level-ups");
+	case EGSHealSource::Regen: return TEXT("Regen");
+	case EGSHealSource::Leech: return TEXT("Leech");
+	default: return TEXT("other");
+	}
+}
+
+void FGSNamedAmounts::Add(const FString& Name, float Amount)
+{
+	int32 Index = Names.IndexOfByKey(Name);
+	if (Index == INDEX_NONE)
+	{
+		Index = Names.Add(Name);
+		Amounts.Add(0.f);
+		Counts.Add(0);
+	}
+	Amounts[Index] += Amount;
+	++Counts[Index];
+}
+
+float FGSNamedAmounts::GetTotal() const
+{
+	float Total = 0.f;
+	for (const float Amount : Amounts)
+	{
+		Total += Amount;
+	}
+	return Total;
+}
+
+float FGSNamedAmounts::Get(const FString& Name) const
+{
+	const int32 Index = Names.IndexOfByKey(Name);
+	return Index != INDEX_NONE ? Amounts[Index] : 0.f;
+}
+
+FString FGSNamedAmounts::Describe(bool bCounts) const
+{
+	FString Text;
+	for (int32 Index = 0; Index < Names.Num(); ++Index)
+	{
+		Text += FString::Printf(TEXT("%s%s %.0f"), Text.IsEmpty() ? TEXT("") : TEXT(", "), *Names[Index], Amounts[Index]);
+		if (bCounts)
+		{
+			Text += FString::Printf(TEXT(" (%d hit%s)"), Counts[Index], Counts[Index] == 1 ? TEXT("") : TEXT("s"));
+		}
+	}
+	return Text.IsEmpty() ? FString(TEXT("none")) : Text;
+}
+
+namespace GSRunStatsLocal
+{
+	/** Seconds of hits and Health samples kept for the run log's end (it shows the last 5 s). */
+	constexpr double RunStatsRecentKeepSeconds = 10.0;
 }
 
 FString UGSRunStats::DescribeDamageBySource(const float* BySource) const
@@ -130,6 +192,28 @@ void UGSRunStats::ResetStats(double InRunStartTime)
 	HealthHealedByOrbs = 0.f;
 	HealthOrbsDropped = 0;
 	FMemory::Memzero(DamageDealtBySource);
+	LightKills = 0;
+	SpecialKills = 0;
+	FMemory::Memzero(KillsBySource);
+	DamageTakenBySource.Reset();
+	ShieldBlocks = 0;
+	FMemory::Memzero(HealBySource);
+	CheatsUsed.Reset();
+	CheatCounts.Reset();
+	ItemsByGame.Reset();
+	AutoPlaySeconds = 0.f;
+	Samples.Reset();
+	RecentDamageTaken.Reset();
+	RecentHealth.Reset();
+	BlackjackDealStake = 0;
+	PendingBookieRound = 0;
+	PendingBookieIndex = INDEX_NONE;
+	PendingRouletteRound = 0;
+	PendingRouletteIndex = INDEX_NONE;
+	bDied = false;
+	DeathGuardsNear = 0;
+	DeathSpecialsNear = 0;
+	DeathOpenRounds.Reset();
 	Rounds.Reset();
 	LastRoundClearPayout = FGSRoundClearPayout();
 	RunStartTime = InRunStartTime;
@@ -261,6 +345,7 @@ void UGSRunStats::RecordSlotSpin(int32 Price, int32 CashWon, bool bItem)
 		SlotCashSpent += FMath::Max(Price, 0);
 		SlotCashWon += FMath::Max(CashWon, 0);
 		SlotItemsWon += bItem ? 1 : 0;
+		AddGamble(FString::Printf(TEXT("Slots $%d: %s"), Price, CashWon > 0 ? *FString::Printf(TEXT("$%d back"), CashWon) : bItem ? TEXT("an item") : TEXT("nothing")));
 		Changed();
 	}
 }
@@ -271,6 +356,7 @@ void UGSRunStats::RecordBlackjackStake(int32 Amount, bool bNewDeal)
 	{
 		BlackjackDeals += bNewDeal ? 1 : 0;
 		BlackjackCashStaked += FMath::Max(Amount, 0);
+		BlackjackDealStake = (bNewDeal ? 0 : BlackjackDealStake) + FMath::Max(Amount, 0);
 		Changed();
 	}
 }
@@ -281,6 +367,13 @@ void UGSRunStats::RecordBlackjackPayout(int32 CashWon, int32 ItemsWon)
 	{
 		BlackjackCashWon += FMath::Max(CashWon, 0);
 		BlackjackItemsWon += FMath::Max(ItemsWon, 0);
+		FString Result = ItemsWon > 0 ? FString::Printf(TEXT("%d item%s"), ItemsWon, ItemsWon == 1 ? TEXT("") : TEXT("s")) : FString();
+		if (CashWon > 0)
+		{
+			Result += FString::Printf(TEXT("%s$%d back"), Result.IsEmpty() ? TEXT("") : TEXT(" and "), CashWon);
+		}
+		AddGamble(FString::Printf(TEXT("Blackjack $%d: %s"), BlackjackDealStake, Result.IsEmpty() ? TEXT("lost") : *Result));
+		BlackjackDealStake = 0;
 		Changed();
 	}
 }
@@ -514,6 +607,8 @@ void UGSRunStats::RecordBookieBet(int32 Stake)
 	{
 		++BookieBets;
 		BookieCashStaked += FMath::Max(Stake, 0);
+		PendingBookieIndex = AddGamble(FString::Printf(TEXT("Bookie $%d: "), Stake));
+		PendingBookieRound = Rounds.IsEmpty() ? 0 : Rounds.Last().Round;
 		Changed();
 	}
 }
@@ -523,6 +618,10 @@ void UGSRunStats::RecordBookieResult(bool bWon)
 	if (CanWrite())
 	{
 		BookieBetsWon += bWon ? 1 : 0;
+		const int32 Newest = Rounds.IsEmpty() ? 0 : Rounds.Last().Round;
+		FinishGamble(PendingBookieRound, PendingBookieIndex, FString::Printf(TEXT("%s%s"), bWon ? TEXT("won") : TEXT("lost"),
+			Newest != PendingBookieRound ? *FString::Printf(TEXT(" (in round %d)"), Newest) : TEXT("")));
+		PendingBookieIndex = INDEX_NONE;
 		Changed();
 	}
 }
@@ -533,6 +632,7 @@ void UGSRunStats::RecordPokerHandIn(int32 Hand)
 	{
 		++PokerHands;
 		BestPokerHand = FMath::Max(BestPokerHand, Hand);
+		AddGamble(FString::Printf(TEXT("Poker (no stake): %s"), *GSPoker::GetHandName(static_cast<EGSPokerHand>(Hand))));
 		Changed();
 	}
 }
@@ -543,6 +643,8 @@ void UGSRunStats::RecordRouletteSpin(int32 Stake)
 	{
 		++RouletteSpins;
 		RouletteCashStaked += FMath::Max(Stake, 0);
+		PendingRouletteIndex = AddGamble(FString::Printf(TEXT("Roulette $%d: "), Stake));
+		PendingRouletteRound = Rounds.IsEmpty() ? 0 : Rounds.Last().Round;
 		Changed();
 	}
 }
@@ -552,6 +654,271 @@ void UGSRunStats::RecordRouletteResult(int32 ItemsWon)
 	if (CanWrite())
 	{
 		RouletteItemsWon += FMath::Max(ItemsWon, 0);
+		FinishGamble(PendingRouletteRound, PendingRouletteIndex, ItemsWon > 0
+			? FString::Printf(TEXT("%d item%s"), ItemsWon, ItemsWon == 1 ? TEXT("") : TEXT("s")) : FString(TEXT("nothing")));
+		PendingRouletteIndex = INDEX_NONE;
 		Changed();
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Prompt 89: the run log
+// ---------------------------------------------------------------------------
+
+int32 UGSRunStats::AddGamble(const FString& Line)
+{
+	if (Rounds.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+	return Rounds.Last().Gambles.Add(Line);
+}
+
+void UGSRunStats::FinishGamble(int32 Round, int32 Index, const FString& Text)
+{
+	FGSRoundStats* Record = Round > 0 ? const_cast<FGSRoundStats*>(FindRound(Round)) : nullptr;
+	if (Record && Record->Gambles.IsValidIndex(Index))
+	{
+		Record->Gambles[Index] += Text;
+	}
+}
+
+double UGSRunStats::GetNow() const
+{
+	const AGameStateBase* GameState = Cast<AGameStateBase>(GetOwner());
+	return GameState ? GameState->GetServerWorldTimeSeconds() : 0.0;
+}
+
+void UGSRunStats::PruneRecent(double Now)
+{
+	const double Oldest = Now - GSRunStatsLocal::RunStatsRecentKeepSeconds;
+	RecentDamageTaken.RemoveAll([Oldest](const FGSDamageTakenEvent& Event) { return Event.Time < Oldest; });
+	RecentHealth.RemoveAll([Oldest](const TPair<double, float>& Sample) { return Sample.Key < Oldest; });
+}
+
+void UGSRunStats::RecordRoundEnemies(int32 Round, int32 InCrowdSize, int32 InSpecialsSize, const FString& InSpecialsByType)
+{
+	if (FGSRoundStats* Record = CanWrite() ? const_cast<FGSRoundStats*>(FindRound(Round)) : nullptr)
+	{
+		Record->CrowdSize = InCrowdSize;
+		Record->SpecialsSize = InSpecialsSize;
+		Record->SpecialsByType = InSpecialsByType;
+	}
+}
+
+void UGSRunStats::RecordKillSource(bool bLight, EGSDamageSource Source, int32 Round)
+{
+	if (!CanWrite())
+	{
+		return;
+	}
+	const int32 Index = FMath::Clamp(static_cast<int32>(Source), 0, GSDamageSource::Num - 1);
+	(bLight ? LightKills : SpecialKills) += 1;
+	++KillsBySource[Index];
+	if (FGSRoundStats* Record = FindRoundForStats(Round))
+	{
+		(bLight ? Record->LightKills : Record->SpecialKills) += 1;
+		++Record->KillsBySource[Index];
+	}
+}
+
+void UGSRunStats::AddDamageTakenFrom(float Amount, const FString& Source, float HealthAfter)
+{
+	if (!CanWrite() || Amount <= 0.f)
+	{
+		return;
+	}
+	AddDamageTaken(Amount);
+	DamageTakenBySource.Add(Source, Amount);
+	for (FGSRoundStats& Record : Rounds)
+	{
+		if (Record.bOpen)
+		{
+			Record.DamageTakenBySource.Add(Source, Amount);
+		}
+	}
+	const double Now = GetNow();
+	FGSDamageTakenEvent& Event = RecentDamageTaken.AddDefaulted_GetRef();
+	Event.Time = Now;
+	Event.Amount = Amount;
+	Event.Source = Source;
+	Event.HealthAfter = HealthAfter;
+	if (HealthAfter >= 0.f)
+	{
+		NoteHealth(HealthAfter);
+	}
+	PruneRecent(Now);
+}
+
+void UGSRunStats::RecordShieldBlock()
+{
+	if (!CanWrite())
+	{
+		return;
+	}
+	++ShieldBlocks;
+	for (FGSRoundStats& Record : Rounds)
+	{
+		Record.ShieldBlocks += Record.bOpen ? 1 : 0;
+	}
+}
+
+void UGSRunStats::AddHealing(EGSHealSource Source, float Amount)
+{
+	if (!CanWrite() || Amount <= 0.f)
+	{
+		return;
+	}
+	const int32 Index = FMath::Clamp(static_cast<int32>(Source), 0, GSHealSource::Num - 1);
+	HealBySource[Index] += Amount;
+	for (FGSRoundStats& Record : Rounds)
+	{
+		Record.HealBySource[Index] += Record.bOpen ? Amount : 0.f;
+	}
+}
+
+void UGSRunStats::NoteHealth(float Health)
+{
+	if (!CanWrite() || Health < 0.f)
+	{
+		return;
+	}
+	for (FGSRoundStats& Record : Rounds)
+	{
+		if (Record.bOpen)
+		{
+			Record.MinHealth = Record.MinHealth < 0.f ? Health : FMath::Min(Record.MinHealth, Health);
+		}
+	}
+	const double Now = GetNow();
+	RecentHealth.Emplace(Now, Health);
+	PruneRecent(Now);
+}
+
+void UGSRunStats::RecordRoundEnd(int32 Round, float Health, int32 Level, int32 RunCash)
+{
+	if (FGSRoundStats* Record = CanWrite() ? const_cast<FGSRoundStats*>(FindRound(Round)) : nullptr)
+	{
+		Record->EndHealth = Health;
+		Record->EndLevel = Level;
+		Record->EndRunCash = RunCash;
+		Record->MinHealth = Record->MinHealth < 0.f ? Health : FMath::Min(Record->MinHealth, Health);
+	}
+}
+
+void UGSRunStats::RecordCardPicked(const FString& Name, const FString& Rarity)
+{
+	if (CanWrite() && !Rounds.IsEmpty())
+	{
+		Rounds.Last().Cards.Add(FString::Printf(TEXT("%s (%s)"), *Name, *Rarity));
+	}
+}
+
+void UGSRunStats::RecordItemWon(const FString& Name, const FString& Rarity, const FString& Game)
+{
+	if (CanWrite() && !Rounds.IsEmpty())
+	{
+		Rounds.Last().Items.Add(FString::Printf(TEXT("%s (%s, %s)"), *Name, *Rarity, *Game));
+	}
+	if (CanWrite())
+	{
+		ItemsByGame.Add(Game, 1.f);
+	}
+}
+
+void UGSRunStats::RecordCheat(const FString& Name, bool bCountUse)
+{
+	if (!CanWrite() || Name.IsEmpty())
+	{
+		return;
+	}
+	const int32 Index = CheatsUsed.IndexOfByKey(Name);
+	if (Index == INDEX_NONE)
+	{
+		CheatsUsed.Add(Name);
+		CheatCounts.Add(1);
+		UE_LOG(LogBanditBaller, Log, TEXT("[runlog] cheat used: %s"), *Name);
+	}
+	else if (bCountUse)
+	{
+		++CheatCounts[Index];
+	}
+}
+
+void UGSRunStats::NoteCheat(const UObject* WorldContext, const FString& Name, bool bCountUse)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const AGameStateBase* GameState = World ? World->GetGameState() : nullptr;
+	if (UGSRunStats* Stats = GameState ? GameState->FindComponentByClass<UGSRunStats>() : nullptr)
+	{
+		Stats->RecordCheat(Name, bCountUse);
+	}
+}
+
+FString UGSRunStats::DescribeCheats() const
+{
+	FString Text;
+	for (int32 Index = 0; Index < CheatsUsed.Num(); ++Index)
+	{
+		Text += FString::Printf(TEXT("%s%s%s"), Text.IsEmpty() ? TEXT("") : TEXT(", "), *CheatsUsed[Index],
+			CheatCounts[Index] > 1 ? *FString::Printf(TEXT(" x%d"), CheatCounts[Index]) : TEXT(""));
+	}
+	return Text.IsEmpty() ? FString(TEXT("none")) : Text;
+}
+
+void UGSRunStats::RecordDeath(int32 GuardsNear, int32 SpecialsNear, const FString& OpenRounds)
+{
+	if (CanWrite())
+	{
+		bDied = true;
+		DeathGuardsNear = GuardsNear;
+		DeathSpecialsNear = SpecialsNear;
+		DeathOpenRounds = OpenRounds;
+	}
+}
+
+FString UGSRunStats::DescribeKillsBySource(const int32* BySource)
+{
+	FString Text;
+	for (int32 Index = 0; Index < GSDamageSource::Num; ++Index)
+	{
+		if (BySource[Index] > 0)
+		{
+			Text += FString::Printf(TEXT("%s%s %d"), Text.IsEmpty() ? TEXT("") : TEXT(", "), GSDamageSource::GetName(static_cast<EGSDamageSource>(Index)), BySource[Index]);
+		}
+	}
+	return Text.IsEmpty() ? FString(TEXT("none")) : Text;
+}
+
+float UGSRunStats::SumDamage(const float* BySource)
+{
+	float Total = 0.f;
+	for (int32 Index = 0; Index < GSDamageSource::Num; ++Index)
+	{
+		Total += BySource[Index];
+	}
+	return Total;
+}
+
+float UGSRunStats::GetGunShare(const float* BySource)
+{
+	const float Total = SumDamage(BySource);
+	return Total > 0.f ? BySource[static_cast<int32>(EGSDamageSource::Gun)] / Total : 0.f;
+}
+
+float UGSRunStats::GetAutoWeaponShare(const float* BySource)
+{
+	const float Total = SumDamage(BySource);
+	if (Total <= 0.f)
+	{
+		return 0.f;
+	}
+	const EGSDamageSource Weapons[] = { EGSDamageSource::FloatingGun, EGSDamageSource::RazorCards, EGSDamageSource::BarbedWire, EGSDamageSource::Dynamite,
+		EGSDamageSource::LuckyCoin, EGSDamageSource::Molotov, EGSDamageSource::Tomahawk };
+	float Sum = 0.f;
+	for (const EGSDamageSource Weapon : Weapons)
+	{
+		Sum += BySource[static_cast<int32>(Weapon)];
+	}
+	return Sum / Total;
 }

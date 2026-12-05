@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSWaveDirector.h"
+#include "GSRunStats.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
@@ -586,6 +587,15 @@ void UGSWaveDirector::StartRoundWave(int32 Round)
 	Wave.StakesBonus = GetStakesBonus(); // taken now: a later pick doesn't change an open round (Prompt 76)
 	BuildRoundWave(Round, Wave.Queue, &Source, &Wave.ArrivalSizes, &Wave.CrowdQueue, Wave.StakesBonus);
 	Wave.Total = Wave.Queue.Num();
+	{
+		FGSNamedAmounts Specials; // Prompt 89: the run log's specials by type
+		for (const UGSEnemyData* Data : Wave.Queue)
+		{
+			const FString Name = Data ? Data->DisplayName.ToString() : FString();
+			Specials.Add(Name.IsEmpty() ? GetNameSafe(Data) : Name, 1.f);
+		}
+		Wave.SpecialsByType = Specials.Describe();
+	}
 	Wave.CrowdTotal = Wave.CrowdQueue.Num();
 	Wave.CrowdByType.Init(0, 4);
 	for (const uint8 Type : Wave.CrowdQueue)

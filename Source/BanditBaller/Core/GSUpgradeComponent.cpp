@@ -1,6 +1,8 @@
 // BanditBaller
 
 #include "GSUpgradeComponent.h"
+#include "GSRunStats.h"
+#include "GameFramework/GameStateBase.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
@@ -333,6 +335,12 @@ bool UGSUpgradeComponent::ChooseUpgrade(int32 Index)
 	}
 
 	UE_LOG(LogBanditBaller, Log, TEXT("[upgrade] %s: chose [%d] %s (%s)."), *GetNameSafe(GetOwner()), Index, *Picked->GetName(), *UGSUpgradeData::GetRarityName(Choice.Rarity));
+	// Prompt 89: the run log's cards picked in the round.
+	const AGameStateBase* RunGameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	if (UGSRunStats* Stats = RunGameState ? RunGameState->FindComponentByClass<UGSRunStats>() : nullptr)
+	{
+		Stats->RecordCardPicked(Picked->DisplayName.IsEmpty() ? Picked->GetName() : Picked->DisplayName.ToString(), UGSUpgradeData::GetRarityName(Choice.Rarity));
+	}
 	bFirstOfferPending = false; // later offers have no guaranteed weapon card
 	CurrentChoices.Reset();
 	// The next queued offer replaces this one (one Opened event); Closed only when nothing is left, so the choice

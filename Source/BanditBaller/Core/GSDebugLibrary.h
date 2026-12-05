@@ -220,6 +220,27 @@ public:
 	 */
 	static void ScheduleAutoPickUpgrades(AGSGameMode* GameMode);
 
+	/**
+	 * Prompt 89 (measuring, gs.Balance.StandardRound <Round> [Seconds=60]): give PC's player the standard build for Round
+	 * (GetStandardBuildLevel's level, its offers dropped; three automatic weapons, Dynamite, Razor Cards and Barbed Wire,
+	 * share a third of the level-up picks equally, at least one each; the other picks spread evenly over the pool's number
+	 * cards in pool order; all Common; no items) and god mode that still counts the damage (MaxHealth and Health
+	 * 10,000,000), start Round (its countdown, the round timer running) and a balance window of Seconds from its Combat.
+	 * Logs the exact build ("[balance] standard build ...").
+	 */
+	static bool StartStandardRound(AGSPlayerController* PC, int32 Round, float Seconds = 60.f);
+
+	/** The standard build's level for Round: the XP of every light guard of rounds 1 to Round - 1 (their mid type shares; no XP Gain). */
+	static int32 GetStandardBuildLevel(const AGSGameMode* GameMode, int32 Round, int64* OutXP = nullptr);
+
+	/**
+	 * Prompt 89 (measuring, gs.Balance.Window <Seconds>): from the next Combat moment (now if in Combat) for Seconds of game
+	 * time, then one "[balance]" line: kills a second (guards, specials), guards arriving a second (guard kills + the change in
+	 * guards alive), guards and specials alive at the end, damage taken a second by source, damage dealt by source and the
+	 * gun's and the automatic weapons' shares, and the rounds open.
+	 */
+	static void StartBalanceWindow(AGSPlayerController* PC, float Seconds, const FString& Label);
+
 	/** The auto-pick policy for one offer: the card index to take, or INDEX_NONE to reroll (bCanReroll). */
 	static int32 ChooseUpgradeForAutoPick(const TArray<FGSUpgradeChoice>& Offer, const UGSUpgradeComponent* Upgrades, int32 MaxWeapons, bool bCanReroll);
 

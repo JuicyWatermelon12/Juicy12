@@ -11,7 +11,7 @@ Older entries, the step table and the full old status are in `docs/progress/` (i
 
 ## Where it stands
 
-`main` after "The roulette plaza" (Prompt 88), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
+`main` after "Run log, automatic player and today's numbers" (Prompt 89), not pushed. Blocks M0–M2 (the run loop), M2b and M2c
 (the level-up upgrades and the seven weapons) are done; **M2d** is under way. In M2d so far: the House theme (casino
 security as the enemies, on-screen names Bouncer / Runner / Armed Guard), Blender placeholders, dodgeable enemy shots,
 roll-over rounds with a breather every 10th, all eight enemy types (a crowd of up to 3,000 light guards plus up to 60
@@ -26,7 +26,9 @@ item pick is now shared on DA_ItemPool; the Use input takes the nearest usable t
 86 the third, two bookies a run in Clubs whose bets pay items for meeting a timed challenge, and Prompt 87 the fourth,
 a poker hand: eight cards across the Strip, five collected and handed in at Hearts for items, and Prompt 88 the fifth and
 last, the roulette plaza: a spin in real time on the plaza's wheel that pays the pocket the player stands on when it
-stops. The gambling games are done. The game starts in the hub
+stops. The gambling games are done. The rebalance has begun (Prompt 89): every run writes a run log
+(`Saved/RunLogs/`), an automatic player (`gs.Debug.AutoPlay`) plays runs by fixed rules, and today's game is measured in
+`docs/balance/report-89.md` (its runs end in round 4 on average, at 2:04). The game starts in the hub
 (`L_Hub_Graybox`); the Start Run portal opens the Strip (`L_Strip_Graybox`); the automation tests play in
 `L_Town_Graybox`. Death shows the run summary, then returns to the hub. The build is clean. The full suite ran in
 Prompt 88 (the end of the gambling games): 111 of 111 pass (443 s), with no test broken by an earlier prompt.
@@ -34,8 +36,12 @@ Prompt 88 (the end of the gambling games): 111 of 111 pass (443 s), with no test
 ## Next up
 
 Each step is its own prompt (CLAUDE.md: only do what the current prompt asks; these are suggestions until asked).
-- **Next** (Prompt 70's design and the five gambling games are built): the rebalance (enemies retuned to the level pace; a balance report and damage rebalance; the casino prices and odds), remaking the
-  older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its income numbers set the M3 prices).
+- **Next:** the user plays three runs (their run logs land in `Saved/RunLogs/`), then the retune against
+  `docs/balance/report-89.md` and those logs (the targets: an average run reaches rounds 12–20; the automatic weapons do
+  half the work by rounds 3–4 and about 75% by round 5; the first spin affordable by the end of round 1 and gambling a
+  regular part of a run), measured again with the automatic player.
+- **After the rebalance:** remaking the older engine-shape placeholders in Blender, and the M2d tests and checkpoint (its
+  income numbers set the M3 prices).
 - **Later, not in this block:** the Black Market sells starting movement items, a wider starting pull range, extra rerolls
   and banishes, and a grapple hook as a loadout gadget; Ground Slam maybe.
 - **Then M3** (not planned in detail): the two-layer save (playthrough data: cash, owned items, loadout, total cash
@@ -52,7 +58,10 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
   or `OverrideXPCurveForTest` (Prompt 76).
 - **Flaky tests:** `Run.GameOver` failed once in a full suite (66e) and `Balance.TimeToKill` / `Upgrades.LoadedDice` once
   each on a missed first shot; all pass alone.
-- **Balance not done:** enemies aren't retuned to the fast levels; play so far used god mode and `gs.KillAll`; health
+- **Balance not done** (measured in Prompt 89, `docs/balance/report-89.md`): runs end in round 3–5 (the crowd outgrows the
+  kills from round 3; rounds stop clearing and stack); the automatic weapons reach half the damage at round 4 but not 75%
+  by round 5; damage taken with a full-XP build climbs to ~56/s at round 20; XP waits on the ground once rounds stop
+  clearing; the first spin comes right after round 1 but later trips are cut short by the crowd. Health
   orbs (20%, +15), the combo steps, the round bonus and the per-type numbers are first-pass. Late rounds are about half
   Shields (when the ranged share and the Heavy / Grenadier limits are full). A still player dies fast (a Runner pack:
   about 3 s). Raise the Stakes has no cap; a round can now reach the 150-special purchase cap.
@@ -139,6 +148,18 @@ The full list as it stood after Prompt 76 (with fixed and obsolete items) is in 
     the pocket, so standing on a colour is the usual play.
   - The crowd keeps attacking during the spin (by design), but the plaza has no cover.
   - The prompt says "[E]" on a gamepad too. The post is not in the NavMesh (as the other events).
+- **Run log and the automatic player (Prompt 89):**
+  - The automatic player never steers for drops (only the magnet and the clears' vacuum bring them), so its levels run
+    behind a player who walks into the piles.
+  - Its slot trips start and stop every 0.5 s while guards come and go within 10 m (a `[autoplay]` line each).
+  - The same seed gives a similar run but different cards: the card offers share the run stream with kills and drops.
+  - It runs on the server's local player only (`TODO(co-op)`).
+  - The run log's cost wasn't profiled: it builds a few KB of text at each round clear and samples every 0.5 s.
+  - Automation tests write their logs to `Saved/RunLogs/Tests/`, which is never cleaned.
+  - A death's log is written a frame after the death, so a crash in that frame loses the death (the last clear's log stays).
+  - Engine cheats show only by their state: time dilation, ghost (no collision). The engine's own `god` does nothing
+    here (GAS ignores it).
+  - `Balance.RunLog` reads `gs.Debug.AutoPlay` as "off by default", so it fails if the editor session left the cvar on.
 - **Other:** a crash mid-run loses that run's cash (it is banked only when the run ends; profile version 1 only); XP totals are
   int32 (about level 11,960); `gs.Round.Set` / `gs.Run.Seed` still work in GameOver; Dash charges spent before a
   `gs.Run.Seed` restart keep recharging; unused assets kept (`GE_FullHeal`, DT_Waves, `SM_PoliceCap`, `SM_PoliceBaton`,
@@ -209,74 +230,15 @@ The full list, with the decisions later replaced, is in `docs/progress/archive-s
   turn); the pocket under the player (up to 3 m up) pays: the winner itself five Legendaries (instead of the colour win),
   another pocket of its colour three items of Epic or better (the slot High bet's weights with Luck), anything else
   nothing (green pays only on green); a pause stops the spin.
+- **The rebalance** (Prompt 89): it starts with measuring (a run log in every build, an automatic player, a report);
+  the targets are an average run reaching rounds 12–20, the automatic weapons doing half the work by rounds 3–4 and
+  about 75% by round 5, the first spin affordable by the end of round 1 and gambling a regular part of a run. The retune
+  follows the report and three runs the user plays.
 - **Still open:** more `DA_LevelRewards` entries.
 
 ## Recent entries
 
 The last three prompts' entries. Older ones: `docs/progress/` (search them).
-
-### Prompt 86 — The bookie
-The third gambling event in a run, after the slot machines and the blackjack tables, on their pattern: event spots, the
-run stream, E, run cash and the shared item pick of Prompt 85.
-- **Where** (`AGSGameMode::PlaceBookies`, right after `PlaceBlackjackTables` in `StartRun`): `BookieCount` 2 bookies on
-  Clubs event spots no slot machine or blackjack table uses (`AGSEventSpot::PickFreeInQuarter`, now shared with the tables;
-  40 m apart where the spots allow); the same seed gives the same two. They face the plaza.
-- **The bookie** (`AGSBookie`, `Casino/`; `BP_GSBookie`; `DA_BookieSettings` on BP_GSGameMode): Blender placeholders in
-  `Casino.blend`: `SM_BookieBooth` (a violet kiosk with a counter, an awning, a glowing sign and an odds board; 104
-  triangles) and `SM_BookieFigure` (a stocky figure in a brown jacket, green tie and flat cap, leaning on the counter; 196
-  triangles; static, a box blocks pawns, nothing can hurt him), a violet neon column (`SM_SlotBeacon` with
-  `MI_Bookie_Neon`) with a turning club (`SM_BookieClub`, 96 triangles) and a violet light. New materials
-  `MI_Bookie_Wall`, `_Jacket`, `_Cap`, `_Tie`, `_Neon`.
-- **The offers** (`RollOffers`, on the run stream): three bets at once, easy / medium / hard, each with a different challenge
-  (of those offered this round: Headhunter from round 5) and the item it wins, picked by `UGSItemPool::PickPrize` at Rare /
-  Epic / Legendary (while the player has no item: Dash or Extra Jump). Rolled the first time his screen opens, kept until a
-  bet is taken, rolled again when that bet is over. Stakes $150 / $400 / $1,000, +20% per bet taken at that bookie.
-- **The screen** (`UGSBookieWidget`, `UI/`, built in C++): "[E] Talk to the bookie" within 2.5 m opens it and pauses the
-  game: the bookie, run cash and the three offers side by side (the bet and stake, the item's icon, name and rarity, the
-  challenge). 1 / 2 / 3 (gamepad D-pad left / down / right) takes one: paid, the screen closes and the game unpauses. While
-  a bet runs he says so and offers nothing. E or Esc leaves.
-- **A bet** (`UGSBookieBetComponent` on the PlayerState): one at a time in the whole run (`IsAnyBookieBetRunning`). It ticks in
-  game time (it stops while the game is paused) and hears the bettor's kills (`HandleKill`), hits that reach Armor and
-  Health (`HandleDamageApplied`) and gun shots (GA_Fire, `NotifyGunFired`). Met: the offer's item at once (`GrantItem`,
-  source "Bookie"); broken or out of time: lost, the stake gone; death loses it; a new run drops it. The HUD shows a tracker
-  at the top right (the challenge, progress and a bar, the time left and the prize) and a pop-up when it ends ("BET WON!
-  RARE EXTRA JUMP" / "BET LOST -$180 (time ran out)", 3 s).
-- **The challenges** (`Casino/GSBookieChallenge.h`): a data row each in `DA_BookieSettings` (name, text, numbers per bet,
-  MinRound, a class) and a small `UGSBookieChallenge` subclass each (`ComputeTarget`, `OnKill`, `OnDamageTaken`,
-  `OnGunFired`, `OnTick`, `WinsWhenTimeRunsOut`): Body count, Untouchable, Headhunter, Speed, Hands off, with the prompt's
-  numbers (`docs/reference/tuning.md`).
-- **Run stats and summary:** bets taken, won and cash staked (`RecordBookieBet` / `RecordBookieResult`, `gs.Run.Stats`);
-  WBP_RunSummary has a **Bookie** row (`BookieValue`) after Blackjack.
-- **Debug:** `gs.Bookie.Show`, `gs.Bookie.Take <easy|medium|hard>`, `gs.Bookie.Finish <win|lose>`.
-- **Test** `Casino.Bookie` (five checks, see `docs/reference/tests.md`). Measured: two bookies on Clubs spots beside a
-  machine's, the same for seed 8601 twice; offers Rare Extra Jump (Body count 10), Epic Extra Jump (Untouchable 30 s),
-  Legendary Dash (Speed 18 s), the same when reopened; the easy bet −$150, its price $180 at that bookie only, a second
-  bet refused at both; Untouchable won after 20 s with the Rare Dash shown (grants 0 → 1); Hands off lost on one shot, the
-  stake kept; the timer stood at 30.000 s through 0.51 s of pause, then ran (29.8 s).
-- **Tests run:** the Casino tests (2) and the Items tests (4), while working and once before the commit: all pass. No test
-  changed.
-- **PIE check** (the Strip, seed 342091634, god mode, round held, $5,000): bookies at (−12700, 13600) and (−14500, 8500) on
-  11 free Clubs spots. At Bookie 2 the prompt showed; E opened his screen (paused): Hands off for a Rare Extra Jump, Body
-  count 20 for an Epic Extra Jump, Speed 18 s for a Legendary Dash. The easy bet ($150) closed the screen and unpaused;
-  the HUD tracker showed "0 / 8 kills, 28.3 s left, prize: RARE EXTRA JUMP"; `gs.Spawn Bouncer 12` and `gs.KillAll` (kills
-  without the gun) won it at the 8th kill with 19.5 s left (the Rare Extra Jump given, three new offers). Then the new easy
-  bet (Speed 8 s, $180) with the player standing still lost exactly 30 s later ("time ran out", the stake gone, the "BET
-  LOST" pop-up shown, new offers). The same seed again gave the same bookies and offers. The offer cards were first hard to
-  read (rarity colours on a light card) and were darkened. Screenshots: `Saved/Screenshots/Prompt86/BookieScreen.png` and
-  `BookieBetHUD.png`.
-- **Decided here, to confirm:**
-  - The offers roll the first time a bookie's screen opens (with the player who opens it), not at the run's start; each
-    item is picked then and the win gives exactly it. Before any item is owned all three offers show Dash or Extra Jump
-    (two can show the same).
-  - Body count and Hands off count any enemy kill credited to the player (light guards and specials, the automatic weapons
-    and Powder Keg included); "the current round" is the newest round, so its count changes with it until the bet is taken,
-    then it is fixed. Headhunter counts full enemy characters. Hands off loses on any shot of the hand gun (the pistol or the
-    rifle), not on the automatic weapons.
-  - Untouchable counts every hit that reaches Armor and Health (Second Wind's saving hit too); it is won when its time runs
-    out. A bet's time runs whenever the game isn't paused; a level-up pick or another casino screen stops it.
-  - A won bet whose item reached its limit since the offer pays the stake × 2 in run cash.
-  - The tracker sits at the top right under the cash; the pop-up in the upper middle for 3 s (real time). The prompt says
-    "[E]" on a gamepad too.
 
 ### Prompt 87 — The poker hand
 The fourth gambling event in a run: playing cards lie across the Strip, the player collects five and hands them in at
@@ -415,3 +377,132 @@ run stream, the shared item pick).
   - Starting a spin is refused while a casino screen or a level-up offer is open, or after death.
   - The HUD tracker sits at the top middle under the round banner, with a live "You: 17 BLACK" line. The result pop-up
     sits in the upper middle, below the bookie's.
+
+### Prompt 89 — Run log, automatic player and today's numbers
+The first step of the rebalance: measuring. No tuning value and no rule changed.
+- **The run log** (always on, every build; `AGSGameMode::WriteRunLog`, the text in `Core/GSRunLog.cpp`):
+  - One file per run: `Saved/RunLogs/RunLog_<date>_<time>_seed<N>.txt` (automation tests: `Saved/RunLogs/Tests/`).
+  - It is rewritten at every round clear (with the profile save), and written for good when the run ends: a death
+    (a frame later, so the killing hit is counted), a restart in place (`gs.Run.Seed`), leaving for the hub, the end of
+    PIE or quitting.
+  - Head: date, seed, map, "Played by" (the player, the automatic player, or both with its share of the time), "CHEATS
+    USED: …" or "none", how it ended.
+  - Summary: round reached, rounds cleared, time, level, kills (guards and specials), cash earned / spent / banked,
+    weapons with power and picks, every card with its picks by rarity, items held, each gambling game (uses, stakes,
+    cash back, items), damage dealt by source with the gun's and the automatic weapons' shares, kills by source, damage
+    taken by who dealt it, shield blocks, healing by source.
+  - The end: damage taken in the last 5 s by source, Health across them, guards and specials within 5 m at death, the
+    rounds open.
+  - A block per round started:
+    - start and clear (or open);
+    - the crowd and the specials by type (as bought: `FGSRoundWave::SpecialsByType`);
+    - kills of guards and specials, and kills by source;
+    - damage dealt by source with the shares;
+    - damage taken by source and shield blocks;
+    - the lowest Health and the Health at its end, healing by source (orbs, level-ups, Regen, Leech);
+    - the level at its end and the cards picked (name, rarity);
+    - cash collected and the bonus, run cash at its end;
+    - the gambles (game, stake, result) and the items won (name, rarity, game).
+  - A row every 30 s (round, guards and specials alive, kills, damage dealt and taken, Health, level, run cash), and a
+    round table (one line per round) for comparing runs.
+- **The counting** (in `UGSRunStats` beside the old): kills by the killing blow's source (`FGSKillSourceScope`, set by
+  `UGSAttributeSet` around the Health change and by `UGSCrowdSubsystem::DamageCop` around a guard's death); damage taken by
+  who dealt it ("crowd touch", a special's on-screen name, "other": `AGSGameMode::DescribeDamageTakenSource`); healing by
+  source; shield blocks; cards (`UGSUpgradeComponent::ChooseUpgrade`), items (`UGSItemComponent::GrantItem`) and gambles
+  (inside the casino `Record*` calls) per round; the 30 s rows and the last seconds' hits and Health (sampled every 0.5 s
+  of game time).
+- **Cheats:** every play-changing `gs.*` command (`GSRunLog::GetCheatName`, called in `ExecuteDebugCommand`), the debug
+  statics tests and Python use (god mode on, kill-all, spawn, grants, weapons, attributes), and states checked every 0.5 s
+  (god mode, `gs.Round.Pause`, time dilation, `gs.Crowd.Hold`, ghost, `gs.Wave.MaxAlive`, `gs.Cash.Lifetime`, and
+  `gs.Debug.AutoFire` / `gs.Debug.AutoPickUpgrades` without the automatic player).
+- **The automatic player** (`gs.Debug.AutoPlay`, a cvar, 0 by default; `FGSAutoPlay` in `Core/GSAutoPlay.h`, ticked by
+  `AGSPlayerController::PlayerTick`). What it does, exactly:
+  - **Moving:** it loops through 12 points on a 26 m circle round the roulette wheel (on a map without one, round where
+    it started), walking the NavMesh path to the next point.
+    - 6 or more guards within 15 m push it away from their (distance-weighted) centre.
+    - When that centre is in front of it within 10 m, it turns round the loop the other way (at most every 3 s).
+    - Stuck for 1.5 s, it goes on to the next point.
+    - It never slides, hops, jumps or dashes, and never steers for drops.
+  - **Shooting:** every 0.1 s it re-chooses the nearest enemy, a guard or a special, within the gun's range (at most
+    80 m). It checks its 16 nearest for a clear line from the camera and aims at that target's centre. It presses fire
+    every frame it has a target, and reload when the magazine is empty.
+  - **Cards:** offers by the existing auto-pick rule: a new weapon while a slot is free, else an owned weapon, else the
+    rarest card. An all-Common offer with no weapon is rerolled first while rerolls last.
+  - **Slot machines (mode 1):** every 0.5 s, if it can pay the low bet at the nearest machine and no enemy is within
+    10 m, it walks there. On the way an enemy within 10 m (or 1.5 s stuck) calls the trip off. In use range it opens the
+    machine, spins the low bet once and closes it (the game is paused only within that frame). No other game.
+  - **Mode 2:** no gambling, and level-up offers are dropped (a fixed build, for Part B).
+  - It uses no randomness of its own. The same seed gives a similar run (seed 8911 twice: round 4 both times, 2:11 and
+    1:55), but different cards, since the card offers share the run stream with kills and drops.
+  - Its logs say "Played by: the automatic player (gs.Debug.AutoPlay)", with no cheat.
+- **Measuring aids:** `gs.Balance.StandardRound <N> [S]` (the standard build, MaxHealth 10,000,000 as god mode that still
+  counts damage, round N, a window) and `gs.Balance.Window [S]` (a `[balance]` line: kills and arrivals a second, alive
+  at the end, damage taken by source, damage dealt and shares).
+- **Today's numbers** (`docs/balance/report-89.md`; the Strip, real time, the editor's throttling off):
+  - **Part A**, five automatic runs (seeds 8911–8915), no cheats:
+    - rounds 4, 5, 3, 3, 5 (mean 4.0), 2:11 / 2:41 / 1:30 / 1:20 / 2:38 (mean 2:04);
+    - levels 8–15, 198–526 kills;
+    - deaths with 5–13 guards within 5 m, crowd touch most of the last 5 s's damage in 4 of 5.
+  - **Part A per round:**
+    - rounds 1–3 clear in 30 / 53 / 63 s on average (rounds 4 and 5 never cleared);
+    - kills 1.7 / 2.0 / 2.7 / 2.8 / 1.9 a second;
+    - the gun's share 100 / 79 / 53 / 48 / 44%;
+    - damage taken 0 / 1.0 / 3.8 / 5.1 / 14.5 a second, 60–90% crowd touch, the rest Armed Guards.
+  - **Part A, gambling:** every run spun first right after round 1's clear; 1–6 spins a run; 21 of 35 slot trips were
+    called off by a guard within 10 m.
+  - **Part B**, the standard build with god mode, 60 s from rounds 5 / 10 / 15 / 20 / 30 (the build has levels
+    13 / 29 / 47 / 68 / 115):
+    - kills 4.9 / 9.0 / 15.6 / 31.1 / 70.5 a second, against guards arriving at 7.9 / 11.9 / 36.5 / 41.5 / 93.9;
+    - guards alive at the end 187 / 183 / 1,266 / 653 / 1,492;
+    - damage it would have taken 2.4 / 5.5 / 13.0 / 55.9 / 89.8 a second (specials two thirds of it from round 20);
+    - the gun's share 47 / 20 / 9 / 3 / 2%, with Dynamite most of the rest.
+  - **Part C**, the money: guards flat at $1 pay $50 in round 1, and with the base bonus $70 by its end (no low spin).
+    - The combo (×2) and a perfect clear make it about $143, which is what Part A measured.
+    - By the end of round 5: $850 flat (5 low spins), about $1,600 with the combo (9 spins).
+    - By the end of round 10: $2,950 flat (15 spins), about $5,700 with the combo (25).
+  - **Read in plain words** (the report's last section):
+    - The automatic player is a fair stand-in for today's run, a little weaker than the user.
+    - The crowd outgrows the killing from round 3.
+    - The automatic weapons reach half the damage at round 4, not 75% at round 5.
+    - The later rounds' damage is a wall.
+    - Levels stall once rounds stop clearing.
+    - The first spin is nearly on target, but the crowd keeps the player from the machines after that.
+- **Test** `Balance.RunLog` (four checks, `docs/reference/tests.md`).
+- **Tests run:** the Balance tests (2), the Run tests (4) and `Round.CrowdClear`, while working and once before the commit:
+  all pass. No existing test changed.
+  - In the last run `Balance.RunLog` first failed because Part B had left `gs.Debug.AutoPlay` at 2 in the editor. With it
+    back at 0 it passes.
+- **PIE check:** the automatic player on the Strip (seed 1146694118):
+  - it looped the plaza, shot and made combos of 100+;
+  - it took the first card offers by the rule and made slot trips (called off with guards near, four spins);
+  - it died in round 5 at 2:47;
+  - the log read as above.
+  - Its first round block listed one Armed Guard of two (the queue was read after the first spawn). Fixed: the specials
+    are counted as bought.
+  - The `[balance]` line's label printed garbled because clearing its timer freed the lambda mid-call. Fixed, and Part B
+    measured again after the fix.
+- **Decided here, to confirm:**
+  - Light guards and specials are told apart in kills; "guards" in the per-round crowd size are the light guards only.
+  - Damage taken, shield blocks and healing count for every round open at the time (as damage taken always did), so
+    overlapping rounds share them. Orb healing in the log is counted that way too, not by the orb's round.
+  - Specials are named by their on-screen names in the log ("Armed Guard"); kills and damage by the code's source names
+    ("rifle/pistol").
+  - The run log is written by the run's GameMode only, so the hub has none. Logs from automation tests go to
+    `Saved/RunLogs/Tests/`.
+  - "Cash spent" is all run cash spent (every casino stake). Slot cash won back is listed apart, not as cash earned.
+  - The automatic player's loop is round the plaza (26 m), the open ground at the run's start. Its constants are in code
+    (a measuring aid, not tuning).
+  - `gs.Debug.AutoPickUpgrades` and `gs.Debug.AutoFire` count as cheats when a person plays, not with the automatic
+    player. `gs.Run.Seed`, travel, showing / listing commands and `gs.Balance.Window` aren't cheats. `gs.God` counts
+    only when it turns on.
+  - Part B:
+    - "Every guard up to that round" is the guards of rounds 1 to N − 1 (the level when round N starts), at the types'
+      middle shares, with no XP Gain, and without the specials' XP.
+    - The weapons get a third of the picks, rounded, at least one each.
+    - The number cards are all 14 Stat Boosts in the pool, Raise the Stakes included.
+    - All picks are Common.
+    - God mode is a 10,000,000 health pool so the damage is counted.
+    - The round rolls over as usual during the 60 s.
+    - The automatic player plays it without gambling.
+  - Part A and B ran in real time (no time dilation), so no speed-up check was needed. The five runs and the two passes
+    of Part B took about 25 minutes.

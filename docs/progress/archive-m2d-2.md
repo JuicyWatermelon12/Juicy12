@@ -2092,3 +2092,66 @@ stream, used with E, the game paused while its screen is open, paid from run cas
     a static mesh; the neon column's EmissiveStrength is 12 (white blooms more than the machines' green at 25).
   - A test deck's cards are dealt first and removed once each from the fresh deck; repeats are allowed.
 
+
+### Prompt 86 — The bookie
+The third gambling event in a run, after the slot machines and the blackjack tables, on their pattern: event spots, the
+run stream, E, run cash and the shared item pick of Prompt 85.
+- **Where** (`AGSGameMode::PlaceBookies`, right after `PlaceBlackjackTables` in `StartRun`): `BookieCount` 2 bookies on
+  Clubs event spots no slot machine or blackjack table uses (`AGSEventSpot::PickFreeInQuarter`, now shared with the tables;
+  40 m apart where the spots allow); the same seed gives the same two. They face the plaza.
+- **The bookie** (`AGSBookie`, `Casino/`; `BP_GSBookie`; `DA_BookieSettings` on BP_GSGameMode): Blender placeholders in
+  `Casino.blend`: `SM_BookieBooth` (a violet kiosk with a counter, an awning, a glowing sign and an odds board; 104
+  triangles) and `SM_BookieFigure` (a stocky figure in a brown jacket, green tie and flat cap, leaning on the counter; 196
+  triangles; static, a box blocks pawns, nothing can hurt him), a violet neon column (`SM_SlotBeacon` with
+  `MI_Bookie_Neon`) with a turning club (`SM_BookieClub`, 96 triangles) and a violet light. New materials
+  `MI_Bookie_Wall`, `_Jacket`, `_Cap`, `_Tie`, `_Neon`.
+- **The offers** (`RollOffers`, on the run stream): three bets at once, easy / medium / hard, each with a different challenge
+  (of those offered this round: Headhunter from round 5) and the item it wins, picked by `UGSItemPool::PickPrize` at Rare /
+  Epic / Legendary (while the player has no item: Dash or Extra Jump). Rolled the first time his screen opens, kept until a
+  bet is taken, rolled again when that bet is over. Stakes $150 / $400 / $1,000, +20% per bet taken at that bookie.
+- **The screen** (`UGSBookieWidget`, `UI/`, built in C++): "[E] Talk to the bookie" within 2.5 m opens it and pauses the
+  game: the bookie, run cash and the three offers side by side (the bet and stake, the item's icon, name and rarity, the
+  challenge). 1 / 2 / 3 (gamepad D-pad left / down / right) takes one: paid, the screen closes and the game unpauses. While
+  a bet runs he says so and offers nothing. E or Esc leaves.
+- **A bet** (`UGSBookieBetComponent` on the PlayerState): one at a time in the whole run (`IsAnyBookieBetRunning`). It ticks in
+  game time (it stops while the game is paused) and hears the bettor's kills (`HandleKill`), hits that reach Armor and
+  Health (`HandleDamageApplied`) and gun shots (GA_Fire, `NotifyGunFired`). Met: the offer's item at once (`GrantItem`,
+  source "Bookie"); broken or out of time: lost, the stake gone; death loses it; a new run drops it. The HUD shows a tracker
+  at the top right (the challenge, progress and a bar, the time left and the prize) and a pop-up when it ends ("BET WON!
+  RARE EXTRA JUMP" / "BET LOST -$180 (time ran out)", 3 s).
+- **The challenges** (`Casino/GSBookieChallenge.h`): a data row each in `DA_BookieSettings` (name, text, numbers per bet,
+  MinRound, a class) and a small `UGSBookieChallenge` subclass each (`ComputeTarget`, `OnKill`, `OnDamageTaken`,
+  `OnGunFired`, `OnTick`, `WinsWhenTimeRunsOut`): Body count, Untouchable, Headhunter, Speed, Hands off, with the prompt's
+  numbers (`docs/reference/tuning.md`).
+- **Run stats and summary:** bets taken, won and cash staked (`RecordBookieBet` / `RecordBookieResult`, `gs.Run.Stats`);
+  WBP_RunSummary has a **Bookie** row (`BookieValue`) after Blackjack.
+- **Debug:** `gs.Bookie.Show`, `gs.Bookie.Take <easy|medium|hard>`, `gs.Bookie.Finish <win|lose>`.
+- **Test** `Casino.Bookie` (five checks, see `docs/reference/tests.md`). Measured: two bookies on Clubs spots beside a
+  machine's, the same for seed 8601 twice; offers Rare Extra Jump (Body count 10), Epic Extra Jump (Untouchable 30 s),
+  Legendary Dash (Speed 18 s), the same when reopened; the easy bet −$150, its price $180 at that bookie only, a second
+  bet refused at both; Untouchable won after 20 s with the Rare Dash shown (grants 0 → 1); Hands off lost on one shot, the
+  stake kept; the timer stood at 30.000 s through 0.51 s of pause, then ran (29.8 s).
+- **Tests run:** the Casino tests (2) and the Items tests (4), while working and once before the commit: all pass. No test
+  changed.
+- **PIE check** (the Strip, seed 342091634, god mode, round held, $5,000): bookies at (−12700, 13600) and (−14500, 8500) on
+  11 free Clubs spots. At Bookie 2 the prompt showed; E opened his screen (paused): Hands off for a Rare Extra Jump, Body
+  count 20 for an Epic Extra Jump, Speed 18 s for a Legendary Dash. The easy bet ($150) closed the screen and unpaused;
+  the HUD tracker showed "0 / 8 kills, 28.3 s left, prize: RARE EXTRA JUMP"; `gs.Spawn Bouncer 12` and `gs.KillAll` (kills
+  without the gun) won it at the 8th kill with 19.5 s left (the Rare Extra Jump given, three new offers). Then the new easy
+  bet (Speed 8 s, $180) with the player standing still lost exactly 30 s later ("time ran out", the stake gone, the "BET
+  LOST" pop-up shown, new offers). The same seed again gave the same bookies and offers. The offer cards were first hard to
+  read (rarity colours on a light card) and were darkened. Screenshots: `Saved/Screenshots/Prompt86/BookieScreen.png` and
+  `BookieBetHUD.png`.
+- **Decided here, to confirm:**
+  - The offers roll the first time a bookie's screen opens (with the player who opens it), not at the run's start; each
+    item is picked then and the win gives exactly it. Before any item is owned all three offers show Dash or Extra Jump
+    (two can show the same).
+  - Body count and Hands off count any enemy kill credited to the player (light guards and specials, the automatic weapons
+    and Powder Keg included); "the current round" is the newest round, so its count changes with it until the bet is taken,
+    then it is fixed. Headhunter counts full enemy characters. Hands off loses on any shot of the hand gun (the pistol or the
+    rifle), not on the automatic weapons.
+  - Untouchable counts every hit that reaches Armor and Health (Second Wind's saving hit too); it is won when its time runs
+    out. A bet's time runs whenever the game isn't paused; a level-up pick or another casino screen stops it.
+  - A won bet whose item reached its limit since the offer pays the stake × 2 in run cash.
+  - The tracker sits at the top right under the cash; the pop-up in the upper middle for 3 s (real time). The prompt says
+    "[E]" on a gamepad too.

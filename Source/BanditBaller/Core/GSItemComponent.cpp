@@ -1,6 +1,8 @@
 // BanditBaller
 
 #include "GSItemComponent.h"
+#include "GSRunStats.h"
+#include "GameFramework/GameStateBase.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "BanditBaller.h"
@@ -121,6 +123,15 @@ float UGSItemComponent::GrantItem(const UGSUpgradeData* Item, EGSUpgradeRarity R
 		*UGSUpgradeData::GetRarityName(Rarity), *Item->FormatValue(Value), *Item->FormatValue(Added.TotalValue),
 		Item->ItemLimit > 0.f ? *FString::Printf(TEXT(" of %s"), *Item->FormatValue(Item->ItemLimit)) : TEXT(""));
 	OnItemChanged.Broadcast(Item, Added.TotalValue);
+	// Prompt 89: the run log's items won, by game.
+	const AGameStateBase* GameState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	if (UGSRunStats* Stats = GameState ? GameState->FindComponentByClass<UGSRunStats>() : nullptr)
+	{
+		const FString From = FCString::Strcmp(Source, TEXT("SlotMachine")) == 0 ? FString(TEXT("slot machine"))
+			: FCString::Strcmp(Source, TEXT("Debug")) == 0 ? FString(TEXT("debug grant")) : FString(Source).ToLower();
+		const FString Name = Item->DisplayName.IsEmpty() ? Item->GetName() : Item->DisplayName.ToString();
+		Stats->RecordItemWon(Name, UGSUpgradeData::GetRarityName(Rarity), From);
+	}
 	return Value;
 }
 

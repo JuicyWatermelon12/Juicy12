@@ -1,6 +1,7 @@
 // BanditBaller
 
 #include "GSPlayerController.h"
+#include "GSAutoPlay.h"
 #include "AbilitySystemComponent.h"
 #include "BanditBaller.h"
 #include "Blueprint/UserWidget.h"
@@ -280,6 +281,19 @@ void AGSPlayerController::PlayerTick(float DeltaTime)
 	if (GSPlayerControllerLocal::CVarAutoFire.GetValueOnGameThread() != 0 && IsLocalController())
 	{
 		GSFire();
+	}
+	// Prompt 89: the automatic player (gs.Debug.AutoPlay), on the server's local player.
+	if (GSAutoPlay::IsEnabled() && IsLocalController() && HasAuthority())
+	{
+		if (!AutoPlay.IsValid())
+		{
+			AutoPlay = MakeShared<FGSAutoPlay>();
+		}
+		AutoPlay->Tick(*this, DeltaTime);
+	}
+	else if (AutoPlay.IsValid())
+	{
+		AutoPlay.Reset();
 	}
 #endif
 }

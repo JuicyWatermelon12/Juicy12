@@ -23,6 +23,7 @@ class UGSPokerWidget;
 class AGSRouletteWheel;
 class UGSRouletteWidget;
 class UUserWidget;
+class FGSAutoPlay;
 
 /**
  * Game player controller. Inherits input-mapping setup from the template controller,
@@ -153,6 +154,9 @@ public:
 
 	/** Server: gs.God state for this player (adds/removes one State.Invulnerable count). */
 	bool IsDebugGodMode() const { return bDebugGodMode; }
+
+	/** Prompt 89: the automatic player while gs.Debug.AutoPlay is on (null otherwise). */
+	const FGSAutoPlay* GetAutoPlay() const { return AutoPlay.Get(); }
 	void SetDebugGodMode(bool bEnabled) { bDebugGodMode = bEnabled; }
 
 protected:
@@ -217,4 +221,7 @@ protected:
 	TSubclassOf<UGameplayEffect> DebugDamageEffect;
 
 	bool bDebugGodMode = false;
+
+	/** Prompt 89: gs.Debug.AutoPlay (made when it turns on, dropped when it turns off). */
+	TSharedPtr<FGSAutoPlay> AutoPlay;
 };
